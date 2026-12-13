@@ -1,6 +1,6 @@
 module github.com/hangxie/parquet-go/v3
 
-go 1.25.0
+go 1.26
 
 require (
 	cloud.google.com/go/storage v1.68.0
@@ -9,7 +9,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.3
 	github.com/andybalholm/brotli v1.3.0
 	github.com/apache/arrow-go/v18 v18.8.0
-	github.com/apache/thrift v0.24.0
+	github.com/apache/thrift v0.25.0
 	github.com/aws/aws-sdk-go-v2 v1.48.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.22
 	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.13
