@@ -71,9 +71,8 @@ func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {
 			offset += int64(headerLen) + int64(header.CompressedPageSize)
 		}
 
-		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pf.Close()) }()
 		//nolint:staticcheck
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -110,9 +109,8 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pf.Close()) }()
 		//nolint:staticcheck
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -412,9 +410,8 @@ func TestDictionarySignedZero(t *testing.T) {
 			}
 			require.NoError(t, pw.WriteStop(context.Background()))
 
-			pr, pf, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
+			pr, _, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pf.Close()) }()
 			defer func() { require.NoError(t, pr.ReadStop(t.Context())) }()
 			got := make([]Row, len(tc.values))
 			require.NoError(t, pr.Read(t.Context(), &got))

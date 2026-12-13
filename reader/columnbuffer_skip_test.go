@@ -14,9 +14,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -65,59 +62,34 @@ func (s *recordingReadState) reset() {
 	s.mu.Unlock()
 }
 
-// recordingReader is an in-memory source.ParquetFileReader over one or more named
-// files that records every read range in a shared recordingReadState. Clones and
-// Opens share that state, so reads performed by the reader's per-column clones are
-// visible to the test that created it.
+// recordingReader is an in-memory io.ReaderAt that records every read range in a shared recordingReadState.
 type recordingReader struct {
-	files  map[string][]byte
-	name   string
-	offset int64
-	state  *recordingReadState
+	data  []byte
+	name  string
+	state *recordingReadState
 }
 
 func newRecordingReader(name string, files map[string][]byte) *recordingReader {
-	return &recordingReader{files: files, name: name, state: newRecordingReadState()}
+	return &recordingReader{data: files[name], name: name, state: newRecordingReadState()}
 }
 
-func (r *recordingReader) Read(p []byte) (int, error) {
-	data := r.files[r.name]
-	if r.offset >= int64(len(data)) {
+func (r *recordingReader) Size() int64 {
+	return int64(len(r.data))
+}
+
+func (r *recordingReader) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, fmt.Errorf("negative offset %d", off)
+	}
+	if off >= int64(len(r.data)) {
 		return 0, io.EOF
 	}
-	start := r.offset
-	n := copy(p, data[r.offset:])
-	r.offset += int64(n)
-	r.state.record(r.name, countingReadRange{start: start, end: r.offset})
-	if r.offset == int64(len(data)) {
+	n := copy(p, r.data[off:])
+	r.state.record(r.name, countingReadRange{start: off, end: off + int64(n)})
+	if off+int64(n) == int64(len(r.data)) && n < len(p) {
 		return n, io.EOF
 	}
 	return n, nil
-}
-
-func (r *recordingReader) Seek(offset int64, whence int) (int64, error) {
-	switch whence {
-	case io.SeekStart:
-		r.offset = offset
-	case io.SeekCurrent:
-		r.offset += offset
-	case io.SeekEnd:
-		r.offset = int64(len(r.files[r.name])) + offset
-	}
-	return r.offset, nil
-}
-
-func (r *recordingReader) Close() error { return nil }
-
-func (r *recordingReader) Open(name string) (source.ParquetFileReader, error) {
-	if _, ok := r.files[name]; !ok {
-		return nil, fmt.Errorf("file %q not found", name)
-	}
-	return &recordingReader{files: r.files, name: name, state: r.state}, nil
-}
-
-func (r *recordingReader) Clone() (source.ParquetFileReader, error) {
-	return &recordingReader{files: r.files, name: r.name, offset: r.offset, state: r.state}, nil
 }
 
 func TestSkipRows_UsesOffsetIndex(t *testing.T) {
@@ -142,7 +114,7 @@ func testSkipRowsUsesOffsetIndexVersion(t *testing.T, pageVersion int) {
 	if pageVersion == 2 {
 		options = append(options, writer.WithDataPageVersion(2))
 	}
-	pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&parquetData), new(record), options...)
+	pw, err := writer.NewParquetWriter(context.Background(), &parquetData, new(record), options...)
 	require.NoError(t, err)
 	for i := range int64(256) {
 		require.NoError(t, pw.Write(context.Background(), record{Value: i}))
@@ -150,7 +122,7 @@ func testSkipRowsUsesOffsetIndexVersion(t *testing.T, pageVersion int) {
 	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pf := newRecordingReader("main", map[string][]byte{"main": parquetData.Bytes()})
-	pr, err := NewParquetReader(context.Background(), pf, new(record), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), pf, pf.Size(), new(record), WithNP(1), WithTailPrefetchSize(-1), WithReadCoalesceGap(-1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -271,7 +243,7 @@ func TestSkipRows(t *testing.T) {
 				}
 				mockFile := newMockColumnBufferFileReader([]byte{})
 				return &ColumnBufferType{
-					PFile: mockFile,
+					r: mockFile, fileSize: mockFile.Size(),
 					Footer: &format.FileMetaData{
 						NumRows: 100,
 						RowGroups: []*format.RowGroup{
@@ -332,7 +304,7 @@ func TestSkipRows_ReadPageForSkipErrorReturnsZero(t *testing.T) {
 	}
 	sh := newSchemaHandlerWithPath("leaf")
 
-	cb, err := NewColumnBuffer(mockFile, footer, sh, common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, sh, common.PathToStr([]string{"root", "leaf"}), nil)
 	require.NoError(t, err)
 	require.NotNil(t, cb)
 
@@ -365,7 +337,7 @@ func TestSkipRows_ReadRows_AgreeOnEmptyChunk(t *testing.T) {
 				}}}},
 			},
 		}
-		cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+		cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
 		require.NoError(t, err)
 		return cb
 	}
@@ -429,7 +401,7 @@ func TestReadPageForSkip_EmptyChunkReturnsCompletion(t *testing.T) {
 			}}}},
 		},
 	}
-	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
 	require.NoError(t, err)
 
 	page, err := cb.ReadPageForSkip()
@@ -458,7 +430,7 @@ func TestSkipRows_ConsecutiveSkipsOnEmptyChunk(t *testing.T) {
 				}}}},
 			},
 		}
-		cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+		cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
 		require.NoError(t, err)
 		return cb
 	}
@@ -545,7 +517,7 @@ func TestSkipRows_NoFabricationOnTruncatedPage(t *testing.T) {
 
 	// The page-body EOF surfaces as a real error (wrapping io.EOF) and must not be
 	// mistaken for normal completion, nor fabricated into null rows.
-	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), newFooter(), newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), int64(len(headerBytes)), newFooter(), newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
 	require.NoError(t, err)
 	rerr := cb.ReadPage()
 	require.ErrorIs(t, rerr, io.EOF)
@@ -554,7 +526,7 @@ func TestSkipRows_NoFabricationOnTruncatedPage(t *testing.T) {
 
 	// SkipRows sees the same truncated page and must surface the error rather than
 	// silently reporting a successful skip.
-	cb, err = NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), newFooter(), newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err = NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), int64(len(headerBytes)), newFooter(), newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
 	require.NoError(t, err)
 	n, err := cb.SkipRows(1)
 	require.ErrorIs(t, err, io.EOF)
@@ -580,7 +552,7 @@ func TestSkipRows_AfterReadRowsExhaustionReturnsZero(t *testing.T) {
 			},
 		}},
 	}
-	cb, err := NewColumnBuffer(buffer.NewBufferReaderFromBytes(pageBytes), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
 	require.NoError(t, err)
 
 	_, n, err := cb.ReadRows(3)
@@ -596,7 +568,7 @@ func TestSkipRows_AfterReadRowsExhaustionReturnsZero(t *testing.T) {
 // rows skipped even when the skip spans multiple pages, and leaves the cursor aligned
 // so a subsequent read resumes at the correct row.
 func TestSkipRows_ReportsCountAcrossPages(t *testing.T) {
-	fw := buffer.NewBufferWriter()
+	fw := &bytes.Buffer{}
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(skipCountRecord), writer.WithPageSize(8), writer.WithRowGroupSize(1<<30))
 	require.NoError(t, err)
 	for i := range int64(100) {
@@ -604,7 +576,7 @@ func TestSkipRows_ReportsCountAcrossPages(t *testing.T) {
 	}
 	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
+	pr, err := NewParquetReader(context.Background(), bytes.NewReader(fw.Bytes()), int64(len(fw.Bytes())), new(skipCountRecord))
 	require.NoError(t, err)
 	require.Equal(t, 1, len(pr.Footer.RowGroups), "fixture should be a single multi-page row group")
 
@@ -629,7 +601,7 @@ func TestSkipRows_ExactlyDrainsBuffer(t *testing.T) {
 	mockFile.SetShouldFail(true) // any read/seek past the buffer errors
 
 	cb := &ColumnBufferType{
-		PFile:         mockFile,
+		r: mockFile, fileSize: mockFile.Size(),
 		SchemaHandler: newSchemaHandlerWithPath("leaf"),
 		PathStr:       common.PathToStr([]string{"root", "leaf"}),
 		Footer: &format.FileMetaData{
@@ -668,7 +640,7 @@ func TestSkipRows_TruncatedChunkReportsPartialProgress(t *testing.T) {
 			{NumRows: 5, Columns: []*format.ColumnChunk{chunkFor(md, 0, 5, int64(len(pageBytes)))}},
 		},
 	}
-	cb, err := NewColumnBuffer(buffer.NewBufferReaderFromBytes(pageBytes), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
 	require.NoError(t, err)
 
 	n, err := cb.SkipRows(5)
@@ -695,7 +667,7 @@ func TestSkipRows_EmptyRowGroupThenPopulated(t *testing.T) {
 				{NumRows: 3, Columns: []*format.ColumnChunk{chunkFor(md, 0, 3, int64(len(pageBytes)))}},
 			},
 		}
-		cb, err := NewColumnBuffer(buffer.NewBufferReaderFromBytes(pageBytes), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+		cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
 		require.NoError(t, err)
 		return cb
 	}
@@ -808,7 +780,7 @@ func TestSkipRows_RowGroupSkipping(t *testing.T) {
 	sh := newSchemaHandlerWithPath("leaf")
 
 	cb := &ColumnBufferType{
-		PFile:            mockFile,
+		r: mockFile, fileSize: mockFile.Size(),
 		Footer:           footer,
 		SchemaHandler:    sh,
 		PathStr:          common.PathToStr([]string{"root", "leaf"}),
@@ -827,7 +799,7 @@ func TestSkipRows_RowGroupSkipping(t *testing.T) {
 
 func TestSkipRows_UnevenRowGroupsUsesCurrentSize(t *testing.T) {
 	ctx := context.Background()
-	fw := buffer.NewBufferWriter()
+	fw := &bytes.Buffer{}
 	pw, err := writer.NewParquetWriter(ctx, fw, new(skipCountRecord), writer.WithRowGroupSize(1<<30))
 	require.NoError(t, err)
 	for i := range int64(200) {
@@ -839,7 +811,7 @@ func TestSkipRows_UnevenRowGroupsUsesCurrentSize(t *testing.T) {
 	}
 	require.NoError(t, pw.WriteStop(ctx))
 
-	pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
+	pr, err := NewParquetReader(ctx, bytes.NewReader(fw.Bytes()), int64(len(fw.Bytes())), new(skipCountRecord))
 	require.NoError(t, err)
 	require.Len(t, pr.Footer.RowGroups, 2)
 	require.Equal(t, int64(200), pr.Footer.RowGroups[0].NumRows)
@@ -879,7 +851,7 @@ func TestReadPageForSkip_RecursiveCall(t *testing.T) {
 	mockFile := newMockColumnBufferFileReader([]byte{})
 
 	cb := &ColumnBufferType{
-		PFile:         mockFile,
+		r: mockFile, fileSize: mockFile.Size(),
 		Footer:        footer,
 		SchemaHandler: sh,
 		PathStr:       common.PathToStr([]string{"root", "leaf"}),
@@ -901,7 +873,7 @@ func TestReadPageForSkip_RecursiveCall(t *testing.T) {
 }
 
 func TestSkipRejectsMalformedDictionaryIndices(t *testing.T) {
-	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(dictionaryIndexParquet(t, 2)), nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), bytes.NewReader(dictionaryIndexParquet(t, 2)), int64(len(dictionaryIndexParquet(t, 2))), nil, WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -911,7 +883,7 @@ func TestSkipRejectsMalformedDictionaryIndices(t *testing.T) {
 
 func TestSkipRejectsMissingDictionary(t *testing.T) {
 	data := withoutDictionaryPage(t, dictionaryIndexParquet(t, 1))
-	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), nil, WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -929,7 +901,7 @@ func TestSkipRowsRejectsPageCountBeyondChunk(t *testing.T) {
 				data = writeOffsetIndexRecords(t, new(row), []row{{true}, {true}, {true}}, writer.WithPageSize(1<<20))
 			}
 			data = rewriteFooter(t, data, func(footer *format.FileMetaData) { footer.RowGroups[0].Columns[0].MetaData.NumValues = 1 })
-			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(row), WithNP(1))
+			pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(row), WithNP(1))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 			err = pr.SkipRows(context.Background(), 1)

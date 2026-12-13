@@ -19,14 +19,14 @@ var (
 )
 
 func main() {
-	fr, err := sourcehttp.NewHttpReader(context.Background(), fileURL, false, false, map[string]string{})
+	fr, err := sourcehttp.NewReader(context.Background(), fileURL)
 	if err != nil {
 		log.Fatal("open HTTP reader: ", err)
 	}
 	defer fr.Close()
 
 	pr, err := reader.NewParquetReader(
-		context.Background(), fr, nil,
+		context.Background(), fr, fr.Size(), nil,
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("double_field", doubleKey),
 		reader.WithColumnKey("float_field", floatKey),

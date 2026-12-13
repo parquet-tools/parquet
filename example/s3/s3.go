@@ -50,8 +50,8 @@ func main() {
 		}
 	}
 
-	// write: use s3.NewS3FileWriterWithClient to supply your own S3 client
-	fw, err := s3.NewS3FileWriter(ctx, bucket, key, nil)
+	// write: use s3.WithWriteClient to supply your own S3 client
+	fw, err := s3.NewWriter(ctx, bucket, key)
 	if err != nil {
 		log.Fatal("Can't create S3 file writer: ", err)
 	}
@@ -74,12 +74,12 @@ func main() {
 	}
 	log.Printf("Wrote %d rows to s3://%s/%s", len(students), bucket, key)
 
-	// read: a nil version reads the latest version of the object
-	fr, err := s3.NewS3FileReader(ctx, bucket, key, nil)
+	// read: omit s3.WithVersion to read the latest version of the object
+	fr, err := s3.NewReader(ctx, bucket, key)
 	if err != nil {
 		log.Fatal("Can't create S3 file reader: ", err)
 	}
-	pr, err := reader.NewParquetReader(ctx, fr, new(Student), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(ctx, fr, fr.Size(), new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Fatal("Can't create parquet reader: ", err)
 	}

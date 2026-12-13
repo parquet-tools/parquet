@@ -6,8 +6,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -22,7 +22,7 @@ func main() {
 	}
 
 	// write
-	fw, err := local.NewLocalFileWriter("/tmp/csv.parquet")
+	fw, err := os.Create("/tmp/csv.parquet")
 	if err != nil {
 		log.Println("Can't open file", err)
 		return

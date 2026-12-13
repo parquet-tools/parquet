@@ -11,7 +11,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -47,12 +46,7 @@ type Record struct {
 
 func main() {
 	path := "/tmp/byte_representation.parquet"
-	fw, err := local.NewLocalFileWriter(path)
-	if err != nil {
-		log.Println("Can't create local file", err)
-		return
-	}
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Record), writer.WithNP(1))
+	pw, err := writer.CreateFile(context.Background(), path, new(Record), writer.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -77,16 +71,10 @@ func main() {
 		log.Println("WriteStop error", err)
 		return
 	}
-	_ = fw.Close()
 
 	// Read back into the same struct: each field keeps the representation it was declared
 	// with, and the three text fields hold the same bytes.
-	fr, err := local.NewLocalFileReader(path)
-	if err != nil {
-		log.Println("Can't open file", err)
-		return
-	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Record), reader.WithNP(1))
+	pr, err := reader.OpenFile(context.Background(), path, new(Record), reader.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -113,16 +101,10 @@ func main() {
 	}
 	log.Printf("JSON-friendly:\n%s", encoded)
 	_ = pr.ReadStop(context.Background())
-	_ = fr.Close()
 
 	// A reader given no struct infers the schema, and every byte-backed column comes back
 	// as a string whatever was written to it.
-	fr, err = local.NewLocalFileReader(path)
-	if err != nil {
-		log.Println("Can't open file", err)
-		return
-	}
-	ir, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
+	ir, err := reader.OpenFile(context.Background(), path, nil, reader.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -134,5 +116,4 @@ func main() {
 	}
 	log.Printf("inferred read: %+v", inferred[0])
 	_ = ir.ReadStop(context.Background())
-	_ = fr.Close()
 }

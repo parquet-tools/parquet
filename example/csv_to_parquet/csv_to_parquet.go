@@ -11,7 +11,6 @@ import (
 	"os"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -23,14 +22,8 @@ type Shoe struct {
 func main() {
 	var err error
 
-	fw, err := local.NewLocalFileWriter("/tmp/shoes.parquet")
-	if err != nil {
-		log.Println("Can't create local file", err)
-		return
-	}
-
-	pw, err := writer.NewParquetWriter(
-		context.Background(), fw, new(Shoe),
+	pw, err := writer.CreateFile(
+		context.Background(), "/tmp/shoes.parquet", new(Shoe),
 		writer.WithNP(2),
 		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -70,5 +63,4 @@ func main() {
 	}
 
 	log.Println("Write Finished")
-	_ = fw.Close()
 }

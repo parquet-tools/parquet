@@ -4,7 +4,6 @@ go 1.25.0
 
 require (
 	cloud.google.com/go/storage v1.68.0 // indirect
-	github.com/apache/thrift v0.24.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.1 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.13 // indirect
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.116.1 // indirect

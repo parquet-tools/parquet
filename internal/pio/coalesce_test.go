@@ -286,4 +286,16 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 	require.ErrorContains(t, singleErrCR.PrefetchGroup(context.Background(), 1, []ByteRange{{Offset: 0, Length: 128}}), "injected read error")
 	singleErrBase.errAt = int64(len(data)) - 1024
 	require.ErrorContains(t, singleErrCR.PrefetchTail(context.Background()), "injected read error")
+
+	// Empty/invalid spans and sorting tie-breakers.
+	require.Nil(t, PlanSpans([]ByteRange{{Offset: -10, Length: 5}}, 100, 10, 100))
+	require.Equal(t, []ByteRange{{Offset: 10, Length: 20}}, PlanSpans([]ByteRange{
+		{Offset: 10, Length: 20},
+		{Offset: 10, Length: 10},
+		{Offset: 10, Length: 10},
+	}, 100, 0, 100))
+	require.NoError(t, defCR.PrefetchGroup(context.Background(), 12, nil))
+	require.NoError(t, defCR.PrefetchGroup(context.Background(), 12, []ByteRange{{Offset: 0, Length: 50}}))
+	_, _, ok := copyFromSpan(make([]byte, 4), 0, 10, []byte("abcd"), 100)
+	require.False(t, ok)
 }

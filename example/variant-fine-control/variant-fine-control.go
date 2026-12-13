@@ -6,7 +6,6 @@ import (
 	"context"
 	"log"
 
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -30,12 +29,6 @@ type Record struct {
 }
 
 func main() {
-	fw, err := local.NewLocalFileWriter("/tmp/variant_fine_control.parquet")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer fw.Close()
-
 	// Create a record with raw VARIANT data
 	// In a real application, you would construct the metadata and value bytes
 	// according to the Parquet VARIANT specification.
@@ -47,7 +40,7 @@ func main() {
 		},
 	}
 
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Record), writer.WithNP(1))
+	pw, err := writer.CreateFile(context.Background(), "/tmp/variant_fine_control.parquet", new(Record), writer.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}

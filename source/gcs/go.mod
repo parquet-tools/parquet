@@ -4,8 +4,6 @@ go 1.25.0
 
 require (
 	cloud.google.com/go/storage v1.68.0
-	github.com/apache/thrift v0.24.0 // indirect
-	github.com/bobg/gcsobj v0.3.0
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/stretchr/testify v1.12.1

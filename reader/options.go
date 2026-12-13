@@ -5,6 +5,7 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/pio"
 )
 
 // ReaderOption configures a ParquetReader when passed to constructors such as
@@ -102,12 +103,48 @@ func WithMaxDecodedBatchBytes(size int64) ReaderOption {
 	return readerOptionFunc(func(pr *ParquetReader) { pr.maxDecodedBatchBytes = size })
 }
 
+// WithTailPrefetchSize sets how many trailing bytes are prefetched when opening a file; default 64 KiB, -1 disables.
+func WithTailPrefetchSize(size int64) ReaderOption {
+	return readerOptionFunc(func(pr *ParquetReader) {
+		pr.tailPrefetchSize = size
+		pr.tailPrefetchSizeSet = true
+	})
+}
+
+// WithReadCoalesceGap sets the maximum gap merged between coalesced column-chunk reads; default 64 KiB, -1 disables coalescing.
+func WithReadCoalesceGap(gap int64) ReaderOption {
+	return readerOptionFunc(func(pr *ParquetReader) {
+		pr.coalesceGap = gap
+		pr.coalesceGapSet = true
+	})
+}
+
+// WithMaxReadSpan sets the maximum byte span of a single coalesced range read; default 8 MiB.
+func WithMaxReadSpan(size int64) ReaderOption {
+	return readerOptionFunc(func(pr *ParquetReader) {
+		pr.maxReadSpan = size
+		pr.maxReadSpanSet = true
+	})
+}
+
+// WithReadMemoryLimit bounds cached prefetch bytes held across row groups; default 64 MiB, -1 for unlimited.
+func WithReadMemoryLimit(size int64) ReaderOption {
+	return readerOptionFunc(func(pr *ParquetReader) {
+		pr.readMemoryLimit = size
+		pr.readMemoryLimitSet = true
+	})
+}
+
 // applyReaderDefaults sets defaults, applies constructor options, and validates them.
 func applyReaderDefaults(pr *ParquetReader, opts []ReaderOption) error {
 	pr.np = 4 // default parallel number
 	pr.maxPageSize = layout.DefaultMaxPageSize
 	pr.maxDecompressedSize = compress.DefaultMaxDecompressedSize
 	pr.maxDecodedBatchBytes = layout.DefaultMaxDecodedBatchBytes
+	pr.tailPrefetchSize = pio.DefaultTailPrefetchSize
+	pr.coalesceGap = pio.DefaultCoalesceGap
+	pr.maxReadSpan = pio.DefaultMaxReadSpan
+	pr.readMemoryLimit = pio.DefaultReadMemoryLimit
 
 	for _, opt := range opts {
 		opt.apply(pr)
@@ -127,6 +164,18 @@ func applyReaderDefaults(pr *ParquetReader, opts []ReaderOption) error {
 		if limit.size <= 0 && limit.size != layout.NoSizeLimit {
 			return fmt.Errorf("%s: value must be positive or -1, got %d", limit.name, limit.size)
 		}
+	}
+	if pr.tailPrefetchSizeSet && pr.tailPrefetchSize <= 0 && pr.tailPrefetchSize != layout.NoSizeLimit {
+		return fmt.Errorf("WithTailPrefetchSize: value must be positive or -1, got %d", pr.tailPrefetchSize)
+	}
+	if pr.coalesceGapSet && pr.coalesceGap < 0 && pr.coalesceGap != layout.NoSizeLimit {
+		return fmt.Errorf("WithReadCoalesceGap: value must be non-negative or -1, got %d", pr.coalesceGap)
+	}
+	if pr.maxReadSpanSet && pr.maxReadSpan <= 0 {
+		return fmt.Errorf("WithMaxReadSpan: value must be positive, got %d", pr.maxReadSpan)
+	}
+	if pr.readMemoryLimitSet && pr.readMemoryLimit <= 0 && pr.readMemoryLimit != layout.NoSizeLimit {
+		return fmt.Errorf("WithReadMemoryLimit: value must be positive or -1, got %d", pr.readMemoryLimit)
 	}
 	if pr.maxDecompressedSize != compress.DefaultMaxDecompressedSize {
 		pr.compressor = compress.DefaultCompressor().WithMaxDecompressedSize(pr.maxDecompressedSize)

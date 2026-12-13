@@ -1,111 +1,95 @@
 package swiftsource
 
 import (
-	"reflect"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"github.com/ncw/swift"
 	"github.com/stretchr/testify/require"
 )
 
-func TestSwiftWriterCloseWithNilFileWriter(t *testing.T) {
-	writer := &swiftWriter{
-		swiftFile: swiftFile{
-			connection: &swift.Connection{},
-			container:  "test-container",
-			filePath:   "test.parquet",
-		},
-		fileWriter: nil,
-	}
+func TestWriter(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		uploaded []byte
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/auth" {
+			w.Header().Set("X-Storage-Url", "http://"+r.Host+"/v1/acc")
+			w.Header().Set("X-Auth-Token", "token")
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.Method == http.MethodPut {
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			mu.Lock()
+			uploaded = append([]byte(nil), data...)
+			mu.Unlock()
+			w.Header().Set("Etag", "abc")
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}))
+	defer server.Close()
 
-	err := writer.Close()
+	conn := &swift.Connection{
+		UserName:    "test",
+		ApiKey:      "test",
+		AuthUrl:     server.URL + "/auth",
+		AuthVersion: 1,
+		Transport:   server.Client().Transport,
+	}
+	require.NoError(t, conn.Authenticate())
+	ctx := context.Background()
+
+	var nilCtx context.Context
+	_, err := NewWriter(nilCtx, conn, "c", "out.parquet")
+	require.ErrorContains(t, err, "context is nil")
+
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = NewWriter(canceled, conn, "c", "out.parquet")
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = NewWriter(ctx, nil, "c", "out.parquet")
+	require.ErrorContains(t, err, "connection is nil")
+	_, err = NewWriter(ctx, conn, "", "out.parquet")
+	require.ErrorContains(t, err, "container is empty")
+	_, err = NewWriter(ctx, conn, "c", "")
+	require.ErrorContains(t, err, "path is empty")
+
+	w, err := NewWriter(ctx, conn, "c", "out.parquet")
 	require.NoError(t, err)
-}
 
-func TestSwiftWriterMethodsExist(t *testing.T) {
-	writer := &swiftWriter{}
+	_, err = w.WriteContext(nilCtx, []byte("a"))
+	require.ErrorContains(t, err, "context is nil")
+	_, err = w.WriteContext(canceled, []byte("a"))
+	require.ErrorIs(t, err, context.Canceled)
 
-	// Verify all required methods exist
-	writerType := reflect.TypeOf(writer)
+	n, err := w.Write([]byte("hello "))
+	require.NoError(t, err)
+	require.Equal(t, 6, n)
+	n, err = w.WriteContext(ctx, []byte("swift"))
+	require.NoError(t, err)
+	require.Equal(t, 5, n)
 
-	methods := []string{"Write", "Close", "Create"}
-	for _, methodName := range methods {
-		_, exists := writerType.MethodByName(methodName)
-		require.True(t, exists, "Method %s does not exist on swiftWriter", methodName)
-	}
-}
+	require.ErrorContains(t, w.CloseContext(nilCtx), "context is nil")
+	require.NoError(t, w.CloseContext(ctx))
+	require.NoError(t, w.Close()) // idempotent
 
-func TestSwiftWriterMethodSignatures(t *testing.T) {
-	writer := &swiftWriter{}
-	writerType := reflect.TypeOf(writer)
+	_, err = w.Write([]byte("after"))
+	require.ErrorContains(t, err, "writer is closed")
 
-	// Test Write method signature
-	writeMethod, exists := writerType.MethodByName("Write")
-	require.True(t, exists)
-	writeType := writeMethod.Type
-	require.Equal(t, 2, writeType.NumIn())
-	require.Equal(t, 2, writeType.NumOut())
-}
-
-func TestSwiftWriterFieldAccess(t *testing.T) {
-	writer := &swiftWriter{
-		swiftFile: swiftFile{
-			connection: &swift.Connection{},
-			container:  "test-container",
-			filePath:   "test.parquet",
-		},
-		fileWriter: nil,
-	}
-
-	// Test that we can access embedded fields
-	require.Equal(t, "test-container", writer.container)
-	require.Equal(t, "test.parquet", writer.filePath)
-	require.NotNil(t, writer.connection)
-}
-
-func TestSwiftWriterWriteDelegation(t *testing.T) {
-	writer := &swiftWriter{
-		swiftFile: swiftFile{
-			connection: &swift.Connection{},
-			container:  "test-container",
-			filePath:   "test.parquet",
-		},
-		fileWriter: nil,
-	}
-
-	testData := []byte("test")
-	_, err := writer.Write(testData)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "fileWriter is nil")
-}
-
-func TestSwiftFileStructure(t *testing.T) {
-	conn := &swift.Connection{}
-
-	file := swiftFile{
-		connection: conn,
-		container:  "test-container",
-		filePath:   "test.parquet",
-	}
-
-	require.Equal(t, conn, file.connection)
-	require.Equal(t, "test-container", file.container)
-	require.Equal(t, "test.parquet", file.filePath)
-}
-
-func TestSwiftWriterStructure(t *testing.T) {
-	conn := &swift.Connection{}
-
-	writer := &swiftWriter{
-		swiftFile: swiftFile{
-			connection: conn,
-			container:  "test-container",
-			filePath:   "test.parquet",
-		},
-		fileWriter: nil,
-	}
-
-	require.Equal(t, conn, writer.connection)
-	require.Equal(t, "test-container", writer.container)
-	require.Equal(t, "test.parquet", writer.filePath)
+	mu.Lock()
+	require.Equal(t, []byte("hello swift"), uploaded)
+	mu.Unlock()
 }

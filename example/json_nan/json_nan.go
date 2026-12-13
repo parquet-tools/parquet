@@ -22,7 +22,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/types"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -143,13 +142,7 @@ func main() {
 // ordered values and appear as bounds, while NaN has no position in the ordering and must be
 // left out of min/max entirely, so a column whose non-null values are all NaN carries none.
 func reportBounds(path string) error {
-	fr, err := local.NewLocalFileReader(path)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", path, err)
-	}
-	defer func() { _ = fr.Close() }()
-
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
+	pr, err := reader.OpenFile(context.Background(), path, nil, reader.WithNP(1))
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
@@ -224,7 +217,7 @@ func rowsAsJSON(buf []byte) ([]string, error) {
 }
 
 func write(path string, recs []string) error {
-	fw, err := local.NewLocalFileWriter(path)
+	fw, err := os.Create(path)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", path, err)
 	}
@@ -246,13 +239,7 @@ func write(path string, recs []string) error {
 }
 
 func read(path string) ([]byte, error) {
-	fr, err := local.NewLocalFileReader(path)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	defer func() { _ = fr.Close() }()
-
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
+	pr, err := reader.OpenFile(context.Background(), path, nil, reader.WithNP(1))
 	if err != nil {
 		return nil, fmt.Errorf("create parquet reader: %w", err)
 	}

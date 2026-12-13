@@ -5,21 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/internal/pio"
 )
 
 func (pr *ParquetReader) readEncryptedFooter(size uint32) error {
 	section := make([]byte, size)
-	if _, err := source.SeekWithContext(pr.context(), pr.PFile, -(8 + int64(size)), io.SeekEnd); err != nil {
-		return fmt.Errorf("seek to encrypted footer section: %w", err)
-	}
-	if _, err := source.ReadFullWithContext(pr.context(), pr.PFile, section); err != nil {
+	footerOff := pr.fileSize - 8 - int64(size)
+	if _, err := pio.ReadFullAt(pr.context(), pr.readerAt(), section, footerOff); err != nil {
 		return fmt.Errorf("read encrypted footer section: %w", err)
 	}
 

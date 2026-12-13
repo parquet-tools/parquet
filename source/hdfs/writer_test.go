@@ -1,161 +1,109 @@
 package hdfs
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-func TestHdfsWriterStructure(t *testing.T) {
-	writer := &hdfsWriter{
-		hdfsFile: hdfsFile{
-			hosts:    []string{"localhost:9000"},
-			user:     "test-user",
-			filePath: "test.parquet",
-			client:   nil,
-		},
-		fileWriter: nil,
-	}
-
-	require.Equal(t, []string{"localhost:9000"}, writer.hosts)
-	require.Equal(t, "test-user", writer.user)
-	require.Equal(t, "test.parquet", writer.filePath)
-	require.Nil(t, writer.fileWriter)
+type fakeHdfsFileWriter struct {
+	buf      bytes.Buffer
+	writeErr error
+	closeErr error
+	closed   bool
 }
 
-func TestHdfsWriterClose(t *testing.T) {
-	writer := &hdfsWriter{
-		hdfsFile: hdfsFile{
-			hosts:    []string{"localhost:9000"},
-			user:     "test-user",
-			filePath: "test.parquet",
-			client:   nil,
-		},
-		fileWriter: nil,
+func (f *fakeHdfsFileWriter) Write(b []byte) (int, error) {
+	if f.writeErr != nil {
+		return 0, f.writeErr
 	}
+	return f.buf.Write(b)
+}
 
-	err := writer.Close()
+func (f *fakeHdfsFileWriter) Close() error {
+	f.closed = true
+	return f.closeErr
+}
+
+type fakeWriteClient struct {
+	fw        *fakeHdfsFileWriter
+	createErr error
+	closeErr  error
+	closed    bool
+}
+
+func (c *fakeWriteClient) Stat(string) (os.FileInfo, error)         { return nil, os.ErrNotExist }
+func (c *fakeWriteClient) Open(string) (hdfsFileReaderIface, error) { return nil, os.ErrNotExist }
+func (c *fakeWriteClient) Create(string) (hdfsFileWriterIface, error) {
+	if c.createErr != nil {
+		return nil, c.createErr
+	}
+	return c.fw, nil
+}
+
+func (c *fakeWriteClient) Close() error {
+	c.closed = true
+	return c.closeErr
+}
+
+func TestWriter(t *testing.T) {
+	ctx := context.Background()
+	fw := &fakeHdfsFileWriter{}
+	client := &fakeWriteClient{fw: fw}
+
+	var nilCtx context.Context
+	_, err := NewWriter(nilCtx, nil, "/out.parquet", withClientIface(client))
+	require.ErrorContains(t, err, "context is nil")
+
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = NewWriter(canceled, nil, "/out.parquet", withClientIface(client))
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = NewWriter(ctx, nil, "", withClientIface(client))
+	require.ErrorContains(t, err, "path is empty")
+	_, err = NewWriter(ctx, nil, "/out.parquet", WithClient(nil))
+	require.ErrorContains(t, err, "client is nil")
+
+	failClient := &fakeWriteClient{createErr: errors.New("denied")}
+	_, err = NewWriter(ctx, nil, "/out.parquet", withClientIface(failClient))
+	require.ErrorContains(t, err, "create hdfs file")
+
+	w, err := NewWriter(ctx, nil, "/out.parquet", withClientIface(client), WithUser("alice"))
 	require.NoError(t, err)
-}
 
-func TestNewHdfsFileWriterError(t *testing.T) {
-	_, err := NewHdfsFileWriter([]string{"nonexistent:9000"}, "test-user", "test.parquet")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "no available namenodes")
-}
+	_, err = w.WriteContext(nilCtx, []byte("a"))
+	require.ErrorContains(t, err, "context is nil")
+	_, err = w.WriteContext(canceled, []byte("a"))
+	require.ErrorIs(t, err, context.Canceled)
 
-func TestHdfsWriterWriteDelegation(t *testing.T) {
-	writer := &hdfsWriter{
-		hdfsFile: hdfsFile{
-			hosts:    []string{"localhost:9000"},
-			user:     "test-user",
-			filePath: "test.parquet",
-			client:   nil,
-		},
-		fileWriter: nil,
-	}
+	n, err := w.Write([]byte("hello "))
+	require.NoError(t, err)
+	require.Equal(t, 6, n)
+	n, err = w.WriteContext(ctx, []byte("hdfs"))
+	require.NoError(t, err)
+	require.Equal(t, 4, n)
 
-	testData := []byte("test")
-	_, err := writer.Write(testData)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "fileWriter is nil")
-}
+	require.ErrorContains(t, w.CloseContext(nilCtx), "context is nil")
+	require.NoError(t, w.CloseContext(ctx))
+	require.NoError(t, w.Close()) // idempotent
+	require.True(t, fw.closed)
+	require.False(t, client.closed, "caller-owned client must stay open")
+	require.Equal(t, "hello hdfs", fw.buf.String())
 
-func TestHdfsWriter_Create(t *testing.T) {
-	writer := &hdfsWriter{
-		hdfsFile: hdfsFile{
-			hosts:    []string{"localhost:9000"},
-			user:     "test-user",
-			filePath: "test.parquet",
-			client:   nil,
-		},
-		fileWriter: nil,
-	}
+	_, err = w.Write([]byte("after"))
+	require.ErrorContains(t, err, "writer is closed")
 
-	_, err := writer.Create("test.parquet")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "client is nil")
-}
-
-func TestHdfsWriter_CreateWithMockClient(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		writer := &hdfsWriter{
-			hdfsFile: hdfsFile{
-				client: &mockHdfsClient{createResult: &mockFileWriter{}},
-			},
-		}
-
-		result, err := writer.Create("test.parquet")
-		require.NoError(t, err)
-		require.NotNil(t, result)
-	})
-
-	t.Run("create_error", func(t *testing.T) {
-		writer := &hdfsWriter{
-			hdfsFile: hdfsFile{
-				client: &mockHdfsClient{createErr: errors.New("create failed")},
-			},
-		}
-
-		_, err := writer.Create("test.parquet")
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "create failed")
-	})
-}
-
-func TestHdfsWriter_WriteWithMockFileWriter(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		data := []byte("hello parquet")
-		writer := &hdfsWriter{
-			hdfsFile:   hdfsFile{},
-			fileWriter: &mockFileWriter{},
-		}
-
-		n, err := writer.Write(data)
-		require.NoError(t, err)
-		require.Equal(t, len(data), n)
-	})
-
-	t.Run("write_error", func(t *testing.T) {
-		writer := &hdfsWriter{
-			hdfsFile:   hdfsFile{},
-			fileWriter: &mockFileWriter{writeErr: errors.New("write failed")},
-		}
-
-		_, err := writer.Write([]byte("data"))
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "write failed")
-	})
-}
-
-func TestHdfsWriter_CloseWithMockComponents(t *testing.T) {
-	t.Run("file_writer_close_error", func(t *testing.T) {
-		writer := &hdfsWriter{
-			hdfsFile:   hdfsFile{client: nil},
-			fileWriter: &mockFileWriter{closeErr: errors.New("writer close error")},
-		}
-		err := writer.Close()
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "writer close error")
-	})
-
-	t.Run("client_close_error", func(t *testing.T) {
-		writer := &hdfsWriter{
-			hdfsFile:   hdfsFile{client: &mockHdfsClient{closeErr: errors.New("client close error")}},
-			fileWriter: &mockFileWriter{},
-		}
-		err := writer.Close()
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "client close error")
-	})
-
-	t.Run("success", func(t *testing.T) {
-		writer := &hdfsWriter{
-			hdfsFile:   hdfsFile{client: &mockHdfsClient{}},
-			fileWriter: &mockFileWriter{},
-		}
-		err := writer.Close()
-		require.NoError(t, err)
-	})
+	// Owned client closes on Close even when file close returns an error.
+	errFW := &fakeHdfsFileWriter{closeErr: errors.New("flush failed")}
+	ownedClient := &fakeWriteClient{fw: errFW, closeErr: errors.New("client close failed")}
+	ownedW := &Writer{client: ownedClient, ownedClient: true, fileWriter: errFW}
+	err = ownedW.Close()
+	require.ErrorContains(t, err, "flush failed")
+	require.ErrorContains(t, err, "client close failed")
+	require.True(t, ownedClient.closed)
 }

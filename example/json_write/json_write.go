@@ -6,8 +6,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -56,7 +56,7 @@ func main() {
 `
 
 	// write
-	fw, err := local.NewLocalFileWriter("/tmp/json.parquet")
+	fw, err := os.Create("/tmp/json.parquet")
 	if err != nil {
 		log.Println("Can't create file", err)
 		return

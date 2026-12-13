@@ -8,7 +8,6 @@ import (
 	"strconv"
 
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/types"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -60,12 +59,7 @@ type TypeList struct {
 func main() {
 	var err error
 	// write
-	fw, err := local.NewLocalFileWriter("/tmp/type.parquet")
-	if err != nil {
-		log.Println("Can't create file", err)
-		return
-	}
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(TypeList))
+	pw, err := writer.CreateFile(context.Background(), "/tmp/type.parquet", new(TypeList))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -116,15 +110,9 @@ func main() {
 		log.Println("WriteStop error", err)
 	}
 	log.Println("Write Finished")
-	_ = fw.Close()
 
 	///read
-	fr, err := local.NewLocalFileReader("/tmp/type.parquet")
-	if err != nil {
-		log.Println("Can't create file reader", err)
-		return
-	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(TypeList), reader.WithNP(10))
+	pr, err := reader.OpenFile(context.Background(), "/tmp/type.parquet", new(TypeList), reader.WithNP(10))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -140,5 +128,4 @@ func main() {
 		log.Println(tps)
 	}
 	_ = pr.ReadStop(context.Background())
-	_ = fr.Close()
 }

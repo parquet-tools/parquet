@@ -88,9 +88,9 @@ Until then, partial reads changed as follows.
 package main
 
 import (
+    "context"
     "log"
 
-    "github.com/parquet-tools/parquet/source/local"
     "github.com/parquet-tools/parquet/writer"
 )
 
@@ -103,18 +103,13 @@ type Student struct {
 }
 
 func main() {
-    fw, err := local.NewLocalFileWriter("output.parquet")
-    if err != nil {
-        log.Fatal("can't create file: ", err)
-    }
-    defer fw.Close()
-
-    pw, err := writer.NewParquetWriter(fw, new(Student))
+    ctx := context.Background()
+    pw, err := writer.CreateFile(ctx, "output.parquet", new(Student))
     if err != nil {
         log.Fatal("can't create parquet writer: ", err)
     }
 
-    for i := 0; i < 10; i++ {
+    for i := range 10 {
         stu := Student{
             Name:   "StudentName",
             Age:    int32(20 + i%5),
@@ -122,12 +117,12 @@ func main() {
             Weight: float32(50.0 + float32(i)*0.1),
             Sex:    i%2 == 0,
         }
-        if err = pw.Write(stu); err != nil {
+        if err = pw.Write(ctx, stu); err != nil {
             log.Fatal("write error: ", err)
         }
     }
 
-    if err = pw.WriteStop(); err != nil {
+    if err = pw.WriteStop(ctx); err != nil {
         log.Fatal("writestop error: ", err)
     }
 }
@@ -141,10 +136,10 @@ func main() {
 package main
 
 import (
+    "context"
     "log"
 
     "github.com/parquet-tools/parquet/reader"
-    "github.com/parquet-tools/parquet/source/local"
 )
 
 type Student struct {
@@ -156,20 +151,15 @@ type Student struct {
 }
 
 func main() {
-    fr, err := local.NewLocalFileReader("output.parquet")
-    if err != nil {
-        log.Fatal("can't open file: ", err)
-    }
-    defer fr.Close()
-
-    pr, err := reader.NewParquetReader(fr, new(Student), reader.WithNP(4))
+    ctx := context.Background()
+    pr, err := reader.OpenFile(ctx, "output.parquet", new(Student), reader.WithNP(4))
     if err != nil {
         log.Fatal("can't create parquet reader: ", err)
     }
-    defer func() { _ = pr.ReadStop() }()
+    defer func() { _ = pr.ReadStop(ctx) }()
 
     students := make([]Student, int(pr.GetNumRows()))
-    if err = pr.Read(&students); err != nil {
+    if err = pr.Read(ctx, &students); err != nil {
         log.Fatal("read error: ", err)
     }
 
@@ -908,53 +898,32 @@ friendly, err := marshal.ConvertToJSONFriendly(rows, pr.SchemaHandler, marshal.W
 
 ## File Sources
 
-File sources implement separate reader and writer interfaces.
+Core constructors accept standard Go `io.ReaderAt` (with byte size) and `io.Writer` directly, and auto-detect optional context-aware interfaces (`parquet.ReaderAtContext`, `parquet.WriterContext`, `parquet.CloserContext`). Local files work via `reader.OpenFile` / `writer.CreateFile` or `*os.File`; in-memory buffers work via `*bytes.Reader` / `*bytes.Buffer`; multipart uploads work directly via `mime/multipart.File`.
 
-```go
-type ParquetFileReader interface {
-    io.Seeker
-    io.Reader
-    io.Closer
-    Open(name string) (ParquetFileReader, error)
-    Clone() (ParquetFileReader, error)
-}
+Remote storage adapters live under `source/`:
 
-type ParquetFileWriter interface {
-    io.Writer
-    io.Closer
-    Create(name string) (ParquetFileWriter, error)
-}
-```
-
-Supported sources:
-
-- Local filesystem
-- HDFS (column readers open independent streams on demand, with a configurable limit)
-- S3 (AWS SDK v2)
-- [Google Cloud Storage](source/README.md#google-cloud-storage) (readers and writers can close independently of handles they create)
-- Azure Blob Storage
-- [HTTP](source/README.md#http) (read-only)
-- Memory buffer
-- GoCloud CDK generic blob storage
-- OpenStack Swift
+- [HTTP](source/README.md#http) (`source/http`, read-only, in root module)
+- S3 (`source/s3`, AWS SDK v2)
+- [Google Cloud Storage](source/README.md#google-cloud-storage) (`source/gcs`)
+- Azure Blob Storage (`source/azblob`)
+- GoCloud CDK (`source/gocloud`)
+- HDFS (`source/hdfs`)
+- OpenStack Swift (`source/swift`)
 
 See [source/README.md](source/README.md) for source-specific details.
 
 ### Swift Stream Limits
 
-Swift readers open independent HTTP streams lazily. `swiftsource.NewSwiftFileReader(container, path, conn)` defaults to a budget of 256 open streams. To choose another positive budget, use `swiftsource.NewSwiftFileReaderWithStreamLimit(container, path, conn, limit)`. The pool is shared by clones and readers returned by `Open`; separate constructor calls create separate pools.
+Swift readers bound concurrent range GET requests. `swiftsource.NewReader(ctx, conn, container, path)` defaults to a budget of 256 concurrent streams, configurable with `swiftsource.WithStreamLimit(limit)`.
 
-Choose a limit using the leaf/value columns you will actually read, rather than top-level fields, unused columns in the schema, or `WithNP`. The following are starting points to benchmark, not guaranteed performance bands:
+Choose a limit using the concurrency your workload needs and your connection budget:
 
 | Use case | Starting point |
 | --- | --- |
-| Normal: fewer than 256 columns to read | Keep `NewSwiftFileReader` defaults when the application's connection budget allows. |
-| Wide: 256 or more columns that fit the connection budget (for example, 300–500) | Use `NewSwiftFileReaderWithStreamLimit` with room for the interleaved columns and auxiliary reads. A limit of 512 is a starting point for about 500 columns. Retaining more streams avoids eviction-driven requests at the cost of more open streams. |
-| Ultra-wide: more columns than the connection budget can retain (often thousands) | Set a resource budget rather than matching the column count. Eviction bounds open streams while allowing the scan to proceed, but additional range GETs can substantially increase latency and request charges. |
+| Normal workloads | Keep `swiftsource.NewReader` defaults when the application's connection budget allows. |
+| High-concurrency scans | Pass `swiftsource.WithStreamLimit(n)` sized to your HTTP transport and backend connection limits. |
 
-Check the running process's actual soft file-descriptor limit, HTTP transport limits, and backend connection limits, leaving headroom for other files, sockets, and idle HTTP connections. Separate reader families have separate pools, so account for concurrent files. The stream limit counts open HTTP response bodies, not all OS file descriptors. Benchmark representative projections, batch sizes, `WithNP`, and concurrent readers; compare throughput, latency, request counts, and peak resource usage to find a suitable limit for the deployment.
-
-See [Swift source details](source/README.md#swift) for stream lifetimes, object-version checks, and range-request validation.
+See [Swift source details](source/README.md#swift) for stream limits, object-version checks, and range-request validation.
 
 ## Advanced Features
 
@@ -1282,56 +1251,34 @@ Use `WithNP(n)` to set the number of parallel goroutines. The default is 4.
 
 `WithNP` controls parallel work performed inside a single operation. It does not make concurrent method calls on one reader or writer safe. Callers must serialize all operations on each `ParquetReader`, `ParquetWriter`, `CSVWriter`, or `JSONWriter` instance. In particular, writes must not overlap other writes, flushes, or finalization, and reads must not overlap other reads, skips, inspection operations, resets, or closing.
 
-Separate reader or writer instances do not share mutable library state and may be used concurrently when each has an independent file handle. A `ParquetFileReader` implementation must provide independent cursors from `Clone` and `Open`, as required by the source interface; any shared backend client must support the concurrency performed by those independent handles.
-
-`Clone` creates another low-level reader with an independent cursor. `NewParquetReader` also clones its supplied file reader internally for column-level work controlled by `WithNP`, but those internal handles belong to one high-level reader and do not make concurrent calls on that `ParquetReader` safe. To read the same file concurrently, clone the file reader and construct a separate `ParquetReader` for each goroutine:
+Separate reader or writer instances do not share mutable library state and may be used concurrently. Because `io.ReaderAt` is stateless and safe for concurrent calls, multiple `ParquetReader` instances can share the same `io.ReaderAt` (such as an `*os.File` or a cloud adapter `*Reader`) across goroutines:
 
 ```go
-file1, err := source.CloneWithContext(ctx, file)
+reader1, err := reader.NewParquetReader(ctx, r, size, new(Row))
 if err != nil {
     return err
 }
-file2, err := source.CloneWithContext(ctx, file)
+reader2, err := reader.NewParquetReader(ctx, r, size, new(Row))
 if err != nil {
-    _ = file1.Close()
-    return err
-}
-
-reader1, err := reader.NewParquetReaderWithContext(ctx, file1, new(Row))
-if err != nil {
-    _ = file1.Close()
-    _ = file2.Close()
-    return err
-}
-reader2, err := reader.NewParquetReaderWithContext(ctx, file2, new(Row))
-if err != nil {
-    _ = reader1.ReadStopWithContext(context.WithoutCancel(ctx))
-    _ = file1.Close()
-    _ = file2.Close()
+    _ = reader1.ReadStop(context.WithoutCancel(ctx))
     return err
 }
 
 // reader1 and reader2 may now be used by separate goroutines.
 ```
 
-Schema replacement uses context values from the latest reader operation and detaches its cancellation. Constructors honor their supplied context throughout schema initialization.
-
-Each `ParquetReader` has its own logical position; reads through one do not advance the other. `ReadStop` closes the reader's internal column handles, while the cloned file handles passed to the constructors remain the caller's responsibility to close. A constructor or `SetSchemaHandlerFromJSON` call that fails closes the column handles it opened, and `SetSchemaHandlerFromJSON` keeps the reader's previous schema and buffers. If only closing the replaced buffers fails, the new schema stays installed and the close errors are returned.
+Each `ParquetReader` has its own logical position; reads through one do not advance the other. Callers own any `io.ReaderAt` or `io.Writer` passed to a constructor; `ReadStop` and `WriteStop` close only files opened by `OpenFile`, `OpenColumnFile`, or `CreateFile`.
 
 ```go
-func NewParquetReader(pFile source.ParquetFileReader, obj any, opts ...ReaderOption) (*ParquetReader, error)
-func NewParquetWriter(pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error)
-func NewJSONWriter(jsonSchema string, pfile source.ParquetFileWriter, opts ...WriterOption) (*JSONWriter, error)
-func NewCSVWriter(md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error)
+func NewParquetReader(ctx context.Context, r io.ReaderAt, size int64, obj any, opts ...ReaderOption) (*ParquetReader, error)
+func NewParquetWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error)
+func NewJSONWriter(ctx context.Context, jsonSchema string, w io.Writer, opts ...WriterOption) (*JSONWriter, error)
+func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error)
 ```
 
 ### Cancellation
 
-Context-aware constructors and operations are additive, and all existing APIs retain their signatures for backward compatibility. Context-free entry points that have a direct `WithContext` replacement are deprecated. Legacy constructors use `context.Background()`; plain methods use the context supplied to their constructor, so their behavior is unchanged when constructed through a legacy API. Use `reader.NewParquetReaderWithContext`, `ReadWithContext`, `writer.NewParquetWriterWithContext`, `WriteWithContext`, `FlushWithContext`, and `WriteStopWithContext` when reads or writes need cancellation or deadlines. Column reads, index and bloom-filter inspection, dictionary-page inspection, and the CSV, JSON, and Arrow writer constructors also provide `WithContext` variants. Cleanup and finalization still release resources and produce a valid footer after cancellation, then report the cancellation error.
-
-> **Note:** `CloseWithContext`, `ReadStopWithContext`, `ResetWithContext`, and `WriteStopWithContext` always detach cancellation from the underlying close operations. This ensures resources are released and the file is never left in a corrupt or partially-written state, but it also means an application-level timeout or deadline that expires during cleanup will not abort it. If your backend I/O can hang indefinitely on close, consider adding a separate transport-level timeout on the file source rather than relying on the context given to these methods.
-
-Source compatibility is unchanged. A source may implement the optional context capabilities in the `source` package to cancel in-flight operations; otherwise parquet-go checks the context before calling the legacy method.
+Constructors and I/O methods accept `context.Context` directly. Readers and writers auto-detect `parquet.ReaderAtContext`, `parquet.WriterContext`, and `parquet.CloserContext` on caller-supplied handles to propagate cancellation to remote backends, and check `ctx.Err()` before calling plain `io.ReaderAt` / `io.Writer` handles. Cleanup and finalization (`ReadStop`, `WriteStop`) detach cancellation from close operations so resources are released cleanly and report cancellation afterward.
 
 ## Examples
 

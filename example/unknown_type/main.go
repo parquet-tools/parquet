@@ -8,7 +8,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -23,11 +22,7 @@ func main() {
 	const path = "/tmp/unknown-type.parquet"
 
 	// Write
-	fw, err := local.NewLocalFileWriter(path)
-	if err != nil {
-		log.Fatal(err)
-	}
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Row), writer.WithNP(1))
+	pw, err := writer.CreateFile(context.Background(), path, new(Row), writer.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -39,14 +34,9 @@ func main() {
 	if err := pw.WriteStop(context.Background()); err != nil {
 		log.Fatal(err)
 	}
-	_ = fw.Close()
 
 	// Read
-	fr, err := local.NewLocalFileReader(path)
-	if err != nil {
-		log.Fatal(err)
-	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Row), reader.WithNP(1))
+	pr, err := reader.OpenFile(context.Background(), path, new(Row), reader.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}

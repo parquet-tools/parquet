@@ -1,81 +1,105 @@
 package hdfs
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"sync"
 
-	"github.com/colinmarc/hdfs/v2"
-
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet"
 )
 
-// Compile time check that *hdfsFile implement the source.ParquetFileWriter interface.
-var _ source.ParquetFileWriter = (*hdfsWriter)(nil)
+var (
+	_ io.Writer             = (*Writer)(nil)
+	_ parquet.WriterContext = (*Writer)(nil)
+	_ io.Closer             = (*Writer)(nil)
+	_ parquet.CloserContext = (*Writer)(nil)
+)
 
-type hdfsWriter struct {
-	hdfsFile
-	fileWriter hdfsFileWriterIface
+// Writer writes sequentially to an HDFS file.
+type Writer struct {
+	client      hdfsClientIface
+	ownedClient bool
+	fileWriter  hdfsFileWriterIface
+	closed      bool
+
+	closeOnce sync.Once
+	closeErr  error
 }
 
-func NewHdfsFileWriter(hosts []string, user, name string) (source.ParquetFileWriter, error) {
-	res := &hdfsWriter{
-		hdfsFile: hdfsFile{
-			hosts:    hosts,
-			user:     user,
-			filePath: name,
-		},
+// NewWriter creates an HDFS file at path using ctx and optional configuration.
+func NewWriter(ctx context.Context, hosts []string, path string, opts ...Option) (*Writer, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if path == "" {
+		return nil, fmt.Errorf("path is empty")
+	}
+	client, ownedClient, _, err := resolveClient(hosts, opts)
+	if err != nil {
+		return nil, err
+	}
+	fw, err := client.Create(path)
+	if err != nil {
+		if ownedClient {
+			err = errors.Join(err, client.Close())
+		}
+		return nil, fmt.Errorf("create hdfs file %q: %w", path, err)
+	}
+	return &Writer{
+		client:      client,
+		ownedClient: ownedClient,
+		fileWriter:  fw,
+	}, nil
+}
 
-	rawClient, err := hdfs.NewClient(hdfs.ClientOptions{
-		Addresses: hosts,
-		User:      user,
+// Write implements io.Writer.
+func (w *Writer) Write(p []byte) (int, error) {
+	return w.WriteContext(context.Background(), p)
+}
+
+// WriteContext writes p to the HDFS file after checking ctx.
+func (w *Writer) WriteContext(ctx context.Context, p []byte) (int, error) {
+	if ctx == nil {
+		return 0, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if w.closed || w.fileWriter == nil {
+		return 0, fmt.Errorf("writer is closed")
+	}
+	return w.fileWriter.Write(p)
+}
+
+// Close closes the HDFS file writer and an internally created client. Repeated calls return the first result.
+func (w *Writer) Close() error {
+	w.closeOnce.Do(func() {
+		w.closed = true
+		var fileErr, clientErr error
+		if w.fileWriter != nil {
+			if err := w.fileWriter.Close(); err != nil {
+				fileErr = fmt.Errorf("close HDFS file writer: %w", err)
+			}
+		}
+		if w.ownedClient && w.client != nil {
+			if err := w.client.Close(); err != nil {
+				clientErr = fmt.Errorf("close HDFS client: %w", err)
+			}
+		}
+		w.closeErr = errors.Join(fileErr, clientErr)
 	})
-	if err != nil {
-		return nil, fmt.Errorf("new hdfs client: %w", err)
-	}
-	res.client = &realHdfsClient{rawClient}
-	w, err := res.Create(name)
-	if err != nil {
-		return nil, fmt.Errorf("create hdfs file: %w", err)
-	}
-	return w, nil
+	return w.closeErr
 }
 
-func (f *hdfsWriter) Create(name string) (source.ParquetFileWriter, error) {
-	if f.client == nil {
-		return nil, fmt.Errorf("client is nil")
+// CloseContext closes the writer and reports both ctx.Err() and any close error.
+func (w *Writer) CloseContext(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("context is nil")
 	}
-	var err error
-	f.fileWriter, err = f.client.Create(name)
-	if err != nil {
-		return nil, fmt.Errorf("create hdfs file: %w", err)
-	}
-	return f, nil
-}
-
-func (f *hdfsWriter) Write(b []byte) (n int, err error) {
-	if f.fileWriter == nil {
-		return 0, fmt.Errorf("fileWriter is nil")
-	}
-	return f.fileWriter.Write(b)
-}
-
-func (f *hdfsWriter) Close() error {
-	if f.fileWriter != nil {
-		if err := f.fileWriter.Close(); err != nil {
-			return fmt.Errorf("close HDFS file writer: %w", err)
-		}
-	}
-	if f.client != nil {
-		if err := f.client.Close(); err != nil {
-			return fmt.Errorf("close HDFS client: %w", err)
-		}
-	}
-	return nil
-}
-
-type hdfsFile struct {
-	hosts    []string
-	user     string
-	filePath string
-	client   hdfsClientIface
+	return errors.Join(ctx.Err(), w.Close())
 }

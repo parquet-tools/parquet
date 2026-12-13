@@ -1,66 +1,44 @@
 package reader
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/writer"
 )
 
 type contextTrackingReader struct {
-	source.ParquetFileReader
+	io.ReaderAt
+	mu       sync.Mutex
 	contexts *[]context.Context
 }
 
-func (r *contextTrackingReader) ReadContext(ctx context.Context, p []byte) (int, error) {
+func (r *contextTrackingReader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error) {
+	r.mu.Lock()
 	*r.contexts = append(*r.contexts, ctx)
-	return r.Read(p)
-}
-
-func (r *contextTrackingReader) SeekContext(ctx context.Context, offset int64, whence int) (int64, error) {
-	*r.contexts = append(*r.contexts, ctx)
-	return r.Seek(offset, whence)
-}
-
-func (r *contextTrackingReader) CloneContext(ctx context.Context) (source.ParquetFileReader, error) {
-	*r.contexts = append(*r.contexts, ctx)
-	clone, err := r.Clone()
-	if err != nil {
-		return nil, err
-	}
-	return &contextTrackingReader{ParquetFileReader: clone, contexts: r.contexts}, nil
-}
-
-func (r *contextTrackingReader) OpenContext(ctx context.Context, name string) (source.ParquetFileReader, error) {
-	*r.contexts = append(*r.contexts, ctx)
-	opened, err := r.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	return &contextTrackingReader{ParquetFileReader: opened, contexts: r.contexts}, nil
+	r.mu.Unlock()
+	return r.ReadAt(p, off)
 }
 
 func TestParquetReaderWithContext(t *testing.T) {
-	file := buffer.NewBufferWriter()
-	//nolint:staticcheck
-	pw, err := writer.NewParquetWriter(context.Background(), file, new(Record), writer.WithNP(1))
+	var file bytes.Buffer
+	pw, err := writer.NewParquetWriter(context.Background(), &file, new(Record), writer.WithNP(1))
 	require.NoError(t, err)
-	//nolint:staticcheck
 	require.NoError(t, pw.Write(context.Background(), Record{Str1: "context"}))
-	//nolint:staticcheck
 	require.NoError(t, pw.Write(context.Background(), Record{Str1: "context"}))
-	//nolint:staticcheck
 	require.NoError(t, pw.WriteStop(context.Background()))
 
 	var contexts []context.Context
-	tracking := &contextTrackingReader{ParquetFileReader: buffer.NewBufferReaderFromBytes(file.Bytes()), contexts: &contexts}
+	data := file.Bytes()
+	tracking := &contextTrackingReader{ReaderAt: bytes.NewReader(data), contexts: &contexts}
 	type contextKey struct{}
 	ctx := context.WithValue(context.Background(), contextKey{}, "constructor")
-	pr, err := NewParquetReader(ctx, tracking, new(Record), WithNP(1))
+	pr, err := NewParquetReader(ctx, tracking, int64(len(data)), new(Record), WithNP(1), WithTailPrefetchSize(-1))
 	require.NoError(t, err)
 	require.NotEmpty(t, contexts)
 	for _, got := range contexts {
@@ -87,14 +65,15 @@ func TestParquetReaderContextVariantsRejectCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	pr := new(ParquetReader)
-	_, err := NewParquetReader(ctx, nil, nil)
+	dummy := bytes.NewReader([]byte("PAR1"))
+	_, err := NewParquetReader(ctx, dummy, dummy.Size(), nil)
 	require.ErrorIs(t, err, context.Canceled)
-	_, err = NewParquetColumnReader(ctx, nil)
+	_, err = NewParquetColumnReader(ctx, dummy, dummy.Size())
 	require.ErrorIs(t, err, context.Canceled)
 	nilCtx := map[string]context.Context{}["missing"]
-	_, err = NewParquetReader(nilCtx, nil, nil)
+	_, err = NewParquetReader(nilCtx, dummy, dummy.Size(), nil)
 	require.ErrorContains(t, err, "context is nil")
-	_, err = NewParquetColumnReader(nilCtx, nil)
+	_, err = NewParquetColumnReader(nilCtx, dummy, dummy.Size())
 	require.ErrorContains(t, err, "context is nil")
 
 	tests := []struct {

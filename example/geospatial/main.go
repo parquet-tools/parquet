@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/types"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -32,12 +31,8 @@ func main() {
 	// Custom configs can be passed to ConvertToJSONFriendly via reader.WithGeospatialConfig(...).
 
 	// Write a few rows
-	fw, err := local.NewLocalFileWriter("/tmp/geospatial.parquet")
-	if err != nil {
-		log.Fatal(err)
-	}
-	pw, err := writer.NewParquetWriter(
-		context.Background(), fw, new(Row),
+	pw, err := writer.CreateFile(
+		context.Background(), "/tmp/geospatial.parquet", new(Row),
 		writer.WithNP(1),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
@@ -61,14 +56,9 @@ func main() {
 	if err := pw.WriteStop(context.Background()); err != nil {
 		log.Fatal(err)
 	}
-	_ = fw.Close()
 
 	// Read and convert to JSON-friendly (applies our geospatial JSON mode)
-	fr, err := local.NewLocalFileReader("/tmp/geospatial.parquet")
-	if err != nil {
-		log.Fatal(err)
-	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
+	pr, err := reader.OpenFile(context.Background(), "/tmp/geospatial.parquet", nil, reader.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -118,7 +108,6 @@ func main() {
 		}
 	}
 	_ = pr.ReadStop(context.Background())
-	_ = fr.Close()
 }
 
 // Helpers to build minimal WKB (little-endian) for Point/LineString/Polygon

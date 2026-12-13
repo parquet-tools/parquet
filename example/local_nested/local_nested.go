@@ -8,7 +8,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -106,12 +105,7 @@ func writeNested() {
 	stus = append(stus, stu01, stu02)
 
 	// write nested
-	fw, err := local.NewLocalFileWriter("/tmp/nested.parquet")
-	if err != nil {
-		log.Println("Can't create file", err)
-		return
-	}
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Student))
+	pw, err := writer.CreateFile(context.Background(), "/tmp/nested.parquet", new(Student))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -125,16 +119,10 @@ func writeNested() {
 	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 	}
-	_ = fw.Close()
 	log.Println("Write Finished")
 
 	// read nested
-	fr, err := local.NewLocalFileReader("/tmp/nested.parquet")
-	if err != nil {
-		log.Println("Can't open file", err)
-		return
-	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Student), reader.WithNP(4))
+	pr, err := reader.OpenFile(context.Background(), "/tmp/nested.parquet", new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -148,7 +136,6 @@ func writeNested() {
 		log.Println(stus)
 	}
 	_ = pr.ReadStop(context.Background())
-	_ = fr.Close()
 }
 
 func main() {

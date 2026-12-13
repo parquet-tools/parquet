@@ -64,7 +64,7 @@ func main() {
 	}
 
 	// write
-	fw, err := gocloud.NewBlobWriter(ctx, bucket, key)
+	fw, err := gocloud.NewWriter(ctx, bucket, key)
 	if err != nil {
 		log.Fatal("Can't create blob writer: ", err)
 	}
@@ -88,11 +88,11 @@ func main() {
 	log.Printf("Wrote %d rows to %s in %s", len(students), key, bucketURL)
 
 	// read
-	fr, err := gocloud.NewBlobReader(ctx, bucket, key)
+	fr, err := gocloud.NewReader(ctx, bucket, key)
 	if err != nil {
 		log.Fatal("Can't create blob reader: ", err)
 	}
-	pr, err := reader.NewParquetReader(ctx, fr, new(Student), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(ctx, fr, fr.Size(), new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Fatal("Can't create parquet reader: ", err)
 	}

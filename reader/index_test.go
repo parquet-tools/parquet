@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -12,8 +13,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func TestReadColumnAndOffsetIndex(t *testing.T) {
@@ -239,7 +238,7 @@ func TestReadIndexMissingAndErrors(t *testing.T) {
 	require.Nil(t, offsetIndex)
 
 	nilFileReader := indexTestReader(nil, false, nil, nil, 1, 0)
-	nilFileReader.PFile = nil
+	nilFileReader.r = nil
 	_, err = nilFileReader.ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "file reader is nil")
 
@@ -284,7 +283,7 @@ func TestReadIndexChecksRangeAgainstFileSize(t *testing.T) {
 	negativeOffset := indexTestReader(file, false, nil, nil, 1, 0)
 	negativeOffset.Footer.RowGroups[0].Columns[0].ColumnIndexOffset = common.ToPtr(int64(-1))
 	unknownSize := indexTestReader(file, false, nil, nil, 0, int32(len(file)))
-	unknownSize.PFile = unknownSizeReader{unknownSize.PFile}
+	unknownSize.fileSize = 0
 
 	tests := map[string]struct {
 		reader *ParquetReader
@@ -349,53 +348,14 @@ func TestReadIndexChecksRangeAgainstFileSize(t *testing.T) {
 func TestReadIndexRangeIOErrors(t *testing.T) {
 	t.Parallel()
 
-	_, err := readIndexRange(&indexFailSeeker{}, 0, 1)
-	require.ErrorContains(t, err, "seek to end of file")
-
-	_, err = readIndexRange(&indexSizedSeeker{size: 1, failOffsetSeek: true}, 0, 1)
-	require.ErrorContains(t, err, "seek to index offset 0")
-
-	_, err = readIndexRange(&indexSizedSeeker{size: 1}, 0, 1)
+	_, err := readIndexRange(context.Background(), &indexFailReaderAt{}, 1, 0, 1)
 	require.ErrorContains(t, err, "read index module")
 }
 
-// indexSizedSeeker reports a file size but returns no data.
-type indexSizedSeeker struct {
-	indexFailSeeker
-	size           int64
-	failOffsetSeek bool
-}
+type indexFailReaderAt struct{}
 
-func (f *indexSizedSeeker) Seek(offset int64, whence int) (int64, error) {
-	if whence == io.SeekEnd {
-		return f.size + offset, nil
-	}
-	if f.failOffsetSeek {
-		return 0, io.ErrClosedPipe
-	}
-	return offset, nil
-}
-
-type indexFailSeeker struct{}
-
-func (f *indexFailSeeker) Read([]byte) (int, error) {
-	return 0, io.EOF
-}
-
-func (f *indexFailSeeker) Seek(int64, int) (int64, error) {
+func (f *indexFailReaderAt) ReadAt([]byte, int64) (int, error) {
 	return 0, io.ErrClosedPipe
-}
-
-func (f *indexFailSeeker) Close() error {
-	return nil
-}
-
-func (f *indexFailSeeker) Open(string) (source.ParquetFileReader, error) {
-	return nil, io.ErrClosedPipe
-}
-
-func (f *indexFailSeeker) Clone() (source.ParquetFileReader, error) {
-	return nil, io.ErrClosedPipe
 }
 
 func indexTestReader(file []byte, encrypted bool, key []byte, algorithm *format.EncryptionAlgorithm, columnIndexLength, offsetIndexLength int32) *ParquetReader {
@@ -413,7 +373,8 @@ func indexTestReader(file []byte, encrypted bool, key []byte, algorithm *format.
 		}
 	}
 	return &ParquetReader{
-		PFile:     buffer.NewBufferReaderFromBytesNoAlloc(file),
+		r:         bytes.NewReader(file),
+		fileSize:  int64(len(file)),
 		Footer:    &format.FileMetaData{EncryptionAlgorithm: algorithm, RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{column}}}},
 		footerKey: key,
 	}

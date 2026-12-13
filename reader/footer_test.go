@@ -14,9 +14,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -27,8 +24,8 @@ type footerRenamedColumnRecord struct {
 func TestNewParquetReaderFooterPathInSchemaPreservesExternalNames(t *testing.T) {
 	data := writeFooterRenamedColumnParquet(t)
 
-	pf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetReader(context.Background(), pf, new(footerRenamedColumnRecord), WithNP(1))
+	pf := bytes.NewReader(data)
+	pr, err := NewParquetReader(context.Background(), pf, pf.Size(), new(footerRenamedColumnRecord), WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
@@ -93,7 +90,7 @@ func writeFooterRenamedColumnParquet(t *testing.T) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(footerRenamedColumnRecord), writer.WithNP(1))
 	require.NoError(t, err)
@@ -115,33 +112,35 @@ func TestParquetReader_GetFooterSize(t *testing.T) {
 		{
 			name:   "nil_file",
 			reader: &ParquetReader{},
-			errMsg: "PFile is nil",
+			errMsg: "reader is nil",
 		},
 		{
-			name: "seek_error",
+			name: "short_file",
 			reader: &ParquetReader{
-				PFile: buffer.NewBufferReaderFromBytesNoAlloc([]byte("short")),
+				r:        bytes.NewReader([]byte("short")),
+				fileSize: 5,
 			},
-			errMsg: "seek to negative location",
+			errMsg: "file too short for a footer",
 		},
 		{
 			name: "read_error",
 			reader: &ParquetReader{
-				PFile: &shortReadParquetFileReader{
-					data: []byte{0, 0, 0, 0, 'P', 'A', 'R', '1'},
-					err:  io.ErrUnexpectedEOF,
+				r: &shortReadReaderAt{
+					err: io.ErrUnexpectedEOF,
 				},
+				fileSize: 8,
 			},
 			errMsg: "unexpected EOF",
 		},
 		{
 			name: "success",
 			reader: &ParquetReader{
-				PFile: buffer.NewBufferReaderFromBytesNoAlloc([]byte{
+				r: bytes.NewReader([]byte{
 					'd', 'a', 't', 'a',
 					0x78, 0x56, 0x34, 0x12,
 					'P', 'A', 'R', '1',
 				}),
+				fileSize: 12,
 			},
 			expected: 0x12345678,
 		},
@@ -204,12 +203,12 @@ func TestReadFooterRejectsMalformedTail(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			pf := buffer.NewBufferReaderFromBytesNoAlloc(tc.data)
-			_, err := NewParquetReader(context.Background(), pf, new(footerRenamedColumnRecord), WithNP(1))
+			pf := bytes.NewReader(tc.data)
+			_, err := NewParquetReader(context.Background(), pf, pf.Size(), new(footerRenamedColumnRecord), WithNP(1))
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.errMsg)
 
-			_, err = NewParquetColumnReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(tc.data), WithNP(1))
+			_, err = NewParquetColumnReader(context.Background(), bytes.NewReader(tc.data), int64(len(tc.data)), WithNP(1))
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.errMsg)
 		})
@@ -248,7 +247,7 @@ func TestReadFooterTypedGroups(t *testing.T) {
 				{"inferred", nil}, {"struct", new(record)}, {"json", jsonSchema},
 			} {
 				t.Run(mode.name, func(t *testing.T) {
-					pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(data), mode.obj)
+					pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), mode.obj)
 					require.NoError(t, err)
 					defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 					got := make([]record, 1)
@@ -294,11 +293,8 @@ func TestReadFooterChecksLengthAgainstFileSize(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			var file source.ParquetFileReader = buffer.NewBufferReaderFromBytesNoAlloc(tc.data)
-			if tc.unknownSize {
-				file = unknownSizeReader{file}
-			}
-			_, err := NewParquetColumnReader(context.Background(), file, WithNP(1))
+			file := bytes.NewReader(tc.data)
+			_, err := NewParquetColumnReader(context.Background(), file, file.Size(), WithNP(1))
 			if tc.errMsg == "" {
 				require.NoError(t, err)
 				return
@@ -308,25 +304,12 @@ func TestReadFooterChecksLengthAgainstFileSize(t *testing.T) {
 	}
 }
 
-// unknownSizeReader mimics S3 without Content-Length: end-relative seeks return the offset given.
-type unknownSizeReader struct {
-	source.ParquetFileReader
+type shortReadReaderAt struct {
+	err error
 }
 
-func (r unknownSizeReader) Seek(offset int64, whence int) (int64, error) {
-	pos, err := r.ParquetFileReader.Seek(offset, whence)
-	if whence == io.SeekEnd {
-		return offset, err
-	}
-	return pos, err
-}
-
-func (r unknownSizeReader) Clone() (source.ParquetFileReader, error) {
-	file, err := r.ParquetFileReader.Clone()
-	if err != nil {
-		return nil, err
-	}
-	return unknownSizeReader{file}, nil
+func (s *shortReadReaderAt) ReadAt([]byte, int64) (int, error) {
+	return 0, s.err
 }
 
 func TestReadFooterMalformedSchema(t *testing.T) {
@@ -361,13 +344,13 @@ func TestReadFooterMalformedSchema(t *testing.T) {
 			data := rewriteFooter(t, valid, tt.mutate)
 			for _, mode := range []string{"inferred", "struct", "json", "list", "column", "footer"} {
 				t.Run(mode, func(t *testing.T) {
-					file := buffer.NewBufferReaderFromBytesNoAlloc(data)
+					file := bytes.NewReader(data)
 					var err error
 					switch mode {
 					case "column":
-						_, err = NewParquetColumnReader(context.Background(), file)
+						_, err = NewParquetColumnReader(context.Background(), file, file.Size())
 					case "footer":
-						pr := &ParquetReader{PFile: file}
+						pr := &ParquetReader{r: file, fileSize: file.Size()}
 						err = pr.ReadFooter(context.Background())
 					default:
 						var obj any
@@ -379,7 +362,7 @@ func TestReadFooterMalformedSchema(t *testing.T) {
 						case "list":
 							obj = []*format.SchemaElement{{Name: "root"}}
 						}
-						_, err = NewParquetReader(context.Background(), file, obj)
+						_, err = NewParquetReader(context.Background(), file, file.Size(), obj)
 					}
 					require.ErrorContains(t, err, "malformed schema")
 					require.ErrorContains(t, err, tt.errMsg)
@@ -397,7 +380,7 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 		ctx := context.Background()
 		var out bytes.Buffer
 		opts = append([]writer.WriterOption{writer.WithNP(1)}, opts...)
-		pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&out), new(footerRenamedColumnRecord), opts...)
+		pw, err := writer.NewParquetWriter(ctx, &out, new(footerRenamedColumnRecord), opts...)
 		require.NoError(t, err)
 		require.NoError(t, pw.Write(ctx, footerRenamedColumnRecord{ColL1: "value"}))
 		require.NoError(t, pw.WriteStop(ctx))
@@ -446,8 +429,8 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			opts := append([]ReaderOption{WithNP(1)}, tt.opts...)
-			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(tt.data), new(footerRenamedColumnRecord), opts...)
-			cr, crErr := NewParquetColumnReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(tt.data), opts...)
+			pr, err := NewParquetReader(context.Background(), bytes.NewReader(tt.data), int64(len(tt.data)), new(footerRenamedColumnRecord), opts...)
+			cr, crErr := NewParquetColumnReader(context.Background(), bytes.NewReader(tt.data), int64(len(tt.data)), opts...)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				require.ErrorContains(t, crErr, tt.wantErr)

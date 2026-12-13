@@ -10,7 +10,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -64,13 +63,7 @@ func main() {
 	_ = w.Close()
 
 	///read
-	fr, err := local.NewLocalFileReader("/tmp/flat.parquet")
-	if err != nil {
-		log.Println("Can't open file")
-		return
-	}
-
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Student), reader.WithNP(4))
+	pr, err := reader.OpenFile(context.Background(), "/tmp/flat.parquet", new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -89,5 +82,4 @@ func main() {
 	}
 
 	_ = pr.ReadStop(context.Background())
-	_ = fr.Close()
 }

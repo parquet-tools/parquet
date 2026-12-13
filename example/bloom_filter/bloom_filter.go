@@ -11,7 +11,6 @@ import (
 
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -28,12 +27,7 @@ func main() {
 	filename := "student_bloom.parquet"
 
 	// 1. Setup Writer and Write Data
-	fw, err := local.NewLocalFileWriter(filename)
-	if err != nil {
-		log.Fatalf("Failed to create local file writer: %v", err)
-	}
-
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Student))
+	pw, err := writer.CreateFile(context.Background(), filename, new(Student))
 	if err != nil {
 		log.Fatalf("Failed to create parquet writer: %v", err)
 	}
@@ -53,19 +47,12 @@ func main() {
 	if err := pw.WriteStop(context.Background()); err != nil {
 		log.Fatalf("WriteStop error: %v", err)
 	}
-	_ = fw.Close()
 	fmt.Printf("Successfully wrote %d rows to %s with Bloom filters\n", numRows, filename)
 
 	// 2. Detect Schema and Verify Bloom Filters
-	// NewParquetReader with nil schema automatically detects the schema. Bloom filter state is not
+	// OpenFile with nil schema automatically detects the schema. Bloom filter state is not
 	// part of it and is queried per row group from the footer below.
-	fr, err := local.NewLocalFileReader(filename)
-	if err != nil {
-		log.Fatalf("Failed to create local file reader: %v", err)
-	}
-	defer fr.Close()
-
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(4))
+	pr, err := reader.OpenFile(context.Background(), filename, nil, reader.WithNP(4))
 	if err != nil {
 		log.Fatalf("Failed to create parquet reader: %v", err)
 	}

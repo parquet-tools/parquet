@@ -19,7 +19,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/types"
 )
 
@@ -279,9 +278,8 @@ func TestCSVWriterByteSliceValues(t *testing.T) {
 			}
 			require.NoError(t, cw.WriteStop(context.Background()))
 
-			pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
+			pr, _, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 			require.NoError(t, err)
-			defer func() { _ = pf.Close() }()
 			got := make([]record, rows)
 			//nolint:staticcheck
 			require.NoError(t, pr.Read(context.Background(), &got))
@@ -315,9 +313,8 @@ func TestCSVWriterCopiesReusedRows(t *testing.T) {
 	value[0], row[1] = 'z', int32(99)
 	require.NoError(t, cw.WriteStop(context.Background()))
 
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pf.Close() }()
 	got := make([]record, 3)
 	//nolint:staticcheck
 	require.NoError(t, pr.Read(context.Background(), &got))
@@ -342,9 +339,8 @@ func TestCSVWriterNilByteSlice(t *testing.T) {
 	}
 	require.NoError(t, cw.WriteStop(context.Background()))
 
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pf.Close() }()
 	got := make([]record, len(rows))
 	//nolint:staticcheck
 	require.NoError(t, pr.Read(context.Background(), &got))
@@ -465,8 +461,8 @@ func writeJSONColumn(tag string, rendered []any, opts ...WriterOption) ([]any, e
 // readBackColumn reads the only column of a single-column file.
 func readBackColumn(raw []byte, num int) ([]any, error) {
 	ctx := context.Background()
-	fr := buffer.NewBufferReaderFromBytes(raw)
-	pr, err := reader.NewParquetColumnReader(ctx, fr, reader.WithNP(1))
+	fr := bytes.NewReader(raw)
+	pr, err := reader.NewParquetColumnReader(ctx, fr, fr.Size(), reader.WithNP(1))
 	if err != nil {
 		return nil, fmt.Errorf("open reader: %w", err)
 	}

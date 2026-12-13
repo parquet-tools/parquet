@@ -8,12 +8,12 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/internal/pio"
 )
 
 type columnBufferReader struct {
 	buffer    *ColumnBufferType
-	file      source.ParquetFileReader
+	offset    int64
 	remaining int64
 }
 
@@ -24,12 +24,12 @@ func (r *columnBufferReader) Read(p []byte) (int, error) {
 	if int64(len(p)) > r.remaining {
 		p = p[:r.remaining]
 	}
-	file := r.file
-	if file == nil {
-		file = r.buffer.PFile
-	}
-	n, err := source.ReadWithContext(r.buffer.context(), file, p)
+	n, err := pio.ReadAt(r.buffer.context(), r.buffer.r, p, r.offset)
+	r.offset += int64(n)
 	r.remaining -= int64(n)
+	if errors.Is(err, io.EOF) && n > 0 {
+		return n, nil
+	}
 	return n, err
 }
 
@@ -147,6 +147,11 @@ func (cbt *ColumnBufferType) ReadPage() error {
 	if cbt.Reader != nil {
 		if err := cbt.Reader.requirePageDecryptor(cbt); err != nil {
 			return fmt.Errorf("require page decryptor: %w", err)
+		}
+		if !cbt.chunkReadStarted() && cbt.pendingPage == nil && !cbt.hasIndexedPageCursor() {
+			if err := cbt.Reader.ensureRowGroupPrefetched(cbt.context(), cbt.RowGroupIndex-1); err != nil {
+				return fmt.Errorf("prefetch row group %d: %w", cbt.RowGroupIndex-1, err)
+			}
 		}
 	}
 

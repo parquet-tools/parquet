@@ -33,9 +33,8 @@ func TestWithSortingColumns(t *testing.T) {
 	require.NoError(t, pw.Write(context.Background(), row{ID: 2, Name: "b"}))
 	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(row), reader.WithNP(1))
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(row), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pf.Close()) }()
 
 	want := []*format.SortingColumn{
 		{ColumnIdx: 0, Descending: false, NullsFirst: true},

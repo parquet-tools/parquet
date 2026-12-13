@@ -14,8 +14,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -200,7 +198,7 @@ func writeSizeLimitFile(t *testing.T, footerKey []byte, codec format.Compression
 			writer.WithColumnEncrypted("delta"), writer.WithColumnEncrypted("plain"), writer.WithColumnEncrypted("dict"))
 	}
 	ctx := context.Background()
-	pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&buf), new(sizeLimitRecord), opts...)
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(sizeLimitRecord), opts...)
 	require.NoError(t, err)
 	value := strings.Repeat("x", 1024)
 	for i := range 1024 {
@@ -225,7 +223,7 @@ func TestReaderSizeLimits(t *testing.T) {
 					if key != nil {
 						opts = append(opts, WithFooterKey(key))
 					}
-					pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(sizeLimitRecord), opts...)
+					pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(sizeLimitRecord), opts...)
 					require.NoError(t, err)
 					defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 					rows := make([]sizeLimitRecord, pr.GetNumRows())
@@ -270,7 +268,7 @@ func TestPageInspectionSizeLimits(t *testing.T) {
 				if key != nil {
 					opts = append(opts, WithFooterKey(key))
 				}
-				pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), nil, opts...)
+				pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), nil, opts...)
 				require.NoError(t, err)
 				t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
 				return pr
@@ -329,7 +327,7 @@ func TestWithByteSlices(t *testing.T) {
 	require.NoError(t, w.Write(ctx, row{Raw: "abc"}))
 	require.NoError(t, w.WriteStop(ctx))
 	open := func() *ParquetReader {
-		r, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, WithByteSlices(true))
+		r, err := NewParquetReader(ctx, bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil, WithByteSlices(true))
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, r.ReadStop(context.Background())) })
 		return r

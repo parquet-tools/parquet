@@ -2,119 +2,110 @@ package gocloud
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
 	"gocloud.dev/blob"
 
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet"
 )
 
-// Compile time check that *blobFile implement the source.ParquetFileReader interface.
-var _ source.ParquetFileReader = (*blobReader)(nil)
+var (
+	_ io.ReaderAt             = (*Reader)(nil)
+	_ parquet.ReaderAtContext = (*Reader)(nil)
+	_ io.Closer               = (*Reader)(nil)
+)
 
-type blobReader struct {
-	blobFile
-	offset int64
+// Reader performs stateless range reads against a GoCloud CDK blob object.
+// It is safe for concurrent calls from multiple goroutines; the caller owns bucket.
+type Reader struct {
+	bucket *blob.Bucket
+	key    string
+	size   int64
 }
 
-func NewBlobReader(ctx context.Context, b *blob.Bucket, name string) (source.ParquetFileReader, error) {
-	bf := &blobReader{
-		blobFile: blobFile{
-			ctx:    ctx,
-			bucket: b,
-		},
+// NewReader opens a Reader for key in b using ctx to fetch object attributes.
+func NewReader(ctx context.Context, b *blob.Bucket, key string) (*Reader, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
 	}
-
-	return bf.Open(name)
-}
-
-func (b *blobReader) Seek(offset int64, whence int) (int64, error) {
-	switch whence {
-	case io.SeekStart:
-	case io.SeekCurrent:
-		offset += b.offset
-	case io.SeekEnd:
-		offset = b.size + offset
-	default:
-		return 0, fmt.Errorf("invalid whence %d", whence)
-	}
-
-	if offset < 0 {
-		return 0, fmt.Errorf("invalid offset %d", offset)
-	}
-
-	b.offset = offset
-
-	return b.offset, nil
-}
-
-func (b *blobReader) Read(p []byte) (n int, err error) {
-	return b.ReadContext(b.ctx, p)
-}
-
-func (b *blobReader) ReadContext(ctx context.Context, p []byte) (n int, err error) {
-	r, err := b.bucket.NewRangeReader(ctx, b.key, b.offset, int64(len(p)), nil)
-	if err != nil {
-		return 0, fmt.Errorf("open reader key=%s offset=%d len=%d: %w", b.key, b.offset, len(p), err)
-	}
-	defer func() {
-		_ = r.Close()
-	}()
-
-	n, err = r.Read(p)
-	b.offset += int64(n)
-
-	return n, err
-}
-
-func (b *blobReader) Close() error {
-	return nil
-}
-
-func (b *blobReader) Open(name string) (source.ParquetFileReader, error) {
-	return b.OpenContext(b.ctx, name)
-}
-
-func (b *blobReader) OpenContext(ctx context.Context, name string) (source.ParquetFileReader, error) {
-	bf := &blobReader{
-		blobFile: blobFile{
-			ctx:    ctx,
-			bucket: b.bucket,
-		},
-	}
-
-	if e, err := bf.bucket.Exists(bf.ctx, name); !e || err != nil {
-		return nil, fmt.Errorf("blob does not exist: %s", name)
-	}
-
-	bf.key = name
-	attrs, err := bf.bucket.Attributes(bf.ctx, bf.key)
-	if err != nil {
-		return nil, fmt.Errorf("get attributes for blob %s: %w", name, err)
-	}
-
-	bf.size = attrs.Size
-	return bf, nil
-}
-
-func (b blobReader) Clone() (source.ParquetFileReader, error) {
-	return b.CloneContext(b.ctx)
-}
-
-func (b blobReader) CloneContext(ctx context.Context) (source.ParquetFileReader, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// Create a new instance without making network calls
-	// Reuse already-known metadata
-	return &blobReader{
-		blobFile: blobFile{
-			ctx:    ctx,
-			bucket: b.bucket,
-			key:    b.key,
-			size:   b.size,
-		},
-		offset: 0,
+	if b == nil {
+		return nil, fmt.Errorf("bucket is nil")
+	}
+	if key == "" {
+		return nil, fmt.Errorf("key is empty")
+	}
+	attrs, err := b.Attributes(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("get attributes for blob %q: %w", key, err)
+	}
+	return &Reader{
+		bucket: b,
+		key:    key,
+		size:   attrs.Size,
 	}, nil
+}
+
+// Size returns the object's byte length.
+func (r *Reader) Size() int64 {
+	return r.size
+}
+
+// ReadAt implements io.ReaderAt using context.Background().
+func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
+	return r.ReadAtContext(context.Background(), p, off)
+}
+
+// ReadAtContext reads len(p) bytes starting at off from the blob using ctx.
+func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error) {
+	if ctx == nil {
+		return 0, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if off < 0 {
+		return 0, fmt.Errorf("negative offset %d", off)
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= r.size {
+		return 0, io.EOF
+	}
+	want := p
+	pastEnd := false
+	if rem := r.size - off; int64(len(want)) > rem {
+		want = want[:rem]
+		pastEnd = true
+	}
+
+	rr, err := r.bucket.NewRangeReader(ctx, r.key, off, int64(len(want)), nil)
+	if err != nil {
+		return 0, fmt.Errorf("open range reader key=%q offset=%d len=%d: %w", r.key, off, len(want), err)
+	}
+	n, readErr := io.ReadFull(rr, want)
+	closeErr := rr.Close()
+	if readErr != nil {
+		if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+			return n, errors.Join(io.ErrUnexpectedEOF, closeErr)
+		}
+		return n, errors.Join(readErr, closeErr)
+	}
+	if closeErr != nil {
+		return n, closeErr
+	}
+	if pastEnd {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// Close is a no-op; the caller retains ownership of the underlying blob.Bucket.
+func (r *Reader) Close() error {
+	return nil
 }

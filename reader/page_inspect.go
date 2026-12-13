@@ -6,7 +6,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/internal/pio"
 )
 
 // GetAllPageHeaders returns metadata for all pages in a column chunk using ctx.
@@ -28,7 +28,11 @@ func (pr *ParquetReader) GetAllPageHeaders(ctx context.Context, rgIndex, colInde
 	if err != nil {
 		return nil, err
 	}
-	return readAllPageHeaders(ctx, source.ReadSeekerWithContext{Ctx: ctx, ReadSeeker: pr.PFile}, column, decryptor, pr.resolvedMaxPageSize())
+	rs, err := pio.NewSectionReader(ctx, pr.readerAt(), 0, pr.fileSize)
+	if err != nil {
+		return nil, err
+	}
+	return readAllPageHeaders(ctx, rs, column, decryptor, pr.resolvedMaxPageSize())
 }
 
 // GetFirstDataPageHeader returns first-page metadata in a column chunk using ctx.
@@ -50,7 +54,11 @@ func (pr *ParquetReader) GetFirstDataPageHeader(ctx context.Context, rgIndex, co
 	if err != nil {
 		return nil, err
 	}
-	return readFirstDataPageHeader(ctx, source.ReadSeekerWithContext{Ctx: ctx, ReadSeeker: pr.PFile}, column, decryptor, pr.resolvedMaxPageSize())
+	rs, err := pio.NewSectionReader(ctx, pr.readerAt(), 0, pr.fileSize)
+	if err != nil {
+		return nil, err
+	}
+	return readFirstDataPageHeader(ctx, rs, column, decryptor, pr.resolvedMaxPageSize())
 }
 
 // ReadDictionaryPageValues reads dictionary-page values at offset using ctx.
@@ -67,7 +75,10 @@ func (pr *ParquetReader) ReadDictionaryPageValues(ctx context.Context, offset in
 	}
 
 	// Read page header at the offset
-	contextFile := source.ReadSeekerWithContext{Ctx: ctx, ReadSeeker: pr.PFile}
+	contextFile, err := pio.NewSectionReader(ctx, pr.readerAt(), 0, pr.fileSize)
+	if err != nil {
+		return nil, err
+	}
 	pageHeader, _, err := readPageHeader(ctx, contextFile, offset, nil, pr.resolvedMaxPageSize())
 	if err != nil {
 		return nil, fmt.Errorf("read page header: %w", err)
@@ -119,7 +130,10 @@ func (pr *ParquetReader) ReadDictionaryPageValuesInColumn(ctx context.Context, r
 	}
 
 	offset := column.MetaData.GetDictionaryPageOffset()
-	contextFile := source.ReadSeekerWithContext{Ctx: ctx, ReadSeeker: pr.PFile}
+	contextFile, err := pio.NewSectionReader(ctx, pr.readerAt(), 0, pr.fileSize)
+	if err != nil {
+		return nil, err
+	}
 	pageHeader, headerSize, err := readPageHeader(ctx, contextFile, offset, decryptor, pr.resolvedMaxPageSize())
 	if err != nil {
 		return nil, fmt.Errorf("read page header: %w", err)

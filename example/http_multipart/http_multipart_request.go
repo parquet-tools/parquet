@@ -14,8 +14,6 @@ import (
 	"path/filepath"
 
 	"github.com/parquet-tools/parquet/reader"
-
-	source "github.com/parquet-tools/parquet/source/http"
 )
 
 type Student struct {
@@ -61,9 +59,8 @@ func main() {
 		_ = reqFile.Close()
 	}()
 
-	// create readers
-	fr := source.NewMultipartFileWrapper(fileHeader, reqFile)
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Student), reader.WithNP(4))
+	// multipart.File already implements io.ReaderAt
+	pr, err := reader.NewParquetReader(context.Background(), reqFile, fileHeader.Size, new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Fatal(err)
 	}

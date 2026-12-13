@@ -2,195 +2,118 @@ package azblob
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
-	"net/url"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet"
 )
-
-// Compile time check that *azBlockBlob implement the source.ParquetFileReader interface.
-var _ source.ParquetFileReader = (*azBlobReader)(nil)
-
-// azBlobReader is ParquetFileReader for azblob
-type azBlobReader struct {
-	azBlockBlob
-	fileSize int64
-	offset   int64
-}
 
 var (
-	errWhence        = fmt.Errorf("invalid whence")
-	errInvalidOffset = fmt.Errorf("invalid offset")
-	errReadNotOpened = fmt.Errorf("url not opened")
+	_ io.ReaderAt             = (*Reader)(nil)
+	_ parquet.ReaderAtContext = (*Reader)(nil)
+	_ io.Closer               = (*Reader)(nil)
 )
 
-// NewAzBlobFileReader creates an Azure Blob FileReader, to be used with NewParquetReader
-func NewAzBlobFileReader(ctx context.Context, URL string, credential any, clientOptions blockblob.ClientOptions) (source.ParquetFileReader, error) {
-	var err error
-	var client *blockblob.Client
-	if credential == nil {
-		client, err = blockblob.NewClientWithNoCredential(URL, &clientOptions)
-	} else {
-		switch v := credential.(type) {
-		case azcore.TokenCredential:
-			client, err = blockblob.NewClient(URL, v, &clientOptions)
-		case *blob.SharedKeyCredential:
-			client, err = blockblob.NewClientWithSharedKeyCredential(URL, v, &clientOptions)
-		default:
-			return nil, fmt.Errorf("invalid credential type")
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	return NewAzBlobFileReaderWithClient(ctx, URL, client)
+// Reader performs stateless range reads against an Azure Block Blob.
+// It is safe for concurrent calls from multiple goroutines.
+type Reader struct {
+	client *blockblob.Client
+	size   int64
 }
 
-// NewAzBlobFileReaderWithClient creates an Azure Blob FileReader, to be used with NewParquetReader
-func NewAzBlobFileReaderWithClient(ctx context.Context, URL string, client *blockblob.Client) (source.ParquetFileReader, error) {
-	if client == nil {
-		return nil, fmt.Errorf("client is nil")
+// NewReader probes blobURL via GetProperties using ctx and returns an Azure Blob Reader.
+func NewReader(ctx context.Context, blobURL string, opts ...Option) (*Reader, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
 	}
-	file := &azBlobReader{
-		azBlockBlob: azBlockBlob{
-			ctx:             ctx,
-			blockBlobClient: client,
-		},
-	}
-
-	return file.Open(URL)
-}
-
-// Seek tracks the offset for the next Read. Has no effect on Write.
-func (s *azBlobReader) Seek(offset int64, whence int) (int64, error) {
-	if whence < io.SeekStart || whence > io.SeekEnd {
-		return 0, errWhence
-	}
-
-	switch whence {
-	case io.SeekStart:
-		// we are at the position right no
-	case io.SeekCurrent:
-		offset = s.offset + offset
-	case io.SeekEnd:
-		offset = s.fileSize + offset
-	}
-
-	if offset < 0 || offset > s.fileSize {
-		return 0, errInvalidOffset
-	}
-
-	s.offset = offset
-
-	return s.offset, nil
-}
-
-// Read up to len(p) bytes into p and return the number of bytes read
-func (s *azBlobReader) Read(p []byte) (n int, err error) {
-	return s.ReadContext(s.ctx, p)
-}
-
-func (s *azBlobReader) ReadContext(ctx context.Context, p []byte) (n int, err error) {
-	if s.blockBlobClient == nil {
-		return 0, errReadNotOpened
-	}
-
-	if s.fileSize > 0 && s.offset >= s.fileSize {
-		return 0, io.EOF
-	}
-
-	count := int64(len(p))
-	resp, err := s.blockBlobClient.DownloadStream(ctx, &blob.DownloadStreamOptions{
-		Range: blob.HTTPRange{
-			Offset: s.offset,
-			Count:  count,
-		},
-	})
-	if err != nil {
-		return 0, err
-	}
-	if s.fileSize < 0 {
-		s.fileSize = *resp.ContentLength
-	}
-
-	toRead := s.fileSize - s.offset
-	if toRead > count {
-		toRead = count
-	}
-
-	body := resp.Body
-	bytesRead, err := io.ReadFull(body, p[:toRead])
-	if err != nil {
-		return 0, err
-	}
-
-	s.offset += int64(bytesRead)
-
-	return bytesRead, nil
-}
-
-// Close is a no-op for reader
-func (s *azBlobReader) Close() error {
-	return nil
-}
-
-// Open creates a new block blob to perform reads
-func (s *azBlobReader) Open(URL string) (source.ParquetFileReader, error) {
-	return s.OpenContext(s.ctx, URL)
-}
-
-func (s *azBlobReader) OpenContext(ctx context.Context, URL string) (source.ParquetFileReader, error) {
-	var u *url.URL
-	if len(URL) == 0 && s.url != nil {
-		// ColumnBuffer passes in an empty string for name
-		u = s.url
-	} else {
-		var err error
-		if u, err = url.Parse(URL); err != nil {
-			return s, err
-		}
-	}
-	props, err := s.blockBlobClient.GetProperties(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	fileSize := *props.ContentLength
-
-	pf := &azBlobReader{
-		azBlockBlob: azBlockBlob{
-			ctx:             ctx,
-			url:             u,
-			blockBlobClient: s.blockBlobClient,
-		},
-		fileSize: fileSize,
-	}
-
-	return pf, nil
-}
-
-func (s azBlobReader) Clone() (source.ParquetFileReader, error) {
-	return s.CloneContext(s.ctx)
-}
-
-func (s azBlobReader) CloneContext(ctx context.Context) (source.ParquetFileReader, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// Create a new instance without making network calls
-	// Reuse already-known metadata
-	return &azBlobReader{
-		azBlockBlob: azBlockBlob{
-			ctx:             ctx,
-			url:             s.url,
-			blockBlobClient: s.blockBlobClient,
-		},
-		fileSize: s.fileSize,
-		offset:   0,
+	client, err := resolveClient(blobURL, opts)
+	if err != nil {
+		return nil, err
+	}
+	props, err := client.GetProperties(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("get blob properties: %w", err)
+	}
+	if props.ContentLength == nil || *props.ContentLength < 0 {
+		return nil, fmt.Errorf("get blob properties: missing or invalid Content-Length")
+	}
+	return &Reader{
+		client: client,
+		size:   *props.ContentLength,
 	}, nil
+}
+
+// Size returns the blob's byte length.
+func (r *Reader) Size() int64 {
+	return r.size
+}
+
+// ReadAt implements io.ReaderAt using context.Background().
+func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
+	return r.ReadAtContext(context.Background(), p, off)
+}
+
+// ReadAtContext reads len(p) bytes starting at off from Azure Blob Storage using ctx.
+func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error) {
+	if ctx == nil {
+		return 0, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if off < 0 {
+		return 0, fmt.Errorf("negative offset %d", off)
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= r.size {
+		return 0, io.EOF
+	}
+	want := p
+	pastEnd := false
+	if rem := r.size - off; int64(len(want)) > rem {
+		want = want[:rem]
+		pastEnd = true
+	}
+
+	resp, err := r.client.DownloadStream(ctx, &blob.DownloadStreamOptions{
+		Range: blob.HTTPRange{
+			Offset: off,
+			Count:  int64(len(want)),
+		},
+	})
+	if err != nil {
+		return 0, fmt.Errorf("download blob range at offset %d: %w", off, err)
+	}
+	if resp.Body == nil {
+		return 0, fmt.Errorf("download blob range at offset %d: empty body", off)
+	}
+	n, readErr := io.ReadFull(resp.Body, want)
+	closeErr := resp.Body.Close()
+	if readErr != nil {
+		if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+			return n, errors.Join(io.ErrUnexpectedEOF, closeErr)
+		}
+		return n, errors.Join(readErr, closeErr)
+	}
+	if closeErr != nil {
+		return n, closeErr
+	}
+	if pastEnd {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// Close is a no-op; the caller retains ownership of any client supplied via WithClient.
+func (r *Reader) Close() error {
+	return nil
 }

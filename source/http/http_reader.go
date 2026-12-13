@@ -6,18 +6,65 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet"
 )
 
-// Compile time check that *httpReader implement the source.ParquetFileReader interface.
-var _ source.ParquetFileReader = (*httpReader)(nil)
+var (
+	_ io.ReaderAt             = (*Reader)(nil)
+	_ parquet.ReaderAtContext = (*Reader)(nil)
+	_ io.Closer               = (*Reader)(nil)
+)
 
-type httpReader struct {
+// Option configures an HTTP Reader.
+type Option func(*readerOptions)
+
+type readerOptions struct {
+	client             *http.Client
+	clientSet          bool
+	extraHeaders       map[string]string
+	dedicatedTransport bool
+	insecureSkipVerify bool
+}
+
+// WithClient supplies the HTTP client used for requests; the caller retains ownership of client.
+func WithClient(client *http.Client) Option {
+	return func(o *readerOptions) {
+		o.client = client
+		o.clientSet = true
+	}
+}
+
+// WithHeaders adds extra HTTP headers to every range request.
+func WithHeaders(headers map[string]string) Option {
+	return func(o *readerOptions) {
+		if len(headers) > 0 {
+			o.extraHeaders = maps.Clone(headers)
+		}
+	}
+}
+
+// WithDedicatedTransport creates an unshared http.Transport when no custom client is supplied.
+func WithDedicatedTransport(enabled bool) Option {
+	return func(o *readerOptions) {
+		o.dedicatedTransport = enabled
+	}
+}
+
+// WithInsecureSkipVerify disables TLS certificate verification when no custom client is supplied.
+func WithInsecureSkipVerify(enabled bool) Option {
+	return func(o *readerOptions) {
+		o.insecureSkipVerify = enabled
+	}
+}
+
+// Reader performs stateless HTTP range reads against a remote object.
+// It is safe for concurrent calls from multiple goroutines.
+type Reader struct {
 	url          string
 	size         int64
-	offset       int64
 	httpClient   *http.Client
 	extraHeaders map[string]string
 }
@@ -28,17 +75,41 @@ const (
 	contentRangeHeader = "Content-Range"
 )
 
-// NewHttpReaderWithClient creates an HTTP reader using the provided client and ctx for the initial range request.
-func NewHttpReaderWithClient(ctx context.Context, uri string, client *http.Client, extraHeaders map[string]string) (source.ParquetFileReader, error) {
-	if client == nil {
-		return nil, fmt.Errorf("client must not be nil")
+// NewReader probes uri with a single-byte range request using ctx and returns an HTTP Reader.
+func NewReader(ctx context.Context, uri string, opts ...Option) (*Reader, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
+	var cfg readerOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
+	var client *http.Client
+	if cfg.clientSet {
+		if cfg.client == nil {
+			return nil, fmt.Errorf("client must not be nil")
+		}
+		client = cfg.client
+	} else {
+		var transport *http.Transport
+		if cfg.dedicatedTransport {
+			transport = &http.Transport{}
+		} else {
+			defaultTransport := http.DefaultTransport.(*http.Transport)
+			transport = defaultTransport.Clone()
+		}
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: cfg.insecureSkipVerify}
+		client = &http.Client{Transport: transport}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
 	if err != nil {
 		return nil, redactRequestError(nil, err)
 	}
-	for k, v := range extraHeaders {
+	for k, v := range cfg.extraHeaders {
 		req.Header.Add(k, v)
 	}
 	req.Header.Add(rangeHeader, fmt.Sprintf(rangeFormat, 0, 0))
@@ -78,101 +149,76 @@ func NewHttpReaderWithClient(ctx context.Context, uri string, client *http.Clien
 		return nil, fmt.Errorf("remote [%s]: %w", displayURL(endpoint), err)
 	}
 
-	return &httpReader{
+	return &Reader{
 		url:          uri,
 		size:         size,
-		offset:       0,
 		httpClient:   client,
-		extraHeaders: extraHeaders,
+		extraHeaders: cfg.extraHeaders,
 	}, nil
 }
 
-// NewHttpReader creates an HTTP reader and uses ctx for the initial range request.
-func NewHttpReader(ctx context.Context, uri string, dedicatedTransport, ignoreTLSError bool, extraHeaders map[string]string) (source.ParquetFileReader, error) {
-	var transport *http.Transport
-	if dedicatedTransport {
-		transport = &http.Transport{}
-	} else {
-		// Clone the default transport to avoid race conditions
-		defaultTransport := http.DefaultTransport.(*http.Transport)
-		transport = defaultTransport.Clone()
+// Size returns the remote object's byte length from the initial probe.
+func (r *Reader) Size() int64 {
+	return r.size
+}
+
+// ReadAt implements io.ReaderAt using context.Background().
+func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
+	return r.ReadAtContext(context.Background(), p, off)
+}
+
+// ReadAtContext reads len(p) bytes starting at off via HTTP Range requests using ctx.
+func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error) {
+	if ctx == nil {
+		return 0, fmt.Errorf("context is nil")
 	}
-	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: ignoreTLSError}
-	client := &http.Client{Transport: transport}
-
-	return NewHttpReaderWithClient(ctx, uri, client, extraHeaders)
-}
-
-func (r *httpReader) Open(_ string) (source.ParquetFileReader, error) {
-	return NewHttpReaderWithClient(context.Background(), r.url, r.httpClient, r.extraHeaders)
-}
-
-func (r *httpReader) OpenContext(ctx context.Context, _ string) (source.ParquetFileReader, error) {
-	return NewHttpReaderWithClient(ctx, r.url, r.httpClient, r.extraHeaders)
-}
-
-func (r httpReader) Clone() (source.ParquetFileReader, error) {
-	// Create a new instance without making an HTTP request
-	// since we already have all the necessary information
-	return &httpReader{
-		url:          r.url,
-		size:         r.size,
-		offset:       0,
-		httpClient:   r.httpClient,
-		extraHeaders: r.extraHeaders,
-	}, nil
-}
-
-func (r httpReader) CloneContext(ctx context.Context) (source.ParquetFileReader, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return 0, err
 	}
-	return r.Clone()
-}
-
-func (r *httpReader) Seek(offset int64, whence int) (int64, error) {
-	switch whence {
-	case io.SeekStart:
-	case io.SeekCurrent:
-		offset += r.offset
-	case io.SeekEnd:
-		offset += r.size
-	default:
-		return 0, fmt.Errorf("unknown whence: %d", whence)
+	if off < 0 {
+		return 0, fmt.Errorf("negative offset %d", off)
 	}
-
-	if offset < 0 || offset > r.size {
-		return 0, fmt.Errorf("invalid offset %d for size %d", offset, r.size)
-	}
-	r.offset = offset
-	return r.offset, nil
-}
-
-func (r *httpReader) Read(b []byte) (int, error) {
-	return r.ReadContext(context.Background(), b)
-}
-
-func (r *httpReader) ReadContext(ctx context.Context, b []byte) (int, error) {
-	if r.offset >= r.size {
-		return 0, io.EOF
-	}
-	if len(b) == 0 {
+	if len(p) == 0 {
 		return 0, nil
 	}
-	// A range past the end would get a 416, so ask only for what is left.
-	if remaining := r.size - r.offset; int64(len(b)) > remaining {
-		b = b[:remaining]
+	if off >= r.size {
+		return 0, io.EOF
 	}
 
+	want := p
+	pastEnd := false
+	if remaining := r.size - off; int64(len(want)) > remaining {
+		want = want[:remaining]
+		pastEnd = true
+	}
+
+	var total int
+	for total < len(want) {
+		curOff := off + int64(total)
+		n, err := r.readRangeAt(ctx, want[total:], curOff)
+		total += n
+		if err != nil {
+			return total, err
+		}
+		if n == 0 {
+			return total, io.ErrUnexpectedEOF
+		}
+	}
+	if pastEnd {
+		return total, io.EOF
+	}
+	return total, nil
+}
+
+func (r *Reader) readRangeAt(ctx context.Context, b []byte, off int64) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
 	if err != nil {
 		return 0, redactRequestError(nil, err)
 	}
-
 	for k, v := range r.extraHeaders {
 		req.Header.Add(k, v)
 	}
-	req.Header.Add(rangeHeader, fmt.Sprintf(rangeFormat, r.offset, r.offset+int64(len(b))-1))
+	req.Header.Add(rangeHeader, fmt.Sprintf(rangeFormat, off, off+int64(len(b))-1))
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
 		return 0, redactRequestError(resp, err)
@@ -181,19 +227,18 @@ func (r *httpReader) ReadContext(ctx context.Context, b []byte) (int, error) {
 		_ = resp.Body.Close()
 	}()
 
-	last, err := r.checkRangeResponse(resp)
+	last, err := r.checkRangeResponse(resp, off)
 	if err != nil {
 		return 0, fmt.Errorf("remote [%s]: %w", displayURL(responseURL(resp, req)), err)
 	}
-	served := last - r.offset + 1
+	served := last - off + 1
 	if served < int64(len(b)) {
 		b = b[:served]
 	}
 
 	if err := readRange(resp.Body, b, served); err != nil {
-		return 0, fmt.Errorf("remote [%s]: range read at offset %d: %w", displayURL(responseURL(resp, req)), r.offset, err)
+		return 0, fmt.Errorf("remote [%s]: range read at offset %d: %w", displayURL(responseURL(resp, req)), off, err)
 	}
-	r.offset += int64(len(b))
 	return len(b), nil
 }
 
@@ -224,37 +269,38 @@ func readRange(body io.Reader, b []byte, served int64) error {
 	return err
 }
 
-// checkRangeResponse returns the last byte offset of a 206 response that starts at r.offset.
-func (r *httpReader) checkRangeResponse(resp *http.Response) (int64, error) {
+// checkRangeResponse returns the last byte offset of a 206 response that starts at off.
+func (r *Reader) checkRangeResponse(resp *http.Response, off int64) (int64, error) {
 	// An error page, or the whole object from a server that ignored Range, is not file data.
 	if resp.StatusCode != http.StatusPartialContent {
-		return 0, fmt.Errorf("range read at offset %d: unexpected HTTP status %d", r.offset, resp.StatusCode)
+		return 0, fmt.Errorf("range read at offset %d: unexpected HTTP status %d", off, resp.StatusCode)
 	}
 	value, err := contentRangeValue(resp)
 	if err != nil {
-		return 0, fmt.Errorf("range read at offset %d: %w", r.offset, err)
+		return 0, fmt.Errorf("range read at offset %d: %w", off, err)
 	}
 	first, last, size, err := parseContentRange(value)
 	if err != nil {
-		return 0, fmt.Errorf("range read at offset %d: %w", r.offset, err)
+		return 0, fmt.Errorf("range read at offset %d: %w", off, err)
 	}
-	if first != r.offset {
-		return 0, fmt.Errorf("range read at offset %d: %s %q starts at %d", r.offset, contentRangeHeader, value, first)
+	if first != off {
+		return 0, fmt.Errorf("range read at offset %d: %s %q starts at %d", off, contentRangeHeader, value, first)
 	}
 	// A different size means the object changed since the probe, so its bytes cannot be mixed with earlier reads.
 	if size != unknownSize && size != r.size {
-		return 0, fmt.Errorf("range read at offset %d: %s %q reports size %d, want %d", r.offset, contentRangeHeader, value, size, r.size)
+		return 0, fmt.Errorf("range read at offset %d: %s %q reports size %d, want %d", off, contentRangeHeader, value, size, r.size)
 	}
 	// With a "*" length, a last byte past the probed size is the only sign the object grew.
 	if last >= r.size {
-		return 0, fmt.Errorf("range read at offset %d: %s %q ends past size %d", r.offset, contentRangeHeader, value, r.size)
+		return 0, fmt.Errorf("range read at offset %d: %s %q ends past size %d", off, contentRangeHeader, value, r.size)
 	}
 	if err := checkContentLength(resp, first, last); err != nil {
-		return 0, fmt.Errorf("range read at offset %d: %w", r.offset, err)
+		return 0, fmt.Errorf("range read at offset %d: %w", off, err)
 	}
 	return last, nil
 }
 
-func (r *httpReader) Close() error {
+// Close is a no-op; the caller owns any client supplied via WithClient.
+func (r *Reader) Close() error {
 	return nil
 }

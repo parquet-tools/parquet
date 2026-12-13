@@ -21,9 +21,10 @@ type Student struct {
 }
 
 func main() {
+	ctx := context.Background()
 	var err error
 	// write
-	fw, err := hdfs.NewHdfsFileWriter([]string{"localhost:9000"}, "root", "/flat.parquet")
+	fw, err := hdfs.NewWriter(ctx, []string{"localhost:9000"}, "/flat.parquet", hdfs.WithUser("root"))
 	if err != nil {
 		log.Println("Can't create hdfs file", err)
 		return
@@ -54,12 +55,12 @@ func main() {
 	_ = fw.Close()
 
 	///read
-	fr, err := hdfs.NewHdfsFileReader([]string{"localhost:9000"}, "", "/flat.parquet")
+	fr, err := hdfs.NewReader(ctx, []string{"localhost:9000"}, "/flat.parquet")
 	if err != nil {
 		log.Println("Can't open hdfs file", err)
 		return
 	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Student), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(ctx, fr, fr.Size(), new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return

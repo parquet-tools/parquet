@@ -36,8 +36,6 @@ func main() {
 	if bucket == "" {
 		log.Fatal("TEST_GCS_BUCKET is not set")
 	}
-	// the source only records the project, object access does not depend on it
-	project := os.Getenv("GOOGLE_CLOUD_PROJECT")
 	ctx := context.Background()
 
 	students := make([]Student, 100)
@@ -51,8 +49,8 @@ func main() {
 		}
 	}
 
-	// write: use gcs.NewGcsFileWriterWithClient to supply your own storage client
-	fw, err := gcs.NewGcsFileWriter(ctx, project, bucket, object)
+	// write: use gcs.WithClient to supply your own storage client
+	fw, err := gcs.NewWriter(ctx, bucket, object)
 	if err != nil {
 		log.Fatal("Can't create GCS file writer: ", err)
 	}
@@ -75,12 +73,12 @@ func main() {
 	}
 	log.Printf("Wrote %d rows to gs://%s/%s", len(students), bucket, object)
 
-	// read: generation -1 reads the latest generation of the object
-	fr, err := gcs.NewGcsFileReader(ctx, project, bucket, object, -1)
+	// read: omit gcs.WithGeneration to read the latest generation of the object
+	fr, err := gcs.NewReader(ctx, bucket, object)
 	if err != nil {
 		log.Fatal("Can't create GCS file reader: ", err)
 	}
-	pr, err := reader.NewParquetReader(ctx, fr, new(Student), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(ctx, fr, fr.Size(), new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Fatal("Can't create parquet reader: ", err)
 	}

@@ -12,7 +12,6 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -38,9 +37,8 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 			type projected struct {
 				Renamed string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 			}
-			f := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-			t.Cleanup(func() { require.NoError(t, f.Close()) })
-			pr, err := NewParquetReader(ctx, f, new(projected))
+			f := bytes.NewReader(buf.Bytes())
+			pr, err := NewParquetReader(ctx, f, f.Size(), new(projected))
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, pr.ReadStop(ctx)) })
 			require.NoError(t, pr.Reset(ctx))
@@ -70,8 +68,7 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 			{"repetition", `{"Tag":"name=root","Fields":[{"Tag":"name=group, repetitiontype=REPEATED","Fields":[{"Tag":"name=value, type=INT64"}]}]}`, "value", "REPEATED in reader schema, OPTIONAL in file"},
 		} {
 			t.Run(fmt.Sprintf("%d-rows/%s", count, tc.name), func(t *testing.T) {
-				f := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-				t.Cleanup(func() { require.NoError(t, f.Close()) })
+				f := bytes.NewReader(buf.Bytes())
 				var sh *schema.SchemaHandler
 				var err error
 				if js, ok := tc.obj.(string); ok {
@@ -80,7 +77,7 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 					sh, err = schema.NewSchemaHandlerFromStruct(tc.obj)
 				}
 				require.NoError(t, err)
-				pr, err := NewParquetReader(ctx, f, tc.obj)
+				pr, err := NewParquetReader(ctx, f, f.Size(), tc.obj)
 				if count == 0 {
 					// A file without row groups has no data to misread, so it opens and reads no rows, as in v3.13.2.
 					require.NoError(t, err)
@@ -88,16 +85,15 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 					require.NoError(t, err)
 					require.Empty(t, rows)
 					require.NoError(t, pr.ReadStop(ctx))
-					cb, err := NewColumnBuffer(f, pr.Footer, sh, sh.ValueColumns[0], nil)
+					_, err = NewColumnBuffer(f, f.Size(), pr.Footer, sh, sh.ValueColumns[0], nil)
 					require.NoError(t, err)
-					require.NoError(t, cb.PFile.Close())
 					return
 				}
 				require.ErrorContains(t, err, tc.column)
 				require.ErrorContains(t, err, tc.mismatch)
 				require.NotContains(t, err.Error(), common.ParGoPathDelimiter)
 				require.Nil(t, pr.SchemaHandler)
-				_, err = NewColumnBuffer(f, pr.Footer, sh, sh.ValueColumns[0], nil)
+				_, err = NewColumnBuffer(f, f.Size(), pr.Footer, sh, sh.ValueColumns[0], nil)
 				require.ErrorContains(t, err, tc.column)
 				require.ErrorContains(t, err, tc.mismatch)
 			})
@@ -149,16 +145,14 @@ func TestColumnSchemaMappingConcurrentLookups(t *testing.T) {
 
 func TestStandaloneColumnListAliases(t *testing.T) {
 	data := writeListWrapperParquet(t, []listWrapperRecord{{V: []int32{1}, N: []listWrapperItem{{X: []int32{2}}}}}, renameListWrappers)
-	f := buffer.NewBufferReaderFromBytes(data)
-	t.Cleanup(func() { require.NoError(t, f.Close()) })
-	pr, err := NewParquetColumnReader(context.Background(), f)
+	f := bytes.NewReader(data)
+	pr, err := NewParquetColumnReader(context.Background(), f, f.Size())
 	require.NoError(t, err)
 	requested, err := schema.NewSchemaHandlerFromStruct(new(listWrapperRecord))
 	require.NoError(t, err)
 	for _, path := range requested.ValueColumns {
-		cb, err := NewColumnBuffer(f, pr.Footer, requested, path, nil)
+		_, err := NewColumnBuffer(f, f.Size(), pr.Footer, requested, path, nil)
 		require.NoError(t, err)
-		require.NoError(t, cb.PFile.Close())
 	}
 }
 
@@ -180,16 +174,14 @@ func TestStandaloneColumnAfterRenameProjection(t *testing.T) {
 				require.NoError(t, w.Write(ctx, stored{Code: "abcd", Label: "x"}))
 			}
 			require.NoError(t, w.WriteStop(ctx))
-			f := buffer.NewBufferReaderFromBytesNoAlloc(data.Bytes())
-			t.Cleanup(func() { require.NoError(t, f.Close()) })
-			pr, err := NewParquetReader(ctx, f, new(projected))
+			f := bytes.NewReader(data.Bytes())
+			pr, err := NewParquetReader(ctx, f, f.Size(), new(projected))
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, pr.ReadStop(ctx)) })
 			internalFooter, err := pr.InternalFooter()
 			require.NoError(t, err)
-			cb, err := NewColumnBuffer(pr.PFile, internalFooter, pr.SchemaHandler, pr.SchemaHandler.ValueColumns[0], nil)
+			cb, err := NewColumnBuffer(pr.r, pr.fileSize, internalFooter, pr.SchemaHandler, pr.SchemaHandler.ValueColumns[0], nil)
 			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, cb.PFile.Close()) })
 			table, count, err := cb.ReadRows(1)
 			require.NoError(t, err)
 			require.EqualValues(t, rows, count)
@@ -204,7 +196,7 @@ func TestStandaloneColumnAfterRenameProjection(t *testing.T) {
 			}
 			sh, err := schema.NewSchemaHandlerFromStruct(new(wrong))
 			require.NoError(t, err)
-			_, err = NewColumnBuffer(f, pr.Footer, sh, sh.ValueColumns[0], nil)
+			_, err = NewColumnBuffer(f, f.Size(), pr.Footer, sh, sh.ValueColumns[0], nil)
 			require.EqualError(t, err, "column label: physical type FIXED_LEN_BYTE_ARRAY in reader schema, BYTE_ARRAY in file")
 		})
 	}
@@ -293,7 +285,7 @@ func TestReaderMatchesFileColumns(t *testing.T) {
 			opts := []ReaderOption{WithNP(1), WithCaseInsensitive(tc.caseInsensitive)}
 			// Map order must not decide the match.
 			for range 20 {
-				pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), tc.obj, opts...)
+				pr, err := NewParquetReader(ctx, bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), tc.obj, opts...)
 				if tc.errMsg != "" {
 					require.EqualError(t, err, tc.errMsg)
 					continue
@@ -321,7 +313,7 @@ func TestReaderReportsTiedListAliases(t *testing.T) {
 	ctx := context.Background()
 	data := rewriteFooter(t, writeFooterTestParquet(t, new(stored), stored{Lower: []int32{1}, Upper: []int32{2}}), renameListWrappers)
 
-	pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), new(projected), WithNP(1))
+	pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(projected), WithNP(1))
 	require.NoError(t, err)
 	rows := make([]projected, 1)
 	require.NoError(t, pr.Read(ctx, &rows))
@@ -329,7 +321,7 @@ func TestReaderReportsTiedListAliases(t *testing.T) {
 	require.NoError(t, pr.ReadStop(ctx))
 
 	// Both columns reach the LIST only through other wrapper names, so no case-folded path names them.
-	_, err = NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), new(projected), WithNP(1), WithCaseInsensitive(true))
+	_, err = NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(projected), WithNP(1), WithCaseInsensitive(true))
 	require.EqualError(t, err, "column tags.list.element matches several file columns: tags.bag.array_element, Tags.bag.array_element")
 }
 
@@ -343,9 +335,9 @@ func TestStandaloneColumnTriesGoNamesFirst(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, []any{int32(1), int32(2)}))
 	require.NoError(t, pw.WriteStop(ctx))
-	pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+	pf := bytes.NewReader(buf.Bytes())
 
-	pr, err := NewParquetReader(ctx, pf, new(row), WithNP(1))
+	pr, err := NewParquetReader(ctx, pf, pf.Size(), new(row), WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 	rows := make([]row, 1)
@@ -355,9 +347,8 @@ func TestStandaloneColumnTriesGoNamesFirst(t *testing.T) {
 	// A standalone buffer may get a footer that RenameSchema gave Go names, so the Go name wins there.
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	cb, err := NewColumnBuffer(pf, pr.Footer, sh, sh.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(pf, pf.Size(), pr.Footer, sh, sh.ValueColumns[0], nil)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, cb.PFile.Close()) }()
 	table, _, err := cb.ReadRows(1)
 	require.NoError(t, err)
 	require.Equal(t, []any{int32(1)}, table.Values)
@@ -389,7 +380,7 @@ func TestReaderMatchesFileLeavesOnly(t *testing.T) {
 	data := writeFooterTestParquet(t, new(stored), stored{X: 1, G: group{Child: 2}})
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), tc.obj, WithNP(1), WithCaseInsensitive(tc.caseInsensitive))
+			pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), tc.obj, WithNP(1), WithCaseInsensitive(tc.caseInsensitive))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 			rows, err := pr.ReadByNumber(ctx, 1)

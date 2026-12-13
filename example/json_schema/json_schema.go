@@ -8,7 +8,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -80,15 +79,9 @@ var jsonSchema string = `
 
 func main() {
 	var err error
-	fw, err := local.NewLocalFileWriter("/tmp/json_schema.parquet")
-	if err != nil {
-		log.Println("Can't create local file", err)
-		return
-	}
-
 	// write
-	pw, err := writer.NewParquetWriter(
-		context.Background(), fw, jsonSchema,
+	pw, err := writer.CreateFile(
+		context.Background(), "/tmp/json_schema.parquet", jsonSchema,
 		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
@@ -139,16 +132,9 @@ func main() {
 		return
 	}
 	log.Println("Write Finished")
-	_ = fw.Close()
 
 	///read
-	fr, err := local.NewLocalFileReader("/tmp/json_schema.parquet")
-	if err != nil {
-		log.Println("Can't open file")
-		return
-	}
-
-	pr, err := reader.NewParquetReader(context.Background(), fr, jsonSchema, reader.WithNP(4))
+	pr, err := reader.OpenFile(context.Background(), "/tmp/json_schema.parquet", jsonSchema, reader.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -164,5 +150,4 @@ func main() {
 	}
 
 	_ = pr.ReadStop(context.Background())
-	_ = fr.Close()
 }

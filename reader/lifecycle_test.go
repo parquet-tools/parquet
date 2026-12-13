@@ -1,35 +1,30 @@
 package reader
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/writer"
 )
 
-type closeErrorReader struct{}
+type closeErrorCloser struct{}
 
-func (closeErrorReader) Read([]byte) (int, error) { return 0, io.EOF }
+func (closeErrorCloser) Close() error { return io.ErrClosedPipe }
 
-func (closeErrorReader) Seek(int64, int) (int64, error) { return 0, nil }
-
-func (closeErrorReader) Close() error { return io.ErrClosedPipe }
-
-func (r closeErrorReader) Open(string) (source.ParquetFileReader, error) { return r, nil }
-
-func (r closeErrorReader) Clone() (source.ParquetFileReader, error) { return r, nil }
-
-type closeTrackingFile struct {
-	closeErrorReader
-	closed bool
+type closeTrackingReaderAt struct {
+	*bytes.Reader
+	closeCalls int
 }
 
-func (f *closeTrackingFile) Close() error {
-	f.closed = true
+func (r *closeTrackingReaderAt) Close() error {
+	r.closeCalls++
 	return nil
 }
 
@@ -47,74 +42,21 @@ func TestLifecycleWithAlreadyCancelledContext(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
-			files := []*closeTrackingFile{{}, {}}
-			pr := &ParquetReader{ColumnBuffers: map[string]*ColumnBufferType{
-				"first":  {PFile: files[0]},
-				"second": {PFile: files[1]},
-			}}
+			owned := &closeTrackingReaderAt{Reader: bytes.NewReader(nil)}
+			pr := &ParquetReader{ownedCloser: owned}
 			require.ErrorIs(t, tt.run(pr, ctx), context.Canceled)
-			for _, file := range files {
-				require.Equal(t, tt.wantClosed, file.closed)
-			}
+			require.Equal(t, tt.wantClosed, owned.closeCalls == 1)
 		})
 	}
 }
 
-func TestLifecycleWithContextCloseErrors(t *testing.T) {
-	tests := []struct {
-		name string
-		run  func(*ParquetReader) error
-	}{
-		{name: "reset", run: func(pr *ParquetReader) error { return pr.Reset(context.Background()) }},
-		{name: "stop", run: func(pr *ParquetReader) error { return pr.ReadStop(context.Background()) }},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pr := &ParquetReader{ColumnBuffers: map[string]*ColumnBufferType{
-				"column": {PFile: closeErrorReader{}},
-			}}
-			err := tt.run(pr)
-			require.Error(t, err)
-			require.True(t, errors.Is(err, io.ErrClosedPipe))
-		})
-	}
-}
-
-type cancelOnColumnOpen struct {
-	source.ParquetFileReader
-	remaining int
-	cancel    context.CancelFunc
-}
-
-func (r *cancelOnColumnOpen) Clone() (source.ParquetFileReader, error) {
-	clone, err := r.ParquetFileReader.Clone()
-	r.remaining--
-	if err == nil && r.remaining == 0 {
-		return cancelAfterSeek{clone, r.cancel}, nil
-	}
-	return clone, err
-}
-
-type cancelAfterSeek struct {
-	source.ParquetFileReader
-	cancel context.CancelFunc
-}
-
-func (f cancelAfterSeek) Seek(offset int64, whence int) (int64, error) {
-	pos, err := f.ParquetFileReader.Seek(offset, whence)
-	f.cancel()
-	return pos, err
-}
-
-type cancelDuringClose struct {
-	source.ParquetFileReader
-	cancel context.CancelFunc
-}
-
-func (f cancelDuringClose) Close() error {
-	f.cancel()
-	return f.ParquetFileReader.Close()
+func TestReadStopOwnedCloserError(t *testing.T) {
+	pr := &ParquetReader{ownedCloser: closeErrorCloser{}}
+	err := pr.ReadStop(context.Background())
+	require.Error(t, err)
+	require.True(t, errors.Is(err, io.ErrClosedPipe))
+	// Second ReadStop is idempotent and does not re-close.
+	require.NoError(t, pr.ReadStop(context.Background()))
 }
 
 func TestAlreadyCancelledResetPreservesPosition(t *testing.T) {
@@ -130,29 +72,66 @@ func TestAlreadyCancelledResetPreservesPosition(t *testing.T) {
 	require.Equal(t, []cancellationRow{{1, 1, 1}}, rows)
 }
 
-func TestCancelledResetRequiresRecovery(t *testing.T) {
-	for _, stage := range []string{"closing", "after first replacement"} {
-		t.Run(stage, func(t *testing.T) {
-			ctx := t.Context()
-			pr := newCancellationReader(t)
-			rows := make([]cancellationRow, 3)
-			require.NoError(t, pr.Read(ctx, &rows))
-			resetCtx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			if stage == "closing" {
-				for _, cb := range pr.ColumnBuffers {
-					cb.PFile = cancelDuringClose{cb.PFile, cancel}
-				}
-			} else {
-				pr.PFile = &cancelOnColumnOpen{pr.PFile, 1, cancel}
-			}
-			err := pr.Reset(resetCtx)
-			require.ErrorIs(t, err, context.Canceled)
-			require.ErrorIs(t, err, ErrResetRequired)
-			requireResetForCursorOperations(t, pr)
-			require.NoError(t, pr.Reset(ctx))
-			require.NoError(t, pr.Read(ctx, &rows))
-			require.Equal(t, []cancellationRow{{0, 0, 0}, {1, 1, 1}, {2, 2, 2}}, rows)
-		})
+func TestOpenFileAndOwnership(t *testing.T) {
+	type row struct {
+		ID int64 `parquet:"name=id, type=INT64"`
 	}
+
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(row), writer.WithNP(1))
+	require.NoError(t, err)
+	require.NoError(t, pw.Write(context.Background(), row{ID: 99}))
+	require.NoError(t, pw.WriteStop(context.Background()))
+	data := buf.Bytes()
+
+	t.Run("caller_owned_reader_not_closed", func(t *testing.T) {
+		cr := &closeTrackingReaderAt{Reader: bytes.NewReader(data)}
+		pr, err := NewParquetReader(context.Background(), cr, cr.Size(), new(row), WithNP(1))
+		require.NoError(t, err)
+		got := make([]row, 1)
+		require.NoError(t, pr.Read(context.Background(), &got))
+		require.Equal(t, int64(99), got[0].ID)
+		require.NoError(t, pr.ReadStop(context.Background()))
+		require.Zero(t, cr.closeCalls)
+	})
+
+	t.Run("open_file_and_column_file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "data.parquet")
+		require.NoError(t, os.WriteFile(path, data, 0o600))
+
+		var nilCtx context.Context
+		_, err := OpenFile(nilCtx, path, new(row))
+		require.ErrorContains(t, err, "context is nil")
+
+		canceled, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err = OpenFile(canceled, path, new(row))
+		require.ErrorIs(t, err, context.Canceled)
+
+		_, err = OpenFile(context.Background(), filepath.Join(t.TempDir(), "missing.parquet"), new(row))
+		require.ErrorContains(t, err, "open file")
+
+		pr, err := OpenFile(context.Background(), path, new(row), WithNP(1))
+		require.NoError(t, err)
+		got := make([]row, 1)
+		require.NoError(t, pr.Read(context.Background(), &got))
+		require.Equal(t, int64(99), got[0].ID)
+		require.NoError(t, pr.ReadStop(context.Background()))
+		require.NoError(t, pr.ReadStop(context.Background()))
+
+		cr, err := OpenColumnFile(context.Background(), path, WithNP(1))
+		require.NoError(t, err)
+		vals, _, _, err := cr.ReadColumnByIndex(context.Background(), 0, 1)
+		require.NoError(t, err)
+		require.Equal(t, []any{int64(99)}, vals)
+		require.NoError(t, cr.ReadStop(context.Background()))
+
+		// Invalid file closes handle cleanly on failure.
+		badPath := filepath.Join(t.TempDir(), "bad.parquet")
+		require.NoError(t, os.WriteFile(badPath, []byte("not-parquet"), 0o600))
+		_, err = OpenFile(context.Background(), badPath, new(row))
+		require.Error(t, err)
+		_, err = OpenColumnFile(context.Background(), badPath)
+		require.Error(t, err)
+	})
 }

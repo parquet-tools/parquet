@@ -2,344 +2,166 @@ package gcs
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 
+	"cloud.google.com/go/storage"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/option"
-
-	"cloud.google.com/go/storage"
-
-	"github.com/parquet-tools/parquet/internal/common"
 )
 
-var (
-	// this is public accessible (ie allow anonymouse access) data set
-	gcsProjectID     = ""
-	gcsBucket        = "cloud-samples-data"
-	gcsObjectName    = "bigquery/us-states/us-states.parquet"
-	gcsObjectVersion = int64(-1)
-)
-
-func TestGcsReader_Close(t *testing.T) {
-	t.Run("nil-reader", func(t *testing.T) {
-		reader := &gcsReader{
-			gcsFile: gcsFile{
-				gcsClient: nil,
-			},
-			gcsReader: nil,
-		}
-
-		err := reader.Close()
-		require.NoError(t, err)
-	})
-
-	ctx := context.Background()
-
-	t.Run("non-nil-reader", func(t *testing.T) {
-		client, err := storage.NewClient(ctx, option.WithoutAuthentication())
-		require.NoError(t, err)
-
-		reader, err := NewGcsFileReaderWithClient(ctx, client, gcsProjectID, gcsBucket, gcsObjectName, gcsObjectVersion)
-		require.NoError(t, err)
-
-		_, err = reader.Open(gcsObjectName)
-		require.NoError(t, err)
-
-		err = reader.Close()
-		require.NoError(t, err)
-	})
-}
-
-func startReaderEmulator(t *testing.T) {
+func startReaderEmulator(t *testing.T, payload []byte) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/storage/v1/b/test-bucket/o/file":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"bucket":"test-bucket","name":"file","size":"4"}`)
+			_, _ = fmt.Fprintf(w, `{"bucket":"test-bucket","name":"file","size":"%d"}`, len(payload))
+		case "/storage/v1/b/test-bucket/o/short":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"bucket":"test-bucket","name":"short","size":"%d"}`, len(payload))
+		case "/test-bucket/short":
+			w.Header().Set("Content-Range", "bytes 0-1/2")
+			w.Header().Set("Content-Length", "2")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte("ab"))
+		case "/storage/v1/b/test-bucket/o/failget":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"bucket":"test-bucket","name":"failget","size":"%d"}`, len(payload))
+		case "/test-bucket/failget":
+			w.WriteHeader(http.StatusNotFound)
 		case "/test-bucket/file":
-			_, _ = io.WriteString(w, common.MagicBytes)
+			rng := r.Header.Get("Range")
+			if rng == "" {
+				w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+				_, _ = w.Write(payload)
+				return
+			}
+			spec := strings.TrimPrefix(rng, "bytes=")
+			parts := strings.Split(spec, "-")
+			start, err1 := strconv.ParseInt(parts[0], 10, 64)
+			end, err2 := strconv.ParseInt(parts[1], 10, 64)
+			if err1 != nil || err2 != nil || start < 0 || end >= int64(len(payload)) || start > end {
+				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+				return
+			}
+			chunk := payload[start : end+1]
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
+			w.Header().Set("Content-Length", strconv.Itoa(len(chunk)))
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(chunk)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(server.Close)
 	t.Setenv("STORAGE_EMULATOR_HOST", server.URL)
+	return server
 }
 
-func TestNewGcsFileReader(t *testing.T) {
-	startReaderEmulator(t)
-	reader, err := NewGcsFileReader(t.Context(), "", "test-bucket", "file", -1)
-	require.NoError(t, err)
-	opened, err := reader.Open("file")
-	require.NoError(t, err)
-	clone, err := opened.Clone()
-	require.NoError(t, err)
-	require.EqualValues(t, 3, reader.clientRefs.Load())
-	require.NoError(t, reader.Close())
-
-	data, err := io.ReadAll(opened)
-	require.NoError(t, err)
-	require.Equal(t, common.MagicBytes, string(data))
-	require.NoError(t, opened.Close())
-	require.NoError(t, opened.Close())
-	require.EqualValues(t, 1, reader.clientRefs.Load())
-
-	data, err = io.ReadAll(clone)
-	require.NoError(t, err)
-	require.Equal(t, common.MagicBytes, string(data))
-	require.NoError(t, clone.Close())
-	require.Zero(t, reader.clientRefs.Load())
-
-	_, err = reader.Clone()
-	require.ErrorContains(t, err, "uninitialized")
-	missing, err := reader.Open("missing")
-	require.ErrorIs(t, err, storage.ErrObjectNotExist)
-	require.Nil(t, missing)
-	reopened, err := reader.Open("file")
-	require.NoError(t, err)
-	require.NoError(t, reopened.Close())
-}
-
-func TestGcsReader_ConcurrentSiblingClose(t *testing.T) {
-	startReaderEmulator(t)
-	parent, err := NewGcsFileReader(t.Context(), "", "test-bucket", "file", -1)
-	require.NoError(t, err)
-	opened, err := parent.Open("file")
-	require.NoError(t, err)
-	cloned, err := parent.Clone()
-	require.NoError(t, err)
-	require.NoError(t, parent.Close())
-	require.EqualValues(t, 2, parent.clientRefs.Load())
-
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	for _, sibling := range []io.Closer{opened, cloned} {
-		go func() {
-			<-start
-			results <- sibling.Close()
-		}()
-	}
-	close(start)
-	for range 2 {
-		require.NoError(t, <-results)
-	}
-	require.Zero(t, parent.clientRefs.Load())
-}
-
-func TestNewGcsFileReaderCanceledContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	reader, err := NewGcsFileReader(ctx, gcsProjectID, gcsBucket, gcsObjectName, gcsObjectVersion)
-	require.Error(t, err)
-	require.Nil(t, reader)
-}
-
-func TestGcsReader_Open(t *testing.T) {
-	t.Run("internal-client", func(t *testing.T) {
-		reader := &gcsReader{}
-		_, err := reader.Open(gcsObjectName)
-		require.ErrorContains(t, err, "uninitialized")
-	})
-
-	t.Run("anonymous-access", func(t *testing.T) {
-		ctx := context.Background()
-
-		client, err := storage.NewClient(ctx, option.WithoutAuthentication())
-		require.NoError(t, err)
-
-		reader, err := NewGcsFileReaderWithClient(ctx, client, gcsProjectID, gcsBucket, gcsObjectName, gcsObjectVersion)
-		require.NoError(t, err)
-
-		pr, err := reader.Open(gcsObjectName)
-		require.NoError(t, err)
-		require.NotNil(t, pr)
-	})
-
-	t.Run("external-client-error", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		client, err := storage.NewClient(context.Background(), option.WithoutAuthentication())
-		require.NoError(t, err)
-
-		reader := &gcsReader{
-			gcsFile: gcsFile{
-				ctx:        ctx,
-				gcsClient:  client,
-				projectID:  gcsProjectID,
-				bucketName: gcsBucket,
-			},
-		}
-
-		_, err = reader.Open(gcsObjectName)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "open gcs reader with client")
-		require.ErrorIs(t, err, context.Canceled)
-	})
-}
-
-func TestGcsReader_Clone(t *testing.T) {
-	t.Run("mock", func(t *testing.T) {
-		ctx := context.Background()
-
-		client, err := storage.NewClient(ctx, option.WithoutAuthentication())
-		require.NoError(t, err)
-
-		reader, err := NewGcsFileReaderWithClient(ctx, client, gcsProjectID, gcsBucket, gcsObjectName, gcsObjectVersion)
-		require.NoError(t, err)
-
-		pr, err := reader.Clone()
-		require.NoError(t, err)
-		require.Equal(t, reader, pr)
-	})
-
-	t.Run("real", func(t *testing.T) {
-		if testing.Short() {
-			t.Skip("Skipping integration test with real GCS file")
-		}
-
-		ctx := context.Background()
-
-		client, err := storage.NewClient(ctx, option.WithoutAuthentication())
-		require.NoError(t, err)
-
-		bucket := "cloud-samples-data"
-		objectName := "bigquery/us-states/us-states.parquet"
-
-		reader1, err := NewGcsFileReaderWithClient(ctx, client, "", bucket, objectName, 0)
-		require.NoError(t, err)
-		defer func() {
-			require.NoError(t, reader1.Close())
-		}()
-
-		buf1 := make([]byte, 1024)
-		n1, err := reader1.Read(buf1)
-		require.NoError(t, err)
-		require.Equal(t, 1024, n1)
-
-		reader2, err := reader1.Clone()
-		require.NoError(t, err)
-		defer func() {
-			require.NoError(t, reader2.Close())
-		}()
-
-		buf2 := make([]byte, 1024)
-		n2, err := reader2.Read(buf2)
-		require.NoError(t, err)
-		require.Equal(t, 1024, n2)
-
-		require.Equal(t, buf1, buf2)
-
-		buf3 := make([]byte, 512)
-		n3, err := reader1.Read(buf3)
-		require.NoError(t, err)
-		require.Equal(t, 512, n3)
-
-		buf4 := make([]byte, 512)
-		n4, err := reader2.Read(buf4)
-		require.NoError(t, err)
-		require.Equal(t, 512, n4)
-
-		require.Equal(t, buf3, buf4)
-	})
-
-	t.Run("error", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		client, err := storage.NewClient(context.Background(), option.WithoutAuthentication())
-		require.NoError(t, err)
-
-		reader := gcsReader{
-			gcsFile: gcsFile{
-				ctx:       ctx,
-				gcsClient: client,
-				object:    client.Bucket(gcsBucket).Object(gcsObjectName),
-			},
-		}
-
-		cloned, err := reader.Clone()
-		require.Error(t, err)
-		require.Nil(t, cloned)
-		require.Contains(t, err.Error(), "create new reader")
-		require.ErrorIs(t, err, context.Canceled)
-	})
-}
-
-func TestGcsReader_Seek(t *testing.T) {
+func TestReader(t *testing.T) {
+	payload := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
+	server := startReaderEmulator(t, payload)
 	ctx := context.Background()
 
-	client, err := storage.NewClient(ctx, option.WithoutAuthentication())
-	require.NoError(t, err)
+	var nilCtx context.Context
+	_, err := NewReader(nilCtx, "test-bucket", "file")
+	require.ErrorContains(t, err, "context is nil")
 
-	reader, err := NewGcsFileReaderWithClient(ctx, client, gcsProjectID, gcsBucket, gcsObjectName, gcsObjectVersion)
-	require.NoError(t, err)
-
-	offset, err := reader.Seek(10, io.SeekStart)
-	require.NoError(t, err)
-	require.Equal(t, int64(10), offset)
-
-	offset, err = reader.Seek(5, io.SeekCurrent)
-	require.NoError(t, err)
-	require.Equal(t, int64(15), offset)
-
-	offset, err = reader.Seek(-1, io.SeekEnd)
-	require.NoError(t, err)
-	require.Equal(t, reader.size-1, offset)
-
-	_, err = reader.Seek(0, -1)
-	require.ErrorContains(t, err, "illegal whence")
-}
-
-func TestGcsReader_Read(t *testing.T) {
-	ctx := context.Background()
-
-	client, err := storage.NewClient(ctx, option.WithoutAuthentication())
-	require.NoError(t, err)
-
-	reader, err := NewGcsFileReaderWithClient(ctx, client, gcsProjectID, gcsBucket, gcsObjectName, gcsObjectVersion)
-	require.NoError(t, err)
-
-	buf := make([]byte, 4)
-	bytesRead, err := reader.Read(buf)
-	require.NoError(t, err)
-	require.Equal(t, 4, bytesRead)
-	require.Equal(t, common.MagicBytes, string(buf))
-
-	readCtx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	bytesRead, err = reader.ReadContext(readCtx, buf)
-	require.NoError(t, err)
-	require.Equal(t, 4, bytesRead)
-
+	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	_, err = reader.ReadContext(readCtx, buf)
+	_, err = NewReader(canceled, "test-bucket", "file")
 	require.ErrorIs(t, err, context.Canceled)
-}
 
-func TestNewGcsFileReaderWithClient(t *testing.T) {
-	ctx := context.Background()
+	_, err = NewReader(ctx, "", "file")
+	require.ErrorContains(t, err, "bucket is empty")
 
-	client, err := storage.NewClient(ctx, option.WithoutAuthentication())
+	_, err = NewReader(ctx, "test-bucket", "")
+	require.ErrorContains(t, err, "object name is empty")
+
+	_, err = NewReader(ctx, "test-bucket", "file", WithClient(nil))
+	require.ErrorContains(t, err, "client is nil")
+
+	_, err = NewReader(ctx, "test-bucket", "missing")
+	require.ErrorContains(t, err, "get GCS object attributes")
+
+	// Owned client path (via STORAGE_EMULATOR_HOST).
+	owned, err := NewReader(ctx, "test-bucket", "file", WithGeneration(1))
+	require.NoError(t, err)
+	require.Equal(t, int64(len(payload)), owned.Size())
+
+	_, err = owned.ReadAtContext(nilCtx, make([]byte, 4), 0)
+	require.ErrorContains(t, err, "context is nil")
+	_, err = owned.ReadAtContext(canceled, make([]byte, 4), 0)
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = owned.ReadAt(make([]byte, 4), -1)
+	require.ErrorContains(t, err, "negative offset")
+
+	n, err := owned.ReadAt(nil, 0)
+	require.NoError(t, err)
+	require.Zero(t, n)
+
+	n, err = owned.ReadAt(make([]byte, 4), owned.Size())
+	require.ErrorIs(t, err, io.EOF)
+	require.Zero(t, n)
+
+	buf := make([]byte, 10)
+	n, err = owned.ReadAt(buf, 5)
+	require.NoError(t, err)
+	require.Equal(t, 10, n)
+	require.Equal(t, payload[5:15], buf)
+
+	tail := make([]byte, 10)
+	n, err = owned.ReadAt(tail, owned.Size()-4)
+	require.ErrorIs(t, err, io.EOF)
+	require.Equal(t, 4, n)
+	require.Equal(t, payload[len(payload)-4:], tail[:n])
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func(off int64) {
+			defer wg.Done()
+			got := make([]byte, 4)
+			gotN, readErr := owned.ReadAtContext(ctx, got, off)
+			require.NoError(t, readErr)
+			require.Equal(t, 4, gotN)
+			require.Equal(t, payload[off:off+4], got)
+		}(int64(i * 3))
+	}
+	wg.Wait()
+
+	require.ErrorContains(t, owned.CloseContext(nilCtx), "context is nil")
+	require.NoError(t, owned.CloseContext(ctx))
+	require.NoError(t, owned.Close()) // idempotent
+
+	// Caller-owned client stays open after Reader.Close.
+	client, err := storage.NewClient(ctx, option.WithEndpoint(server.URL+"/storage/v1/"), option.WithoutAuthentication())
+	require.NoError(t, err)
+	defer func() { require.NoError(t, client.Close()) }()
+
+	r, err := NewReader(ctx, "test-bucket", "file", WithClient(client))
+	require.NoError(t, err)
+	require.NoError(t, r.Close())
+	_, err = client.Bucket("test-bucket").Object("file").Attrs(ctx)
 	require.NoError(t, err)
 
-	reader, err := NewGcsFileReaderWithClient(ctx, client, gcsProjectID, gcsBucket, gcsObjectName, gcsObjectVersion)
+	// Truncated range read and failed range open.
+	rShort, err := NewReader(ctx, "test-bucket", "short")
 	require.NoError(t, err)
-	require.NotNil(t, reader)
+	defer func() { require.NoError(t, rShort.Close()) }()
+	_, err = rShort.ReadAt(make([]byte, 4), 0)
+	require.Error(t, err)
 
-	t.Run("error", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		reader, err := NewGcsFileReaderWithClient(ctx, client, gcsProjectID, gcsBucket, gcsObjectName, gcsObjectVersion)
-		require.Error(t, err)
-		require.Nil(t, reader)
-		require.Contains(t, err.Error(), "create new reader")
-		require.ErrorIs(t, err, context.Canceled)
-	})
+	rFail, err := NewReader(ctx, "test-bucket", "failget")
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rFail.Close()) }()
+	_, err = rFail.ReadAt(make([]byte, 4), 0)
+	require.ErrorContains(t, err, "open GCS range reader")
 }

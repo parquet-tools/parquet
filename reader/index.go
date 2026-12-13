@@ -10,8 +10,8 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source"
 )
 
 // ReadColumnIndex reads a column index using ctx. It returns nil when
@@ -121,18 +121,13 @@ func (pr *ParquetReader) indexColumn(rowGroupIndex, columnIndex int) (*format.Co
 }
 
 func (pr *ParquetReader) readIndexModule(ctx context.Context, column *format.ColumnChunk, rowGroupOrdinal, columnOrdinal int16, offset int64, length int32, moduleType encryption.ModuleType) ([]byte, error) {
-	if pr.PFile == nil {
+	r := pr.readerAt()
+	if r == nil {
 		return nil, fmt.Errorf("file reader is nil")
 	}
-	pf, err := source.CloneWithContext(ctx, pr.PFile)
-	if err != nil {
-		return nil, fmt.Errorf("clone file reader: %w", err)
-	}
-	defer func() { _ = source.CloseWithContext(ctx, pf) }()
-	contextFile := source.ReadSeekerWithContext{Ctx: ctx, ReadSeeker: pf}
 
 	if column.GetCryptoMetadata() == nil {
-		return readIndexRange(contextFile, offset, length)
+		return readIndexRange(ctx, r, pr.fileSize, offset, length)
 	}
 
 	algorithm := pr.encryptionAlgorithm()
@@ -148,7 +143,7 @@ func (pr *ParquetReader) readIndexModule(ctx context.Context, column *format.Col
 		return nil, fmt.Errorf("resolve column key: %w", err)
 	}
 	// Read the declared range so the module's length prefix can't run past it.
-	buf, err := readIndexRange(contextFile, offset, length)
+	buf, err := readIndexRange(ctx, r, pr.fileSize, offset, length)
 	if err != nil {
 		return nil, err
 	}
@@ -165,23 +160,15 @@ func (pr *ParquetReader) readIndexModule(ctx context.Context, column *format.Col
 }
 
 // readIndexRange reads length bytes at offset after checking the range fits in the file.
-func readIndexRange(pf io.ReadSeeker, offset int64, length int32) ([]byte, error) {
+func readIndexRange(ctx context.Context, r io.ReaderAt, size, offset int64, length int32) ([]byte, error) {
 	if length < 0 {
 		return nil, fmt.Errorf("negative index length: %d", length)
 	}
-	size, err := pf.Seek(0, io.SeekEnd)
-	if err != nil {
-		return nil, fmt.Errorf("seek to end of file: %w", err)
-	}
-	// A size of 0 means the source doesn't know it.
 	if offset < 0 || (size > 0 && (offset > size || int64(length) > size-offset)) {
 		return nil, fmt.Errorf("index at offset %d with length %d exceeds file size %d", offset, length, size)
 	}
-	if _, err := pf.Seek(offset, io.SeekStart); err != nil {
-		return nil, fmt.Errorf("seek to index offset %d: %w", offset, err)
-	}
 	buf := make([]byte, length)
-	if _, err := io.ReadFull(pf, buf); err != nil {
+	if _, err := pio.ReadFullAt(ctx, r, buf, offset); err != nil {
 		return nil, fmt.Errorf("read index module: %w", err)
 	}
 	return buf, nil

@@ -13,11 +13,11 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source"
 )
 
 type ColumnBufferType struct {
-	PFile        source.ParquetFileReader
+	r            io.ReaderAt
+	fileSize     int64
 	ThriftReader *thrift.TBufferedTransport
 
 	Footer        *format.FileMetaData
@@ -60,19 +60,22 @@ type ColumnBufferType struct {
 	cursorInvalid bool
 }
 
-// NewColumnBuffer opens the column at pathStr, built with common.PathToStr, and checks it against the file schema when the file has row groups.
-func NewColumnBuffer(pFile source.ParquetFileReader, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, pathStr string, opts *layout.PageReadOptions) (*ColumnBufferType, error) {
+// NewColumnBuffer opens the column at pathStr, built with schema.PathToStr, over r of byte length size.
+func NewColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, pathStr string, opts *layout.PageReadOptions) (*ColumnBufferType, error) {
 	fileSchema := sync.OnceValue(func() *schema.SchemaHandler {
 		// A missing file schema leaves column lookup to the supplied handler.
 		sh, _ := newFileSchemaHandler(footer)
 		return sh
 	})
-	return newColumnBuffer(pFile, footer, schemaHandler, fileSchema, nil, pathStr, opts, false)
+	return newColumnBuffer(r, size, footer, schemaHandler, fileSchema, nil, pathStr, opts, false)
 }
 
-func newColumnBuffer(pFile source.ParquetFileReader, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, fileSchema func() *schema.SchemaHandler, mapping *columnSchemaMapping, pathStr string, opts *layout.PageReadOptions, caseInsensitive bool) (*ColumnBufferType, error) {
-	if pFile == nil {
-		return nil, fmt.Errorf("pFile is nil")
+func newColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, fileSchema func() *schema.SchemaHandler, mapping *columnSchemaMapping, pathStr string, opts *layout.PageReadOptions, caseInsensitive bool) (*ColumnBufferType, error) {
+	if r == nil {
+		return nil, fmt.Errorf("reader is nil")
+	}
+	if size < 0 {
+		return nil, fmt.Errorf("negative file size %d", size)
 	}
 	if footer == nil {
 		return nil, fmt.Errorf("footer is nil")
@@ -98,6 +101,8 @@ func newColumnBuffer(pFile source.ParquetFileReader, footer *format.FileMetaData
 		opt = *opts
 	}
 	res := &ColumnBufferType{
+		r:                r,
+		fileSize:         size,
 		Footer:           footer,
 		SchemaHandler:    schemaHandler,
 		PathStr:          pathStr,
@@ -122,21 +127,11 @@ func newColumnBuffer(pFile source.ParquetFileReader, footer *format.FileMetaData
 	if schemaErr != nil {
 		return nil, schemaErr
 	}
-	ctx := context.Background()
-	if opts != nil && opts.Context != nil {
-		ctx = opts.Context
+	if err := res.context().Err(); err != nil {
+		return nil, fmt.Errorf("column %s: %w", columnDisplayName(schemaHandler, pathStr), err)
 	}
-	newPFile, err := source.CloneWithContext(ctx, pFile)
-	if err != nil {
-		return nil, fmt.Errorf("column %s: clone file reader: %w", columnDisplayName(schemaHandler, pathStr), err)
-	}
-	res.PFile = newPFile
 	if err := res.advanceRowGroup(); err != nil && err != io.EOF {
-		// res is discarded, so close its file handle to avoid leaking the clone
-		// (or an external reader NextRowGroup opened before failing).
-		if res.PFile != nil {
-			_ = res.PFile.Close()
-		}
+		closeColumnBuffer(res)
 		return nil, fmt.Errorf("column %s: advance to first row group: %w", columnDisplayName(schemaHandler, pathStr), err)
 	}
 	return res, nil
@@ -200,37 +195,27 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 			return fmt.Errorf("configure page decryptor: %w", err)
 		}
 	}
-	if columnChunks[i].FilePath != nil {
-		// Open into a local variable and assign only on success; a failed Open
-		// returns a nil interface, which would otherwise clobber cbt.PFile and
-		// panic when ReadStop later calls Close on it. The previous handle is
-		// released only after the new one is opened.
-		pFile, err := source.OpenWithContext(cbt.context(), cbt.PFile, *columnChunks[i].FilePath)
-		if err != nil {
-			return fmt.Errorf("open file %s: %w", *columnChunks[i].FilePath, err)
-		}
-		_ = source.CloseWithContext(cbt.context(), cbt.PFile)
-		cbt.PFile = pFile
+	if columnChunks[i].FilePath != nil && *columnChunks[i].FilePath != "" {
+		return fmt.Errorf("external column chunk %q is not supported", *columnChunks[i].FilePath)
 	}
 
-	// offset := columnChunks[i].FileOffset
 	offset := columnChunks[i].MetaData.DataPageOffset
 	if columnChunks[i].MetaData.DictionaryPageOffset != nil {
 		offset = *columnChunks[i].MetaData.DictionaryPageOffset
+	}
+	if offset < 0 {
+		return fmt.Errorf("negative column chunk offset %d", offset)
 	}
 
 	if cbt.ThriftReader != nil {
 		_ = cbt.ThriftReader.Close()
 	}
 
-	if _, err := source.SeekWithContext(cbt.context(), cbt.PFile, offset, io.SeekStart); err != nil {
-		return fmt.Errorf("seek to thrift reader offset %d: %w", offset, err)
-	}
 	chunkSize := cbt.readMetaData().GetTotalCompressedSize()
 	if chunkSize < 0 {
 		return fmt.Errorf("column chunk compressed size is negative: %d", chunkSize)
 	}
-	thriftTransport := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, remaining: chunkSize})
+	thriftTransport := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, offset: offset, remaining: chunkSize})
 	thriftReader := thrift.NewTBufferedTransport(thriftTransport, 4096)
 	cbt.ThriftReader = thriftReader
 	cbt.ChunkReadValues = 0

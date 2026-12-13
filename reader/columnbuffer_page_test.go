@@ -14,8 +14,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -48,13 +46,13 @@ func TestColumnBufferHugeRunResumesAndSkips(t *testing.T) {
 	for _, count := range []int32{1<<20 - 1, 1<<20 + 1, 1<<31 - 1} {
 		for _, column := range []bool{false, true} {
 			t.Run(fmt.Sprintf("count=%d/column=%t", count, column), func(t *testing.T) {
-				file := buffer.NewBufferReaderFromBytesNoAlloc(tinyRunParquet(t, count))
+				file := bytes.NewReader(tinyRunParquet(t, count))
 				var pr *ParquetReader
 				var err error
 				if column {
-					pr, err = NewParquetColumnReader(context.Background(), file, WithNP(1))
+					pr, err = NewParquetColumnReader(context.Background(), file, file.Size(), WithNP(1))
 				} else {
-					pr, err = NewParquetReader(context.Background(), file, new(row), WithNP(1))
+					pr, err = NewParquetReader(context.Background(), file, file.Size(), new(row), WithNP(1))
 				}
 				require.NoError(t, err)
 				defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
@@ -103,13 +101,13 @@ func TestColumnBufferBatchesPreserveRepeatedRows(t *testing.T) {
 				}
 			}
 			var data bytes.Buffer
-			pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&data), new(row), writer.WithNP(1), writer.WithPageSize(1<<20), writer.WithDataPageVersion(version))
+			pw, err := writer.NewParquetWriter(context.Background(), &data, new(row), writer.WithNP(1), writer.WithPageSize(1<<20), writer.WithDataPageVersion(version))
 			require.NoError(t, err)
 			for _, r := range rows {
 				require.NoError(t, pw.Write(context.Background(), r))
 			}
 			require.NoError(t, pw.WriteStop(context.Background()))
-			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data.Bytes()), new(row), WithNP(1))
+			pr, err := NewParquetReader(context.Background(), bytes.NewReader(data.Bytes()), int64(len(data.Bytes())), new(row), WithNP(1))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 			for i := 0; i < len(rows); i++ {
@@ -130,7 +128,7 @@ func TestColumnBufferSkipDropsRepeatedRowContinuation(t *testing.T) {
 		Values []int64 `parquet:"name=values, type=INT64, repetitiontype=REPEATED"`
 	}
 	var data bytes.Buffer
-	pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&data), new(row), writer.WithNP(1), writer.WithPageSize(1<<20))
+	pw, err := writer.NewParquetWriter(context.Background(), &data, new(row), writer.WithNP(1), writer.WithPageSize(1<<20))
 	require.NoError(t, err)
 	for i := int64(0); i < 4; i++ {
 		values := make([]int64, 1301)
@@ -140,7 +138,7 @@ func TestColumnBufferSkipDropsRepeatedRowContinuation(t *testing.T) {
 		require.NoError(t, pw.Write(context.Background(), row{Values: values}))
 	}
 	require.NoError(t, pw.WriteStop(context.Background()))
-	pr, err := NewParquetColumnReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data.Bytes()), WithNP(1))
+	pr, err := NewParquetColumnReader(context.Background(), bytes.NewReader(data.Bytes()), int64(len(data.Bytes())), WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 	values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1)
@@ -158,7 +156,7 @@ func TestColumnBufferSkipDropsRepeatedRowContinuation(t *testing.T) {
 func TestColumnBufferCancellationBetweenBatches(t *testing.T) {
 	for _, skip := range []bool{false, true} {
 		t.Run(fmt.Sprint(skip), func(t *testing.T) {
-			pr, err := NewParquetColumnReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(tinyRunParquet(t, 4096)), WithNP(1))
+			pr, err := NewParquetColumnReader(context.Background(), bytes.NewReader(tinyRunParquet(t, 4096)), int64(len(tinyRunParquet(t, 4096))), WithNP(1))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 			_, _, _, err = pr.ReadColumnByIndex(context.Background(), 0, 1)

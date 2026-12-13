@@ -162,12 +162,11 @@ func TestColumnIndexBoundaryOrder(t *testing.T) {
 			}
 			require.NoError(t, pw.WriteStop(context.Background()))
 
-			pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
+			pr, _, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pf.Close()) }()
 
 			chunk := pr.Footer.RowGroups[0].Columns[0]
-			index, err := readColumnIndex(pr.PFile, *chunk.ColumnIndexOffset)
+			index, err := readColumnIndex(buf.Bytes(), *chunk.ColumnIndexOffset)
 			require.NoError(t, err)
 			require.Greater(t, len(index.MinValues), 1)
 			require.Equal(t, tt.want, index.BoundaryOrder)
@@ -188,11 +187,10 @@ func TestDictionaryColumnIndexBoundaryOrder(t *testing.T) {
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pf.Close()) }()
 		chunk := pr.Footer.RowGroups[0].Columns[0]
-		index, err := readColumnIndex(pr.PFile, *chunk.ColumnIndexOffset)
+		index, err := readColumnIndex(buf.Bytes(), *chunk.ColumnIndexOffset)
 		require.NoError(t, err)
 		require.Greater(t, len(index.MinValues), 1)
 		require.Equal(t, format.BoundaryOrder_ASCENDING, index.BoundaryOrder)
@@ -211,11 +209,10 @@ func TestDictionaryColumnIndexBoundaryOrder(t *testing.T) {
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pf.Close()) }()
 		chunk := pr.Footer.RowGroups[0].Columns[0]
-		index, err := readColumnIndex(pr.PFile, *chunk.ColumnIndexOffset)
+		index, err := readColumnIndex(buf.Bytes(), *chunk.ColumnIndexOffset)
 		require.NoError(t, err)
 		require.Greater(t, len(index.MinValues), 1)
 		require.Equal(t, format.BoundaryOrder_ASCENDING, index.BoundaryOrder)

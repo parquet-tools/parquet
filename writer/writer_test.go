@@ -16,9 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func TestParquetWriterContextCancellation(t *testing.T) {
@@ -105,8 +104,8 @@ func TestWriteStopWithContextCanceledFinalizesFile(t *testing.T) {
 		Value int64 `parquet:"name=value, type=INT64"`
 	}
 
-	file := buffer.NewBufferWriter()
-	pw, err := NewParquetWriter(context.Background(), file, new(row), WithNP(1))
+	var file bytes.Buffer
+	pw, err := NewParquetWriter(context.Background(), &file, new(row), WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(context.Background(), row{Value: 42}))
 
@@ -115,8 +114,7 @@ func TestWriteStopWithContextCanceledFinalizesFile(t *testing.T) {
 	require.ErrorIs(t, pw.WriteStop(ctx), context.Canceled)
 	require.NoError(t, pw.WriteStop(context.Background()))
 
-	//nolint:staticcheck
-	pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(file.Bytes()), new(row), reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(file.Bytes()), int64(file.Len()), new(row), reader.WithNP(1))
 	require.NoError(t, err)
 	//nolint:staticcheck
 	defer func() { require.NoError(t, pr.ReadStop(t.Context())) }()
@@ -163,16 +161,15 @@ func TestParquetWriterWithContext(t *testing.T) {
 	}
 }
 
-func readColumnIndex(pf source.ParquetFileReader, offset int64) (*format.ColumnIndex, error) {
+func readColumnIndex(data []byte, offset int64) (*format.ColumnIndex, error) {
 	colIdx := format.NewColumnIndex()
 	tpf := thrift.NewTCompactProtocolFactoryConf(nil)
-	triftReader, err := source.ConvertToThriftReader(context.Background(), pf, offset)
+	tr, err := pio.NewThriftReader(context.Background(), bytes.NewReader(data), offset, int64(len(data))-offset)
 	if err != nil {
 		return nil, err
 	}
-	protocol := tpf.GetProtocol(triftReader)
-	err = colIdx.Read(context.Background(), protocol)
-	if err != nil {
+	protocol := tpf.GetProtocol(tr)
+	if err := colIdx.Read(context.Background(), protocol); err != nil {
 		return nil, err
 	}
 	return colIdx, nil
@@ -187,10 +184,9 @@ func createTestParquetWriter(schema any, opts ...WriterOption) (*ParquetWriter, 
 }
 
 // Helper function to create a parquet reader from buffer
-func createTestParquetReader(buf []byte, schema any, opts ...reader.ReaderOption) (*reader.ParquetReader, source.ParquetFileReader, error) {
-	pf := buffer.NewBufferReaderFromBytesNoAlloc(buf)
-	//nolint:staticcheck
-	pr, err := reader.NewParquetReader(context.Background(), pf, schema, opts...)
+func createTestParquetReader(buf []byte, schema any, opts ...reader.ReaderOption) (*reader.ParquetReader, *bytes.Reader, error) {
+	pf := bytes.NewReader(buf)
+	pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), schema, opts...)
 	return pr, pf, err
 }
 
@@ -242,11 +238,8 @@ func TestParquetWriter(t *testing.T) {
 		err = pw.WriteStop(context.Background())
 		require.NoError(t, err)
 
-		pr, pf, err := createTestParquetReader(buf.Bytes(), new(test), reader.WithNP(1))
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(test), reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() {
-			require.NoError(t, pf.Close())
-		}()
 
 		numRows := int(pr.GetNumRows())
 		require.Equal(t, len(testData), numRows)
@@ -375,11 +368,8 @@ func TestParquetWriter(t *testing.T) {
 		err = pw.WriteStop(context.Background())
 		require.NoError(t, err)
 
-		pr, pf, err := createTestParquetReader(buf.Bytes(), new(TestSchema), reader.WithNP(1))
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(TestSchema), reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() {
-			require.NoError(t, pf.Close())
-		}()
 
 		require.Equal(t, int64(0), pr.GetNumRows())
 		require.Equal(t, int32(1), pr.Footer.Version)
@@ -419,7 +409,7 @@ func TestSetSchemaHandlerFromJSONLeavesWriterOnError(t *testing.T) {
 
 			require.NoError(t, pw.Write(context.Background(), `{"x": 7}`))
 			require.NoError(t, pw.WriteStop(context.Background()))
-			pr, err := reader.NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(buf.Bytes()), nil, reader.WithNP(1))
+			pr, err := reader.NewParquetReader(t.Context(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil, reader.WithNP(1))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(t.Context())) }()
 			require.Equal(t, "x", pr.Footer.Schema[1].Name)
@@ -438,7 +428,7 @@ func TestSetSchemaHandlerFromJSONLeavesWriterOnError(t *testing.T) {
 		require.NoError(t, pw.Write(context.Background(), `{"x": 7}`))
 		require.ErrorContains(t, pw.SetSchemaHandlerFromJSON(`{"Tag": "name=parquet_go_root", "Fields": [{"Tag": "name=y, type=INT32"}]}`), "after rows were written")
 		require.NoError(t, pw.WriteStop(context.Background()))
-		pr, err := reader.NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(buf.Bytes()), nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(t.Context(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil, reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(t.Context())) }()
 		require.Equal(t, format.Type_INT64, pr.Footer.Schema[1].GetType())
@@ -527,7 +517,7 @@ func TestPageSizeInt32Limit(t *testing.T) {
 	// The largest page size keeps every value in one page rather than wrapping to one page per value.
 	data, err := write(math.MaxInt32)
 	require.NoError(t, err)
-	pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(S))
+	pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(S))
 	require.NoError(t, err)
 	headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 	require.NoError(t, err)
@@ -576,11 +566,8 @@ func TestWriterCompressionLevel(t *testing.T) {
 	}
 	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() {
-		require.NoError(t, pf.Close())
-	}()
 
 	got := make([]Entry, len(want))
 	//nolint:staticcheck
@@ -613,9 +600,8 @@ func TestParquetWriter_PerColumnCompressionLevel(t *testing.T) {
 	}
 	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pf.Close()) }()
 
 	// Verify correct codecs are recorded in the footer
 	require.Equal(t, format.CompressionCodec_GZIP, pr.Footer.RowGroups[0].Columns[0].MetaData.GetCodec())
@@ -654,9 +640,8 @@ func TestParquetWriter_UnknownLogicalType(t *testing.T) {
 	require.NoError(t, pw.Write(context.Background(), Row{ID: 2, NullCol: nil}))
 	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pf.Close()) }()
 
 	// The footer schema must preserve the UNKNOWN logical type annotation.
 	// Reader footers expose the external Parquet field name.
@@ -701,11 +686,8 @@ func TestDeprecatedMinMaxBySortOrder(t *testing.T) {
 	}
 	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() {
-		require.NoError(t, pf.Close())
-	}()
 
 	require.Len(t, pr.Footer.RowGroups, 1)
 	columns := pr.Footer.RowGroups[0].Columns
@@ -783,11 +765,8 @@ func TestWriteFixedLenByteArrayValueWidth(t *testing.T) {
 			}
 			require.NoError(t, err)
 
-			pr, pf, err := createTestParquetReader(buf.Bytes(), tc.obj, reader.WithNP(1))
+			pr, _, err := createTestParquetReader(buf.Bytes(), tc.obj, reader.WithNP(1))
 			require.NoError(t, err)
-			defer func() {
-				require.NoError(t, pf.Close())
-			}()
 			require.Equal(t, int64(1), pr.GetNumRows())
 			rows := reflect.New(reflect.SliceOf(reflect.TypeOf(tc.obj).Elem()))
 			rows.Elem().Set(reflect.MakeSlice(rows.Type().Elem(), 1, 1))
@@ -936,11 +915,8 @@ func TestWriteByteSliceMatchesString(t *testing.T) {
 // testInt96ReadBack reads buf into rows of obj's type and requires them to equal want.
 func testInt96ReadBack(t *testing.T, buf []byte, obj, want any) {
 	t.Helper()
-	pr, pf, err := createTestParquetReader(buf, obj, reader.WithNP(1))
+	pr, _, err := createTestParquetReader(buf, obj, reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() {
-		require.NoError(t, pf.Close())
-	}()
 	n := reflect.ValueOf(want).Len()
 	rows := reflect.New(reflect.SliceOf(reflect.TypeOf(obj).Elem()))
 	rows.Elem().Set(reflect.MakeSlice(rows.Type().Elem(), n, n))
@@ -1037,7 +1013,7 @@ func TestWriteSchemaWithoutColumns(t *testing.T) {
 			}
 			require.NoError(t, pw.WriteStop(context.Background()))
 
-			pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, reader.WithNP(1))
+			pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil, reader.WithNP(1))
 			require.NoError(t, err)
 			defer func() { _ = pr.ReadStop(context.Background()) }()
 			require.Equal(t, int64(tc.numRows), pr.GetNumRows())
@@ -1067,7 +1043,7 @@ func TestWriteSchemaWithoutColumns(t *testing.T) {
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil, reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 		require.Equal(t, int64(3), pr.GetNumRows())

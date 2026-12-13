@@ -3,223 +3,92 @@ package gocloud
 import (
 	"context"
 	"io"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gocloud.dev/blob"
 	"gocloud.dev/blob/memblob"
 )
 
-func TestBlobReader_Read(t *testing.T) {
-	b := memblob.OpenBucket(nil)
-	defer func() {
-		_ = b.Close()
-	}()
-
+func TestReader(t *testing.T) {
 	ctx := context.Background()
-	key := "test"
-	testData := []byte("test data")
-	err := b.WriteAll(ctx, key, testData, nil)
-	require.NoError(t, err)
-
-	bf, err := NewBlobReader(ctx, b, key)
-	require.NoError(t, err)
-
-	buf := make([]byte, 1)
-	n, err := bf.Read(buf)
-	require.NoError(t, err)
-	require.Equal(t, len(buf), n)
-	require.Equal(t, testData[:n], buf[:n])
-
-	buf = make([]byte, 7)
-	n, err = bf.Read(buf)
-	require.NoError(t, err)
-	require.Equal(t, len(buf), n)
-	require.Equal(t, testData[1:8], buf[:])
-
-	buf = make([]byte, 7)
-	n, err = bf.Read(buf)
-	require.NoError(t, err)
-	require.Equal(t, 1, n)
-	require.Equal(t, testData[8:], buf[:n])
-
-	buf = make([]byte, 1)
-	n, err = bf.Read(buf)
-	require.Equal(t, io.EOF, err)
-	require.Equal(t, n, 0)
-
-	// Ensure Read operates as expected if we seek
-	_, _ = bf.Seek(-1, io.SeekEnd)
-	n, err = bf.Read(buf)
-	require.NoError(t, err)
-	require.Equal(t, 1, n)
-	require.Equal(t, testData[8:], buf[:n])
-
-	n, err = bf.Read(buf)
-	require.Equal(t, io.EOF, err)
-	require.Equal(t, n, 0)
-}
-
-func TestBlobReader_ReadRangeReaderError(t *testing.T) {
-	b := blob.NewBucket(&errorBucket{})
-	defer func() {
-		_ = b.Close()
-	}()
-
-	reader := &blobReader{
-		blobFile: blobFile{
-			ctx:    context.Background(),
-			bucket: b,
-			key:    "test",
-		},
-	}
-
-	n, err := reader.Read(make([]byte, 1))
-	require.ErrorIs(t, err, errBlobDriver)
-	require.ErrorContains(t, err, "open reader key=test offset=0 len=1")
-	require.Equal(t, 0, n)
-}
-
-func TestBlobReader_Close(t *testing.T) {
 	b := memblob.OpenBucket(nil)
-	defer func() {
-		_ = b.Close()
-	}()
+	defer func() { require.NoError(t, b.Close()) }()
 
-	ctx := context.Background()
-	err := b.WriteAll(ctx, "test", []byte("data"), nil)
-	require.NoError(t, err)
+	payload := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
+	require.NoError(t, b.WriteAll(ctx, "test.parquet", payload, nil))
 
-	bf, err := NewBlobReader(ctx, b, "test")
-	require.NoError(t, err)
+	var nilCtx context.Context
+	_, err := NewReader(nilCtx, b, "test.parquet")
+	require.ErrorContains(t, err, "context is nil")
 
-	// Close is a no-op, should always succeed
-	require.NoError(t, bf.Close())
-}
-
-func TestBlobReader_Clone(t *testing.T) {
-	b := memblob.OpenBucket(nil)
-	defer func() {
-		_ = b.Close()
-	}()
-
-	ctx := context.Background()
-	testData := []byte("clone test data")
-	err := b.WriteAll(ctx, "test", testData, nil)
-	require.NoError(t, err)
-
-	bf, err := NewBlobReader(ctx, b, "test")
-	require.NoError(t, err)
-
-	// Read some data to advance offset
-	buf := make([]byte, 5)
-	_, err = bf.Read(buf)
-	require.NoError(t, err)
-
-	// Clone should reset offset to 0
-	cloned, err := bf.Clone()
-	require.NoError(t, err)
-	require.NotNil(t, cloned)
-
-	// Read from cloned reader should start from beginning
-	all, err := io.ReadAll(cloned)
-	require.NoError(t, err)
-	require.Equal(t, testData, all)
-}
-
-func TestBlobReaderCloneContextCanceled(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	_, err := new(blobReader).CloneContext(ctx)
+	_, err = NewReader(canceled, b, "test.parquet")
 	require.ErrorIs(t, err, context.Canceled)
-}
 
-func TestBlobReader_OpenNonexistent(t *testing.T) {
-	b := memblob.OpenBucket(nil)
-	defer func() {
-		_ = b.Close()
-	}()
+	_, err = NewReader(ctx, nil, "test.parquet")
+	require.ErrorContains(t, err, "bucket is nil")
 
-	ctx := context.Background()
-	bf := &blobReader{
-		blobFile: blobFile{
-			ctx:    ctx,
-			bucket: b,
-		},
+	_, err = NewReader(ctx, b, "")
+	require.ErrorContains(t, err, "key is empty")
+
+	_, err = NewReader(ctx, b, "missing.parquet")
+	require.ErrorContains(t, err, "get attributes")
+
+	r, err := NewReader(ctx, b, "test.parquet")
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	require.Equal(t, int64(len(payload)), r.Size())
+
+	_, err = r.ReadAtContext(nilCtx, make([]byte, 4), 0)
+	require.ErrorContains(t, err, "context is nil")
+	_, err = r.ReadAtContext(canceled, make([]byte, 4), 0)
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = r.ReadAt(make([]byte, 4), -1)
+	require.ErrorContains(t, err, "negative offset")
+
+	n, err := r.ReadAt(nil, 0)
+	require.NoError(t, err)
+	require.Zero(t, n)
+
+	n, err = r.ReadAt(make([]byte, 4), r.Size())
+	require.ErrorIs(t, err, io.EOF)
+	require.Zero(t, n)
+
+	buf := make([]byte, 10)
+	n, err = r.ReadAt(buf, 5)
+	require.NoError(t, err)
+	require.Equal(t, 10, n)
+	require.Equal(t, payload[5:15], buf)
+
+	tail := make([]byte, 10)
+	n, err = r.ReadAt(tail, r.Size()-4)
+	require.ErrorIs(t, err, io.EOF)
+	require.Equal(t, 4, n)
+	require.Equal(t, payload[len(payload)-4:], tail[:n])
+
+	// Concurrent reads on a single Reader.
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func(off int64) {
+			defer wg.Done()
+			got := make([]byte, 4)
+			gotN, readErr := r.ReadAtContext(ctx, got, off)
+			require.NoError(t, readErr)
+			require.Equal(t, 4, gotN)
+			require.Equal(t, payload[off:off+4], got)
+		}(int64(i * 3))
 	}
+	wg.Wait()
 
-	_, err := bf.Open("nonexistent")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "blob does not exist")
-}
+	// Shrunk blob triggers io.ErrUnexpectedEOF; deleted blob triggers NewRangeReader error.
+	require.NoError(t, b.WriteAll(ctx, "test.parquet", []byte("ab"), nil))
+	_, err = r.ReadAt(make([]byte, 4), 0)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 
-func TestBlobReader_OpenAttributesError(t *testing.T) {
-	b := blob.NewBucket(&attributesAfterExistsErrorBucket{})
-	defer func() {
-		_ = b.Close()
-	}()
-
-	bf := &blobReader{
-		blobFile: blobFile{
-			ctx:    context.Background(),
-			bucket: b,
-		},
-	}
-
-	_, err := bf.Open("exists-then-errors")
-	require.ErrorIs(t, err, errBlobDriver)
-	require.ErrorContains(t, err, "get attributes for blob exists-then-errors")
-}
-
-func TestBlobReader_Seek(t *testing.T) {
-	bf := &blobReader{}
-
-	// Out of range whence
-	_, err := bf.Seek(0, io.SeekEnd+1)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "invalid whence")
-
-	// Filesize is inconsequential for SeekStart and SeekCurrent
-	_, err = bf.Seek(-1, io.SeekStart)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "invalid offset")
-
-	offset, err := bf.Seek(10, io.SeekStart)
-	require.NoError(t, err)
-	require.Equal(t, int64(10), offset)
-
-	offset, err = bf.Seek(10, io.SeekCurrent)
-	require.NoError(t, err)
-	require.Equal(t, int64(20), offset)
-
-	offset, err = bf.Seek(-20, io.SeekCurrent)
-	require.NoError(t, err)
-	require.Equal(t, int64(0), offset)
-
-	_, err = bf.Seek(-1, io.SeekCurrent)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "invalid offset")
-
-	// Ensure SeekEnd works correctly with zero sized files
-	_, err = bf.Seek(-1, io.SeekEnd)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "invalid offset")
-
-	offset, err = bf.Seek(1, io.SeekEnd)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), offset)
-
-	// Ensure SeekEnd works correctly with non-zero file sizes
-	bf.size = 1
-	offset, err = bf.Seek(-1, io.SeekEnd)
-	require.NoError(t, err)
-	require.Equal(t, int64(0), offset)
-
-	_, err = bf.Seek(-2, io.SeekEnd)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "invalid offset")
-
-	offset, err = bf.Seek(1, io.SeekEnd)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), offset)
+	require.NoError(t, b.Delete(ctx, "test.parquet"))
+	_, err = r.ReadAt(make([]byte, 4), 0)
+	require.ErrorContains(t, err, "open range reader")
 }

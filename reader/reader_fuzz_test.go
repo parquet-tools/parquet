@@ -5,8 +5,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -23,7 +21,7 @@ type fuzzReaderRow struct {
 func validReaderSeed(tb testing.TB) []byte {
 	tb.Helper()
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(fuzzReaderRow), writer.WithNP(1))
 	if err != nil {
@@ -60,8 +58,8 @@ func FuzzParquetReader(f *testing.F) {
 	f.Add(validReaderSeed(f))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		fr := buffer.NewBufferReaderFromBytesNoAlloc(data)
-		pr, err := NewParquetReader(context.Background(), fr, new(fuzzReaderRow), WithNP(1))
+		fr := bytes.NewReader(data)
+		pr, err := NewParquetReader(context.Background(), fr, fr.Size(), new(fuzzReaderRow), WithNP(1))
 		if err != nil {
 			return // malformed footer/schema rejected cleanly
 		}

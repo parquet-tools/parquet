@@ -3,23 +3,32 @@ package reader
 import (
 	"context"
 	"fmt"
+	"io"
 
 	"golang.org/x/sync/errgroup"
-
-	"github.com/parquet-tools/parquet/source"
 )
 
-// NewParquetColumnReader creates a parquet column reader using ctx.
-func NewParquetColumnReader(ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*ParquetReader, error) {
+// NewParquetColumnReader creates a parquet column reader over r of byte length size using ctx; the caller retains ownership of r.
+func NewParquetColumnReader(ctx context.Context, r io.ReaderAt, size int64, opts ...ReaderOption) (*ParquetReader, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context is nil")
 	}
+	if r == nil {
+		return nil, fmt.Errorf("reader is nil")
+	}
+	if size < 0 {
+		return nil, fmt.Errorf("negative file size %d", size)
+	}
 	res := new(ParquetReader)
-	res.PFile = pFile
+	res.r = r
+	res.fileSize = size
 	res.ctx = ctx
 
 	if err := applyReaderDefaults(res, opts); err != nil {
 		return nil, fmt.Errorf("apply reader options: %w", err)
+	}
+	if err := res.initCoalescedReader(); err != nil {
+		return nil, fmt.Errorf("init coalesced reader: %w", err)
 	}
 	if err := res.ReadFooter(ctx); err != nil {
 		return nil, fmt.Errorf("read footer: %w", err)
@@ -91,6 +100,7 @@ func (pr *ParquetReader) visitColumns(visit func(string) error) (bool, error) {
 	if err := g.Wait(); err != nil {
 		return started, pr.requireReset(err)
 	}
+	pr.releaseCompletedRowGroups()
 	return started, dispatchErr
 }
 
@@ -120,19 +130,19 @@ func (pr *ParquetReader) SkipRowsByPath(ctx context.Context, pathStr string, num
 		return fmt.Errorf("ColumnBuffers is nil")
 	}
 
-	if _, ok := pr.ColumnBuffers[pathStr]; !ok {
-		cb, err := pr.newColumnBuffer(pathStr)
+	cb, ok := pr.ColumnBuffers[pathStr]
+	if !ok {
+		cb, err = pr.newColumnBuffer(pathStr)
 		if err != nil {
 			return fmt.Errorf("init column buffer for %v: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
 		}
 		pr.ColumnBuffers[pathStr] = cb
 	}
 
-	if cb, ok := pr.ColumnBuffers[pathStr]; !ok {
-		return fmt.Errorf("path %s not found", columnDisplayName(pr.SchemaHandler, pathStr))
-	} else if cb.cursorInvalid {
+	if cb.cursorInvalid {
 		return ErrResetRequired
-	} else if _, err := cb.SkipRows(int64(num)); err != nil {
+	}
+	if _, err := cb.SkipRows(int64(num)); err != nil {
 		return pr.invalidateColumn(cb, fmt.Errorf("skip rows by path %v: %w", columnDisplayName(pr.SchemaHandler, pathStr), err))
 	}
 
@@ -175,25 +185,23 @@ func (pr *ParquetReader) ReadColumnByPath(ctx context.Context, pathStr string, n
 		return []any{}, []int32{}, []int32{}, fmt.Errorf("path %s not found", columnDisplayName(pr.SchemaHandler, pathStr))
 	}
 
-	if _, ok := pr.ColumnBuffers[pathStr]; !ok {
-		cb, err := pr.newColumnBuffer(pathStr)
+	cb, ok := pr.ColumnBuffers[pathStr]
+	if !ok {
+		cb, err = pr.newColumnBuffer(pathStr)
 		if err != nil {
 			return []any{}, []int32{}, []int32{}, fmt.Errorf("init column buffer for %s: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
 		}
 		pr.ColumnBuffers[pathStr] = cb
 	}
 
-	if cb, ok := pr.ColumnBuffers[pathStr]; ok {
-		if cb.cursorInvalid {
-			return nil, nil, nil, ErrResetRequired
-		}
-		table, _, rerr := cb.ReadRows(int64(num))
-		if rerr != nil {
-			return []any{}, []int32{}, []int32{}, pr.invalidateColumn(cb, fmt.Errorf("read rows %v: %w", columnDisplayName(pr.SchemaHandler, pathStr), rerr))
-		}
-		return pr.inspectionValues(table.Values), table.RepetitionLevels, table.DefinitionLevels, nil
+	if cb.cursorInvalid {
+		return nil, nil, nil, ErrResetRequired
 	}
-	return []any{}, []int32{}, []int32{}, fmt.Errorf("path %s not found", columnDisplayName(pr.SchemaHandler, pathStr))
+	table, _, rerr := cb.ReadRows(int64(num))
+	if rerr != nil {
+		return []any{}, []int32{}, []int32{}, pr.invalidateColumn(cb, fmt.Errorf("read rows %v: %w", columnDisplayName(pr.SchemaHandler, pathStr), rerr))
+	}
+	return pr.inspectionValues(table.Values), table.RepetitionLevels, table.DefinitionLevels, nil
 }
 
 // ReadColumnByIndex reads a column by index using ctx. See [ErrResetRequired] for cursor recovery.

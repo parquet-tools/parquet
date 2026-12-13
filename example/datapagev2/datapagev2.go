@@ -8,7 +8,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -40,14 +39,8 @@ func main() {
 }
 
 func writeDataPageV2(filename string) error {
-	// Create local file writer
-	fw, err := local.NewLocalFileWriter(filename)
-	if err != nil {
-		return fmt.Errorf("create file writer: %w", err)
-	}
-
 	// Create parquet writer with Data Page V2
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(User), writer.WithDataPageVersion(2))
+	pw, err := writer.CreateFile(context.Background(), filename, new(User), writer.WithDataPageVersion(2))
 	if err != nil {
 		return fmt.Errorf("create parquet writer: %w", err)
 	}
@@ -84,14 +77,8 @@ func writeDataPageV2(filename string) error {
 }
 
 func readParquetFile(filename string) error {
-	// Open local file reader
-	fr, err := local.NewLocalFileReader(filename)
-	if err != nil {
-		return fmt.Errorf("create file reader: %w", err)
-	}
-
 	// Create parquet reader
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(User), reader.WithNP(4))
+	pr, err := reader.OpenFile(context.Background(), filename, new(User), reader.WithNP(4))
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}

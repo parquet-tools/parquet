@@ -3,7 +3,6 @@ module github.com/parquet-tools/parquet/source/s3
 go 1.25.0
 
 require (
-	github.com/apache/thrift v0.24.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.22
 	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.13

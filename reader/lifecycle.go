@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/internal/pio"
 )
 
 // GetNumRows returns the number of rows declared by the file footer.
@@ -16,27 +16,14 @@ func (pr *ParquetReader) GetNumRows() int64 {
 // ErrResetRequired reports reads and skips blocked by an earlier failure until [ParquetReader.Reset] or [ParquetReader.SetSchemaHandlerFromJSON]; replacing a failed column's buffer unblocks only that column.
 var ErrResetRequired = errors.New("reader cursor is invalid; reset required")
 
-// Reset restarts at row zero, clearing [ErrResetRequired] on success and reporting it if reset fails after closing starts.
+// Reset restarts at row zero, clearing [ErrResetRequired] on success and reporting it if reset fails.
 func (pr *ParquetReader) Reset(ctx context.Context) error {
 	if err := pr.setContext(ctx); err != nil {
 		return err
 	}
 	pr.resetRequired = true
-	closeCtx := context.WithoutCancel(ctx)
-	var errs []error
-	for pathStr, cb := range pr.ColumnBuffers {
-		if cb == nil || cb.PFile == nil {
-			continue
-		}
-		if err := source.CloseWithContext(closeCtx, cb.PFile); err != nil {
-			errs = append(errs, fmt.Errorf("close column buffer for path %s: %w", columnDisplayName(pr.SchemaHandler, pathStr), err))
-			continue
-		}
-		cb.PFile = nil
-	}
-	if err := errors.Join(append(errs, ctx.Err())...); err != nil {
-		return fmt.Errorf("%w: %w", ErrResetRequired, err)
-	}
+	closeColumnBuffers(pr.ColumnBuffers)
+	pr.releaseAllPrefetchedGroups()
 	pr.noColumnRowsRead = 0
 	for pathStr := range pr.ColumnBuffers {
 		newCB, err := pr.newColumnBuffer(pathStr)
@@ -49,24 +36,34 @@ func (pr *ParquetReader) Reset(ctx context.Context) error {
 	return nil
 }
 
-// ReadStop closes all column-buffer file handles using ctx.
+// ReadStop releases internal reader buffers and closes any file owned by OpenFile or OpenColumnFile.
+// Caller-supplied io.ReaderAt handles are never closed.
 func (pr *ParquetReader) ReadStop(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("context is nil")
 	}
-	return errors.Join(append(closeColumnBuffers(ctx, pr.ColumnBuffers), ctx.Err())...)
+	closeColumnBuffers(pr.ColumnBuffers)
+	if pr.coalesced != nil {
+		pr.coalesced.ReleaseAll()
+	}
+	var closeErr error
+	if pr.ownedCloser != nil {
+		closer := pr.ownedCloser
+		pr.ownedCloser = nil
+		closeErr = pio.Close(ctx, closer)
+	}
+	return errors.Join(ctx.Err(), closeErr)
 }
 
-// closeColumnBuffers closes each buffer's file handle and returns the close failures.
-func closeColumnBuffers(ctx context.Context, buffers map[string]*ColumnBufferType) []error {
-	var errs []error
-	for pathStr, cb := range buffers {
-		if cb == nil || cb.PFile == nil {
-			continue
-		}
-		if err := source.CloseWithContext(ctx, cb.PFile); err != nil {
-			errs = append(errs, fmt.Errorf("close column buffer for path %s: %w", columnDisplayName(cb.SchemaHandler, pathStr), err))
-		}
+func closeColumnBuffers(buffers map[string]*ColumnBufferType) {
+	for _, cb := range buffers {
+		closeColumnBuffer(cb)
 	}
-	return errs
+}
+
+func closeColumnBuffer(cb *ColumnBufferType) {
+	if cb != nil && cb.ThriftReader != nil {
+		_ = cb.ThriftReader.Close()
+		cb.ThriftReader = nil
+	}
 }
