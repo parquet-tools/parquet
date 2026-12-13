@@ -32,23 +32,6 @@ func ConvertValue(val any, se *format.SchemaElement, opts ...ValueOption) (any, 
 	return rendered, err
 }
 
-// ConvertToJSONType converts a parquet value to its JSON-friendly representation.
-//
-// Deprecated: use ConvertValue. This keeps the substitutions ConvertValue reports, so a
-// value the column cannot render is indistinguishable from one that did. It renders the
-// interpreted form whatever mode it is given; ConvertValue is where the mode is read.
-// WithEnforceUTF8 is ignored because this entry point cannot report validation errors.
-func ConvertToJSONType(val any, se *format.SchemaElement, opts ...ValueOption) any {
-	cfg := resolveValueConfig(opts)
-	cfg.Mode = ValueModeInterpreted
-	convert := convertValue
-	if se != nil && needsColumnInteger(val, se.Type) {
-		convert = convertIntegerKind
-	}
-	rendered, _ := convert(val, se, cfg)
-	return rendered
-}
-
 // convertValue renders one value, returning both the substitution and the reason so each
 // entry point can keep the half it wants.
 func convertValue(val any, se *format.SchemaElement, cfg ValueConfig) (any, error) {

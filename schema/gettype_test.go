@@ -321,7 +321,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{Name: "null_col", Type: &wrongType, RepetitionType: &optRep, LogicalType: lt},
 				}
-				return NewSchemaHandlerFromSchemaList(schemas)
+				return newSchemaHandlerFromSchemaList(schemas)
 			},
 			path:          "Root",
 			expectedError: "INT32 physical type",
@@ -337,7 +337,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{Name: "null_col", Type: &int32Type, RepetitionType: &reqRep, LogicalType: lt},
 				}
-				return NewSchemaHandlerFromSchemaList(schemas)
+				return newSchemaHandlerFromSchemaList(schemas)
 			},
 			path:          "Root",
 			expectedError: "OPTIONAL repetition type",
@@ -353,7 +353,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{Name: "null_col", Type: &int32Type, RepetitionType: &optRep, LogicalType: lt},
 				}
-				return NewSchemaHandlerFromSchemaList(schemas)
+				return newSchemaHandlerFromSchemaList(schemas)
 			},
 			path: "Root",
 			validateType: func(t *testing.T, resultType reflect.Type) {
@@ -371,7 +371,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{Name: "null_col", Type: &int32Type, RepetitionType: &repRep, LogicalType: lt},
 				}
-				return NewSchemaHandlerFromSchemaList(schemas)
+				return newSchemaHandlerFromSchemaList(schemas)
 			},
 			path:          "Root",
 			expectedError: "OPTIONAL repetition type",
@@ -509,7 +509,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 		{
 			name: "root_without_children",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+				return newSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{Name: "schema"},
 				})
 			},
@@ -591,7 +591,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 						RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 					},
 				}
-				return NewSchemaHandlerFromSchemaList(elements)
+				return newSchemaHandlerFromSchemaList(elements)
 			},
 			expectedCount: 3,
 			validateTypes: func(t *testing.T, types []reflect.Type) {
@@ -605,7 +605,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			// converted_type is optional, so a MAP may carry only the logical annotation.
 			name: "map_logical_type_only",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+				return newSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{
 						Name:           "m",
@@ -626,7 +626,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 		{
 			name: "list_standard_names",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList(standardNamedList(format.FieldRepetitionType_REQUIRED))
+				return newSchemaHandlerFromSchemaList(standardNamedList(format.FieldRepetitionType_REQUIRED))
 			},
 			expectedCount: 4,
 			validateTypes: func(t *testing.T, types []reflect.Type) {
@@ -638,7 +638,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			// itself, whatever the names, so v is not a list of int32 lists.
 			name: "list_standard_names_repeated_element",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList(standardNamedList(format.FieldRepetitionType_REPEATED))
+				return newSchemaHandlerFromSchemaList(standardNamedList(format.FieldRepetitionType_REPEATED))
 			},
 			expectedCount: 4,
 			validateTypes: func(t *testing.T, types []reflect.Type) {
@@ -651,7 +651,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 		{
 			name: "repeated_root_stays_struct",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+				return newSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{
 						Name:           "root",
 						NumChildren:    common.ToPtr(int32(1)),
@@ -672,7 +672,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 		{
 			name: "optional_root_stays_struct",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+				return newSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{
 						Name:           "root",
 						NumChildren:    common.ToPtr(int32(1)),
@@ -693,7 +693,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 		{
 			name: "root_without_children_stays_struct",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+				return newSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{Name: "schema", NumChildren: common.ToPtr(int32(0))},
 				})
 			},
@@ -1776,7 +1776,7 @@ func TestShreddedVariantSchema(t *testing.T) {
 			{Name: "Typed_value", Type: &int32Type, RepetitionType: &optionalRep},
 		}
 
-		sh := NewSchemaHandlerFromSchemaList(schemas)
+		sh := newSchemaHandlerFromSchemaList(schemas)
 		sh.childrenMap = sh.buildChildrenMap()
 
 		// Variant is at index 1
@@ -1812,7 +1812,7 @@ func TestShreddedVariantSchema(t *testing.T) {
 			{Name: "Typed_value", Type: &int32Type, RepetitionType: &optionalRep},
 		}
 
-		sh := NewSchemaHandlerFromSchemaList(schemas)
+		sh := newSchemaHandlerFromSchemaList(schemas)
 		sh.childrenMap = sh.buildChildrenMap()
 
 		idx := int32(1)
@@ -1844,7 +1844,7 @@ func TestShreddedVariantSchema(t *testing.T) {
 			{Name: "Typed_value", Type: &int32Type, RepetitionType: &requiredRep}, // REQUIRED - invalid
 		}
 
-		sh := NewSchemaHandlerFromSchemaList(schemas)
+		sh := newSchemaHandlerFromSchemaList(schemas)
 		sh.childrenMap = sh.buildChildrenMap()
 
 		idx := int32(1)
@@ -1876,7 +1876,7 @@ func TestShreddedVariantSchema(t *testing.T) {
 			{Name: "Value", Type: &byteArrayType, RepetitionType: &requiredRep},
 			{Name: "custom_shard", Type: &int32Type, RepetitionType: &optionalRep},
 		}
-		sh := NewSchemaHandlerFromSchemaList(schemas)
+		sh := newSchemaHandlerFromSchemaList(schemas)
 		sh.childrenMap = sh.buildChildrenMap()
 
 		info := sh.getVariantSchemaInfo(1, sh.childrenMap[1])

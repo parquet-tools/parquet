@@ -198,7 +198,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			infos = append(infos, newInfo)
 		}
 	}
-	res, err := NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	res, err := NewSchemaHandlerFromSchemaList(schemaElements)
 	if err != nil {
 		return nil, fmt.Errorf("build schema handler: %w", err)
 	}

@@ -615,9 +615,9 @@ func TestDecimalByteArrayPaddingCanonicalizes(t *testing.T) {
 
 	minimal := StrIntToBinary("-99999999999999999999999999999999999999", "BigEndian", 16, true)
 	padded := "\xff" + minimal
-	require.Equal(t, ConvertToJSONType(minimal, se), ConvertToJSONType(padded, se))
+	require.Equal(t, convertForTest(minimal, se), convertForTest(padded, se))
 
-	got, err := StrToParquetTypeWithLogical(fmt.Sprintf("%v", ConvertToJSONType(padded, se)),
+	got, err := StrToParquetTypeWithLogical(fmt.Sprintf("%v", convertForTest(padded, se)),
 		se.Type, nil, se.LogicalType, 0, 3)
 	require.NoError(t, err)
 	require.Equal(t, minimal, got)

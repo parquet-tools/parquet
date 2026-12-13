@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	"github.com/parquet-tools/parquet/reader"
@@ -18,14 +19,14 @@ var (
 )
 
 func main() {
-	fr, err := sourcehttp.NewHttpReader(fileURL, false, false, map[string]string{})
+	fr, err := sourcehttp.NewHttpReader(context.Background(), fileURL, false, false, map[string]string{})
 	if err != nil {
 		log.Fatal("open HTTP reader: ", err)
 	}
 	defer fr.Close()
 
 	pr, err := reader.NewParquetReader(
-		fr, nil,
+		context.Background(), fr, nil,
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("double_field", doubleKey),
 		reader.WithColumnKey("float_field", floatKey),
@@ -33,9 +34,9 @@ func main() {
 	if err != nil {
 		log.Fatal("create parquet reader: ", err)
 	}
-	defer pr.ReadStop()
+	defer pr.ReadStop(context.Background())
 
-	rows, err := pr.ReadByNumber(int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	if err != nil {
 		log.Fatal("read rows: ", err)
 	}

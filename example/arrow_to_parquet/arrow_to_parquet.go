@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"time"
@@ -64,16 +65,16 @@ func main() {
 	}
 	rec := b.NewRecordBatch()
 
-	w, err := writer.NewArrowWriter(schema, fw, writer.WithNP(1))
+	w, err := writer.NewArrowWriter(context.Background(), schema, fw, writer.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
 	}
-	if err = w.WriteArrow(rec); err != nil {
+	if err = w.WriteArrow(context.Background(), rec); err != nil {
 		log.Println("WriteArrow error", err)
 		return
 	}
-	if err = w.WriteStop(); err != nil {
+	if err = w.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}
@@ -86,14 +87,14 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 
 	num := int(pr.GetNumRows())
-	res, err := pr.ReadByNumber(num)
+	res, err := pr.ReadByNumber(context.Background(), num)
 	if err != nil {
 		log.Println("Can't read rows", err)
 		return

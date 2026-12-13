@@ -35,10 +35,6 @@ type ParquetReader struct {
 
 	// ObjType is the row type used by ReadByNumber and is cleared when SetSchemaHandlerFromJSON installs a schema.
 	ObjType reflect.Type
-	// ObjPartialType is the type of the latest ReadPartialByNumber prefix; setting it has no effect.
-	//
-	// Deprecated: it is only set by ReadPartialByNumber, which is deprecated.
-	ObjPartialType reflect.Type
 
 	// Reader options.
 	np              int64   // parallel number
@@ -64,7 +60,6 @@ type ParquetReader struct {
 	keyCache           sync.Map
 	footerMu           sync.Mutex
 	footerLoaded       bool
-	defaultCtx         context.Context
 	ctx                context.Context
 	resetRequired      bool
 	rowResetRequired   bool  // a failed column operation left the columns at different rows
@@ -86,29 +81,20 @@ type ParquetReader struct {
 	encryptedPageOffsetsErr error
 }
 
-// NewParquetReader creates a parquet reader. obj is an object with schema tags or a JSON schema string.
-//
-// Deprecated: use NewParquetReaderWithContext.
-func NewParquetReader(pFile source.ParquetFileReader, obj any, opts ...ReaderOption) (*ParquetReader, error) {
-	return NewParquetReaderWithContext(context.Background(), pFile, obj, opts...)
-}
-
-// NewParquetReaderWithContext creates a parquet reader using ctx for footer,
-// schema, and column-buffer initialization.
-func NewParquetReaderWithContext(ctx context.Context, pFile source.ParquetFileReader, obj any, opts ...ReaderOption) (*ParquetReader, error) {
+// NewParquetReader creates a parquet reader using ctx for footer, schema, and column-buffer initialization.
+func NewParquetReader(ctx context.Context, pFile source.ParquetFileReader, obj any, opts ...ReaderOption) (*ParquetReader, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context is nil")
 	}
 	var err error
 	res := new(ParquetReader)
 	res.PFile = pFile
-	res.defaultCtx = ctx
 	res.ctx = ctx
 
 	if err = applyReaderDefaults(res, opts); err != nil {
 		return nil, fmt.Errorf("apply reader options: %w", err)
 	}
-	if err = res.ReadFooterWithContext(ctx); err != nil {
+	if err = res.ReadFooter(ctx); err != nil {
 		return nil, fmt.Errorf("read footer: %w", err)
 	}
 	res.ColumnBuffers = make(map[string]*ColumnBufferType)
@@ -132,7 +118,7 @@ func (pr *ParquetReader) initSchema(obj any) error {
 			}
 			return nil
 		} else if sa, ok := obj.([]*format.SchemaElement); ok {
-			if sh, err = schema.NewSchemaHandlerFromSchemaListWithError(sa); err != nil {
+			if sh, err = schema.NewSchemaHandlerFromSchemaList(sa); err != nil {
 				return fmt.Errorf("build schema handler: %w", err)
 			}
 		} else {
@@ -240,7 +226,7 @@ func newFileSchemaHandler(footer *format.FileMetaData) (*schema.SchemaHandler, e
 		clone := *element
 		elements[i] = &clone
 	}
-	return schema.NewSchemaHandlerFromSchemaListWithError(elements)
+	return schema.NewSchemaHandlerFromSchemaList(elements)
 }
 
 // pageReadOptions returns the page options built from the reader's configuration.

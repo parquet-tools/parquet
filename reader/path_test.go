@@ -240,13 +240,13 @@ func writeListWrapperParquet(t *testing.T, rows []listWrapperRecord, mutate func
 	t.Helper()
 
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(context.Background(), &buf, new(listWrapperRecord), writer.WithNP(1))
+	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(listWrapperRecord), writer.WithNP(1))
 	require.NoError(t, err)
 	for _, row := range rows {
-		require.NoError(t, pw.WriteWithContext(context.Background(), row))
-		require.NoError(t, pw.FlushWithContext(context.Background(), true))
+		require.NoError(t, pw.Write(context.Background(), row))
+		require.NoError(t, pw.Flush(context.Background(), true))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return rewriteFooter(t, buf.Bytes(), mutate)
 }
 
@@ -323,21 +323,21 @@ func TestReadListWithAlternateWrapperNames(t *testing.T) {
 		data := writeListWrapperParquet(t, rows, tt.mutate)
 
 		t.Run(tt.name+"/typed", func(t *testing.T) {
-			pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1), WithCaseInsensitive(tt.caseInsensitive))
+			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1), WithCaseInsensitive(tt.caseInsensitive))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStop()) }()
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 			got := make([]listWrapperRecord, len(rows))
-			require.NoError(t, pr.ReadWithContext(context.Background(), &got))
+			require.NoError(t, pr.Read(context.Background(), &got))
 			require.Equal(t, rows, got)
 		})
 
 		t.Run(tt.name+"/inferred", func(t *testing.T) {
-			pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1), WithCaseInsensitive(tt.caseInsensitive))
+			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1), WithCaseInsensitive(tt.caseInsensitive))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStop()) }()
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-			got, err := pr.ReadByNumberWithContext(context.Background(), len(rows))
+			got, err := pr.ReadByNumber(context.Background(), len(rows))
 			require.NoError(t, err)
 			jsonBytes, err := json.Marshal(got)
 			require.NoError(t, err)
@@ -358,9 +358,9 @@ func legacyArrayList(footer *format.FileMetaData) {
 // footerSchemaHandler returns a schema handler for the footer of data.
 func footerSchemaHandler(t *testing.T, data []byte) *schema.SchemaHandler {
 	t.Helper()
-	pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
 	require.NoError(t, err)
-	require.NoError(t, pr.ReadStop())
+	require.NoError(t, pr.ReadStop(context.Background()))
 	return pr.fileSchemaHandler()
 }
 
@@ -382,23 +382,23 @@ func TestReadLegacyListElementGroup(t *testing.T) {
 	}
 
 	t.Run("typed_value_list", func(t *testing.T) {
-		_, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1))
+		_, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1))
 		require.ErrorContains(t, err, "column not found")
 	})
 
 	t.Run("typed_struct_list", func(t *testing.T) {
 		// The struct layer must not be skipped as a wrapper to fit the four-level destination.
-		_, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), new(structList), WithNP(1))
+		_, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(structList), WithNP(1))
 		require.ErrorContains(t, err, "column not found")
 	})
 
 	t.Run("mirrored_layout", func(t *testing.T) {
-		pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), new(mirrored), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(mirrored), WithNP(1))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStop()) }()
+		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 		got := make([]mirrored, len(rows))
-		require.NoError(t, pr.ReadWithContext(context.Background(), &got))
+		require.NoError(t, pr.Read(context.Background(), &got))
 		require.Equal(t, []legacyItem{{X: 4}, {X: 5}}, got[0].V.Array)
 	})
 }
@@ -423,7 +423,7 @@ func TestColumnResolverListAlias(t *testing.T) {
 	one := int32(1)
 	required, repeated := format.FieldRepetitionType_REQUIRED, format.FieldRepetitionType_REPEATED
 	int32Type := format.Type_INT32
-	logicalOnly, logicalOnlyErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	logicalOnly, logicalOnlyErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{Name: common.ParGoRootExName, NumChildren: &one},
 		{Name: "v", RepetitionType: &required, LogicalType: &format.LogicalType{LIST: format.NewListType()}, NumChildren: &one},
 		{Name: "list", RepetitionType: &repeated, NumChildren: &one},

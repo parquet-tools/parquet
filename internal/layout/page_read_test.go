@@ -183,7 +183,7 @@ func TestReadPage(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 
 	// Create column metadata
@@ -388,7 +388,7 @@ func TestReadPage_NilOptsUsesDefaults(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 	colMetaData := &format.ColumnMetaData{
 		Type:         format.Type_INT32,
@@ -466,7 +466,7 @@ func TestReadPageRawData_NilOptsUsesDefaults(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 	colMetaData := &format.ColumnMetaData{
 		Type:         format.Type_INT32,
@@ -538,7 +538,7 @@ func TestReadPageV2IsCompressedFalse(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 
 	colMetaData := &format.ColumnMetaData{
@@ -598,7 +598,7 @@ func TestReadPageErrorCases(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 
 	// Create column metadata with compression
@@ -723,7 +723,7 @@ func bufferedTransportFrom(data ...[]byte) *thrift.TBufferedTransport {
 
 func simpleInt32Schema(t *testing.T) (*schema.SchemaHandler, *format.ColumnMetaData) {
 	t.Helper()
-	sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	sh, shErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
@@ -914,7 +914,7 @@ func TestReadPageHeader(t *testing.T) {
 			transport.Write(data)
 			bufferedTransport := thrift.NewTBufferedTransport(transport, 1024)
 
-			header, err := ReadPageHeader(bufferedTransport)
+			header, err := ReadPageHeader(context.Background(), bufferedTransport)
 
 			if tc.errMsg != "" {
 				require.Error(t, err)
@@ -941,7 +941,7 @@ func TestReadPageRawData(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 
 	testCases := []struct {
@@ -1420,7 +1420,7 @@ func TestGetValueFromRawDataRequiresDecoder(t *testing.T) {
 }
 
 func TestReadPagePaddedDefinitionLevels(t *testing.T) {
-	sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	sh, shErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{Name: "root", NumChildren: common.ToPtr(int32(1))},
 		{Name: "a", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
 		{Name: "b", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},

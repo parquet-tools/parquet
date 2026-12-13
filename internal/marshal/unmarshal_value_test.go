@@ -60,7 +60,7 @@ func TestSetPrimitiveValue_ComplexTypes(t *testing.T) {
 	require.NoError(t, err)
 
 	dst := make([]FixedLenStruct, 0)
-	err = Unmarshal(tmap, 0, 1, &dst, sh, "")
+	err = Unmarshal(tmap, 0, 1, &dst, sh)
 	require.NoError(t, err)
 	require.Equal(t, "test", dst[0].Data)
 }
@@ -393,7 +393,7 @@ func TestUnmarshalVariantTargetShape(t *testing.T) {
 			require.NoError(t, err)
 			dst := reflect.New(reflect.TypeOf(tc.target)).Interface()
 			done := make(chan error, 1)
-			go func() { done <- Unmarshal(tables, 0, 1, dst, sh, "") }()
+			go func() { done <- Unmarshal(tables, 0, 1, dst, sh) }()
 			select {
 			case err := <-done:
 				require.ErrorContains(t, err, tc.wantErr)

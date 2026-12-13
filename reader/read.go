@@ -6,36 +6,20 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/marshal"
 )
 
-// Read reads rows of the parquet file and unmarshals them into dst.
-//
-// Deprecated: use ReadWithContext.
-func (pr *ParquetReader) Read(dstInterface any) error {
-	return pr.ReadWithContext(pr.defaultContext(), dstInterface)
-}
-
-// ReadWithContext reads rows using ctx; a batch that fails to unmarshal is still consumed and dst is left unchanged. See [ErrResetRequired] for cursor recovery.
-func (pr *ParquetReader) ReadWithContext(ctx context.Context, dstInterface any) error {
+// Read reads rows using ctx; a batch that fails to unmarshal is still consumed and dst is left unchanged. See [ErrResetRequired] for cursor recovery.
+func (pr *ParquetReader) Read(ctx context.Context, dstInterface any) error {
 	if err := pr.setRowCursorContext(ctx); err != nil {
 		return err
 	}
-	return pr.read(dstInterface, "")
+	return pr.read(dstInterface)
 }
 
-// ReadByNumber reads up to maxReadNumber objects.
-//
-// Deprecated: use ReadByNumberWithContext.
-func (pr *ParquetReader) ReadByNumber(maxReadNumber int) ([]any, error) {
-	return pr.ReadByNumberWithContext(pr.defaultContext(), maxReadNumber)
-}
-
-// ReadByNumberWithContext reads up to maxReadNumber objects using ctx. See [ErrResetRequired] for cursor recovery.
-func (pr *ParquetReader) ReadByNumberWithContext(ctx context.Context, maxReadNumber int) ([]any, error) {
+// ReadByNumber reads up to maxReadNumber objects using ctx. See [ErrResetRequired] for cursor recovery.
+func (pr *ParquetReader) ReadByNumber(ctx context.Context, maxReadNumber int) ([]any, error) {
 	if err := pr.setRowCursorContext(ctx); err != nil {
 		return nil, err
 	}
@@ -54,7 +38,7 @@ func (pr *ParquetReader) ReadByNumberWithContext(ctx context.Context, maxReadNum
 	res := reflect.New(vs.Type())
 	res.Elem().Set(vs)
 
-	if err = pr.ReadWithContext(ctx, res.Interface()); err != nil {
+	if err = pr.Read(ctx, res.Interface()); err != nil {
 		return nil, fmt.Errorf("read by number: %w", err)
 	}
 
@@ -66,101 +50,7 @@ func (pr *ParquetReader) ReadByNumberWithContext(ctx context.Context, maxReadNum
 	return ret, nil
 }
 
-// ReadPartial reads rows and unmarshals only the subtree rooted at prefixPath.
-// prefixPath components must be separated by common.ParGoPathDelimiter (build it
-// with common.PathToStr, e.g. common.PathToStr([]string{"parquet_go_root", "name"})).
-//
-// Deprecated: open the reader with a schema that lists only the columns you need and use ReadWithContext.
-func (pr *ParquetReader) ReadPartial(dstInterface any, prefixPath string) error {
-	return pr.ReadPartialWithContext(pr.defaultContext(), dstInterface, prefixPath)
-}
-
-// ReadPartialWithContext reads a subtree rooted at prefixPath, which must not lie below a repeated field, using ctx. See [ErrResetRequired] for cursor recovery.
-//
-// Deprecated: open the reader with a schema that lists only the columns you need and use ReadWithContext.
-func (pr *ParquetReader) ReadPartialWithContext(ctx context.Context, dstInterface any, prefixPath string) error {
-	if err := pr.setRowCursorContext(ctx); err != nil {
-		return err
-	}
-	prefixPath, err := pr.resolvePartialPrefix(prefixPath)
-	if err != nil {
-		return err
-	}
-	if err := pr.read(dstInterface, prefixPath); err != nil {
-		return fmt.Errorf("read partial: %w", err)
-	}
-	return nil
-}
-
-// ReadPartialByNumber reads up to maxReadNumber partial objects rooted at prefixPath.
-// prefixPath components must be separated by common.ParGoPathDelimiter (build it
-// with common.PathToStr, e.g. common.PathToStr([]string{"parquet_go_root", "name"})).
-//
-// Deprecated: open the reader with a schema that lists only the columns you need and use ReadByNumberWithContext.
-func (pr *ParquetReader) ReadPartialByNumber(maxReadNumber int, prefixPath string) ([]any, error) {
-	return pr.ReadPartialByNumberWithContext(pr.defaultContext(), maxReadNumber, prefixPath)
-}
-
-// ReadPartialByNumberWithContext reads up to maxReadNumber partial objects using ctx. See [ErrResetRequired] for cursor recovery.
-//
-// Deprecated: open the reader with a schema that lists only the columns you need and use ReadByNumberWithContext.
-func (pr *ParquetReader) ReadPartialByNumberWithContext(ctx context.Context, maxReadNumber int, prefixPath string) ([]any, error) {
-	if err := pr.setRowCursorContext(ctx); err != nil {
-		return nil, err
-	}
-	if maxReadNumber < 0 {
-		return nil, fmt.Errorf("negative maxReadNumber: %d", maxReadNumber)
-	}
-	// Rejected before allocating maxReadNumber results it could never fill.
-	inPath, err := pr.resolvePartialPrefix(prefixPath)
-	if err != nil {
-		return nil, err
-	}
-
-	// Rebuilt per call because each prefix has its own type.
-	partialType, err := pr.inferredType(inPath)
-	if err != nil {
-		return nil, fmt.Errorf("get type for prefix: %w", err)
-	}
-	pr.ObjPartialType = partialType
-
-	vs := reflect.MakeSlice(reflect.SliceOf(partialType), maxReadNumber, maxReadNumber)
-	res := reflect.New(vs.Type())
-	res.Elem().Set(vs)
-
-	if err = pr.read(res.Interface(), inPath); err != nil {
-		return nil, fmt.Errorf("read partial by number: %w", err)
-	}
-
-	ln := res.Elem().Len()
-	ret := make([]any, ln)
-	for i := range ln {
-		ret[i] = res.Elem().Index(i).Interface()
-	}
-	return ret, nil
-}
-
-// resolvePartialPrefix returns the internal prefix path and rejects one below a repeated field.
-func (pr *ParquetReader) resolvePartialPrefix(prefixPath string) (string, error) {
-	inPath, err := pr.SchemaHandler.ConvertToInPathStr(prefixPath)
-	if err != nil {
-		return "", fmt.Errorf("convert path: %w", err)
-	}
-	path := common.StrToPath(inPath)
-	for i := 2; i < len(path); i++ {
-		rt, err := pr.SchemaHandler.GetRepetitionType(path[:i])
-		if err != nil {
-			return "", fmt.Errorf("get repetition type: %w", err)
-		}
-		if rt == format.FieldRepetitionType_REPEATED {
-			return "", fmt.Errorf("read partial: %s is below repeated field %s: read that field or an ancestor instead",
-				columnDisplayName(pr.SchemaHandler, inPath), columnDisplayName(pr.SchemaHandler, common.PathToStr(path[:i])))
-		}
-	}
-	return inPath, nil
-}
-
-func (pr *ParquetReader) read(dstInterface any, prefixPath string) error {
+func (pr *ParquetReader) read(dstInterface any) error {
 	ptr := reflect.ValueOf(dstInterface)
 	if ptr.Kind() != reflect.Pointer || ptr.Elem().Kind() != reflect.Slice {
 		return fmt.Errorf("read destination must be a non-nil pointer to a slice, got %T", dstInterface)
@@ -175,11 +65,11 @@ func (pr *ParquetReader) read(dstInterface any, prefixPath string) error {
 		return nil
 	}
 	tmap := make(map[string]*layout.Table)
-	if err := pr.fetchColumnData(num, prefixPath, tmap); err != nil {
+	if err := pr.fetchColumnData(num, tmap); err != nil {
 		return fmt.Errorf("fetch column data: %w", err)
 	}
 	// Every column fetched the batch, so consuming it on an unmarshal error keeps them aligned, as in v3.13.2.
-	return pr.unmarshalToResult(num, tmap, dstInterface, prefixPath)
+	return pr.unmarshalToResult(num, tmap, dstInterface)
 }
 
 // readNoColumnRows fills dst with empty rows, since a schema without columns
@@ -198,9 +88,9 @@ func (pr *ParquetReader) noColumnRowsLeft() int64 {
 	return max(pr.GetNumRows()-pr.noColumnRowsRead, 0)
 }
 
-func (pr *ParquetReader) fetchColumnData(num int, prefixPath string, tmap map[string]*layout.Table) error {
+func (pr *ParquetReader) fetchColumnData(num int, tmap map[string]*layout.Table) error {
 	var mu sync.Mutex
-	_, err := pr.visitColumns(prefixPath, func(path string) error {
+	_, err := pr.visitColumns(func(path string) error {
 		table, _, err := pr.ColumnBuffers[path].ReadRows(int64(num))
 		if err != nil {
 			return fmt.Errorf("column %s: %w", columnDisplayName(pr.SchemaHandler, path), err)
@@ -218,7 +108,7 @@ func (pr *ParquetReader) fetchColumnData(num int, prefixPath string, tmap map[st
 	return err
 }
 
-func (pr *ParquetReader) unmarshalToResult(num int, tmap map[string]*layout.Table, dstInterface any, prefixPath string) error {
+func (pr *ParquetReader) unmarshalToResult(num int, tmap map[string]*layout.Table, dstInterface any) error {
 	ot := reflect.TypeOf(dstInterface).Elem().Elem()
 	dstList := make([]any, pr.np)
 	delta := (int64(num) + pr.np - 1) / pr.np
@@ -236,7 +126,7 @@ func (pr *ParquetReader) unmarshalToResult(num int, tmap map[string]*layout.Tabl
 		go func(b, e, index int) {
 			defer wg.Done()
 			dstList[index] = reflect.New(reflect.SliceOf(ot)).Interface()
-			if err2 := marshal.Unmarshal(&tmap, b, e, dstList[index], pr.SchemaHandler, prefixPath); err2 != nil {
+			if err2 := marshal.Unmarshal(&tmap, b, e, dstList[index], pr.SchemaHandler); err2 != nil {
 				errMu.Lock()
 				if firstErr == nil {
 					firstErr = err2

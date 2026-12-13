@@ -43,7 +43,7 @@ func TestNewParquetWriter_SchemaVariants(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
 			fw := writerfile.NewWriterFile(&buf)
-			pw, err := NewParquetWriter(fw, tt.obj, WithNP(1))
+			pw, err := NewParquetWriter(context.Background(), fw, tt.obj, WithNP(1))
 			if tt.wantErr {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), "unmarshal json schema")
@@ -63,15 +63,15 @@ func TestNewParquetWriterFromWriter(t *testing.T) {
 
 	t.Run("successful_creation", func(t *testing.T) {
 		var buf bytes.Buffer
-		pw, err := NewParquetWriterFromWriter(&buf, new(TestStruct), WithNP(1))
+		pw, err := NewParquetWriterFromWriter(context.Background(), &buf, new(TestStruct), WithNP(1))
 		require.NoError(t, err)
 		require.NotNil(t, pw)
 
 		data := TestStruct{Name: "Alice", Age: 30}
-		err = pw.Write(data)
+		err = pw.Write(context.Background(), data)
 		require.NoError(t, err)
 
-		err = pw.WriteStop()
+		err = pw.WriteStop(context.Background())
 		require.NoError(t, err)
 
 		require.Greater(t, buf.Len(), 0)
@@ -79,7 +79,7 @@ func TestNewParquetWriterFromWriter(t *testing.T) {
 
 	t.Run("invalid_object", func(t *testing.T) {
 		var buf bytes.Buffer
-		pw, err := NewParquetWriterFromWriter(&buf, nil, WithNP(1))
+		pw, err := NewParquetWriterFromWriter(context.Background(), &buf, nil, WithNP(1))
 		if err != nil {
 			require.Error(t, err)
 			require.Nil(t, pw)
@@ -99,10 +99,10 @@ func TestNewParquetWriter_SchemaHandlerInput(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	pw, err := NewParquetWriter(fw, sh, WithNP(1))
+	pw, err := NewParquetWriter(context.Background(), fw, sh, WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, pw)
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 }
 
 // TestNewParquetWriter_SchemaElementsInput covers the []*parquet.SchemaElement branch.
@@ -115,10 +115,10 @@ func TestNewParquetWriter_SchemaElementsInput(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	pw, err := NewParquetWriter(fw, sh.SchemaElements, WithNP(1))
+	pw, err := NewParquetWriter(context.Background(), fw, sh.SchemaElements, WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, pw)
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 }
 
 // TestNewParquetWriter_InvalidStructInput covers the NewSchemaHandlerFromStruct error branch.
@@ -128,7 +128,7 @@ func TestNewParquetWriter_InvalidStructInput(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	_, err := NewParquetWriter(fw, new(BadStruct), WithNP(1))
+	_, err := NewParquetWriter(context.Background(), fw, new(BadStruct), WithNP(1))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "build schema handler")
 }
@@ -140,7 +140,7 @@ type recursiveRow struct {
 }
 
 func TestNewParquetWriter_RecursiveStruct(t *testing.T) {
-	_, err := NewParquetWriterWithContext(t.Context(), writerfile.NewWriterFile(new(bytes.Buffer)), new(recursiveRow), WithNP(1))
+	_, err := NewParquetWriter(t.Context(), writerfile.NewWriterFile(new(bytes.Buffer)), new(recursiveRow), WithNP(1))
 	require.ErrorContains(t, err, "recursive type writer.recursiveRow")
 }
 
@@ -157,7 +157,7 @@ func TestNewParquetWriterMalformedSchemaList(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			pw, err := NewParquetWriter(writerfile.NewWriterFile(&buf), tt.elements)
+			pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&buf), tt.elements)
 			require.ErrorContains(t, err, "build schema handler: malformed schema")
 			require.Nil(t, pw)
 		})
@@ -178,7 +178,7 @@ func TestNewParquetWriterMalformedSchemaHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			pw, err := NewParquetWriter(writerfile.NewWriterFile(&buf), tt.handler)
+			pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&buf), tt.handler)
 			require.ErrorContains(t, err, "build schema handler")
 			require.Nil(t, pw)
 		})
@@ -186,8 +186,8 @@ func TestNewParquetWriterMalformedSchemaHandler(t *testing.T) {
 }
 
 type compressionTestWriter interface {
-	WriteWithContext(context.Context, any) error
-	WriteStopWithContext(context.Context) error
+	Write(context.Context, any) error
+	WriteStop(context.Context) error
 }
 
 func testColumnCompressionLevels(t *testing.T, open func(*bytes.Buffer, []string, ...WriterOption) (compressionTestWriter, error), row any, value string) {
@@ -204,14 +204,14 @@ func testColumnCompressionLevels(t *testing.T, open func(*bytes.Buffer, []string
 			var buf bytes.Buffer
 			w, err := open(&buf, tags, WithCompressionLevel(format.CompressionCodec_GZIP, level))
 			require.NoError(t, err)
-			require.NoError(t, w.WriteWithContext(t.Context(), row))
-			require.NoError(t, w.WriteStopWithContext(t.Context()))
+			require.NoError(t, w.Write(t.Context(), row))
+			require.NoError(t, w.WriteStop(t.Context()))
 
 			pr, pf, err := createTestParquetReader(buf.Bytes(), new(record))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pf.Close()) }()
 			got := make([]record, pr.GetNumRows())
-			require.NoError(t, pr.ReadWithContext(t.Context(), &got))
+			require.NoError(t, pr.Read(t.Context(), &got))
 			require.Equal(t, []record{{value, value, value}}, got)
 
 			// Each chunk encodes the same value, so matching levels produce equal sizes.

@@ -56,17 +56,17 @@ func main() {
 	if err != nil {
 		log.Fatal("Can't create GCS file writer: ", err)
 	}
-	pw, err := writer.NewParquetWriterWithContext(ctx, fw, new(Student))
+	pw, err := writer.NewParquetWriter(ctx, fw, new(Student))
 	if err != nil {
 		log.Fatal("Can't create parquet writer: ", err)
 	}
 	for _, stu := range students {
-		if err = pw.WriteWithContext(ctx, stu); err != nil {
+		if err = pw.Write(ctx, stu); err != nil {
 			log.Fatal("Write error: ", err)
 		}
 	}
 	// write the parquet file footer
-	if err = pw.WriteStopWithContext(ctx); err != nil {
+	if err = pw.WriteStop(ctx); err != nil {
 		log.Fatal("WriteStop error: ", err)
 	}
 	// Close commits the upload, the object does not exist before it returns
@@ -80,15 +80,15 @@ func main() {
 	if err != nil {
 		log.Fatal("Can't create GCS file reader: ", err)
 	}
-	pr, err := reader.NewParquetReaderWithContext(ctx, fr, new(Student), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(ctx, fr, new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Fatal("Can't create parquet reader: ", err)
 	}
 	got := make([]Student, pr.GetNumRows())
-	if err = pr.ReadWithContext(ctx, &got); err != nil {
+	if err = pr.Read(ctx, &got); err != nil {
 		log.Fatal("Read error: ", err)
 	}
-	if err = pr.ReadStopWithContext(ctx); err != nil {
+	if err = pr.ReadStop(ctx); err != nil {
 		log.Fatal("ReadStop error: ", err)
 	}
 	if err = fr.Close(); err != nil {

@@ -121,7 +121,7 @@ func TestSchemaHandler_ValidateUniqueNames(t *testing.T) {
 		},
 		"schema-list-sibling-duplicate": {
 			build: func() (*SchemaHandler, error) {
-				sh := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+				sh := newSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(2))},
 					{Name: "value", Type: common.ToPtr(format.Type_INT32)},
 					{Name: "value", Type: common.ToPtr(format.Type_INT64)},

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/csv"
 	"io"
 	"log"
@@ -29,7 +30,7 @@ func main() {
 	}
 
 	pw, err := writer.NewParquetWriter(
-		fw, new(Shoe),
+		context.Background(), fw, new(Shoe),
 		writer.WithNP(2),
 		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -58,12 +59,12 @@ func main() {
 			ShoeBrand: line[0],
 			ShoeName:  line[1],
 		}
-		if err = pw.Write(shoe); err != nil {
+		if err = pw.Write(context.Background(), shoe); err != nil {
 			log.Println("Write error", err)
 		}
 	}
 
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}

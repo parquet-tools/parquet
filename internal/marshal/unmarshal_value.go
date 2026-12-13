@@ -315,8 +315,8 @@ func setPrimitiveValue(po reflect.Value, val any) error {
 	return nil
 }
 
-func (s *unmarshalState) processValue(root reflect.Value, prefixIndex int, tc *tableContext, rl, dl int32, val any) error {
-	po, index := root, prefixIndex
+func (s *unmarshalState) processValue(root reflect.Value, tc *tableContext, rl, dl int32, val any) error {
+	po, index := root, 0
 	variant, isVariant := val.(types.Variant)
 	// Only a REPEATED VARIANT's own slice holds its values; any other slice at the path end is a target, which cannot take one.
 	container := tc.repeatedLeaf

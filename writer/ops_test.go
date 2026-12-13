@@ -40,8 +40,8 @@ func TestWriteStopRetriesAfterSchemaRepair(t *testing.T) {
 			pw, buf, err := createTestParquetWriter(new(record))
 			require.NoError(t, err)
 			row := record{X: 5, Y: 8}
-			require.NoError(t, pw.WriteWithContext(ctx, row))
-			require.NoError(t, pw.FlushWithContext(ctx, true))
+			require.NoError(t, pw.Write(ctx, row))
+			require.NoError(t, pw.Flush(ctx, true))
 			before := bytes.Clone(buf.Bytes())
 			// Edit a copy so the original footer can be restored for the retry.
 			original := pw.Footer.Schema
@@ -52,16 +52,16 @@ func TestWriteStopRetriesAfterSchemaRepair(t *testing.T) {
 			}
 			name := pw.SchemaHandler.Infos[2].ExName
 			tc.edit(pw)
-			require.ErrorContains(t, pw.WriteStopWithContext(ctx), tc.want)
+			require.ErrorContains(t, pw.WriteStop(ctx), tc.want)
 			require.Equal(t, before, buf.Bytes())
 			pw.Footer.Schema = original
 			pw.SchemaHandler.Infos[2].ExName = name
-			require.NoError(t, pw.WriteStopWithContext(ctx))
+			require.NoError(t, pw.WriteStop(ctx))
 			pr, _, err := createTestParquetReader(buf.Bytes(), new(record))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStopWithContext(ctx)) }()
+			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 			got := make([]record, 1)
-			require.NoError(t, pr.ReadWithContext(ctx, &got))
+			require.NoError(t, pr.Read(ctx, &got))
 			require.Equal(t, row, got[0])
 		})
 	}
@@ -76,22 +76,22 @@ func TestWriteStopUsesExternalNames(t *testing.T) {
 	require.NoError(t, err)
 	row := record{X: 3, Y: 7}
 	ctx := t.Context()
-	require.NoError(t, pw.WriteWithContext(ctx, row))
-	require.NoError(t, pw.FlushWithContext(ctx, true))
+	require.NoError(t, pw.Write(ctx, row))
+	require.NoError(t, pw.Flush(ctx, true))
 	pw.Footer.Schema[2].Name = pw.Footer.Schema[1].Name
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.WriteStop(ctx))
 	pr, _, err := createTestParquetReader(buf.Bytes(), new(record))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStopWithContext(ctx)) }()
+	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 	require.Equal(t, "x", pr.Footer.Schema[1].Name)
 	require.Equal(t, "y", pr.Footer.Schema[2].Name)
 	got := make([]record, 1)
-	require.NoError(t, pr.ReadWithContext(ctx, &got))
+	require.NoError(t, pr.Read(ctx, &got))
 	require.Equal(t, row, got[0])
 }
 
 func TestWriteStopAcceptsEmptyColumnName(t *testing.T) {
-	type finalizer interface{ WriteStopWithContext(context.Context) error }
+	type finalizer interface{ WriteStop(context.Context) error }
 	ctx := t.Context()
 	for _, tc := range []struct {
 		name string
@@ -99,25 +99,25 @@ func TestWriteStopAcceptsEmptyColumnName(t *testing.T) {
 	}{
 		{"raw", func(f source.ParquetFileWriter) (finalizer, error) {
 			elements := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "", Type: common.ToPtr(format.Type_INT32)}}
-			return NewParquetWriterWithContext(ctx, f, elements)
+			return NewParquetWriter(ctx, f, elements)
 		}},
 		{"json", func(f source.ParquetFileWriter) (finalizer, error) {
-			return NewJSONWriterWithContext(ctx, `{"Tag":"name=root","Fields":[{"Tag":"name=, type=INT32"}]}`, f)
+			return NewJSONWriter(ctx, `{"Tag":"name=root","Fields":[{"Tag":"name=, type=INT32"}]}`, f)
 		}},
 		{"arrow", func(f source.ParquetFileWriter) (finalizer, error) {
-			return NewArrowWriterWithContext(ctx, arrow.NewSchema([]arrow.Field{{Name: "", Type: arrow.PrimitiveTypes.Int32}}, nil), f)
+			return NewArrowWriter(ctx, arrow.NewSchema([]arrow.Field{{Name: "", Type: arrow.PrimitiveTypes.Int32}}, nil), f)
 		}},
 		{"csv", func(f source.ParquetFileWriter) (finalizer, error) {
-			return NewCSVWriterWithContext(ctx, []string{"name=, type=INT32"}, f)
+			return NewCSVWriter(ctx, []string{"name=, type=INT32"}, f)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := buffer.NewBufferWriter()
 			pw, err := tc.open(buf)
 			require.NoError(t, err)
-			require.NoError(t, pw.WriteStopWithContext(ctx))
+			require.NoError(t, pw.WriteStop(ctx))
 			pr := reader.ParquetReader{PFile: buffer.NewBufferReaderFromBytes(buf.Bytes())}
-			require.NoError(t, pr.ReadFooterWithContext(ctx))
+			require.NoError(t, pr.ReadFooter(ctx))
 			require.Len(t, pr.Footer.Schema, 2)
 			require.Empty(t, pr.Footer.Schema[1].Name)
 		})
@@ -135,8 +135,8 @@ func TestColumnOrders(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, pw.Write(Entry{Name: "alice", Age: 30, Score: 100}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Entry{Name: "alice", Age: 30, Score: 100}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
@@ -160,7 +160,7 @@ func TestColumnOrders(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
@@ -185,8 +185,8 @@ func TestColumnOrders(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Outer), WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, pw.Write(Outer{Name: "test", Inner: Inner{A: 1, B: 2}}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Outer{Name: "test", Inner: Inner{A: 1, B: 2}}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Outer), reader.WithNP(1))
 		require.NoError(t, err)
@@ -207,20 +207,20 @@ func TestColumnOrders(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		cw, err := NewCSVWriter(md, fw, WithNP(1))
+		cw, err := NewCSVWriter(context.Background(), md, fw, WithNP(1))
 		require.NoError(t, err)
 
 		name := "alice"
 		age := "30"
-		require.NoError(t, cw.WriteString([]*string{&name, &age}))
-		require.NoError(t, cw.WriteStop())
+		require.NoError(t, cw.WriteString(context.Background(), []*string{&name, &age}))
+		require.NoError(t, cw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() {
 			require.NoError(t, pf.Close())
 		}()
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 		require.NoError(t, err)
 
 		require.NotNil(t, pr.Footer.ColumnOrders)
@@ -238,18 +238,18 @@ func TestColumnOrders(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		jw, err := NewJSONWriter(jsonSchema, fw, WithNP(1))
+		jw, err := NewJSONWriter(context.Background(), jsonSchema, fw, WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, jw.Write(`{"name":"alice","age":30}`))
-		require.NoError(t, jw.WriteStop())
+		require.NoError(t, jw.Write(context.Background(), `{"name":"alice","age":30}`))
+		require.NoError(t, jw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() {
 			require.NoError(t, pf.Close())
 		}()
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 		require.NoError(t, err)
 
 		require.NotNil(t, pr.Footer.ColumnOrders)
@@ -265,23 +265,23 @@ func TestWrite_AfterStop(t *testing.T) {
 	pw, _, err := createTestParquetWriter(new(SimpleStruct), WithNP(1))
 	require.NoError(t, err)
 
-	require.NoError(t, pw.Write(SimpleStruct{Name: "test"}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), SimpleStruct{Name: "test"}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	// Writing after stop should return error
-	err = pw.Write(SimpleStruct{Name: "after_stop"})
+	err = pw.Write(context.Background(), SimpleStruct{Name: "after_stop"})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "stopped")
 }
 
 func TestWrite_NilSchemaHandler(t *testing.T) {
 	var buf bytes.Buffer
-	pw, err := NewParquetWriterFromWriter(&buf, nil, WithNP(1))
+	pw, err := NewParquetWriterFromWriter(context.Background(), &buf, nil, WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, pw)
 
 	// Write should return an error, not panic, when SchemaHandler is nil
-	err = pw.Write("some data")
+	err = pw.Write(context.Background(), "some data")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "schema handler not initialized")
 }
@@ -297,8 +297,8 @@ func TestWrite_PointerInput(t *testing.T) {
 
 	val := S{ID: 99}
 	// Pass a pointer — Write should dereference it.
-	require.NoError(t, pw.Write(&val))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), &val))
+	require.NoError(t, pw.WriteStop(context.Background()))
 }
 
 func TestWrite_CopiesCallerValues(t *testing.T) {
@@ -339,21 +339,21 @@ func TestWrite_CopiesCallerValues(t *testing.T) {
 			for i := range rows {
 				fill(&reused, i)
 				if byPointer {
-					require.NoError(t, pw.Write(&reused))
+					require.NoError(t, pw.Write(context.Background(), &reused))
 				} else {
-					require.NoError(t, pw.Write(reused))
+					require.NoError(t, pw.Write(context.Background(), reused))
 				}
 			}
 			// A caller that keeps changing its value after the last Write must not reach the file.
 			fill(&reused, rows)
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 			require.NoError(t, err)
 			defer func() { _ = pf.Close() }()
 			got := make([]record, rows)
 			//nolint:staticcheck
-			require.NoError(t, pr.Read(&got))
+			require.NoError(t, pr.Read(context.Background(), &got))
 			for i := range rows {
 				want := snapshot(i)
 				require.Equal(t, want.Bytes, got[i].Bytes, "row %d", i)
@@ -409,8 +409,8 @@ func TestWrite_CopiesOnlySchemaFields(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			pw, buf, err := createTestParquetWriter(tc.schema, WithNP(1))
 			require.NoError(t, err)
-			require.NoError(t, pw.Write(tc.row))
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.Write(context.Background(), tc.row))
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			pr, pf, err := createTestParquetReader(buf.Bytes(), tc.want, reader.WithNP(1))
 			require.NoError(t, err)
@@ -418,7 +418,7 @@ func TestWrite_CopiesOnlySchemaFields(t *testing.T) {
 			got := reflect.New(reflect.SliceOf(reflect.TypeOf(tc.want).Elem()))
 			got.Elem().Set(reflect.MakeSlice(got.Elem().Type(), 1, 1))
 			//nolint:staticcheck
-			require.NoError(t, pr.Read(got.Interface()))
+			require.NoError(t, pr.Read(context.Background(), got.Interface()))
 			require.Equal(t, reflect.ValueOf(tc.want).Elem().Interface(), got.Elem().Index(0).Interface())
 		})
 	}
@@ -433,9 +433,9 @@ func TestFlush_ReleasesBufferedRows(t *testing.T) {
 	pw, _, err := createTestParquetWriter(new(record), WithNP(1))
 	require.NoError(t, err)
 	for range 3 {
-		require.NoError(t, pw.Write(record{Payload: []byte("payload")}))
+		require.NoError(t, pw.Write(context.Background(), record{Payload: []byte("payload")}))
 	}
-	require.NoError(t, pw.Flush(true))
+	require.NoError(t, pw.Flush(context.Background(), true))
 	require.Empty(t, pw.objs)
 	for i, obj := range pw.objs[:cap(pw.objs)] {
 		require.Nil(t, obj, "slot %d", i)
@@ -461,18 +461,18 @@ func TestWrite_RowCopyOption(t *testing.T) {
 			reused := record{Bytes: []byte{0}}
 			for i := range len(tc.want) {
 				reused.Bytes[0] = byte('a' + i)
-				require.NoError(t, pw.Write(reused))
+				require.NoError(t, pw.Write(context.Background(), reused))
 			}
 			// Without a copy, the buffered rows still share the caller's bytes until the flush.
 			reused.Bytes[0] = 'z'
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 			require.NoError(t, err)
 			defer func() { _ = pf.Close() }()
 			got := make([]record, len(tc.want))
 			//nolint:staticcheck
-			require.NoError(t, pr.Read(&got))
+			require.NoError(t, pr.Read(context.Background(), &got))
 			for i, want := range tc.want {
 				require.Equal(t, want, string(got[i].Bytes), "row %d", i)
 			}
@@ -497,16 +497,16 @@ func TestWrite_NilAndEmptySlices(t *testing.T) {
 	pw, buf, err := createTestParquetWriter(new(record), WithNP(1))
 	require.NoError(t, err)
 	for _, r := range rows {
-		require.NoError(t, pw.Write(r))
+		require.NoError(t, pw.Write(context.Background(), r))
 	}
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 	got := make([]record, len(rows))
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&got))
+	require.NoError(t, pr.Read(context.Background(), &got))
 	// A required LIST reads back empty whether it was written nil or empty; only the
 	// optional one keeps a null apart from an empty list.
 	require.Equal(t, []record{
@@ -524,10 +524,10 @@ func TestWriteStop_FooterWriteError(t *testing.T) {
 		ID int32 `parquet:"name=id, type=INT32"`
 	}
 	fw := &firstSuccessThenFail{}
-	pw, err := NewParquetWriter(fw, new(S), WithNP(1))
+	pw, err := NewParquetWriter(context.Background(), fw, new(S), WithNP(1))
 	require.NoError(t, err)
 
-	err = pw.WriteStop()
+	err = pw.WriteStop(context.Background())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "write footer")
 }
@@ -542,12 +542,12 @@ func TestWriteStop_ColumnIndexWriteError(t *testing.T) {
 	pw, _, err := createTestParquetWriter(new(S), WithNP(1))
 	require.NoError(t, err)
 
-	require.NoError(t, pw.Write(S{ID: 1}))
+	require.NoError(t, pw.Write(context.Background(), S{ID: 1}))
 	// Flush to populate column indexes, then replace PFile so WriteStop IO fails.
-	require.NoError(t, pw.Flush(true))
+	require.NoError(t, pw.Flush(context.Background(), true))
 	pw.PFile = &invalidFileWriter{}
 
-	err = pw.WriteStop()
+	err = pw.WriteStop(context.Background())
 	require.Error(t, err)
 }
 
@@ -627,7 +627,7 @@ func TestFlushBuildChunkMapError(t *testing.T) {
 		},
 	}
 
-	err = pw.Flush(true)
+	err = pw.Flush(context.Background(), true)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing dictionary recorder")
 }
@@ -650,12 +650,12 @@ func TestWriteStopIndexAndBloomFilterWriteErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pw, _, err := createTestParquetWriter(new(record))
 			require.NoError(t, err)
-			require.NoError(t, pw.WriteWithContext(t.Context(), record{ID: 1}))
-			require.NoError(t, pw.FlushWithContext(t.Context(), true))
+			require.NoError(t, pw.Write(t.Context(), record{ID: 1}))
+			require.NoError(t, pw.Flush(t.Context(), true))
 			pw.columnIndexes = nil
 			tc.setup(pw)
 			pw.PFile = &invalidFileWriter{}
-			err = pw.WriteStopWithContext(t.Context())
+			err = pw.WriteStop(t.Context())
 			require.ErrorIs(t, err, errWrite)
 			require.ErrorContains(t, err, tc.want)
 		})
@@ -687,10 +687,10 @@ func TestWriteStopTailWriteErrors(t *testing.T) {
 			}
 
 			fw := &failOnWriteN{failOn: tt.failOnWrite}
-			pw, err := NewParquetWriter(fw, new(Entry), WithNP(1))
+			pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 			require.NoError(t, err)
 
-			err = pw.WriteStop()
+			err = pw.WriteStop(context.Background())
 			require.Error(t, err)
 			require.True(t, errors.Is(err, errWrite), "expected %v to wrap %v", err, errWrite)
 			require.Contains(t, err.Error(), tt.want)
@@ -728,15 +728,15 @@ func TestWriteStopAfterFailure(t *testing.T) {
 			}
 
 			fw := &failOnWriteN{failOn: tt.failOnWrite}
-			pw, err := NewParquetWriter(fw, new(Entry), WithNP(1))
+			pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 			require.NoError(t, err)
 
-			err = pw.WriteStop()
+			err = pw.WriteStop(context.Background())
 			require.ErrorIs(t, err, errWrite)
 			require.Contains(t, err.Error(), tt.want)
 			writeCount := fw.count
 
-			err = pw.WriteStop()
+			err = pw.WriteStop(context.Background())
 			require.ErrorIs(t, err, errWrite)
 			require.Contains(t, err.Error(), "previous WriteStop failed; file is incomplete")
 			require.Equal(t, writeCount, fw.count)
@@ -752,11 +752,11 @@ func TestWriteRejectsNilRow(t *testing.T) {
 	require.NoError(t, err)
 	for name, value := range map[string]any{"nil": nil, "nil_pointer": (*row)(nil)} {
 		t.Run(name, func(t *testing.T) {
-			require.ErrorContains(t, pw.Write(value), "nil row")
+			require.ErrorContains(t, pw.Write(context.Background(), value), "nil row")
 		})
 	}
-	require.NoError(t, pw.Write(&row{ID: 1}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), &row{ID: 1}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 	require.EqualValues(t, 1, pw.Footer.NumRows)
 }
 
@@ -789,7 +789,7 @@ func TestWriteSnapshotsNestedByteFields(t *testing.T) {
 	}
 	want := newRows()
 	for _, src := range newRows() {
-		require.NoError(t, pw.WriteWithContext(ctx, src))
+		require.NoError(t, pw.Write(ctx, src))
 		if src.Optional != nil {
 			clear(*src.Optional)
 			*src.Optional = []byte("replacement")
@@ -803,12 +803,12 @@ func TestWriteSnapshotsNestedByteFields(t *testing.T) {
 		clear(src.Nested.Value)
 	}
 	require.Len(t, pw.objs, len(want), "rows must still be buffered when the caller mutates them")
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.WriteStop(ctx))
 	pr, pf, err := createTestParquetReader(buf.Bytes(), new(row))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pf.Close()) }()
-	defer func() { require.NoError(t, pr.ReadStopWithContext(ctx)) }()
+	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 	got := make([]row, len(want))
-	require.NoError(t, pr.ReadWithContext(ctx, &got))
+	require.NoError(t, pr.Read(ctx, &got))
 	require.Equal(t, want, got)
 }

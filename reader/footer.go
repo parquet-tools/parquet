@@ -41,15 +41,8 @@ func (pr *ParquetReader) RowGroupSortingColumns(rowGroupIndex int) ([]*format.So
 	return columns, nil
 }
 
-// Get the footer size
-//
-// Deprecated: use GetFooterSizeWithContext.
-func (pr *ParquetReader) GetFooterSize() (uint32, error) {
-	return pr.GetFooterSizeWithContext(pr.defaultContext())
-}
-
-// GetFooterSizeWithContext returns the footer size using ctx.
-func (pr *ParquetReader) GetFooterSizeWithContext(ctx context.Context) (uint32, error) {
+// GetFooterSize returns the footer size using ctx.
+func (pr *ParquetReader) GetFooterSize(ctx context.Context) (uint32, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return 0, err
 	}
@@ -94,18 +87,8 @@ func (pr *ParquetReader) getFooterTail() (uint32, string, error) {
 	return size, string(buf[4:]), nil
 }
 
-// ReadFooter reads and publishes the file footer once.
-//
-// After a successful read, the reader treats Footer as immutable. Repeated calls
-// return without reloading so internal caches remain tied to the same footer.
-//
-// Deprecated: use ReadFooterWithContext.
-func (pr *ParquetReader) ReadFooter() error {
-	return pr.ReadFooterWithContext(pr.defaultContext())
-}
-
-// ReadFooterWithContext reads and publishes the file footer once using ctx.
-func (pr *ParquetReader) ReadFooterWithContext(ctx context.Context) error {
+// ReadFooter reads and publishes the file footer once using ctx.
+func (pr *ParquetReader) ReadFooter(ctx context.Context) error {
 	if err := pr.setContext(ctx); err != nil {
 		return err
 	}

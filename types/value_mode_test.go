@@ -29,13 +29,6 @@ func TestNewValueConfig(t *testing.T) {
 		require.Equal(t, ValueModeRaw, cfg.Mode)
 		require.Same(t, geo, cfg.Geospatial)
 	})
-
-	t.Run("deprecated aliases stay assignable", func(t *testing.T) {
-		opts := []JSONTypeOption{WithValueMode(ValueModeRaw)}
-		cfg := JSONTypeConfig{}
-		opts[0](&cfg)
-		require.Equal(t, ValueModeRaw, cfg.Mode)
-	})
 }
 
 // TestValueModeUnsupported pins that a mode outside the two defined ones is reported

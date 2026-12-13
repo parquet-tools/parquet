@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 
@@ -28,7 +29,7 @@ func main() {
 		return
 	}
 	pw, err := writer.NewParquetWriter(
-		fw, new(DateItem),
+		context.Background(), fw, new(DateItem),
 		writer.WithNP(2),
 		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -45,11 +46,11 @@ func main() {
 		NullDate:     nil,
 		OptionalDate: &optionalDate,
 	}
-	if err = pw.Write(item); err != nil {
+	if err = pw.Write(context.Background(), item); err != nil {
 		log.Printf("Write error %s\n", err)
 	}
 
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Printf("WriteStop error %s\n", err)
 		return
 	}
@@ -64,20 +65,20 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(fr, new(DateItem), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(context.Background(), fr, new(DateItem), reader.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 	num := int(pr.GetNumRows())
 	dateItem := make([]DateItem, num)
-	if err = pr.Read(&dateItem); err != nil {
+	if err = pr.Read(context.Background(), &dateItem); err != nil {
 		log.Println("Read error", err)
 	}
 	fmt.Printf("RequiredDate: %v\n", dateItem[0].RequiredDate)
 	fmt.Printf("OptionalDate %v\n", *dateItem[0].OptionalDate)
 	fmt.Printf("NullDate: %v\n", dateItem[0].NullDate)
 
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }

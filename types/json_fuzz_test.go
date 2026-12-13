@@ -91,7 +91,7 @@ func jsonFuzzCase(sel uint8, b []byte, n int64) (any, *format.SchemaElement, boo
 // FuzzConvertToJSONType checks the contract every caller relies on: whatever a column holds, the
 // converted value can be handed to encoding/json. Column types that decode into a nested structure
 // are still converted, to keep them covered against panics, but are exempt from that assertion.
-func FuzzConvertToJSONType(f *testing.F) {
+func FuzzConvertValue(f *testing.F) {
 	f.Add(uint8(0), []byte{}, int64(math.Float32bits(float32(math.NaN()))))
 	f.Add(uint8(0), []byte{}, int64(math.Float32bits(float32(math.Inf(-1)))))
 	f.Add(uint8(1), []byte{}, int64(math.Float64bits(math.NaN())))
@@ -104,7 +104,7 @@ func FuzzConvertToJSONType(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, sel uint8, b []byte, n int64) {
 		val, se, encodable := jsonFuzzCase(sel, b, n)
-		converted := ConvertToJSONType(val, se)
+		converted := convertForTest(val, se)
 		if !encodable {
 			return
 		}

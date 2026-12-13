@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"strconv"
 
@@ -64,7 +65,7 @@ func main() {
 		log.Println("Can't create file", err)
 		return
 	}
-	pw, err := writer.NewParquetWriter(fw, new(TypeList))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(TypeList))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -107,11 +108,11 @@ func main() {
 			List:     []string{"item1", "item2"},
 			Repeated: []int32{1, 2, 3},
 		}
-		if err = pw.Write(tp); err != nil {
+		if err = pw.Write(context.Background(), tp); err != nil {
 			log.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 	}
 	log.Println("Write Finished")
@@ -123,7 +124,7 @@ func main() {
 		log.Println("Can't create file reader", err)
 		return
 	}
-	pr, err := reader.NewParquetReader(fr, new(TypeList), reader.WithNP(10))
+	pr, err := reader.NewParquetReader(context.Background(), fr, new(TypeList), reader.WithNP(10))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -131,13 +132,13 @@ func main() {
 	num = int(pr.GetNumRows())
 	for range num {
 		tps := make([]TypeList, 1)
-		if err = pr.Read(&tps); err != nil {
+		if err = pr.Read(context.Background(), &tps); err != nil {
 			log.Println("Read error", err)
 		}
 		tps[0].Decimal3 = types.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal3), 10, 2)
 		tps[0].Decimal4 = types.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal4), 20, 2)
 		log.Println(tps)
 	}
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }

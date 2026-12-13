@@ -173,15 +173,8 @@ func (p *Page) processDictionaryPage() error {
 	return nil
 }
 
-// Read page header
-//
-// Deprecated: use ReadPageHeaderWithContext.
-func ReadPageHeader(thriftReader *thrift.TBufferedTransport) (*format.PageHeader, error) {
-	return ReadPageHeaderWithContext(context.Background(), thriftReader)
-}
-
-// ReadPageHeaderWithContext reads a page header using ctx.
-func ReadPageHeaderWithContext(ctx context.Context, thriftReader *thrift.TBufferedTransport) (*format.PageHeader, error) {
+// ReadPageHeader reads a page header using ctx.
+func ReadPageHeader(ctx context.Context, thriftReader *thrift.TBufferedTransport) (*format.PageHeader, error) {
 	protocol := thrift.NewTCompactProtocolConf(thriftReader, &thrift.TConfiguration{})
 	pageHeader := format.NewPageHeader()
 	if err := pageHeader.Read(ctx, protocol); err != nil {
@@ -192,7 +185,7 @@ func ReadPageHeaderWithContext(ctx context.Context, thriftReader *thrift.TBuffer
 
 func readPageHeader(thriftReader *thrift.TBufferedTransport, opt PageReadOptions) (*format.PageHeader, error) {
 	if opt.Decryptor == nil {
-		return ReadPageHeaderWithContext(pageContext(opt), thriftReader)
+		return ReadPageHeader(pageContext(opt), thriftReader)
 	}
 	module, err := ReadPageModule(thriftReader, opt.MaxPageSize)
 	if err != nil {

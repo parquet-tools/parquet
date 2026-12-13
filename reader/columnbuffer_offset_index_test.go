@@ -27,9 +27,9 @@ func TestSkipRows_OffsetIndexRoundTrip(t *testing.T) {
 		data := writeOffsetIndexRecords(t, new(record), rows, writer.WithPageSize(48))
 
 		for _, insidePage := range []bool{false, true} {
-			pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
+			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
 			require.NoError(t, err)
-			index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, 0)
+			index, err := pr.ReadOffsetIndex(context.Background(), 0, 0)
 			require.NoError(t, err)
 			require.GreaterOrEqual(t, len(index.PageLocations), 3)
 			skip := index.PageLocations[2].FirstRowIndex
@@ -41,25 +41,25 @@ func TestSkipRows_OffsetIndexRoundTrip(t *testing.T) {
 				require.Greater(t, pageEnd-skip, int64(1))
 				skip++
 			}
-			require.NoError(t, pr.SkipRows(skip))
+			require.NoError(t, pr.SkipRows(context.Background(), skip))
 			got := make([]record, 1)
-			require.NoError(t, pr.Read(&got))
+			require.NoError(t, pr.Read(context.Background(), &got))
 			require.Equal(t, rows[skip], got[0])
-			require.NoError(t, pr.ReadStop())
+			require.NoError(t, pr.ReadStop(context.Background()))
 		}
 
-		pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
 		require.NoError(t, err)
-		index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, 0)
+		index, err := pr.ReadOffsetIndex(context.Background(), 0, 0)
 		require.NoError(t, err)
 		lastPage := index.PageLocations[len(index.PageLocations)-1]
 		require.Greater(t, int64(len(rows))-lastPage.FirstRowIndex, int64(1))
-		require.NoError(t, pr.SkipRows(lastPage.FirstRowIndex))
-		require.NoError(t, pr.SkipRows(1))
+		require.NoError(t, pr.SkipRows(context.Background(), lastPage.FirstRowIndex))
+		require.NoError(t, pr.SkipRows(context.Background(), 1))
 		got := make([]record, 1)
-		require.NoError(t, pr.Read(&got))
+		require.NoError(t, pr.Read(context.Background(), &got))
 		require.Equal(t, rows[lastPage.FirstRowIndex+1], got[0])
-		require.NoError(t, pr.ReadStop())
+		require.NoError(t, pr.ReadStop(context.Background()))
 	})
 
 	t.Run("columns with different page boundaries", func(t *testing.T) {
@@ -77,14 +77,14 @@ func TestSkipRows_OffsetIndexRoundTrip(t *testing.T) {
 			}
 		}
 		data := writeOffsetIndexRecords(t, new(record), rows, writer.WithPageSize(64), writer.WithDataPageVersion(2))
-		pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(3))
+		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(3))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStop()) }()
+		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 		const skip = int64(67)
-		require.NoError(t, pr.SkipRows(skip))
+		require.NoError(t, pr.SkipRows(context.Background(), skip))
 		got := make([]record, 1)
-		require.NoError(t, pr.Read(&got))
+		require.NoError(t, pr.Read(context.Background(), &got))
 		require.Equal(t, rows[skip], got[0])
 	})
 
@@ -97,17 +97,17 @@ func TestSkipRows_OffsetIndexRoundTrip(t *testing.T) {
 			rows[i].Value = int64(i)
 		}
 		data := writeOffsetIndexRecords(t, new(record), rows, writer.WithPageSize(32))
-		pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStop()) }()
+		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 		chunk := pr.Footer.RowGroups[0].Columns[0]
 		chunk.OffsetIndexOffset = nil
 		chunk.OffsetIndexLength = nil
 
 		const skip = int64(37)
-		require.NoError(t, pr.SkipRows(skip))
+		require.NoError(t, pr.SkipRows(context.Background(), skip))
 		got := make([]record, 1)
-		require.NoError(t, pr.Read(&got))
+		require.NoError(t, pr.Read(context.Background(), &got))
 		require.Equal(t, rows[skip], got[0])
 	})
 }
@@ -141,23 +141,23 @@ func TestSkipRows_EncryptedOffsetIndex(t *testing.T) {
 				writer.WithAADFileUnique([]byte("offset-index-001")),
 			)
 			pr, err := NewParquetReader(
-				buffer.NewBufferReaderFromBytesNoAlloc(data),
+				context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 				new(record),
 				WithNP(2),
 				WithFooterKey(footerKey),
 				WithColumnKey("name", columnKey),
 			)
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStop()) }()
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 			nameColumn := encryptedColumnIndex(t, pr, "name")
-			index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, nameColumn)
+			index, err := pr.ReadOffsetIndex(context.Background(), 0, nameColumn)
 			require.NoError(t, err)
 			require.GreaterOrEqual(t, len(index.PageLocations), 3)
 			skip := index.PageLocations[2].FirstRowIndex
-			require.NoError(t, pr.SkipRows(skip))
+			require.NoError(t, pr.SkipRows(context.Background(), skip))
 			got := make([]record, 1)
-			require.NoError(t, pr.Read(&got))
+			require.NoError(t, pr.Read(context.Background(), &got))
 			require.Equal(t, rows[skip], got[0])
 		})
 	}
@@ -173,18 +173,18 @@ func TestSkipRows_OffsetIndexExternalColumnChunk(t *testing.T) {
 	}
 	data := writeOffsetIndexRecords(t, new(record), rows, writer.WithPageSize(32))
 	pf := newRecordingReader("main", map[string][]byte{"main": data, "column.parquet": data})
-	pr, err := NewParquetColumnReader(pf, WithNP(1))
+	pr, err := NewParquetColumnReader(context.Background(), pf, WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
-	index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, 0)
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+	index, err := pr.ReadOffsetIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(index.PageLocations), 3)
 	externalPath := "column.parquet"
 	pr.Footer.RowGroups[0].Columns[0].FilePath = &externalPath
 
 	skip := index.PageLocations[2].FirstRowIndex
-	require.NoError(t, pr.SkipRows(skip))
-	values, _, _, err := pr.ReadColumnByIndex(0, 1)
+	require.NoError(t, pr.SkipRows(context.Background(), skip))
+	values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1)
 	require.NoError(t, err)
 	require.Equal(t, []any{skip}, values)
 	require.Positive(t, pf.state.bytesRead(externalPath), "data page must be read from the referenced external file")
@@ -336,10 +336,10 @@ func TestSkipRows_OffsetIndexSeekFailureSurfaces(t *testing.T) {
 		rows[i].Value = int64(i)
 	}
 	data := writeOffsetIndexRecords(t, new(record), rows, writer.WithPageSize(32))
-	pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
-	index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, 0)
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+	index, err := pr.ReadOffsetIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(index.PageLocations), 2)
 
@@ -372,14 +372,14 @@ func TestSkipRows_MalformedOffsetIndexFallsBack(t *testing.T) {
 		rows[i].Value = int64(i)
 	}
 	data := writeOffsetIndexRecords(t, new(record), rows, writer.WithPageSize(32))
-	inspect, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
+	inspect, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
 	require.NoError(t, err)
-	index, err := inspect.ReadOffsetIndexWithContext(context.Background(), 0, 0)
+	index, err := inspect.ReadOffsetIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(index.PageLocations), 2)
 	chunk := inspect.Footer.RowGroups[0].Columns[0]
 	offset, length := chunk.GetOffsetIndexOffset(), int(chunk.GetOffsetIndexLength())
-	require.NoError(t, inspect.ReadStop())
+	require.NoError(t, inspect.ReadStop(context.Background()))
 
 	// Corrupt the offset index while keeping it a parseable thrift struct, so the reader
 	// must detect the invalid page layout during the skip rather than while decoding it.
@@ -391,19 +391,19 @@ func TestSkipRows_MalformedOffsetIndexFallsBack(t *testing.T) {
 	require.Len(t, malformedModule, length)
 	copy(data[offset:offset+int64(length)], malformedModule)
 
-	pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 	cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
 	require.NotNil(t, cb)
 
 	// The offset index is only an optimization hint. An invalid one must not fail the
 	// skip: it falls back to sequential page reading and still returns the correct row.
-	require.NoError(t, pr.SkipRows(17))
+	require.NoError(t, pr.SkipRows(context.Background(), 17))
 	require.False(t, cb.hasIndexedPageCursor())
 	require.Positive(t, cb.ChunkReadValues, "fallback must read pages sequentially")
 	got := make([]record, 1)
-	require.NoError(t, pr.Read(&got))
+	require.NoError(t, pr.Read(context.Background(), &got))
 	require.Equal(t, rows[17], got[0])
 }
 
@@ -416,9 +416,9 @@ func TestSkipRows_UnreadableOffsetIndexFallsBack(t *testing.T) {
 		rows[i].Value = int64(i)
 	}
 	data := writeOffsetIndexRecords(t, new(record), rows, writer.WithPageSize(32))
-	pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 	cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
 	require.NotNil(t, cb)
 
@@ -428,11 +428,11 @@ func TestSkipRows_UnreadableOffsetIndexFallsBack(t *testing.T) {
 	badOffset := int64(len(data) + 1024)
 	pr.Footer.RowGroups[0].Columns[0].OffsetIndexOffset = &badOffset
 
-	require.NoError(t, pr.SkipRows(37))
+	require.NoError(t, pr.SkipRows(context.Background(), 37))
 	require.False(t, cb.hasIndexedPageCursor())
 	require.Positive(t, cb.ChunkReadValues, "fallback must read pages sequentially")
 	got := make([]record, 1)
-	require.NoError(t, pr.Read(&got))
+	require.NoError(t, pr.Read(context.Background(), &got))
 	require.Equal(t, rows[37], got[0])
 }
 
@@ -442,9 +442,9 @@ func TestSkipRows_OffsetIndexCancellation(t *testing.T) {
 	}
 	rows := make([]record, 64)
 	data := writeOffsetIndexRecords(t, new(record), rows, writer.WithPageSize(32))
-	pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(record), WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 	cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -465,12 +465,12 @@ func writeOffsetIndexRecords[T any](t *testing.T, schema *T, rows []T, options .
 		writer.WithRowGroupSize(1 << 30),
 		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	}, options...)
-	pw, err := writer.NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), schema, options...)
+	pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), schema, options...)
 	require.NoError(t, err)
 	for _, row := range rows {
-		require.NoError(t, pw.WriteWithContext(context.Background(), row))
+		require.NoError(t, pw.Write(context.Background(), row))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return append([]byte(nil), out.Bytes()...)
 }
 
@@ -479,7 +479,7 @@ func BenchmarkSkipRowsOffsetIndex(b *testing.B) {
 		Value int64 `parquet:"name=value, type=INT64"`
 	}
 	var out bytes.Buffer
-	pw, err := writer.NewParquetWriterWithContext(
+	pw, err := writer.NewParquetWriter(
 		context.Background(),
 		writerfile.NewWriterFile(&out),
 		new(record),
@@ -492,11 +492,11 @@ func BenchmarkSkipRowsOffsetIndex(b *testing.B) {
 		b.Fatal(err)
 	}
 	for i := range int64(4096) {
-		if err := pw.WriteWithContext(context.Background(), record{Value: i}); err != nil {
+		if err := pw.Write(context.Background(), record{Value: i}); err != nil {
 			b.Fatal(err)
 		}
 	}
-	if err := pw.WriteStopWithContext(context.Background()); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		b.Fatal(err)
 	}
 	data := append([]byte(nil), out.Bytes()...)
@@ -525,7 +525,7 @@ func runSkipRowsBenchmark(b *testing.B, data []byte, indexed bool, skip int64) {
 		Value int64 `parquet:"name=value, type=INT64"`
 	}
 	pf := newRecordingReader("main", map[string][]byte{"main": data})
-	pr, err := NewParquetReader(pf, new(record), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), pf, new(record), WithNP(1))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -534,19 +534,19 @@ func runSkipRowsBenchmark(b *testing.B, data []byte, indexed bool, skip int64) {
 		chunk.OffsetIndexOffset = nil
 		chunk.OffsetIndexLength = nil
 	}
-	b.Cleanup(func() { _ = pr.ReadStop() })
+	b.Cleanup(func() { _ = pr.ReadStop(context.Background()) })
 	b.ReportAllocs()
 	b.ResetTimer()
 	var totalBytes int64
 	for range b.N {
-		if err := pr.Reset(); err != nil {
+		if err := pr.Reset(context.Background()); err != nil {
 			b.Fatal(err)
 		}
 		pf.state.reset()
-		if err := pr.SkipRows(skip); err != nil {
+		if err := pr.SkipRows(context.Background(), skip); err != nil {
 			b.Fatal(err)
 		}
-		if _, _, _, err := pr.ReadColumnByIndex(0, 1); err != nil {
+		if _, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1); err != nil {
 			b.Fatal(err)
 		}
 		totalBytes += pf.state.bytesRead(pf.name)

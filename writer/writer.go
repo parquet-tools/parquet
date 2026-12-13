@@ -76,7 +76,6 @@ type ParquetWriter struct {
 	stopped            bool
 	stopErr            error
 	encodingsValidated bool // tracks if encoding/version validation has been done
-	defaultCtx         context.Context
 	ctx                context.Context
 }
 
@@ -85,13 +84,6 @@ func (pw *ParquetWriter) context() context.Context {
 		return context.Background()
 	}
 	return pw.ctx
-}
-
-func (pw *ParquetWriter) defaultContext() context.Context {
-	if pw.defaultCtx == nil {
-		return context.Background()
-	}
-	return pw.defaultCtx
 }
 
 func (pw *ParquetWriter) setContext(ctx context.Context) error {

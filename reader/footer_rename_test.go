@@ -158,7 +158,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			pr := tt.setup()
 
-			require.NotPanics(t, pr.RenameSchema)
+			require.NotPanics(t, func() { _, _ = pr.InternalFooter() })
 		})
 	}
 }
@@ -167,9 +167,9 @@ func TestParquetReaderInternalFooter(t *testing.T) {
 	data := writeFooterRenamedColumnParquet(t)
 
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetReader(pf, new(footerRenamedColumnRecord), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), pf, new(footerRenamedColumnRecord), WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	internalFooter, err := pr.InternalFooter()
 	require.NoError(t, err)
@@ -185,7 +185,7 @@ func TestParquetReaderInternalFooter(t *testing.T) {
 	require.Equal(t, "col_l1", pr.Footer.Schema[1].GetName())
 	require.Equal(t, []string{"col_l1"}, pr.Footer.RowGroups[0].Columns[0].MetaData.GetPathInSchema())
 
-	rows, err := pr.ReadByNumber(1)
+	rows, err := pr.ReadByNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, "value", rows[0].(footerRenamedColumnRecord).ColL1)
@@ -212,9 +212,9 @@ func TestFooterConversionListWrapperAliases(t *testing.T) {
 	}
 
 	t.Run("internal_footer", func(t *testing.T) {
-		pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStop()) }()
+		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 		internalFooter, err := pr.InternalFooter()
 		require.NoError(t, err)
@@ -223,30 +223,13 @@ func TestFooterConversionListWrapperAliases(t *testing.T) {
 	})
 
 	t.Run("internal_footer_case_insensitive", func(t *testing.T) {
-		pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1), WithCaseInsensitive(true))
+		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1), WithCaseInsensitive(true))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStop()) }()
+		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 		internalFooter, err := pr.InternalFooter()
 		require.NoError(t, err)
 		requireInternalPaths(t, pr.SchemaHandler, internalFooter)
-	})
-
-	t.Run("rename_schema", func(t *testing.T) {
-		pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1))
-		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStop()) }()
-
-		// A second call must leave the already internal footer as it is.
-		for range 2 {
-			//nolint:staticcheck
-			pr.RenameSchema()
-			requireInternalPaths(t, pr.SchemaHandler, pr.Footer)
-		}
-
-		got := make([]listWrapperRecord, len(rows))
-		require.NoError(t, pr.ReadWithContext(context.Background(), &got))
-		require.Equal(t, rows, got)
 	})
 }
 
@@ -499,9 +482,9 @@ func TestFooterConversionProjectedSchema(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			opts := append([]ReaderOption{WithNP(1)}, tt.opts...)
-			pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(tt.data), tt.obj, opts...)
+			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(tt.data), tt.obj, opts...)
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStop()) }()
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 			// Only names and paths change: types and element order stay as in the file.
 			want, err := cloneFileMetaData(pr.Footer)
@@ -513,8 +496,6 @@ func TestFooterConversionProjectedSchema(t *testing.T) {
 					_, err := pr.InternalFooter()
 					require.ErrorContains(t, err, tt.wantErr)
 				}
-				//nolint:staticcheck
-				pr.RenameSchema()
 				require.Equal(t, want, pr.Footer)
 				return
 			}
@@ -533,16 +514,6 @@ func TestFooterConversionProjectedSchema(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, want, internalFooter)
 			}
-
-			// Converting a footer that already holds internal names changes nothing.
-			for range 2 {
-				//nolint:staticcheck
-				pr.RenameSchema()
-				require.Equal(t, want, pr.Footer)
-			}
-			internalFooter, err := pr.InternalFooter()
-			require.NoError(t, err)
-			require.Equal(t, want, internalFooter)
 		})
 	}
 }
@@ -551,9 +522,9 @@ func TestParquetColumnReaderInternalFooter(t *testing.T) {
 	data := writeFooterRenamedColumnParquet(t)
 
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetColumnReader(pf, WithNP(1))
+	pr, err := NewParquetColumnReader(context.Background(), pf, WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	internalFooter, err := pr.InternalFooter()
 	require.NoError(t, err)
@@ -622,11 +593,11 @@ func writeFooterTestParquet(t *testing.T, obj any, rows ...any) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(context.Background(), &buf, obj, writer.WithNP(1))
+	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, obj, writer.WithNP(1))
 	require.NoError(t, err)
 	for _, row := range rows {
-		require.NoError(t, pw.WriteWithContext(context.Background(), row))
+		require.NoError(t, pw.Write(context.Background(), row))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return buf.Bytes()
 }

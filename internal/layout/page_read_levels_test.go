@@ -32,7 +32,7 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 
 	tests := []struct {
@@ -287,7 +287,7 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 
 	tests := []struct {
@@ -541,7 +541,7 @@ func TestExtractV2LevelBuffers(t *testing.T) {
 }
 
 func TestGetRLDLFromRawData_V2InvalidLevels(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
@@ -570,7 +570,7 @@ func TestGetRLDLFromRawData_V2InvalidLevels(t *testing.T) {
 }
 
 func TestDecodeDataPageLevels_DefinitionLevelError(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),

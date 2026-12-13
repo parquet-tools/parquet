@@ -227,13 +227,13 @@ func TestReadRows_EmptyChunkUsesRowGroupNumRows(t *testing.T) {
 // EOF normalization is not repeated per call.
 func TestReadRows_RepeatedReadAfterExhaustion(t *testing.T) {
 	fw := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(context.Background(), fw, new(skipCountRecord), writer.WithRowGroupSize(1<<30))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(skipCountRecord), writer.WithRowGroupSize(1<<30))
 	require.NoError(t, err)
 	for i := range int64(3) {
-		require.NoError(t, pw.WriteWithContext(context.Background(), skipCountRecord{V: i}))
+		require.NoError(t, pw.Write(context.Background(), skipCountRecord{V: i}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
-	pr, err := NewParquetReader(buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
+	require.NoError(t, pw.WriteStop(context.Background()))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
 	require.NoError(t, err)
 	cb, err := pr.newColumnBuffer(pr.SchemaHandler.ValueColumns[0])
 	require.NoError(t, err)
@@ -515,11 +515,11 @@ func TestReadRejectsMalformedDictionaryIndices(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(dictionaryIndexParquet(t, tt.bitWidth)), nil, WithNP(1))
+			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(dictionaryIndexParquet(t, tt.bitWidth)), nil, WithNP(1))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStop()) }()
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-			rows, err := pr.ReadByNumberWithContext(context.Background(), 2)
+			rows, err := pr.ReadByNumber(context.Background(), 2)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
@@ -541,11 +541,11 @@ func withoutDictionaryPage(t *testing.T, data []byte) []byte {
 
 func TestReadRejectsMissingDictionary(t *testing.T) {
 	data := withoutDictionaryPage(t, dictionaryIndexParquet(t, 1))
-	pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-	_, err = pr.ReadByNumberWithContext(context.Background(), 2)
+	_, err = pr.ReadByNumber(context.Background(), 2)
 	require.ErrorContains(t, err, "dictionary-encoded page has no dictionary")
 }
 

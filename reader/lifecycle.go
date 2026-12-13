@@ -13,19 +13,11 @@ func (pr *ParquetReader) GetNumRows() int64 {
 	return pr.Footer.GetNumRows()
 }
 
-// ErrResetRequired reports reads and skips blocked by an earlier failure until [ParquetReader.ResetWithContext] or [ParquetReader.SetSchemaHandlerFromJSON]; replacing a failed column's buffer unblocks only that column.
+// ErrResetRequired reports reads and skips blocked by an earlier failure until [ParquetReader.Reset] or [ParquetReader.SetSchemaHandlerFromJSON]; replacing a failed column's buffer unblocks only that column.
 var ErrResetRequired = errors.New("reader cursor is invalid; reset required")
 
-// Reset closes and recreates all column buffers, allowing the file to be
-// re-read from the beginning without creating a new reader.
-//
-// Deprecated: use ResetWithContext.
-func (pr *ParquetReader) Reset() error {
-	return pr.ResetWithContext(pr.defaultContext())
-}
-
-// ResetWithContext restarts at row zero, clearing [ErrResetRequired] on success and reporting it if reset fails after closing starts.
-func (pr *ParquetReader) ResetWithContext(ctx context.Context) error {
+// Reset restarts at row zero, clearing [ErrResetRequired] on success and reporting it if reset fails after closing starts.
+func (pr *ParquetReader) Reset(ctx context.Context) error {
 	if err := pr.setContext(ctx); err != nil {
 		return err
 	}
@@ -57,17 +49,8 @@ func (pr *ParquetReader) ResetWithContext(ctx context.Context) error {
 	return nil
 }
 
-// ReadStop closes all column buffer file handles.
-//
-// Deprecated: use ReadStopWithContext.
-func (pr *ParquetReader) ReadStop() error {
-	return pr.ReadStopWithContext(pr.defaultContext())
-}
-
-// ReadStopWithContext closes all column-buffer file handles using ctx.
-// Cancellation is never allowed to interrupt closing, but a cancellation that
-// occurs during closing is still returned together with the close errors.
-func (pr *ParquetReader) ReadStopWithContext(ctx context.Context) error {
+// ReadStop closes all column-buffer file handles using ctx.
+func (pr *ParquetReader) ReadStop(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("context is nil")
 	}

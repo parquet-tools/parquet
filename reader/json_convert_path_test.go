@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
 )
@@ -105,7 +104,6 @@ func TestListElementPath(t *testing.T) {
 	require.NoError(t, err)
 
 	converter := &jsonConverter{}
-	require.NoError(t, converter.resolveRootPath(sh))
 	root := sh.GetRootInName()
 	listPath := func(parts ...string) string {
 		return strings.Join(parts, common.ParGoPathDelimiter)
@@ -166,32 +164,6 @@ func TestLookupSchemaElement_NegativeIndex(t *testing.T) {
 	require.ErrorContains(t, err, "schema handler is inconsistent")
 }
 
-// TestIsListAnnotated covers the three spellings that make a value a list of its own, which
-// is what tells a batch of rows from one list handed over directly.
-func TestIsListAnnotated(t *testing.T) {
-	repeated := format.FieldRepetitionType_REPEATED
-	optional := format.FieldRepetitionType_OPTIONAL
-	logical := format.NewLogicalType()
-	logical.LIST = format.NewListType()
-
-	testCases := []struct {
-		name    string
-		element *format.SchemaElement
-		want    bool
-	}{
-		{"nil", nil, false},
-		{"legacy repeated", &format.SchemaElement{RepetitionType: &repeated}, true},
-		{"logical LIST", &format.SchemaElement{RepetitionType: &optional, LogicalType: logical}, true},
-		{"converted LIST", &format.SchemaElement{RepetitionType: &optional, ConvertedType: format.ConvertedTypePtr(format.ConvertedType_LIST)}, true},
-		{"plain group", &format.SchemaElement{RepetitionType: &optional}, false},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, isListAnnotated(tc.element))
-		})
-	}
-}
-
 func TestIsPrimitiveByteSlice(t *testing.T) {
 	type Row struct {
 		Bin   []byte   `parquet:"name=bin, type=BYTE_ARRAY"`
@@ -204,7 +176,6 @@ func TestIsPrimitiveByteSlice(t *testing.T) {
 	sh, err := schema.NewSchemaHandlerFromStruct(new(Row))
 	require.NoError(t, err)
 	converter := &jsonConverter{}
-	require.NoError(t, converter.resolveRootPath(sh))
 	path := func(name string) string { return common.PathToStr([]string{sh.GetRootInName(), name}) }
 	bytesVal := reflect.ValueOf([]byte{1})
 
@@ -228,55 +199,6 @@ func TestIsPrimitiveByteSlice(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := isPrimitiveByteSlice(tc.val, sh, tc.path, converter)
-			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
-		})
-	}
-}
-
-// TestIsRowBatch covers telling the rows a read returns from one value at the prefix, where
-// a byte-backed value is itself a slice.
-func TestIsRowBatch(t *testing.T) {
-	type Row struct {
-		Ts     []byte   `parquet:"name=ts, type=INT96"`
-		Bin    []byte   `parquet:"name=bin, type=BYTE_ARRAY"`
-		TsList [][]byte `parquet:"name=ts_list, type=LIST, valuetype=INT96"`
-		TsRep  [][]byte `parquet:"name=ts_rep, type=INT96, repetitiontype=REPEATED"`
-		Days   []int32  `parquet:"name=days, type=LIST, valuetype=INT32"`
-		Num    int32    `parquet:"name=num, type=INT32"`
-	}
-	sh, err := schema.NewSchemaHandlerFromStruct(new(Row))
-	require.NoError(t, err)
-	ts := make([]byte, 12)
-
-	testCases := []struct {
-		name   string
-		prefix string
-		val    any
-		want   bool
-	}{
-		{"rows at the file root", "", []any{Row{}}, true},
-		{"one row at the file root", "", Row{}, false},
-		{"INT96 leaf, one value", "Ts", ts, false},
-		{"INT96 leaf, batch", "Ts", [][]byte{ts, ts}, true},
-		{"BYTE_ARRAY leaf, one value", "Bin", []byte("ab"), false},
-		{"BYTE_ARRAY leaf, batch", "Bin", [][]byte{[]byte("ab")}, true},
-		{"LIST of INT96, one list", "TsList", [][]byte{ts}, false},
-		{"LIST of INT96, batch", "TsList", [][][]byte{{ts}}, true},
-		{"LIST of INT96, batch as []any", "TsList", []any{[][]byte{ts}}, true},
-		{"repeated INT96, one value", "TsRep", ts, false},
-		{"LIST of INT32, one list", "Days", []int32{1, 2}, false},
-		{"LIST of INT32, batch", "Days", [][]int32{{1}, {2}}, true},
-		{"INT32 leaf, batch", "Num", []int32{1, 2}, true},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			converter := &jsonConverter{}
-			if tc.prefix != "" {
-				converter.prefixPath = common.PathToStr([]string{"Parquet_go_root", tc.prefix})
-			}
-			require.NoError(t, converter.resolveRootPath(sh))
-			got, err := converter.isRowBatch(reflect.ValueOf(tc.val), sh)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got)
 		})

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -231,17 +232,17 @@ func writeEncrypted(path string, rows []student, opts []writer.WriterOption) err
 		writer.WithPageSize(32),
 		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	}, opts...)
-	pw, err := writer.NewParquetWriter(fw, new(student), writerOpts...)
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(student), writerOpts...)
 	if err != nil {
 		return fmt.Errorf("create parquet writer: %w", err)
 	}
 
 	for _, row := range rows {
-		if err := pw.Write(row); err != nil {
+		if err := pw.Write(context.Background(), row); err != nil {
 			return fmt.Errorf("write row: %w", err)
 		}
 	}
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		return fmt.Errorf("stop writer: %w", err)
 	}
 	return nil
@@ -254,18 +255,18 @@ func readBack(path string, example encryptedFile) error {
 	}
 	defer fr.Close()
 
-	pr, err := reader.NewParquetReader(fr, new(student), example.readerOpts...)
+	pr, err := reader.NewParquetReader(context.Background(), fr, new(student), example.readerOpts...)
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
 	defer func() {
-		if err := pr.ReadStop(); err != nil {
+		if err := pr.ReadStop(context.Background()); err != nil {
 			log.Printf("close parquet reader: %v", err)
 		}
 	}()
 
 	got := make([]student, len(example.wantRows))
-	if err := pr.Read(&got); err != nil {
+	if err := pr.Read(context.Background(), &got); err != nil {
 		return fmt.Errorf("read rows: %w", err)
 	}
 	if !reflect.DeepEqual(example.wantRows, got) {
@@ -275,7 +276,7 @@ func readBack(path string, example encryptedFile) error {
 	if example.checkIndex {
 		for rg, rowGroup := range pr.Footer.RowGroups {
 			for col := range rowGroup.GetColumns() {
-				index, err := pr.ReadColumnIndex(rg, col)
+				index, err := pr.ReadColumnIndex(context.Background(), rg, col)
 				if err != nil {
 					return fmt.Errorf("read column index rg %d col %d: %w", rg, col, err)
 				}
@@ -287,7 +288,7 @@ func readBack(path string, example encryptedFile) error {
 	}
 
 	if example.checkBloom {
-		found, err := pr.BloomFilterCheck("name", 0, example.wantRows[0].Name)
+		found, err := pr.BloomFilterCheck(context.Background(), "name", 0, example.wantRows[0].Name)
 		if err != nil {
 			return fmt.Errorf("check encrypted bloom filter: %w", err)
 		}

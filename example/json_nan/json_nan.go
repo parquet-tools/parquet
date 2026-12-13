@@ -9,6 +9,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -148,11 +149,11 @@ func reportBounds(path string) error {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	fmt.Println("\nfooter bounds, as decoded IEEE values:")
 	for _, rowGroup := range pr.Footer.RowGroups {
@@ -229,16 +230,16 @@ func write(path string, recs []string) error {
 	}
 	defer func() { _ = fw.Close() }()
 
-	pw, err := writer.NewJSONWriter(schema, fw, writer.WithNP(1))
+	pw, err := writer.NewJSONWriter(context.Background(), schema, fw, writer.WithNP(1))
 	if err != nil {
 		return fmt.Errorf("create JSON writer: %w", err)
 	}
 	for _, rec := range recs {
-		if err := pw.Write(rec); err != nil {
+		if err := pw.Write(context.Background(), rec); err != nil {
 			return fmt.Errorf("write record: %w", err)
 		}
 	}
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		return fmt.Errorf("finalize file: %w", err)
 	}
 	return nil
@@ -251,13 +252,13 @@ func read(path string) ([]byte, error) {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
 	if err != nil {
 		return nil, fmt.Errorf("create parquet reader: %w", err)
 	}
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
-	rows, err := pr.ReadByNumber(int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	if err != nil {
 		return nil, fmt.Errorf("read rows: %w", err)
 	}

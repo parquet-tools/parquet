@@ -14,17 +14,9 @@ import (
 	"github.com/parquet-tools/parquet/source"
 )
 
-// ReadColumnIndex reads the column index for a row-group column. It returns nil
-// when the column chunk does not have a valid column index.
-//
-// Deprecated: use ReadColumnIndexWithContext.
-func (pr *ParquetReader) ReadColumnIndex(rowGroupIndex, columnIndex int) (*format.ColumnIndex, error) {
-	return pr.ReadColumnIndexWithContext(pr.defaultContext(), rowGroupIndex, columnIndex)
-}
-
-// ReadColumnIndexWithContext reads a column index using ctx. It returns nil when
+// ReadColumnIndex reads a column index using ctx. It returns nil when
 // the column chunk does not have an index or any non-null page has invalid bounds.
-func (pr *ParquetReader) ReadColumnIndexWithContext(ctx context.Context, rowGroupIndex, columnIndex int) (*format.ColumnIndex, error) {
+func (pr *ParquetReader) ReadColumnIndex(ctx context.Context, rowGroupIndex, columnIndex int) (*format.ColumnIndex, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}
@@ -70,16 +62,8 @@ func validColumnIndexBounds(schemaElement *format.SchemaElement, index *format.C
 	return true
 }
 
-// ReadOffsetIndex reads the offset index for a row-group column. It returns nil
-// when the column chunk does not have an offset index.
-//
-// Deprecated: use ReadOffsetIndexWithContext.
-func (pr *ParquetReader) ReadOffsetIndex(rowGroupIndex, columnIndex int) (*format.OffsetIndex, error) {
-	return pr.ReadOffsetIndexWithContext(pr.defaultContext(), rowGroupIndex, columnIndex)
-}
-
-// ReadOffsetIndexWithContext reads an offset index using ctx.
-func (pr *ParquetReader) ReadOffsetIndexWithContext(ctx context.Context, rowGroupIndex, columnIndex int) (*format.OffsetIndex, error) {
+// ReadOffsetIndex reads an offset index using ctx.
+func (pr *ParquetReader) ReadOffsetIndex(ctx context.Context, rowGroupIndex, columnIndex int) (*format.OffsetIndex, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 
@@ -46,7 +47,7 @@ func writeDataPageV2(filename string) error {
 	}
 
 	// Create parquet writer with Data Page V2
-	pw, err := writer.NewParquetWriter(fw, new(User), writer.WithDataPageVersion(2))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(User), writer.WithDataPageVersion(2))
 	if err != nil {
 		return fmt.Errorf("create parquet writer: %w", err)
 	}
@@ -68,13 +69,13 @@ func writeDataPageV2(filename string) error {
 	}
 
 	for _, user := range users {
-		if err := pw.Write(user); err != nil {
-			_ = pw.WriteStop()
+		if err := pw.Write(context.Background(), user); err != nil {
+			_ = pw.WriteStop(context.Background())
 			return fmt.Errorf("write user: %w", err)
 		}
 	}
 
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		return fmt.Errorf("stop writer: %w", err)
 	}
 
@@ -90,12 +91,12 @@ func readParquetFile(filename string) error {
 	}
 
 	// Create parquet reader
-	pr, err := reader.NewParquetReader(fr, new(User), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(context.Background(), fr, new(User), reader.WithNP(4))
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
 	defer func() {
-		if stopErr := pr.ReadStop(); stopErr != nil {
+		if stopErr := pr.ReadStop(context.Background()); stopErr != nil {
 			log.Printf("Warning: stop reader: %v", stopErr)
 		}
 	}()
@@ -105,7 +106,7 @@ func readParquetFile(filename string) error {
 
 	// Read all users
 	users := make([]User, pr.GetNumRows())
-	if err := pr.Read(&users); err != nil {
+	if err := pr.Read(context.Background(), &users); err != nil {
 		return fmt.Errorf("read users: %w", err)
 	}
 

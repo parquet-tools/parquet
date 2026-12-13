@@ -275,21 +275,21 @@ func TestWriteArrow_EmptyRecord(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	aw, err := NewArrowWriter(schema, fw, WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
 	require.NoError(t, err)
 
-	err = aw.WriteArrow(record)
+	err = aw.WriteArrow(context.Background(), record)
 	require.NoError(t, err)
 
-	err = aw.WriteStop()
+	err = aw.WriteStop(context.Background())
 	require.NoError(t, err)
 
 	// Verify the file is valid with 0 rows
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr, err := reader.NewParquetReaderWithContext(context.Background(), pf, nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 	require.NoError(t, err)
 	require.Equal(t, int64(0), pr.GetNumRows())
-	_ = pr.ReadStopWithContext(context.Background())
+	_ = pr.ReadStop(context.Background())
 	require.NoError(t, pf.Close())
 }
 
@@ -315,20 +315,20 @@ func TestArrowWriterFloat16RoundTrip(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	aw, err := NewArrowWriter(schema, fw, WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
 	require.NoError(t, err)
 
-	require.NoError(t, aw.WriteArrow(record))
-	require.NoError(t, aw.WriteStop())
+	require.NoError(t, aw.WriteArrow(context.Background(), record))
+	require.NoError(t, aw.WriteStop(context.Background()))
 
 	rawPF := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 	rawReader := &reader.ParquetReader{PFile: rawPF}
-	require.NoError(t, rawReader.ReadFooterWithContext(context.Background()))
+	require.NoError(t, rawReader.ReadFooter(context.Background()))
 	require.Equal(t, "float16_field", rawReader.Footer.Schema[1].GetName())
 	require.NoError(t, rawPF.Close())
 
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr, err := reader.NewParquetReaderWithContext(context.Background(), pf, nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 	require.NoError(t, err)
 
 	expectedMin := float16FromFloat32(-2.5)
@@ -349,13 +349,13 @@ func TestArrowWriterFloat16RoundTrip(t *testing.T) {
 	require.NotNil(t, stats.NullCount)
 	require.Equal(t, int64(1), *stats.NullCount)
 
-	columnIndex, err := pr.ReadColumnIndexWithContext(context.Background(), 0, 0)
+	columnIndex, err := pr.ReadColumnIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{expectedMin}, columnIndex.MinValues)
 	require.Equal(t, [][]byte{expectedMax}, columnIndex.MaxValues)
 	require.Equal(t, []int64{1}, columnIndex.NullCounts)
 
-	rows, err := pr.ReadByNumberWithContext(context.Background(), int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	require.NoError(t, err)
 	actual := make([][]any, 0, len(rows))
 	for _, row := range rows {
@@ -368,7 +368,7 @@ func TestArrowWriterFloat16RoundTrip(t *testing.T) {
 	}, actual)
 
 	require.NoError(t, fw.Close())
-	require.NoError(t, pr.ReadStopWithContext(context.Background()))
+	require.NoError(t, pr.ReadStop(context.Background()))
 	require.NoError(t, pf.Close())
 }
 
@@ -401,14 +401,14 @@ func TestArrowWriterFloat16TotalOrderStats(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	aw, err := NewArrowWriter(schema, fw, WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
 	require.NoError(t, err)
 
-	require.NoError(t, aw.WriteArrow(record))
-	require.NoError(t, aw.WriteStop())
+	require.NoError(t, aw.WriteArrow(context.Background(), record))
+	require.NoError(t, aw.WriteStop(context.Background()))
 
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr, err := reader.NewParquetReaderWithContext(context.Background(), pf, nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 	require.NoError(t, err)
 
 	// The FLOAT16 total order places NaN beyond every finite value at both ends, but the
@@ -420,13 +420,13 @@ func TestArrowWriterFloat16TotalOrderStats(t *testing.T) {
 	require.Equal(t, expectedMin, stats.MinValue)
 	require.Equal(t, expectedMax, stats.MaxValue)
 
-	columnIndex, err := pr.ReadColumnIndexWithContext(context.Background(), 0, 0)
+	columnIndex, err := pr.ReadColumnIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Equal(t, [][]byte{expectedMin}, columnIndex.MinValues)
 	require.Equal(t, [][]byte{expectedMax}, columnIndex.MaxValues)
 
 	require.NoError(t, fw.Close())
-	require.NoError(t, pr.ReadStopWithContext(context.Background()))
+	require.NoError(t, pr.ReadStop(context.Background()))
 	require.NoError(t, pf.Close())
 }
 
@@ -468,23 +468,23 @@ func TestArrowWriterFloat16MixedSchema(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	aw, err := NewArrowWriter(schema, fw, WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
 	require.NoError(t, err)
 
-	require.NoError(t, aw.WriteArrow(record))
-	require.NoError(t, aw.WriteStop())
+	require.NoError(t, aw.WriteArrow(context.Background(), record))
+	require.NoError(t, aw.WriteStop(context.Background()))
 
 	rawPF := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 	rawReader := &reader.ParquetReader{PFile: rawPF}
-	require.NoError(t, rawReader.ReadFooterWithContext(context.Background()))
+	require.NoError(t, rawReader.ReadFooter(context.Background()))
 	require.Equal(t, "fp16", rawReader.Footer.Schema[2].GetName())
 	require.NoError(t, rawPF.Close())
 
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr, err := reader.NewParquetReaderWithContext(context.Background(), pf, nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 	require.NoError(t, err)
 
-	rows, err := pr.ReadByNumberWithContext(context.Background(), int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	require.NoError(t, err)
 	actual := make([][]any, 0, len(rows))
 	for _, row := range rows {
@@ -502,7 +502,7 @@ func TestArrowWriterFloat16MixedSchema(t *testing.T) {
 	require.NotNil(t, fp16Element.LogicalType.FLOAT16)
 
 	require.NoError(t, fw.Close())
-	require.NoError(t, pr.ReadStopWithContext(context.Background()))
+	require.NoError(t, pr.ReadStop(context.Background()))
 	require.NoError(t, pf.Close())
 }
 
@@ -514,14 +514,14 @@ func TestNewArrowWriterFromWriter(t *testing.T) {
 	)
 
 	var buf bytes.Buffer
-	aw, err := NewArrowWriterFromWriter(schema, &buf, WithNP(1))
+	aw, err := NewArrowWriterFromWriter(context.Background(), schema, &buf, WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, aw)
 
 	// Verify GZIP compression default
 	require.Equal(t, format.CompressionCodec_GZIP, aw.compressionType)
 
-	require.NoError(t, aw.WriteStop())
+	require.NoError(t, aw.WriteStop(context.Background()))
 	require.Greater(t, buf.Len(), 4)
 }
 
@@ -533,7 +533,7 @@ func TestNewArrowWriterErrors(t *testing.T) {
 			}, nil,
 		)
 
-		aw, err := NewArrowWriter(schema, &invalidFileWriter{})
+		aw, err := NewArrowWriter(context.Background(), schema, &invalidFileWriter{})
 		require.ErrorIs(t, err, errWrite)
 		require.Nil(t, aw)
 	})
@@ -542,7 +542,7 @@ func TestNewArrowWriterErrors(t *testing.T) {
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
 
-		aw, err := NewArrowWriter(nil, fw)
+		aw, err := NewArrowWriter(context.Background(), nil, fw)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "create schema from arrow definition")
 		require.Nil(t, aw)
@@ -562,7 +562,7 @@ func TestWriteArrowErrors(t *testing.T) {
 		defer record.Release()
 
 		aw := &ArrowWriter{}
-		err := aw.WriteArrow(record)
+		err := aw.WriteArrow(context.Background(), record)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "arrow column conversion")
 	})
@@ -584,11 +584,11 @@ func TestWriteArrowErrors(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		aw, err := NewArrowWriter(schema, fw, WithNP(1))
+		aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
 		require.NoError(t, err)
 		aw.stopped = true
 
-		err = aw.WriteArrow(record)
+		err = aw.WriteArrow(context.Background(), record)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "write row")
 	})
@@ -612,10 +612,10 @@ func TestWriteArrowErrors(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		aw, err := NewArrowWriter(schema, fw, WithNP(1))
+		aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
 		require.NoError(t, err)
 
-		err = aw.WriteArrow(record)
+		err = aw.WriteArrow(context.Background(), record)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "field with name 'fp16' is marked non-nullable but its column array contains Null value at index 1")
 		require.NoError(t, fw.Close())
@@ -911,25 +911,25 @@ func TestArrowWriter(t *testing.T) {
 		fw := writerfile.NewWriterFile(buf)
 		require.Nil(t, err)
 
-		w, err := NewArrowWriter(ts, fw)
+		w, err := NewArrowWriter(context.Background(), ts, fw)
 		require.Nil(t, err)
 
 		mem := memory.NewCheckedAllocator(memory.NewGoAllocator())
 		rec := testRecord(mem)
 		defer rec.Release()
-		err = w.WriteArrow(rec)
+		err = w.WriteArrow(context.Background(), rec)
 		require.Nil(t, err)
 
-		err = w.WriteStop()
+		err = w.WriteStop(context.Background())
 		require.Nil(t, err)
 
 		parquetFile := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 
-		pr, err := reader.NewParquetReaderWithContext(context.Background(), parquetFile, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), parquetFile, nil, reader.WithNP(1))
 		require.Nil(t, err)
 
 		num := int(pr.GetNumRows())
-		res, err := pr.ReadByNumberWithContext(context.Background(), num)
+		res, err := pr.ReadByNumber(context.Background(), num)
 		require.Nil(t, err)
 
 		actualTable := ""
@@ -940,7 +940,7 @@ func TestArrowWriter(t *testing.T) {
 
 		err = fw.Close()
 		require.Nil(t, err)
-		err = pr.ReadStopWithContext(context.Background())
+		err = pr.ReadStop(context.Background())
 		require.Nil(t, err)
 		err = parquetFile.Close()
 		require.Nil(t, err)
@@ -954,25 +954,25 @@ func TestArrowWriter(t *testing.T) {
 		fw := writerfile.NewWriterFile(buf)
 		require.Nil(t, err)
 
-		w, err := NewArrowWriter(ts, fw, WithNP(1))
+		w, err := NewArrowWriter(context.Background(), ts, fw, WithNP(1))
 		require.Nil(t, err)
 
 		mem := memory.NewCheckedAllocator(memory.NewGoAllocator())
 		rec := testRecordWithNulls(mem)
 		defer rec.Release()
-		err = w.WriteArrow(rec)
+		err = w.WriteArrow(context.Background(), rec)
 		require.Nil(t, err)
 
-		err = w.WriteStop()
+		err = w.WriteStop(context.Background())
 		require.Nil(t, err)
 
 		parquetFile := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 
-		pr, err := reader.NewParquetReaderWithContext(context.Background(), parquetFile, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), parquetFile, nil, reader.WithNP(1))
 		require.Nil(t, err)
 
 		num := int(pr.GetNumRows())
-		res, err := pr.ReadByNumberWithContext(context.Background(), num)
+		res, err := pr.ReadByNumber(context.Background(), num)
 		require.Nil(t, err)
 
 		actualTable := [][]any{}
@@ -1011,7 +1011,7 @@ func TestArrowWriter(t *testing.T) {
 
 		err = fw.Close()
 		require.Nil(t, err)
-		err = pr.ReadStopWithContext(context.Background())
+		err = pr.ReadStop(context.Background())
 		require.Nil(t, err)
 		err = parquetFile.Close()
 		require.Nil(t, err)
@@ -1025,25 +1025,25 @@ func TestArrowWriter(t *testing.T) {
 		fw := writerfile.NewWriterFile(buf)
 		require.Nil(t, err)
 
-		w, err := NewArrowWriter(ts, fw, WithNP(1))
+		w, err := NewArrowWriter(context.Background(), ts, fw, WithNP(1))
 		require.Nil(t, err)
 
 		mem := memory.NewCheckedAllocator(memory.NewGoAllocator())
 		rec := testRecord(mem)
 		defer rec.Release()
-		err = w.WriteArrow(rec)
+		err = w.WriteArrow(context.Background(), rec)
 		require.Nil(t, err)
 
-		err = w.WriteStop()
+		err = w.WriteStop(context.Background())
 		require.Nil(t, err)
 
 		parquetFile := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 
-		pr, err := reader.NewParquetReaderWithContext(context.Background(), parquetFile, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), parquetFile, nil, reader.WithNP(1))
 		require.Nil(t, err)
 
 		num := int(pr.GetNumRows())
-		res, err := pr.ReadByNumberWithContext(context.Background(), num)
+		res, err := pr.ReadByNumber(context.Background(), num)
 		require.Nil(t, err)
 
 		actualTable := ""
@@ -1054,7 +1054,7 @@ func TestArrowWriter(t *testing.T) {
 
 		err = fw.Close()
 		require.Nil(t, err)
-		err = pr.ReadStopWithContext(context.Background())
+		err = pr.ReadStop(context.Background())
 		require.Nil(t, err)
 		err = parquetFile.Close()
 		require.Nil(t, err)
@@ -1064,20 +1064,20 @@ func TestArrowWriter(t *testing.T) {
 func TestWriteArrowWithoutColumns(t *testing.T) {
 	schema := arrow.NewSchema(nil, nil)
 	var buf bytes.Buffer
-	aw, err := NewArrowWriter(schema, writerfile.NewWriterFile(&buf), WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, writerfile.NewWriterFile(&buf), WithNP(1))
 	require.NoError(t, err)
 	for _, numRows := range []int64{3, 0, 2} {
 		record := array.NewRecordBatch(schema, nil, numRows)
-		require.NoError(t, aw.WriteArrow(record))
+		require.NoError(t, aw.WriteArrow(context.Background(), record))
 		record.Release()
 	}
-	require.NoError(t, aw.WriteStop())
+	require.NoError(t, aw.WriteStop(context.Background()))
 
-	pr, err := reader.NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStopWithContext(context.Background()) }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 	require.Equal(t, int64(5), pr.GetNumRows())
-	rows, err := pr.ReadByNumberWithContext(context.Background(), 10)
+	rows, err := pr.ReadByNumber(context.Background(), 10)
 	require.NoError(t, err)
 	require.Len(t, rows, 5)
 }
@@ -1088,7 +1088,7 @@ func TestWriteArrowCopiesStringBuffers(t *testing.T) {
 	}
 	schema := arrow.NewSchema([]arrow.Field{{Name: "s", Type: arrow.BinaryTypes.String}}, nil)
 	var buf bytes.Buffer
-	aw, err := NewArrowWriter(schema, writerfile.NewWriterFile(&buf), WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, writerfile.NewWriterFile(&buf), WithNP(1))
 	require.NoError(t, err)
 	// The caller owns the value buffer and reuses it once the batch is released.
 	values := []byte("abcdef")
@@ -1097,19 +1097,19 @@ func TestWriteArrowCopiesStringBuffers(t *testing.T) {
 		[]*memory.Buffer{nil, memory.NewBufferBytes(offsets), memory.NewBufferBytes(values)}, nil, 0, 0)
 	col := array.NewStringData(data)
 	batch := array.NewRecordBatch(schema, []arrow.Array{col}, 2)
-	require.NoError(t, aw.WriteArrow(batch))
+	require.NoError(t, aw.WriteArrow(context.Background(), batch))
 	batch.Release()
 	col.Release()
 	data.Release()
 	copy(values, "zzzzzz")
-	require.NoError(t, aw.WriteStop())
+	require.NoError(t, aw.WriteStop(context.Background()))
 
 	pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 	got := make([]record, 2)
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&got))
+	require.NoError(t, pr.Read(context.Background(), &got))
 	require.Equal(t, []record{{"abc"}, {"def"}}, got)
 }
 
@@ -1126,15 +1126,15 @@ func TestArrowWriterFixedSizeBinary(t *testing.T) {
 	batch := array.NewRecordBatch(s, []arrow.Array{col}, 2)
 	defer batch.Release()
 	var buf bytes.Buffer
-	w, err := NewArrowWriterFromWriterWithContext(ctx, s, &buf)
+	w, err := NewArrowWriterFromWriter(ctx, s, &buf)
 	require.NoError(t, err)
-	require.NoError(t, w.WriteArrowWithContext(ctx, batch))
-	require.NoError(t, w.WriteStopWithContext(ctx))
-	r, err := reader.NewParquetColumnReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()))
+	require.NoError(t, w.WriteArrow(ctx, batch))
+	require.NoError(t, w.WriteStop(ctx))
+	r, err := reader.NewParquetColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, r.ReadStopWithContext(ctx)) }()
+	defer func() { require.NoError(t, r.ReadStop(ctx)) }()
 	require.Equal(t, int32(3), r.Footer.Schema[1].GetTypeLength())
-	values, _, _, err := r.ReadColumnByIndexWithContext(ctx, 0, 2)
+	values, _, _, err := r.ReadColumnByIndex(ctx, 0, 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{string([]byte{0, 255, 1}), nil}, values)
 }

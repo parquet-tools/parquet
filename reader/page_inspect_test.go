@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,14 +14,14 @@ func TestGetAllPageHeaders(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	buf, err := local.NewLocalFileReader(testFile)
 	require.NoError(t, err)
-	pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	}()
 
 	t.Run("valid indices", func(t *testing.T) {
-		headers, err := pr.GetAllPageHeaders(0, 0)
+		headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 		require.NoError(t, err)
 		require.NotEmpty(t, headers)
 
@@ -34,21 +35,21 @@ func TestGetAllPageHeaders(t *testing.T) {
 	})
 
 	t.Run("invalid row group index", func(t *testing.T) {
-		_, err := pr.GetAllPageHeaders(-1, 0)
+		_, err := pr.GetAllPageHeaders(context.Background(), -1, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid row group index")
 
-		_, err = pr.GetAllPageHeaders(999, 0)
+		_, err = pr.GetAllPageHeaders(context.Background(), 999, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid row group index")
 	})
 
 	t.Run("invalid column index", func(t *testing.T) {
-		_, err := pr.GetAllPageHeaders(0, -1)
+		_, err := pr.GetAllPageHeaders(context.Background(), 0, -1)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid column index")
 
-		_, err = pr.GetAllPageHeaders(0, 999)
+		_, err = pr.GetAllPageHeaders(context.Background(), 0, 999)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid column index")
 	})
@@ -57,7 +58,7 @@ func TestGetAllPageHeaders(t *testing.T) {
 		// Test that we can read headers for all columns
 		numCols := len(pr.Footer.RowGroups[0].Columns)
 		for colIdx := 0; colIdx < numCols; colIdx++ {
-			headers, err := pr.GetAllPageHeaders(0, colIdx)
+			headers, err := pr.GetAllPageHeaders(context.Background(), 0, colIdx)
 			require.NoError(t, err)
 			require.NotEmpty(t, headers)
 		}
@@ -68,10 +69,10 @@ func TestReadDictionaryPageValues(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	buf, err := local.NewLocalFileReader(testFile)
 	require.NoError(t, err)
-	pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	}()
 
 	dictCol := pr.Footer.RowGroups[0].Columns[0]
@@ -79,7 +80,7 @@ func TestReadDictionaryPageValues(t *testing.T) {
 
 	t.Run("valid dictionary page", func(t *testing.T) {
 		values, err := pr.ReadDictionaryPageValues(
-			dictOffset,
+			context.Background(), dictOffset,
 			dictCol.MetaData.Codec,
 			dictCol.MetaData.Type,
 		)
@@ -96,7 +97,7 @@ func TestReadDictionaryPageValues(t *testing.T) {
 		// Try to read from a data page offset (not dictionary)
 		dataOffset := dictCol.MetaData.DataPageOffset
 		_, err := pr.ReadDictionaryPageValues(
-			dataOffset,
+			context.Background(), dataOffset,
 			dictCol.MetaData.Codec,
 			dictCol.MetaData.Type,
 		)
@@ -107,7 +108,7 @@ func TestReadDictionaryPageValues(t *testing.T) {
 	t.Run("invalid offset", func(t *testing.T) {
 		// Try to read from an invalid offset
 		_, err := pr.ReadDictionaryPageValues(
-			-1,
+			context.Background(), -1,
 			dictCol.MetaData.Codec,
 			dictCol.MetaData.Type,
 		)
@@ -120,14 +121,14 @@ func TestGetAllPageHeaders_AllPageTypes(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	buf, err := local.NewLocalFileReader(testFile)
 	require.NoError(t, err)
-	pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	}()
 
 	// Read all page headers from the first column (which should have dictionary)
-	headers, err := pr.GetAllPageHeaders(0, 0)
+	headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 	require.NoError(t, err)
 
 	// Verify we have different page types
@@ -145,15 +146,15 @@ func TestReadDictionaryPageValues_NegativeCases(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	buf, err := local.NewLocalFileReader(testFile)
 	require.NoError(t, err)
-	pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	}()
 
 	t.Run("invalid offset - cannot read header", func(t *testing.T) {
 		_, err := pr.ReadDictionaryPageValues(
-			999999, // Invalid offset
+			context.Background(), 999999, // Invalid offset
 			format.CompressionCodec_UNCOMPRESSED,
 			format.Type_BYTE_ARRAY,
 		)
@@ -167,7 +168,7 @@ func TestReadDictionaryPageValues_NegativeCases(t *testing.T) {
 		dataOffset := col.MetaData.DataPageOffset
 
 		_, err := pr.ReadDictionaryPageValues(
-			dataOffset,
+			context.Background(), dataOffset,
 			col.MetaData.Codec,
 			format.Type_BYTE_ARRAY,
 		)
@@ -187,7 +188,7 @@ func TestReadDictionaryPageValues_NegativeCases(t *testing.T) {
 		}
 
 		_, err := pr.ReadDictionaryPageValues(
-			dictOffset,
+			context.Background(), dictOffset,
 			dictCol.MetaData.Codec,
 			wrongType, // Wrong type
 		)
@@ -201,15 +202,15 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	buf, err := local.NewLocalFileReader(testFile)
 	require.NoError(t, err)
-	pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	}()
 
 	t.Run("compare with first data page from GetAllPageHeaders", func(t *testing.T) {
 		// Get all page headers
-		allHeaders, err := pr.GetAllPageHeaders(0, 0)
+		allHeaders, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 		require.NoError(t, err)
 		require.NotEmpty(t, allHeaders)
 
@@ -225,7 +226,7 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 		require.NotNil(t, firstDataPageFromAll, "Should have at least one data page")
 
 		// Get first data page header directly
-		firstDataPageHeader, err := pr.GetFirstDataPageHeader(0, 0)
+		firstDataPageHeader, err := pr.GetFirstDataPageHeader(context.Background(), 0, 0)
 		require.NoError(t, err)
 		require.NotNil(t, firstDataPageHeader)
 
@@ -246,7 +247,7 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 	})
 
 	t.Run("valid indices", func(t *testing.T) {
-		header, err := pr.GetFirstDataPageHeader(0, 0)
+		header, err := pr.GetFirstDataPageHeader(context.Background(), 0, 0)
 		require.NoError(t, err)
 		require.NotNil(t, header)
 
@@ -264,21 +265,21 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 	})
 
 	t.Run("invalid row group index", func(t *testing.T) {
-		_, err := pr.GetFirstDataPageHeader(-1, 0)
+		_, err := pr.GetFirstDataPageHeader(context.Background(), -1, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid row group index")
 
-		_, err = pr.GetFirstDataPageHeader(999, 0)
+		_, err = pr.GetFirstDataPageHeader(context.Background(), 999, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid row group index")
 	})
 
 	t.Run("invalid column index", func(t *testing.T) {
-		_, err := pr.GetFirstDataPageHeader(0, -1)
+		_, err := pr.GetFirstDataPageHeader(context.Background(), 0, -1)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid column index")
 
-		_, err = pr.GetFirstDataPageHeader(0, 999)
+		_, err = pr.GetFirstDataPageHeader(context.Background(), 0, 999)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid column index")
 	})
@@ -287,7 +288,7 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 		// Test that we can read first data page header for all columns
 		numCols := len(pr.Footer.RowGroups[0].Columns)
 		for colIdx := 0; colIdx < numCols; colIdx++ {
-			header, err := pr.GetFirstDataPageHeader(0, colIdx)
+			header, err := pr.GetFirstDataPageHeader(context.Background(), 0, colIdx)
 			require.NoError(t, err)
 			require.NotNil(t, header)
 			require.True(t,
@@ -302,13 +303,13 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 		col := pr.Footer.RowGroups[0].Columns[0]
 		if col.MetaData.DictionaryPageOffset != nil {
 			// This column has a dictionary page
-			allHeaders, err := pr.GetAllPageHeaders(0, 0)
+			allHeaders, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 			require.NoError(t, err)
 
 			// First page in all headers might be dictionary
 			if allHeaders[0].PageType == format.PageType_DICTIONARY_PAGE {
 				// Get first data page header - should skip the dictionary
-				firstDataPage, err := pr.GetFirstDataPageHeader(0, 0)
+				firstDataPage, err := pr.GetFirstDataPageHeader(context.Background(), 0, 0)
 				require.NoError(t, err)
 
 				// Should not be a dictionary page
@@ -324,7 +325,7 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 	})
 
 	t.Run("encoding matches expected type", func(t *testing.T) {
-		header, err := pr.GetFirstDataPageHeader(0, 0)
+		header, err := pr.GetFirstDataPageHeader(context.Background(), 0, 0)
 		require.NoError(t, err)
 
 		// Verify encoding is a valid data page encoding
@@ -354,17 +355,17 @@ func TestReadAllPageHeaders_ViaGetAllPageHeaders(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	buf, err := local.NewLocalFileReader(testFile)
 	require.NoError(t, err)
-	pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	}()
 
 	require.NotEmpty(t, pr.Footer.RowGroups)
 	require.NotEmpty(t, pr.Footer.RowGroups[0].Columns)
 
 	// Use the non-deprecated API
-	headers, err := pr.GetAllPageHeaders(0, 0)
+	headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.NotEmpty(t, headers)
 }

@@ -291,7 +291,7 @@ func TestConvertToJSONType_AllConvertedTypes(t *testing.T) {
 				s := int32(tt.scale)
 				se.Scale = &s
 			}
-			result := ConvertToJSONType(tt.value, se)
+			result := convertForTest(tt.value, se)
 			require.Equal(t, tt.expected, result)
 		})
 	}
@@ -795,13 +795,13 @@ func TestConvertToJSONType_AllLogicalTypes(t *testing.T) {
 				s := int32(tt.scale)
 				se.Scale = &s
 			}
-			result := ConvertToJSONType(tt.value, se)
+			result := convertForTest(tt.value, se)
 			require.Equal(t, tt.expected, result)
 		})
 	}
 }
 
-func TestConvertToJSONType(t *testing.T) {
+func TestConvertValue_Options(t *testing.T) {
 	wkbPoint := []byte{0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x59, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x49, 0x40} // POINT(100 50)
 	geomLT := createGeometryLogicalType("OGC:CRS84")
 	geogLT := createGeographyLogicalType("OGC:CRS84", format.EdgeInterpolationAlgorithm_SPHERICAL)
@@ -817,7 +817,7 @@ func TestConvertToJSONType(t *testing.T) {
 		name     string
 		value    any
 		se       *format.SchemaElement
-		opts     []JSONTypeOption
+		opts     []ValueOption
 		expected any
 	}{
 		{
@@ -839,7 +839,7 @@ func TestConvertToJSONType(t *testing.T) {
 			name:  "geometry_geojson_mode",
 			value: wkbPoint,
 			se:    makeSchemaElement(geomLT),
-			opts:  []JSONTypeOption{WithGeospatialConfig(NewGeospatialConfig(WithGeometryJSONMode(GeospatialModeGeoJSON)))},
+			opts:  []ValueOption{WithGeospatialConfig(NewGeospatialConfig(WithGeometryJSONMode(GeospatialModeGeoJSON)))},
 			expected: map[string]any{
 				"type":       "Feature",
 				"geometry":   map[string]any{"type": "Point", "coordinates": []float64{100, 50}},
@@ -850,7 +850,7 @@ func TestConvertToJSONType(t *testing.T) {
 			name:  "geometry_base64_mode",
 			value: wkbPoint,
 			se:    makeSchemaElement(geomLT),
-			opts:  []JSONTypeOption{WithGeospatialConfig(NewGeospatialConfig(WithGeometryJSONMode(GeospatialModeBase64)))},
+			opts:  []ValueOption{WithGeospatialConfig(NewGeospatialConfig(WithGeometryJSONMode(GeospatialModeBase64)))},
 			expected: map[string]any{
 				"wkb_b64": "AQEAAAAAAAAAAABZQAAAAAAAAElA",
 				"crs":     "OGC:CRS84",
@@ -870,7 +870,7 @@ func TestConvertToJSONType(t *testing.T) {
 			name:  "geography_hex_mode",
 			value: wkbPoint,
 			se:    makeSchemaElement(geogLT),
-			opts:  []JSONTypeOption{WithGeospatialConfig(NewGeospatialConfig(WithGeographyJSONMode(GeospatialModeHex)))},
+			opts:  []ValueOption{WithGeospatialConfig(NewGeospatialConfig(WithGeographyJSONMode(GeospatialModeHex)))},
 			expected: map[string]any{
 				"wkb_hex":   "010100000000000000000059400000000000004940",
 				"crs":       "OGC:CRS84",
@@ -881,7 +881,7 @@ func TestConvertToJSONType(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := ConvertToJSONType(tt.value, tt.se, tt.opts...)
+			result := convertForTest(tt.value, tt.se, tt.opts...)
 			require.Equal(t, tt.expected, result)
 		})
 	}
@@ -1023,7 +1023,7 @@ func TestConvertToJSONType_NonFiniteFloat(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := ConvertToJSONType(tt.value, tt.se)
+			result := convertForTest(tt.value, tt.se)
 			require.Equal(t, tt.expected, result)
 			_, err := json.Marshal(result)
 			require.NoError(t, err)
@@ -1777,7 +1777,7 @@ func TestConvertToJSONType_ConvertedTypes_Comprehensive(t *testing.T) {
 				s := int32(tt.scale)
 				se.Scale = &s
 			}
-			result := ConvertToJSONType(tt.value, se)
+			result := convertForTest(tt.value, se)
 			require.Equal(t, tt.expected, result)
 		})
 	}
@@ -1870,7 +1870,7 @@ func TestParquetTypeToJSONTypeWithLogical_Fallthrough(t *testing.T) {
 			se := format.NewSchemaElement()
 			se.Type = format.TypePtr(format.Type_BYTE_ARRAY)
 			se.LogicalType = tt.lT
-			result := ConvertToJSONType(tt.value, se)
+			result := convertForTest(tt.value, se)
 			require.Equal(t, tt.value, result)
 		})
 	}
@@ -1895,7 +1895,7 @@ func TestWithGeospatialConfig(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := &JSONTypeConfig{}
+			c := &ValueConfig{}
 			opt := WithGeospatialConfig(tt.cfg)
 			opt(c)
 
@@ -2019,7 +2019,7 @@ func roundTripSE(pT format.Type, cT *format.ConvertedType, lT *format.LogicalTyp
 // roundTripPhysical runs one physical value through the full read and write paths the JSON
 // writer uses: render for output, marshal, decode the way marshal/json.go does, write back.
 func roundTripPhysical(se *format.SchemaElement, val any) (any, error) {
-	encoded, err := json.Marshal(ConvertToJSONType(val, se))
+	encoded, err := json.Marshal(convertForTest(val, se))
 	if err != nil {
 		return nil, err
 	}
@@ -2587,7 +2587,7 @@ func TestConvertValue_TextBytesRenderAsString(t *testing.T) {
 						require.Equal(t, "hello", rendered, mode)
 					}
 					// The deprecated wrapper renders the interpreted form and shares it.
-					require.Equal(t, "hello", ConvertToJSONType(value.val, tc.se))
+					require.Equal(t, "hello", convertForTest(value.val, tc.se))
 				})
 			}
 		})
@@ -2665,7 +2665,7 @@ func TestConvertValueIntegerKinds(t *testing.T) {
 				require.ErrorIs(t, err, ErrUnrenderable, "%v mode", mode)
 				require.EqualError(t, err, tc.errMsg, "%v mode", mode)
 			}
-			require.Equal(t, tc.interpreted, ConvertToJSONType(tc.value, tc.se))
+			require.Equal(t, tc.interpreted, convertForTest(tc.value, tc.se))
 		})
 	}
 }
@@ -2690,4 +2690,9 @@ func TestConvertValueIntegerKindsRawRoundTrip(t *testing.T) {
 			require.Equal(t, rendered, scanned)
 		})
 	}
+}
+
+func convertForTest(val any, se *format.SchemaElement, opts ...ValueOption) any {
+	v, _ := ConvertValue(val, se, opts...)
+	return v
 }

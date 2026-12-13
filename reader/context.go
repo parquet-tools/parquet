@@ -12,13 +12,6 @@ func (pr *ParquetReader) context() context.Context {
 	return pr.ctx
 }
 
-func (pr *ParquetReader) defaultContext() context.Context {
-	if pr.defaultCtx == nil {
-		return context.Background()
-	}
-	return pr.defaultCtx
-}
-
 func (pr *ParquetReader) setContext(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("context is nil")

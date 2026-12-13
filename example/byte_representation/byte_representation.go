@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 
@@ -51,7 +52,7 @@ func main() {
 		log.Println("Can't create local file", err)
 		return
 	}
-	pw, err := writer.NewParquetWriter(fw, new(Record), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Record), writer.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -68,11 +69,11 @@ func main() {
 		Tags:   map[string]string{"env": "prod"},
 		Lines:  []string{"first", "second"},
 	}
-	if err = pw.Write(record); err != nil {
+	if err = pw.Write(context.Background(), record); err != nil {
 		log.Println("Write error", err)
 		return
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}
@@ -85,13 +86,13 @@ func main() {
 		log.Println("Can't open file", err)
 		return
 	}
-	pr, err := reader.NewParquetReader(fr, new(Record), reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), fr, new(Record), reader.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 	records := make([]Record, 1)
-	if err = pr.Read(&records); err != nil {
+	if err = pr.Read(context.Background(), &records); err != nil {
 		log.Println("Read error", err)
 		return
 	}
@@ -111,7 +112,7 @@ func main() {
 		return
 	}
 	log.Printf("JSON-friendly:\n%s", encoded)
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 
 	// A reader given no struct infers the schema, and every byte-backed column comes back
@@ -121,17 +122,17 @@ func main() {
 		log.Println("Can't open file", err)
 		return
 	}
-	ir, err := reader.NewParquetReader(fr, nil, reader.WithNP(1))
+	ir, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	inferred, err := ir.ReadByNumber(1)
+	inferred, err := ir.ReadByNumber(context.Background(), 1)
 	if err != nil {
 		log.Println("ReadByNumber error", err)
 		return
 	}
 	log.Printf("inferred read: %+v", inferred[0])
-	_ = ir.ReadStop()
+	_ = ir.ReadStop(context.Background())
 	_ = fr.Close()
 }

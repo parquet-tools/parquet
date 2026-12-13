@@ -33,52 +33,52 @@ func TestParquetWriterContextCancellation(t *testing.T) {
 		{
 			name: "constructor",
 			run: func(ctx context.Context, file source.ParquetFileWriter) error {
-				_, err := NewParquetWriterWithContext(ctx, file, new(row), WithNP(1))
+				_, err := NewParquetWriter(ctx, file, new(row), WithNP(1))
 				return err
 			},
 		},
 		{
 			name: "write",
 			run: func(ctx context.Context, file source.ParquetFileWriter) error {
-				pw, err := NewParquetWriter(file, new(row), WithNP(1))
+				pw, err := NewParquetWriter(context.Background(), file, new(row), WithNP(1))
 				require.NoError(t, err)
-				return pw.WriteWithContext(ctx, row{Value: 1})
+				return pw.Write(ctx, row{Value: 1})
 			},
 		},
 		{
 			name: "flush",
 			run: func(ctx context.Context, file source.ParquetFileWriter) error {
-				pw, err := NewParquetWriter(file, new(row), WithNP(1))
+				pw, err := NewParquetWriter(context.Background(), file, new(row), WithNP(1))
 				require.NoError(t, err)
-				return pw.FlushWithContext(ctx, true)
+				return pw.Flush(ctx, true)
 			},
 		},
 		{
 			name: "stop",
 			run: func(ctx context.Context, file source.ParquetFileWriter) error {
-				pw, err := NewParquetWriter(file, new(row), WithNP(1))
+				pw, err := NewParquetWriter(context.Background(), file, new(row), WithNP(1))
 				require.NoError(t, err)
-				return pw.WriteStopWithContext(ctx)
+				return pw.WriteStop(ctx)
 			},
 		},
 		{
 			name: "CSV constructor",
 			run: func(ctx context.Context, file source.ParquetFileWriter) error {
-				_, err := NewCSVWriterWithContext(ctx, nil, file)
+				_, err := NewCSVWriter(ctx, nil, file)
 				return err
 			},
 		},
 		{
 			name: "JSON constructor",
 			run: func(ctx context.Context, file source.ParquetFileWriter) error {
-				_, err := NewJSONWriterWithContext(ctx, "", file)
+				_, err := NewJSONWriter(ctx, "", file)
 				return err
 			},
 		},
 		{
 			name: "Arrow constructor",
 			run: func(ctx context.Context, file source.ParquetFileWriter) error {
-				_, err := NewArrowWriterWithContext(ctx, nil, file)
+				_, err := NewArrowWriter(ctx, nil, file)
 				return err
 			},
 		},
@@ -95,18 +95,18 @@ func TestParquetWriterContextCancellation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := NewParquetWriterFromWriterWithContext(ctx, new(bytes.Buffer), new(row))
+	_, err := NewParquetWriterFromWriter(ctx, new(bytes.Buffer), new(row))
 	require.ErrorIs(t, err, context.Canceled)
-	_, err = NewCSVWriterFromWriterWithContext(ctx, nil, new(bytes.Buffer))
+	_, err = NewCSVWriterFromWriter(ctx, nil, new(bytes.Buffer))
 	require.ErrorIs(t, err, context.Canceled)
-	_, err = NewJSONWriterFromWriterWithContext(ctx, "", new(bytes.Buffer))
+	_, err = NewJSONWriterFromWriter(ctx, "", new(bytes.Buffer))
 	require.ErrorIs(t, err, context.Canceled)
-	_, err = NewArrowWriterFromWriterWithContext(ctx, nil, new(bytes.Buffer))
+	_, err = NewArrowWriterFromWriter(ctx, nil, new(bytes.Buffer))
 	require.ErrorIs(t, err, context.Canceled)
-	require.ErrorIs(t, new(CSVWriter).WriteStringWithContext(ctx, nil), context.Canceled)
-	require.ErrorIs(t, new(ArrowWriter).WriteArrowWithContext(ctx, nil), context.Canceled)
+	require.ErrorIs(t, new(CSVWriter).WriteString(ctx, nil), context.Canceled)
+	require.ErrorIs(t, new(ArrowWriter).WriteArrow(ctx, nil), context.Canceled)
 	nilCtx := map[string]context.Context{}["missing"]
-	_, err = NewParquetWriterWithContext(nilCtx, writerfile.NewWriterFile(new(bytes.Buffer)), new(row))
+	_, err = NewParquetWriter(nilCtx, writerfile.NewWriterFile(new(bytes.Buffer)), new(row))
 	require.ErrorContains(t, err, "context is nil")
 }
 
@@ -116,23 +116,23 @@ func TestWriteStopWithContextCanceledFinalizesFile(t *testing.T) {
 	}
 
 	file := buffer.NewBufferWriter()
-	pw, err := NewParquetWriter(file, new(row), WithNP(1))
+	pw, err := NewParquetWriter(context.Background(), file, new(row), WithNP(1))
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(row{Value: 42}))
+	require.NoError(t, pw.Write(context.Background(), row{Value: 42}))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	require.ErrorIs(t, pw.WriteStopWithContext(ctx), context.Canceled)
-	require.NoError(t, pw.WriteStop())
+	require.ErrorIs(t, pw.WriteStop(ctx), context.Canceled)
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	//nolint:staticcheck
-	pr, err := reader.NewParquetReader(buffer.NewBufferReaderFromBytes(file.Bytes()), new(row), reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(file.Bytes()), new(row), reader.WithNP(1))
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStopWithContext(t.Context())) }()
+	defer func() { require.NoError(t, pr.ReadStop(t.Context())) }()
 	rows := make([]row, 1)
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, int64(42), rows[0].Value)
 }
 
@@ -158,18 +158,19 @@ func TestParquetWriterWithContext(t *testing.T) {
 
 	file := new(contextTrackingWriter)
 	constructorCtx := context.WithValue(context.Background(), contextKey{}, "constructor")
-	pw, err := NewParquetWriterWithContext(constructorCtx, file, new(row), WithNP(1))
+	pw, err := NewParquetWriter(constructorCtx, file, new(row), WithNP(1))
 	require.NoError(t, err)
 	require.NotEmpty(t, file.contexts)
 	require.Equal(t, "constructor", file.contexts[0].Value(contextKey{}))
 
 	file.contexts = nil
-	require.NoError(t, pw.Write(row{Value: 1}))
-	require.Equal(t, "constructor", pw.context().Value(contextKey{}))
+	writeCtx := context.WithValue(context.Background(), contextKey{}, "write")
+	require.NoError(t, pw.Write(writeCtx, row{Value: 1}))
+	require.Equal(t, "write", pw.context().Value(contextKey{}))
 
 	file.contexts = nil
 	stopCtx := context.WithValue(context.Background(), contextKey{}, "stop")
-	require.NoError(t, pw.WriteStopWithContext(stopCtx))
+	require.NoError(t, pw.WriteStop(stopCtx))
 	require.NotEmpty(t, file.contexts)
 	for _, got := range file.contexts {
 		require.Equal(t, "stop", got.Value(contextKey{}))
@@ -179,7 +180,7 @@ func TestParquetWriterWithContext(t *testing.T) {
 func readColumnIndex(pf source.ParquetFileReader, offset int64) (*format.ColumnIndex, error) {
 	colIdx := format.NewColumnIndex()
 	tpf := thrift.NewTCompactProtocolFactoryConf(nil)
-	triftReader, err := source.ConvertToThriftReaderWithContext(context.Background(), pf, offset)
+	triftReader, err := source.ConvertToThriftReader(context.Background(), pf, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +196,7 @@ func readColumnIndex(pf source.ParquetFileReader, offset int64) (*format.ColumnI
 func createTestParquetWriter(schema any, opts ...WriterOption) (*ParquetWriter, *bytes.Buffer, error) {
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	pw, err := NewParquetWriter(fw, schema, opts...)
+	pw, err := NewParquetWriter(context.Background(), fw, schema, opts...)
 	return pw, &buf, err
 }
 
@@ -203,7 +204,7 @@ func createTestParquetWriter(schema any, opts ...WriterOption) (*ParquetWriter, 
 func createTestParquetReader(buf []byte, schema any, opts ...reader.ReaderOption) (*reader.ParquetReader, source.ParquetFileReader, error) {
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(buf)
 	//nolint:staticcheck
-	pr, err := reader.NewParquetReader(pf, schema, opts...)
+	pr, err := reader.NewParquetReader(context.Background(), pf, schema, opts...)
 	return pr, pf, err
 }
 
@@ -252,14 +253,14 @@ func TestParquetWriter(t *testing.T) {
 		}
 
 		for _, record := range testData {
-			err = pw.Write(record)
+			err = pw.Write(context.Background(), record)
 			require.NoError(t, err)
 		}
 
-		err = pw.WriteStop()
+		err = pw.WriteStop(context.Background())
 		require.NoError(t, err)
 
-		err = pw.WriteStop()
+		err = pw.WriteStop(context.Background())
 		require.NoError(t, err)
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(test), reader.WithNP(1))
@@ -273,17 +274,17 @@ func TestParquetWriter(t *testing.T) {
 
 		actualRows := make([]test, numRows)
 		//nolint:staticcheck
-		err = pr.Read(&actualRows)
+		err = pr.Read(context.Background(), &actualRows)
 		require.NoError(t, err)
 
 		//nolint:staticcheck
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	})
 
 	t.Run("set_schema_handler_from_json_valid", func(t *testing.T) {
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewParquetWriter(fw, new(struct{}), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), fw, new(struct{}), WithNP(1))
 		require.NoError(t, err)
 
 		jsonSchema := `{
@@ -304,7 +305,7 @@ func TestParquetWriter(t *testing.T) {
 	t.Run("set_schema_handler_from_json_resets_state", func(t *testing.T) {
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewParquetWriter(fw, new(struct{}), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), fw, new(struct{}), WithNP(1))
 		require.NoError(t, err)
 
 		// Simulate that encoding validation has already run
@@ -326,7 +327,7 @@ func TestParquetWriter(t *testing.T) {
 	t.Run("set_schema_handler_from_json_invalid", func(t *testing.T) {
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewParquetWriter(fw, new(struct{}), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), fw, new(struct{}), WithNP(1))
 		require.NoError(t, err)
 
 		invalidJSON := `{"invalid": json}`
@@ -338,7 +339,7 @@ func TestParquetWriter(t *testing.T) {
 	t.Run("set_schema_handler_from_json_empty", func(t *testing.T) {
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewParquetWriter(fw, new(struct{}), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), fw, new(struct{}), WithNP(1))
 		require.NoError(t, err)
 
 		err = pw.SetSchemaHandlerFromJSON("")
@@ -349,7 +350,7 @@ func TestParquetWriter(t *testing.T) {
 	t.Run("set_schema_handler_from_json_invalid_compression", func(t *testing.T) {
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewParquetWriter(fw, new(struct{}), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), fw, new(struct{}), WithNP(1))
 		require.NoError(t, err)
 
 		jsonSchema := `{
@@ -366,19 +367,19 @@ func TestParquetWriter(t *testing.T) {
 	t.Run("write_stop_race_condition_on_error", func(t *testing.T) {
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewJSONWriter(`{"Tag":"name=parquet-go-root","Fields":[{"Tag":"name=x, type=INT64"}]}`, fw)
+		pw, err := NewJSONWriter(context.Background(), `{"Tag":"name=parquet-go-root","Fields":[{"Tag":"name=x, type=INT64"}]}`, fw)
 		require.NoError(t, err)
 
 		for i := range 10 {
 			entry := fmt.Sprintf(`{"not-x":%d}`, i)
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		stopErr := pw.WriteStop()
+		stopErr := pw.WriteStop(context.Background())
 		require.Error(t, stopErr)
 		require.ErrorContains(t, stopErr, "column [x]")
 		require.Contains(t, stopErr.Error(), "nil value encountered for REQUIRED field")
 
-		stopErr = pw.WriteStop()
+		stopErr = pw.WriteStop(context.Background())
 		require.Error(t, stopErr)
 		require.Contains(t, stopErr.Error(), "previous WriteStop failed; file is incomplete")
 	})
@@ -392,7 +393,7 @@ func TestParquetWriter(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(TestSchema), WithNP(1))
 		require.NoError(t, err)
 
-		err = pw.WriteStop()
+		err = pw.WriteStop(context.Background())
 		require.NoError(t, err)
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(TestSchema), reader.WithNP(1))
@@ -407,7 +408,7 @@ func TestParquetWriter(t *testing.T) {
 	})
 
 	t.Run("invalid_file", func(t *testing.T) {
-		pw, err := NewParquetWriter(&invalidFileWriter{}, new(test), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), &invalidFileWriter{}, new(test), WithNP(1))
 		require.Nil(t, pw)
 		require.ErrorIs(t, err, errWrite)
 	})
@@ -425,7 +426,7 @@ func TestSetSchemaHandlerFromJSONLeavesWriterOnError(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			pw, err := NewJSONWriterFromWriter(kept, &buf, WithNP(1))
+			pw, err := NewJSONWriterFromWriter(context.Background(), kept, &buf, WithNP(1))
 			require.NoError(t, err)
 			handler, footerSchema, filters := pw.SchemaHandler, append([]*format.SchemaElement(nil), pw.Footer.Schema...), pw.bloomFilters
 			// A caller may hold the footer schema, so a rejected schema must not be written into its array.
@@ -437,15 +438,15 @@ func TestSetSchemaHandlerFromJSONLeavesWriterOnError(t *testing.T) {
 			require.Equal(t, footerSchema, held)
 			require.Equal(t, filters, pw.bloomFilters)
 
-			require.NoError(t, pw.Write(`{"x": 7}`))
-			require.NoError(t, pw.WriteStop())
-			pr, err := reader.NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytes(buf.Bytes()), nil, reader.WithNP(1))
+			require.NoError(t, pw.Write(context.Background(), `{"x": 7}`))
+			require.NoError(t, pw.WriteStop(context.Background()))
+			pr, err := reader.NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(buf.Bytes()), nil, reader.WithNP(1))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStopWithContext(t.Context())) }()
+			defer func() { require.NoError(t, pr.ReadStop(t.Context())) }()
 			require.Equal(t, "x", pr.Footer.Schema[1].Name)
 			require.Equal(t, format.Type_INT64, pr.Footer.Schema[1].GetType())
 			require.NotNil(t, pr.Footer.RowGroups[0].Columns[0].MetaData.BloomFilterOffset)
-			rows, err := pr.ReadByNumberWithContext(t.Context(), 1)
+			rows, err := pr.ReadByNumber(t.Context(), 1)
 			require.NoError(t, err)
 			require.Len(t, rows, 1)
 		})
@@ -453,14 +454,14 @@ func TestSetSchemaHandlerFromJSONLeavesWriterOnError(t *testing.T) {
 
 	t.Run("after rows were written", func(t *testing.T) {
 		var buf bytes.Buffer
-		pw, err := NewJSONWriterFromWriter(kept, &buf, WithNP(1))
+		pw, err := NewJSONWriterFromWriter(context.Background(), kept, &buf, WithNP(1))
 		require.NoError(t, err)
-		require.NoError(t, pw.Write(`{"x": 7}`))
+		require.NoError(t, pw.Write(context.Background(), `{"x": 7}`))
 		require.ErrorContains(t, pw.SetSchemaHandlerFromJSON(`{"Tag": "name=parquet_go_root", "Fields": [{"Tag": "name=y, type=INT32"}]}`), "after rows were written")
-		require.NoError(t, pw.WriteStop())
-		pr, err := reader.NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytes(buf.Bytes()), nil, reader.WithNP(1))
+		require.NoError(t, pw.WriteStop(context.Background()))
+		pr, err := reader.NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(buf.Bytes()), nil, reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStopWithContext(t.Context())) }()
+		defer func() { require.NoError(t, pr.ReadStop(t.Context())) }()
 		require.Equal(t, format.Type_INT64, pr.Footer.Schema[1].GetType())
 		require.Equal(t, int64(1), pr.GetNumRows())
 	})
@@ -515,7 +516,7 @@ func TestOptionValidation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
 			fw := writerfile.NewWriterFile(&buf)
-			pw, err := NewParquetWriter(fw, new(S), tt.opts...)
+			pw, err := NewParquetWriter(context.Background(), fw, new(S), tt.opts...)
 			if tt.errMsg != "" {
 				require.Nil(t, pw)
 				require.ErrorContains(t, err, tt.errMsg)
@@ -533,23 +534,23 @@ func TestPageSizeInt32Limit(t *testing.T) {
 	}
 	write := func(pageSize int64) ([]byte, error) {
 		var buf bytes.Buffer
-		pw, err := NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&buf), new(S), WithNP(1), WithPageSize(pageSize))
+		pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&buf), new(S), WithNP(1), WithPageSize(pageSize))
 		if err != nil {
 			return nil, err
 		}
 		for i := range 1000 {
-			require.NoError(t, pw.WriteWithContext(context.Background(), S{ID: int32(i)}))
+			require.NoError(t, pw.Write(context.Background(), S{ID: int32(i)}))
 		}
-		require.NoError(t, pw.WriteStopWithContext(context.Background()))
+		require.NoError(t, pw.WriteStop(context.Background()))
 		return buf.Bytes(), nil
 	}
 
 	// The largest page size keeps every value in one page rather than wrapping to one page per value.
 	data, err := write(math.MaxInt32)
 	require.NoError(t, err)
-	pr, err := reader.NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(S))
+	pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(S))
 	require.NoError(t, err)
-	headers, err := pr.GetAllPageHeadersWithContext(context.Background(), 0, 0)
+	headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Len(t, headers, 1)
 	require.Equal(t, int32(1000), headers[0].NumValues)
@@ -561,7 +562,7 @@ func TestPageSizeInt32Limit(t *testing.T) {
 func TestOptionValidation_NoPartialOutput(t *testing.T) {
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	_, err := NewParquetWriter(fw, new(test), WithNP(0))
+	_, err := NewParquetWriter(context.Background(), fw, new(test), WithNP(0))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "value must be positive")
 	// Invalid option must not produce any output (no PAR1 header written)
@@ -592,9 +593,9 @@ func TestWriterCompressionLevel(t *testing.T) {
 			Text: fmt.Sprintf("compressible row %03d with repeated repeated repeated payload", i%8),
 		}
 		want = append(want, row)
-		require.NoError(t, pw.Write(row))
+		require.NoError(t, pw.Write(context.Background(), row))
 	}
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 	require.NoError(t, err)
@@ -604,7 +605,7 @@ func TestWriterCompressionLevel(t *testing.T) {
 
 	got := make([]Entry, len(want))
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&got))
+	require.NoError(t, pr.Read(context.Background(), &got))
 	require.Equal(t, want, got)
 	require.Equal(t, format.CompressionCodec_GZIP, pr.Footer.RowGroups[0].Columns[0].MetaData.GetCodec())
 }
@@ -629,9 +630,9 @@ func TestParquetWriter_PerColumnCompressionLevel(t *testing.T) {
 		{Name: "bob", Value: 2},
 	}
 	for _, r := range want {
-		require.NoError(t, pw.Write(r))
+		require.NoError(t, pw.Write(context.Background(), r))
 	}
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pr, pf, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
 	require.NoError(t, err)
@@ -644,7 +645,7 @@ func TestParquetWriter_PerColumnCompressionLevel(t *testing.T) {
 	// Round-trip validation
 	got := make([]Row, len(want))
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&got))
+	require.NoError(t, pr.Read(context.Background(), &got))
 	require.Equal(t, want, got)
 }
 
@@ -670,9 +671,9 @@ func TestParquetWriter_UnknownLogicalType(t *testing.T) {
 	pw, buf, err := createTestParquetWriter(new(Row), WithNP(1))
 	require.NoError(t, err)
 
-	require.NoError(t, pw.Write(Row{ID: 1, NullCol: nil}))
-	require.NoError(t, pw.Write(Row{ID: 2, NullCol: nil}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), Row{ID: 1, NullCol: nil}))
+	require.NoError(t, pw.Write(context.Background(), Row{ID: 2, NullCol: nil}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pr, pf, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
 	require.NoError(t, err)
@@ -694,7 +695,7 @@ func TestParquetWriter_UnknownLogicalType(t *testing.T) {
 	// Round-trip: read rows back and confirm all values are nil.
 	rows := make([]Row, int(pr.GetNumRows()))
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	for _, row := range rows {
 		require.Nil(t, row.NullCol)
 	}
@@ -713,13 +714,13 @@ func TestDeprecatedMinMaxBySortOrder(t *testing.T) {
 	pw, buf, err := createTestParquetWriter(new(Row), WithNP(1))
 	require.NoError(t, err)
 	for i := range 3 {
-		require.NoError(t, pw.Write(Row{
+		require.NoError(t, pw.Write(context.Background(), Row{
 			Signed:   int64(i) - 1, // includes a negative value
 			Unsigned: uint64(i),
 			Str:      fmt.Sprintf("v%d", i),
 		}))
 	}
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pr, pf, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
 	require.NoError(t, err)
@@ -795,7 +796,7 @@ func TestWriteFixedLenByteArrayValueWidth(t *testing.T) {
 
 			// Pages are built at flush time, so a wrong-width value is reported by
 			// Write or WriteStop depending on when the row group is flushed.
-			err = errors.Join(pw.Write(rowWithValue(tc.obj, tc.value)), pw.WriteStop())
+			err = errors.Join(pw.Write(context.Background(), rowWithValue(tc.obj, tc.value)), pw.WriteStop(context.Background()))
 			if tc.errMsg != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tc.errMsg)
@@ -811,7 +812,7 @@ func TestWriteFixedLenByteArrayValueWidth(t *testing.T) {
 			require.Equal(t, int64(1), pr.GetNumRows())
 			rows := reflect.New(reflect.SliceOf(reflect.TypeOf(tc.obj).Elem()))
 			rows.Elem().Set(reflect.MakeSlice(rows.Type().Elem(), 1, 1))
-			require.NoError(t, pr.ReadWithContext(context.Background(), rows.Interface()))
+			require.NoError(t, pr.Read(context.Background(), rows.Interface()))
 			require.Equal(t, tc.value, rows.Elem().Index(0).Field(0).String())
 		})
 	}
@@ -872,9 +873,9 @@ func TestWriteInt96ByteSlice(t *testing.T) {
 				require.NoError(t, err)
 				rows := reflect.ValueOf(src.rows)
 				for i := range rows.Len() {
-					require.NoError(t, pw.Write(rows.Index(i).Interface()))
+					require.NoError(t, pw.Write(context.Background(), rows.Index(i).Interface()))
 				}
-				require.NoError(t, pw.WriteStop())
+				require.NoError(t, pw.WriteStop(context.Background()))
 
 				for to, dst := range shapes {
 					t.Run("to-"+to, func(t *testing.T) {
@@ -912,9 +913,9 @@ func TestWriteInt96ValueWidth(t *testing.T) {
 				pw, _, err := createTestParquetWriter(tc.obj, WithNP(1), WithDataPageVersion(version))
 				require.NoError(t, err)
 				for _, row := range tc.rows {
-					err = errors.Join(err, pw.Write(row))
+					err = errors.Join(err, pw.Write(context.Background(), row))
 				}
-				err = errors.Join(err, pw.WriteStop())
+				err = errors.Join(err, pw.WriteStop(context.Background()))
 				require.ErrorContains(t, err, "INT96 value of length 11 does not match column length 12")
 				require.ErrorContains(t, err, "column [ts]")
 			})
@@ -939,9 +940,9 @@ func TestWriteByteSliceMatchesString(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(obj, WithNP(1), WithPageSize(256))
 		require.NoError(t, err)
 		for i := range 200 {
-			require.NoError(t, pw.Write(row(i)))
+			require.NoError(t, pw.Write(context.Background(), row(i)))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 		return buf.Bytes()
 	}
 	value := func(i int) []byte { return fmt.Appendf(nil, "%012d", i) }
@@ -964,7 +965,7 @@ func testInt96ReadBack(t *testing.T, buf []byte, obj, want any) {
 	n := reflect.ValueOf(want).Len()
 	rows := reflect.New(reflect.SliceOf(reflect.TypeOf(obj).Elem()))
 	rows.Elem().Set(reflect.MakeSlice(rows.Type().Elem(), n, n))
-	require.NoError(t, pr.ReadWithContext(context.Background(), rows.Interface()))
+	require.NoError(t, pr.Read(context.Background(), rows.Interface()))
 	require.Equal(t, want, rows.Elem().Interface())
 }
 
@@ -1013,9 +1014,9 @@ func TestWriteIsDeterministic(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(GeometryEntry), WithNP(1))
 		require.NoError(t, err)
 		for _, e := range entries {
-			require.NoError(t, pw.Write(e))
+			require.NoError(t, pw.Write(context.Background(), e))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 		return buf.Bytes()
 	}
 
@@ -1047,19 +1048,19 @@ func TestWriteSchemaWithoutColumns(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			pw, err := NewParquetWriter(writerfile.NewWriterFile(&buf), new(empty), append(tc.opts, WithNP(tc.np))...)
+			pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&buf), new(empty), append(tc.opts, WithNP(tc.np))...)
 			require.NoError(t, err)
 			for i := range tc.numRows {
-				require.NoError(t, pw.WriteWithContext(context.Background(), empty{}))
+				require.NoError(t, pw.Write(context.Background(), empty{}))
 				if tc.flushEvery > 0 && (i+1)%tc.flushEvery == 0 {
-					require.NoError(t, pw.FlushWithContext(context.Background(), true))
+					require.NoError(t, pw.Flush(context.Background(), true))
 				}
 			}
-			require.NoError(t, pw.WriteStopWithContext(context.Background()))
+			require.NoError(t, pw.WriteStop(context.Background()))
 
-			pr, err := reader.NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, reader.WithNP(1))
+			pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, reader.WithNP(1))
 			require.NoError(t, err)
-			defer func() { _ = pr.ReadStopWithContext(context.Background()) }()
+			defer func() { _ = pr.ReadStop(context.Background()) }()
 			require.Equal(t, int64(tc.numRows), pr.GetNumRows())
 			rowGroupRows := []int64{}
 			for _, rg := range pr.Footer.RowGroups {
@@ -1067,7 +1068,7 @@ func TestWriteSchemaWithoutColumns(t *testing.T) {
 				rowGroupRows = append(rowGroupRows, rg.NumRows)
 			}
 			require.Equal(t, tc.rowGroupRows, rowGroupRows)
-			rows, err := pr.ReadByNumberWithContext(context.Background(), tc.numRows+1)
+			rows, err := pr.ReadByNumber(context.Background(), tc.numRows+1)
 			require.NoError(t, err)
 			require.Len(t, rows, tc.numRows)
 		})
@@ -1080,16 +1081,16 @@ func TestWriteSchemaWithoutColumns(t *testing.T) {
 		cyclic := map[string]any{}
 		cyclic["self"] = cyclic
 		var buf bytes.Buffer
-		pw, err := NewParquetWriter(writerfile.NewWriterFile(&buf), new(withMeta), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&buf), new(withMeta), WithNP(1))
 		require.NoError(t, err)
 		for range 3 {
-			require.NoError(t, pw.WriteWithContext(context.Background(), withMeta{Meta: cyclic}))
+			require.NoError(t, pw.Write(context.Background(), withMeta{Meta: cyclic}))
 		}
-		require.NoError(t, pw.WriteStopWithContext(context.Background()))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pr, err := reader.NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() { _ = pr.ReadStopWithContext(context.Background()) }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 		require.Equal(t, int64(3), pr.GetNumRows())
 	})
 }
@@ -1117,17 +1118,17 @@ func BenchmarkPlainByteArrayWriter(b *testing.B) {
 
 func benchmarkWriteRows[T any](b *testing.B, schema any, rows []T, codec format.CompressionCodec) {
 	var out bytes.Buffer
-	pw, err := NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), schema,
+	pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), schema,
 		WithNP(1), WithPageSize(64<<10), WithRowGroupSize(1<<30), WithDataPageVersion(2), WithCompressionCodec(codec))
 	if err != nil {
 		b.Fatal(err)
 	}
 	for _, row := range rows {
-		if err := pw.WriteWithContext(context.Background(), row); err != nil {
+		if err := pw.Write(context.Background(), row); err != nil {
 			b.Fatal(err)
 		}
 	}
-	if err := pw.WriteStopWithContext(context.Background()); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		b.Fatal(err)
 	}
 	if out.Len() == 0 {
@@ -1288,20 +1289,20 @@ func newDeepRow(typ reflect.Type, i int) reflect.Value {
 // writeRowCopyRows writes count rows; sample, when set, runs every 1,024 rows.
 func writeRowCopyRows(b *testing.B, schema any, count int, row func(int) any, opt WriterOption, sample func()) {
 	var out bytes.Buffer
-	pw, err := NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), schema,
+	pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), schema,
 		WithNP(1), WithPageSize(64<<10), WithRowGroupSize(1<<30), WithDataPageVersion(2), opt)
 	if err != nil {
 		b.Fatal(err)
 	}
 	for i := range count {
-		if err := pw.WriteWithContext(context.Background(), row(i)); err != nil {
+		if err := pw.Write(context.Background(), row(i)); err != nil {
 			b.Fatal(err)
 		}
 		if sample != nil && i%1024 == 0 {
 			sample()
 		}
 	}
-	if err := pw.WriteStopWithContext(context.Background()); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		b.Fatal(err)
 	}
 }

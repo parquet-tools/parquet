@@ -22,28 +22,14 @@ type CSVWriter struct {
 	ParquetWriter
 }
 
-// NewCSVWriterFromWriter creates a CSVWriter from an io.Writer.
-//
-// Deprecated: use NewCSVWriterFromWriterWithContext.
-func NewCSVWriterFromWriter(md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error) {
-	return NewCSVWriterFromWriterWithContext(context.Background(), md, w, opts...)
-}
-
-// NewCSVWriterFromWriterWithContext creates a CSVWriter using ctx.
-func NewCSVWriterFromWriterWithContext(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error) {
+// NewCSVWriterFromWriter creates a CSVWriter from an io.Writer using ctx.
+func NewCSVWriterFromWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error) {
 	wf := writerfile.NewWriterFile(w)
-	return NewCSVWriterWithContext(ctx, md, wf, opts...)
+	return NewCSVWriter(ctx, md, wf, opts...)
 }
 
-// NewCSVWriter creates a CSVWriter from a schema metadata list and a ParquetFileWriter.
-//
-// Deprecated: use NewCSVWriterWithContext.
-func NewCSVWriter(md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error) {
-	return NewCSVWriterWithContext(context.Background(), md, pfile, opts...)
-}
-
-// NewCSVWriterWithContext creates a CSVWriter using ctx.
-func NewCSVWriterWithContext(ctx context.Context, md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error) {
+// NewCSVWriter creates a CSVWriter from a schema metadata list using ctx.
+func NewCSVWriter(ctx context.Context, md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error) {
 	res := new(CSVWriter)
 	if err := res.initBase(ctx, pfile, opts...); err != nil {
 		return nil, fmt.Errorf("init CSV writer base: %w", err)
@@ -61,15 +47,8 @@ func NewCSVWriterWithContext(ctx context.Context, md []string, pfile source.Parq
 	return res, nil
 }
 
-// Write writes one row of typed CSV values.
-//
-// Deprecated: use WriteWithContext.
-func (w *CSVWriter) Write(src any) error {
-	return w.WriteWithContext(w.defaultContext(), src)
-}
-
-// WriteWithContext writes a []any row or a pointer to one using ctx.
-func (w *CSVWriter) WriteWithContext(ctx context.Context, src any) error {
+// Write writes a []any row or a pointer to one using ctx.
+func (w *CSVWriter) Write(ctx context.Context, src any) error {
 	if err := w.setContext(ctx); err != nil {
 		return err
 	}
@@ -88,7 +67,7 @@ func (w *CSVWriter) WriteWithContext(ctx context.Context, src any) error {
 	if err := w.checkCSVWidth(len(row)); err != nil {
 		return err
 	}
-	return w.ParquetWriter.WriteWithContext(ctx, src)
+	return w.ParquetWriter.Write(ctx, src)
 }
 
 func (w *CSVWriter) checkCSVWidth(n int) error {
@@ -101,15 +80,8 @@ func (w *CSVWriter) checkCSVWidth(n int) error {
 	return nil
 }
 
-// WriteString writes string values to parquet file.
-//
-// Deprecated: use WriteStringWithContext.
-func (w *CSVWriter) WriteString(recsi any) error {
-	return w.WriteStringWithContext(w.defaultContext(), recsi)
-}
-
-// WriteStringWithContext writes string values using ctx.
-func (w *CSVWriter) WriteStringWithContext(ctx context.Context, recsi any) error {
+// WriteString writes string values using ctx.
+func (w *CSVWriter) WriteString(ctx context.Context, recsi any) error {
 	if err := w.setContext(ctx); err != nil {
 		return err
 	}

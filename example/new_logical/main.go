@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"log"
@@ -35,7 +36,7 @@ func main() {
 		log.Fatal(err)
 	}
 	pw, err := writer.NewParquetWriter(
-		fw, new(Row),
+		context.Background(), fw, new(Row),
 		writer.WithNP(1),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
@@ -50,11 +51,11 @@ func main() {
 		{F16: f32ToF16Bytes(-2.0), I8: 120, U16: 42, UUID: hexToFixed16("00112233445566778899aabbccddeeff")},
 	}
 	for _, r := range rows {
-		if err := pw.Write(r); err != nil {
+		if err := pw.Write(context.Background(), r); err != nil {
 			log.Fatal(err)
 		}
 	}
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 	_ = fw.Close()
@@ -64,12 +65,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
 	n := int(pr.GetNumRows())
-	data, err := pr.ReadByNumber(n)
+	data, err := pr.ReadByNumber(context.Background(), n)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("%v\n", converted)
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }
 

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"log"
@@ -36,7 +37,7 @@ func main() {
 		log.Fatal(err)
 	}
 	pw, err := writer.NewParquetWriter(
-		fw, new(Row),
+		context.Background(), fw, new(Row),
 		writer.WithNP(1),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
@@ -53,11 +54,11 @@ func main() {
 		{Geom: wkbGeometryCollection([]string{wkbPoint(0, 0), wkbLineString([][2]float64{{1, 1}, {2, 2}}), wkbPolygon([][][2]float64{{{3, 3}, {4, 3}, {4, 4}, {3, 4}, {3, 3}}})}), Geog: wkbPoint(0, 0), GeomType: "GeometryCollection"},
 	}
 	for _, r := range rows {
-		if err := pw.Write(r); err != nil {
+		if err := pw.Write(context.Background(), r); err != nil {
 			log.Fatal(err)
 		}
 	}
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 	_ = fw.Close()
@@ -67,12 +68,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
 	n := int(pr.GetNumRows())
-	data, err := pr.ReadByNumber(n)
+	data, err := pr.ReadByNumber(context.Background(), n)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func main() {
 			fmt.Printf("Column '%s': No geospatial statistics\n", colName)
 		}
 	}
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }
 

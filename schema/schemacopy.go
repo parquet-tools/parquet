@@ -7,15 +7,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/schematree"
 )
 
-// NewSchemaHandlerFromSchemaHandler rebuilds a handler without validating its schema tree.
-//
-// Deprecated: use NewSchemaHandlerFromSchemaHandlerWithError.
-func NewSchemaHandlerFromSchemaHandler(sh *SchemaHandler) *SchemaHandler {
-	return newSchemaHandlerFromSchemaHandler(sh)
-}
-
-// NewSchemaHandlerFromSchemaHandlerWithError checks tree completeness and nonempty, unique sibling names before rebuilding.
-func NewSchemaHandlerFromSchemaHandlerWithError(sh *SchemaHandler) (*SchemaHandler, error) {
+// NewSchemaHandlerFromSchemaHandler checks tree completeness and nonempty, unique sibling names before rebuilding.
+func NewSchemaHandlerFromSchemaHandler(sh *SchemaHandler) (*SchemaHandler, error) {
 	if sh == nil {
 		return nil, fmt.Errorf("schema handler is nil")
 	}

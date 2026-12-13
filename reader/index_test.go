@@ -38,11 +38,11 @@ func TestReadColumnAndOffsetIndex(t *testing.T) {
 	file := append(append([]byte{}, columnIndexBuf...), offsetIndexBuf...)
 
 	pr := indexTestReader(file, false, nil, nil, int32(len(columnIndexBuf)), int32(len(offsetIndexBuf)))
-	gotColumnIndex, err := pr.ReadColumnIndex(0, 0)
+	gotColumnIndex, err := pr.ReadColumnIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Equal(t, columnIndex, gotColumnIndex)
 
-	gotOffsetIndex, err := pr.ReadOffsetIndex(0, 0)
+	gotOffsetIndex, err := pr.ReadOffsetIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Equal(t, offsetIndex, gotOffsetIndex)
 }
@@ -153,7 +153,7 @@ func TestReadColumnIndexInvalidBounds(t *testing.T) {
 			pr.Footer.Schema = []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, tc.element}
 			pr.Footer.RowGroups[0].Columns[0].MetaData = &format.ColumnMetaData{PathInSchema: []string{"leaf"}}
 
-			got, err := pr.ReadColumnIndex(0, 0)
+			got, err := pr.ReadColumnIndex(context.Background(), 0, 0)
 			require.NoError(t, err)
 			if tc.wantIndex {
 				require.Equal(t, columnIndex, got)
@@ -189,11 +189,11 @@ func TestReadEncryptedColumnAndOffsetIndex(t *testing.T) {
 	file := append(append([]byte{}, encryptedColumnIndex...), encryptedOffsetIndex...)
 
 	pr := indexTestReader(file, true, key, encryptionAlgorithm(aadPrefix, fileUnique), int32(len(encryptedColumnIndex)), int32(len(encryptedOffsetIndex)))
-	gotColumnIndex, err := pr.ReadColumnIndex(0, 0)
+	gotColumnIndex, err := pr.ReadColumnIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Equal(t, columnIndex, gotColumnIndex)
 
-	gotOffsetIndex, err := pr.ReadOffsetIndex(0, 0)
+	gotOffsetIndex, err := pr.ReadOffsetIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Equal(t, offsetIndex, gotOffsetIndex)
 }
@@ -205,11 +205,11 @@ func TestReadIndexMissingAndErrors(t *testing.T) {
 	pr.Footer.RowGroups[0].Columns[0].ColumnIndexOffset = nil
 	pr.Footer.RowGroups[0].Columns[0].ColumnIndexLength = nil
 
-	columnIndex, err := pr.ReadColumnIndex(0, 0)
+	columnIndex, err := pr.ReadColumnIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Nil(t, columnIndex)
 
-	_, err = pr.ReadOffsetIndex(1, 0)
+	_, err = pr.ReadOffsetIndex(context.Background(), 1, 0)
 	require.ErrorContains(t, err, "invalid row group index")
 
 	key := []byte("0123456789abcdef")
@@ -217,50 +217,50 @@ func TestReadIndexMissingAndErrors(t *testing.T) {
 	fileUnique := []byte("file-unique")
 	encryptedColumnIndex := encryptGCMModule(t, key, encryption.AAD(aadPrefix, fileUnique, encryption.ModuleColumnIndex, 0, 0, 0), serializeThrift(t, format.NewColumnIndex()))
 	badKeyReader := indexTestReader(encryptedColumnIndex, true, []byte("abcdef0123456789"), encryptionAlgorithm(aadPrefix, fileUnique), int32(len(encryptedColumnIndex)), 0)
-	_, err = badKeyReader.ReadColumnIndex(0, 0)
+	_, err = badKeyReader.ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "decrypt index module")
 
-	_, err = (&ParquetReader{}).ReadColumnIndex(0, 0)
+	_, err = (&ParquetReader{}).ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "reader footer is nil")
 
 	nilRowGroupReader := indexTestReader(nil, false, nil, nil, 0, 0)
 	nilRowGroupReader.Footer.RowGroups[0] = nil
-	_, err = nilRowGroupReader.ReadColumnIndex(0, 0)
+	_, err = nilRowGroupReader.ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "row group 0 is nil")
 
-	_, err = pr.ReadColumnIndex(0, 1)
+	_, err = pr.ReadColumnIndex(context.Background(), 0, 1)
 	require.ErrorContains(t, err, "invalid column index")
 
 	plainMissingOffsetReader := indexTestReader(nil, false, nil, nil, 0, 0)
 	plainMissingOffsetReader.Footer.RowGroups[0].Columns[0].OffsetIndexOffset = nil
 	plainMissingOffsetReader.Footer.RowGroups[0].Columns[0].OffsetIndexLength = nil
-	offsetIndex, err := plainMissingOffsetReader.ReadOffsetIndex(0, 0)
+	offsetIndex, err := plainMissingOffsetReader.ReadOffsetIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Nil(t, offsetIndex)
 
 	nilFileReader := indexTestReader(nil, false, nil, nil, 1, 0)
 	nilFileReader.PFile = nil
-	_, err = nilFileReader.ReadColumnIndex(0, 0)
+	_, err = nilFileReader.ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "file reader is nil")
 
 	negativeLengthReader := indexTestReader(nil, false, nil, nil, -1, 0)
-	_, err = negativeLengthReader.ReadColumnIndex(0, 0)
+	_, err = negativeLengthReader.ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "negative index length")
 
 	invalidPlainReader := indexTestReader([]byte{0xff}, false, nil, nil, 1, 0)
-	_, err = invalidPlainReader.ReadColumnIndex(0, 0)
+	_, err = invalidPlainReader.ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "read column index")
 
 	missingAlgorithmReader := indexTestReader(encryptedColumnIndex, true, key, nil, int32(len(encryptedColumnIndex)), 0)
-	_, err = missingAlgorithmReader.ReadColumnIndex(0, 0)
+	_, err = missingAlgorithmReader.ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "encrypted index missing file encryption algorithm")
 
 	missingKeyReader := indexTestReader(encryptedColumnIndex, true, nil, encryptionAlgorithm(aadPrefix, fileUnique), int32(len(encryptedColumnIndex)), 0)
-	_, err = missingKeyReader.ReadColumnIndex(0, 0)
+	_, err = missingKeyReader.ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "decryption key required")
 
 	truncatedEncryptedReader := indexTestReader([]byte{1, 2}, true, key, encryptionAlgorithm(aadPrefix, fileUnique), 2, 0)
-	_, err = truncatedEncryptedReader.ReadColumnIndex(0, 0)
+	_, err = truncatedEncryptedReader.ReadColumnIndex(context.Background(), 0, 0)
 	require.ErrorContains(t, err, "read encrypted index module")
 }
 
@@ -274,11 +274,11 @@ func TestReadIndexChecksRangeAgainstFileSize(t *testing.T) {
 	hugeModule := []byte{0xf0, 0xff, 0xff, 0xff}
 
 	readColumnIndex := func(pr *ParquetReader) error {
-		_, err := pr.ReadColumnIndexWithContext(context.Background(), 0, 0)
+		_, err := pr.ReadColumnIndex(context.Background(), 0, 0)
 		return err
 	}
 	readOffsetIndex := func(pr *ParquetReader) error {
-		_, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, 0)
+		_, err := pr.ReadOffsetIndex(context.Background(), 0, 0)
 		return err
 	}
 	negativeOffset := indexTestReader(file, false, nil, nil, 1, 0)

@@ -163,7 +163,7 @@ func main() {
 		return
 	}
 
-	pw, err := writer.NewParquetWriterWithContext(
+	pw, err := writer.NewParquetWriter(
 		ctx, fw, new(NamedTypes),
 		writer.WithRowGroupSize(128*1024*1024),
 		writer.WithPageSize(8*1024),
@@ -282,11 +282,11 @@ func main() {
 			value.NestedList = append(value.NestedList, nested)
 		}
 
-		if err = pw.WriteWithContext(ctx, value); err != nil {
+		if err = pw.Write(ctx, value); err != nil {
 			fmt.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStopWithContext(ctx); err != nil {
+	if err = pw.WriteStop(ctx); err != nil {
 		fmt.Println("WriteStop error", err)
 		return
 	}
@@ -300,14 +300,14 @@ func main() {
 	}
 
 	// Reading into the named struct, unlike all_types' schema-less read, keeps every value in its named type.
-	pr, err := reader.NewParquetReaderWithContext(ctx, fr, new(NamedTypes), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(ctx, fr, new(NamedTypes), reader.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 
 	res := make([]NamedTypes, pr.GetNumRows())
-	if err = pr.ReadWithContext(ctx, &res); err != nil {
+	if err = pr.Read(ctx, &res); err != nil {
 		log.Println("Can't read", err)
 		return
 	}
@@ -322,6 +322,6 @@ func main() {
 	jsonBs, _ := json.Marshal(jsonFriendly)
 	log.Println(string(jsonBs))
 
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 
@@ -26,16 +27,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pw, err := writer.NewParquetWriter(fw, new(Row), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Row), writer.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
 	for i := range 3 {
-		if err := pw.Write(Row{ID: int32(i + 1), NullCol: nil}); err != nil {
+		if err := pw.Write(context.Background(), Row{ID: int32(i + 1), NullCol: nil}); err != nil {
 			log.Fatal(err)
 		}
 	}
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 	_ = fw.Close()
@@ -45,14 +46,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := reader.NewParquetReader(fr, new(Row), reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), fr, new(Row), reader.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer pr.ReadStop()
+	defer pr.ReadStop(context.Background())
 
 	rows := make([]Row, pr.GetNumRows())
-	if err := pr.Read(&rows); err != nil {
+	if err := pr.Read(context.Background(), &rows); err != nil {
 		log.Fatal(err)
 	}
 	for _, r := range rows {

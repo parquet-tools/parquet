@@ -30,18 +30,8 @@ type PageDecryptor struct {
 	PageOrdinal     int16
 }
 
-// DecryptPageHeader decrypts an encrypted page header module and returns the
-// parsed page header. The decryptor must have its ordinal state set as if the
-// caller were reading pages sequentially: for data-page headers the data-page
-// AAD is tried first, and for dictionary headers a 0 page ordinal is used.
-//
-// Deprecated: use DecryptPageHeaderWithContext.
-func DecryptPageHeader(module []byte, decryptor *PageDecryptor) (*format.PageHeader, error) {
-	return decryptPageHeader(context.Background(), module, decryptor)
-}
-
-// DecryptPageHeaderWithContext decrypts and parses a page header using ctx.
-func DecryptPageHeaderWithContext(ctx context.Context, module []byte, decryptor *PageDecryptor) (*format.PageHeader, error) {
+// DecryptPageHeader decrypts and parses an encrypted page header module using ctx.
+func DecryptPageHeader(ctx context.Context, module []byte, decryptor *PageDecryptor) (*format.PageHeader, error) {
 	return decryptPageHeader(ctx, module, decryptor)
 }
 

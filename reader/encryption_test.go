@@ -74,12 +74,12 @@ func TestInteropEncryptedFooter(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 
-	pr, err := NewParquetReader(pf, nil, WithKeyRetriever(retrieveEncryptionKey))
+	pr, err := NewParquetReader(context.Background(), pf, nil, WithKeyRetriever(retrieveEncryptionKey))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	require.Positive(t, pr.GetNumRows())
-	rows, err := pr.ReadByNumber(int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	require.NoError(t, err)
 	require.NotEmpty(t, rows)
 }
@@ -91,7 +91,7 @@ func TestInteropEncryptedFooter_WrongKey(t *testing.T) {
 	defer func() { _ = pf.Close() }()
 
 	wrongKey := []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
-	_, err = NewParquetReader(pf, nil, WithFooterKey(wrongKey))
+	_, err = NewParquetReader(context.Background(), pf, nil, WithFooterKey(wrongKey))
 	require.ErrorContains(t, err, "read footer")
 }
 
@@ -102,16 +102,16 @@ func TestInteropPlaintextFooter(t *testing.T) {
 	defer func() { _ = pf.Close() }()
 
 	pr, err := NewParquetReader(
-		pf, nil,
+		context.Background(), pf, nil,
 		WithFooterKey(encryptionKeys["kf"]),
 		WithColumnKey("double_field", encryptionKeys["kc1"]),
 		WithColumnKey("float_field", encryptionKeys["kc2"]),
 	)
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	require.Positive(t, pr.GetNumRows())
-	rows, err := pr.ReadByNumber(int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	require.NoError(t, err)
 	require.NotEmpty(t, rows)
 }
@@ -122,9 +122,9 @@ func TestInteropPlaintextFooter_NoKey_OpensWithSchema(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 
-	pr, err := NewParquetReader(pf, nil)
+	pr, err := NewParquetReader(context.Background(), pf, nil)
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	require.Positive(t, pr.GetNumRows())
 	require.NotEmpty(t, pr.SchemaHandler.ValueColumns)
@@ -136,19 +136,19 @@ func TestInteropPlaintextFooter_NoKey_PartialColumnRead(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 
-	pr, err := NewParquetReader(pf, nil)
+	pr, err := NewParquetReader(context.Background(), pf, nil)
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	plaintextPath := valueColumnPathWithLeaf(t, pr, "boolean_field")
-	values, _, _, err := pr.ReadColumnByPath(plaintextPath, 1)
+	values, _, _, err := pr.ReadColumnByPath(context.Background(), plaintextPath, 1)
 	require.NoError(t, err)
 	require.NotEmpty(t, values)
 
-	require.NoError(t, pr.Reset())
+	require.NoError(t, pr.Reset(context.Background()))
 
 	encryptedPath := valueColumnPathWithLeaf(t, pr, "double_field")
-	_, _, _, err = pr.ReadColumnByPath(encryptedPath, 1)
+	_, _, _, err = pr.ReadColumnByPath(context.Background(), encryptedPath, 1)
 	require.ErrorContains(t, err, "decryption key required for column double_field")
 }
 
@@ -160,7 +160,7 @@ func TestInteropPlaintextFooter_WrongFooterKey(t *testing.T) {
 
 	wrongKey := []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
 	_, err = NewParquetReader(
-		pf, nil,
+		context.Background(), pf, nil,
 		WithFooterKey(wrongKey),
 		WithColumnKey("double_field", encryptionKeys["kc1"]),
 		WithColumnKey("float_field", encryptionKeys["kc2"]),
@@ -175,15 +175,15 @@ func TestInteropAADPrefix(t *testing.T) {
 	defer func() { _ = pf.Close() }()
 
 	pr, err := NewParquetReader(
-		pf, nil,
+		context.Background(), pf, nil,
 		WithKeyRetriever(retrieveEncryptionKey),
 		WithAADPrefix([]byte("tester")),
 	)
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	require.Positive(t, pr.GetNumRows())
-	rows, err := pr.ReadByNumber(int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	require.NoError(t, err)
 	require.NotEmpty(t, rows)
 }
@@ -194,7 +194,7 @@ func TestInteropAADPrefix_MissingAAD(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 
-	_, err = NewParquetReader(pf, nil, WithKeyRetriever(retrieveEncryptionKey))
+	_, err = NewParquetReader(context.Background(), pf, nil, WithKeyRetriever(retrieveEncryptionKey))
 	require.ErrorContains(t, err, "AAD prefix is required")
 }
 
@@ -204,12 +204,12 @@ func TestInteropCTRMode(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 
-	pr, err := NewParquetReader(pf, nil, WithKeyRetriever(retrieveEncryptionKey))
+	pr, err := NewParquetReader(context.Background(), pf, nil, WithKeyRetriever(retrieveEncryptionKey))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	require.Positive(t, pr.GetNumRows())
-	rows, err := pr.ReadByNumber(int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	require.NoError(t, err)
 	require.NotEmpty(t, rows)
 }
@@ -220,12 +220,12 @@ func TestInteropUniformEncryption_KeyRetriever(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 
-	pr, err := NewParquetReader(pf, nil, WithKeyRetriever(retrieveEncryptionKey))
+	pr, err := NewParquetReader(context.Background(), pf, nil, WithKeyRetriever(retrieveEncryptionKey))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	require.Positive(t, pr.GetNumRows())
-	rows, err := pr.ReadByNumber(int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	require.NoError(t, err)
 	require.NotEmpty(t, rows)
 }
@@ -236,12 +236,12 @@ func TestInteropUniformEncryption_FooterKey(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 
-	pr, err := NewParquetReader(pf, nil, WithFooterKey(encryptionKeys["kf"]))
+	pr, err := NewParquetReader(context.Background(), pf, nil, WithFooterKey(encryptionKeys["kf"]))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	require.Positive(t, pr.GetNumRows())
-	rows, err := pr.ReadByNumber(int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	require.NoError(t, err)
 	require.NotEmpty(t, rows)
 }
@@ -260,7 +260,7 @@ func TestReadFooterEncryptedFooter(t *testing.T) {
 	}
 	applyReaderOptionsForTest(t, pr, WithFooterKey(key))
 
-	require.NoError(t, pr.ReadFooter())
+	require.NoError(t, pr.ReadFooter(context.Background()))
 	require.NotNil(t, pr.FileCrypto)
 	require.True(t, footer.Equals(pr.Footer))
 }
@@ -274,12 +274,12 @@ func TestReadFooterDoesNotReloadAfterSuccessfulRead(t *testing.T) {
 	secondFooter.NumRows = 2
 
 	pr := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(buildPlainFooterFile(t, firstFooter))}
-	require.NoError(t, pr.ReadFooter())
+	require.NoError(t, pr.ReadFooter(context.Background()))
 	loadedFooter := pr.Footer
 	require.Equal(t, int64(1), pr.Footer.GetNumRows())
 
 	pr.PFile = buffer.NewBufferReaderFromBytesNoAlloc(buildPlainFooterFile(t, secondFooter))
-	require.NoError(t, pr.ReadFooter())
+	require.NoError(t, pr.ReadFooter(context.Background()))
 	require.Same(t, loadedFooter, pr.Footer)
 	require.Equal(t, int64(1), pr.Footer.GetNumRows())
 }
@@ -306,7 +306,7 @@ func TestReadFooterEncryptedFooterErrors(t *testing.T) {
 			t.Parallel()
 			pr := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
 			applyReaderOptionsForTest(t, pr, tt.opts...)
-			err := pr.ReadFooter()
+			err := pr.ReadFooter(context.Background())
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
@@ -330,7 +330,7 @@ func TestReadFooterEncryptedFooterWithSuppliedAADPrefix(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
 		applyReaderOptionsForTest(t, pr, WithFooterKey(key), WithAADPrefix(aadPrefix))
-		require.NoError(t, pr.ReadFooter())
+		require.NoError(t, pr.ReadFooter(context.Background()))
 		require.True(t, footer.Equals(pr.Footer))
 	})
 
@@ -338,7 +338,7 @@ func TestReadFooterEncryptedFooterWithSuppliedAADPrefix(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
 		applyReaderOptionsForTest(t, pr, WithFooterKey(key))
-		require.ErrorContains(t, pr.ReadFooter(), "AAD prefix is required")
+		require.ErrorContains(t, pr.ReadFooter(context.Background()), "AAD prefix is required")
 	})
 }
 
@@ -356,10 +356,10 @@ func TestNewParquetReaderChecksSuppliedAADPrefixAgainstStored(t *testing.T) {
 			writer.WithFooterKey(footerKey),
 			writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey)),
 		}, opts...)
-		pw, err := writer.NewParquetWriterWithContext(ctx, writerfile.NewWriterFile(&out), new(encryptedReaderRecord), opts...)
+		pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&out), new(encryptedReaderRecord), opts...)
 		require.NoError(t, err)
-		require.NoError(t, pw.WriteWithContext(ctx, encryptedReaderRecord{ID: 1, Name: "alpha"}))
-		require.NoError(t, pw.WriteStopWithContext(ctx))
+		require.NoError(t, pw.Write(ctx, encryptedReaderRecord{ID: 1, Name: "alpha"}))
+		require.NoError(t, pw.WriteStop(ctx))
 		return out.Bytes()
 	}
 	encryptedFooter := write(writer.WithAADPrefix([]byte(storedPrefix)))
@@ -395,16 +395,16 @@ func TestNewParquetReaderChecksSuppliedAADPrefixAgainstStored(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(tt.data), new(encryptedReaderRecord), tt.opts...)
+			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(tt.data), new(encryptedReaderRecord), tt.opts...)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
 			got := make([]encryptedReaderRecord, 1)
-			require.NoError(t, pr.Read(&got))
+			require.NoError(t, pr.Read(context.Background(), &got))
 			require.Equal(t, encryptedReaderRecord{ID: 1, Name: "alpha"}, got[0])
-			require.NoError(t, pr.ReadStop())
+			require.NoError(t, pr.ReadStop(context.Background()))
 		})
 	}
 }
@@ -426,12 +426,12 @@ func TestReadFooterVerifiesPlaintextFooterSignature(t *testing.T) {
 
 	pr := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
 	applyReaderOptionsForTest(t, pr, WithFooterKey(key))
-	require.NoError(t, pr.ReadFooter())
+	require.NoError(t, pr.ReadFooter(context.Background()))
 	require.True(t, footer.Equals(pr.Footer))
 
 	badKeyReader := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
 	applyReaderOptionsForTest(t, badKeyReader, WithFooterKey([]byte("abcdef0123456789")))
-	require.ErrorContains(t, badKeyReader.ReadFooter(), "verify plaintext footer signature")
+	require.ErrorContains(t, badKeyReader.ReadFooter(context.Background()), "verify plaintext footer signature")
 }
 
 func TestReadFooterPlaintextFooterDoesNotRequireKey(t *testing.T) {
@@ -445,7 +445,7 @@ func TestReadFooterPlaintextFooterDoesNotRequireKey(t *testing.T) {
 	file := buildPlaintextEncryptedFooterFile(t, key, aadPrefix, fileUnique, footer)
 
 	pr := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
-	require.NoError(t, pr.ReadFooter())
+	require.NoError(t, pr.ReadFooter(context.Background()))
 	require.True(t, footer.Equals(pr.Footer))
 }
 
@@ -465,13 +465,13 @@ func TestReadFooterPlaintextFooterMixedColumnsSkipsMissingColumnKeys(t *testing.
 	file := buildPlaintextEncryptedFooterFile(t, footerKey, aadPrefix, fileUnique, footer)
 
 	pr := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
-	require.NoError(t, pr.ReadFooter())
+	require.NoError(t, pr.ReadFooter(context.Background()))
 	require.True(t, plaintextMeta.Equals(pr.Footer.RowGroups[0].Columns[0].MetaData))
 	require.True(t, encryptedPlaceholder.Equals(pr.Footer.RowGroups[0].Columns[1].MetaData))
 
 	withColumnKey := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
 	applyReaderOptionsForTest(t, withColumnKey, WithColumnKey("encrypted_leaf", columnKey))
-	require.NoError(t, withColumnKey.ReadFooter())
+	require.NoError(t, withColumnKey.ReadFooter(context.Background()))
 	require.True(t, plaintextMeta.Equals(withColumnKey.Footer.RowGroups[0].Columns[0].MetaData))
 	require.True(t, wantEncryptedMeta.Equals(withColumnKey.Footer.RowGroups[0].Columns[1].MetaData))
 }
@@ -486,7 +486,7 @@ func TestNewParquetReaderPlaintextFooterMixedColumnsDoesNotRequireUnreadColumnKe
 	footer, _, _, _ := fileMetaDataWithMixedPlainAndEncryptedColumns(t, columnKey, aadPrefix, fileUnique)
 	file := buildPlaintextEncryptedFooterFile(t, footerKey, aadPrefix, fileUnique, footer)
 
-	pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(file), nil)
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(file), nil)
 	require.NoError(t, err)
 	require.Len(t, pr.ColumnBuffers, 2)
 	var encryptedBuffer *ColumnBufferType
@@ -497,7 +497,7 @@ func TestNewParquetReaderPlaintextFooterMixedColumnsDoesNotRequireUnreadColumnKe
 	}
 	require.NotNil(t, encryptedBuffer)
 	require.Nil(t, encryptedBuffer.PageReadOptions.Decryptor)
-	require.NoError(t, pr.ReadStop())
+	require.NoError(t, pr.ReadStop(context.Background()))
 }
 
 func TestPlaintextFooterMixedColumnsDefersAADUntilEncryptedColumnRead(t *testing.T) {
@@ -509,17 +509,17 @@ func TestPlaintextFooterMixedColumnsDefersAADUntilEncryptedColumnRead(t *testing
 	data := buildMixedPlaintextFooterSuppliedAADData(t, footerKey, nameKey, aadPrefix)
 
 	prPlainOnly, err := NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedReaderRecord),
 	)
 	require.NoError(t, err)
-	idValues, _, _, err := prPlainOnly.ReadColumnByPath(valueColumnPathWithLeaf(t, prPlainOnly, "id"), 2)
+	idValues, _, _, err := prPlainOnly.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, prPlainOnly, "id"), 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{int32(1), int32(2)}, idValues)
-	require.NoError(t, prPlainOnly.ReadStop())
+	require.NoError(t, prPlainOnly.ReadStop(context.Background()))
 
 	_, err = NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedReaderRecord),
 		WithColumnKey("name", nameKey),
 	)
@@ -527,7 +527,7 @@ func TestPlaintextFooterMixedColumnsDefersAADUntilEncryptedColumnRead(t *testing
 	require.ErrorContains(t, err, "AAD prefix is required")
 
 	_, err = NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedReaderRecord),
 		WithColumnKey("name", nameKey),
 		WithAADPrefix([]byte("wrong-aad-prefix")),
@@ -536,16 +536,16 @@ func TestPlaintextFooterMixedColumnsDefersAADUntilEncryptedColumnRead(t *testing
 	require.ErrorContains(t, err, "decrypt column metadata")
 
 	prWithPrefix, err := NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedReaderRecord),
 		WithColumnKey("name", nameKey),
 		WithAADPrefix(aadPrefix),
 	)
 	require.NoError(t, err)
-	nameValues, _, _, err := prWithPrefix.ReadColumnByPath(valueColumnPathWithLeaf(t, prWithPrefix, "name"), 2)
+	nameValues, _, _, err := prWithPrefix.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, prWithPrefix, "name"), 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{"alpha", "beta"}, nameValues)
-	require.NoError(t, prWithPrefix.ReadStop())
+	require.NoError(t, prWithPrefix.ReadStop(context.Background()))
 }
 
 func TestPlaintextFooterDefersUnreadEncryptedColumnRetrieverError(t *testing.T) {
@@ -557,7 +557,7 @@ func TestPlaintextFooterDefersUnreadEncryptedColumnRetrieverError(t *testing.T) 
 	data := buildPlaintextFooterEncryptedColumnData(t, footerKey, nameKey)
 
 	pr, err := NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedReaderRecord),
 		WithFooterKey(footerKey),
 		WithKeyRetriever(func(keyMetadata []byte) ([]byte, error) {
@@ -568,13 +568,13 @@ func TestPlaintextFooterDefersUnreadEncryptedColumnRetrieverError(t *testing.T) 
 		}),
 	)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-	values, _, _, err := pr.ReadColumnByPath(valueColumnPathWithLeaf(t, pr, "id"), 2)
+	values, _, _, err := pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "id"), 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{int32(1), int32(2)}, values)
 
-	_, _, _, err = pr.ReadColumnByPath(valueColumnPathWithLeaf(t, pr, "name"), 1)
+	_, _, _, err = pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "name"), 1)
 	require.ErrorIs(t, err, unknownKeyErr)
 	require.ErrorContains(t, err, "retrieve column key for name")
 }
@@ -587,15 +587,15 @@ func TestResetDoesNotRequireUnreadEncryptedColumnKey(t *testing.T) {
 	data := buildPlaintextFooterEncryptedColumnData(t, footerKey, nameKey)
 
 	pr, err := NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedReaderRecord),
 		WithFooterKey(footerKey),
 	)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-	require.NoError(t, pr.Reset())
-	values, _, _, err := pr.ReadColumnByPath(valueColumnPathWithLeaf(t, pr, "id"), 2)
+	require.NoError(t, pr.Reset(context.Background()))
+	values, _, _, err := pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "id"), 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{int32(1), int32(2)}, values)
 }
@@ -639,12 +639,12 @@ func TestReadFooterPlaintextFooterFooterKeyColumnMetadata(t *testing.T) {
 	file := buildPlaintextEncryptedFooterFile(t, footerKey, aadPrefix, fileUnique, footer)
 
 	noKeyReader := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
-	require.NoError(t, noKeyReader.ReadFooter())
+	require.NoError(t, noKeyReader.ReadFooter(context.Background()))
 	require.True(t, placeholderMeta.Equals(noKeyReader.Footer.RowGroups[0].Columns[0].MetaData))
 
 	withFooterKey := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
 	applyReaderOptionsForTest(t, withFooterKey, WithFooterKey(footerKey))
-	require.NoError(t, withFooterKey.ReadFooter())
+	require.NoError(t, withFooterKey.ReadFooter(context.Background()))
 	require.True(t, wantColumnMeta.Equals(withFooterKey.Footer.RowGroups[0].Columns[0].MetaData))
 }
 
@@ -702,7 +702,7 @@ func TestReadFooterDecryptsEncryptedColumnMetadata(t *testing.T) {
 	pr := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
 	applyReaderOptionsForTest(t, pr, WithFooterKey(footerKey), WithColumnKey("leaf", columnKey))
 
-	require.NoError(t, pr.ReadFooter())
+	require.NoError(t, pr.ReadFooter(context.Background()))
 	require.True(t, wantColumnMeta.Equals(pr.Footer.RowGroups[0].Columns[0].MetaData))
 }
 
@@ -723,7 +723,7 @@ func TestReadFooterFooterKeyPrecedence(t *testing.T) {
 		return wrongFooterKey, nil
 	}))
 
-	require.NoError(t, pr.ReadFooter())
+	require.NoError(t, pr.ReadFooter(context.Background()))
 	require.True(t, wantColumnMeta.Equals(pr.Footer.RowGroups[0].Columns[0].MetaData))
 }
 
@@ -745,7 +745,7 @@ func TestReadFooterReusesRetrievedFooterKeyForColumnMetadata(t *testing.T) {
 		return footerKey, nil
 	}))
 
-	require.NoError(t, pr.ReadFooter())
+	require.NoError(t, pr.ReadFooter(context.Background()))
 	require.True(t, wantColumnMeta.Equals(pr.Footer.RowGroups[0].Columns[0].MetaData))
 }
 
@@ -870,7 +870,7 @@ func TestReadFooterEncryptedColumnMetadataMissingKey(t *testing.T) {
 	pr := &ParquetReader{PFile: buffer.NewBufferReaderFromBytesNoAlloc(file)}
 	applyReaderOptionsForTest(t, pr, WithFooterKey(footerKey))
 
-	err := pr.ReadFooter()
+	err := pr.ReadFooter(context.Background())
 	require.ErrorContains(t, err, "decryption key required for column leaf")
 }
 
@@ -931,19 +931,19 @@ func TestPageInspectionRejectsEncryptedColumnsWithoutKeys(t *testing.T) {
 	footerKey := []byte("0123456789abcdef")
 	data := buildPlaintextFooterEncryptedColumnData(t, footerKey, []byte("abcdef0123456789"))
 
-	pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(encryptedReaderRecord))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(encryptedReaderRecord))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	nameColumn := encryptedColumnIndex(t, pr, "name")
 
-	_, err = pr.GetAllPageHeaders(0, nameColumn)
+	_, err = pr.GetAllPageHeaders(context.Background(), 0, nameColumn)
 	require.ErrorContains(t, err, "decryption key required for column name")
 
-	_, err = pr.GetFirstDataPageHeader(0, nameColumn)
+	_, err = pr.GetFirstDataPageHeader(context.Background(), 0, nameColumn)
 	require.ErrorContains(t, err, "decryption key required for column name")
 
-	_, err = pr.ReadDictionaryPageValuesInColumn(0, nameColumn)
+	_, err = pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, nameColumn)
 	require.ErrorContains(t, err, "decryption key required for column name")
 }
 
@@ -973,7 +973,7 @@ func TestReadDictionaryPageValuesByOffsetRejectsEncryptedOffset(t *testing.T) {
 		},
 	}
 
-	_, err := pr.ReadDictionaryPageValues(4, format.CompressionCodec_UNCOMPRESSED, format.Type_INT32)
+	_, err := pr.ReadDictionaryPageValues(context.Background(), 4, format.CompressionCodec_UNCOMPRESSED, format.Type_INT32)
 	require.ErrorContains(t, err, "ReadDictionaryPageValuesInColumn")
 
 	encrypted, err := (*ParquetReader)(nil).pageOffsetEncrypted(4)
@@ -1007,17 +1007,17 @@ func TestPageInspectionDecryptsEncryptedColumns(t *testing.T) {
 			data := buildEncryptedInspectionFile(t, footerKey, nameKey, algo.algoOpt)
 
 			pr, err := NewParquetReader(
-				buffer.NewBufferReaderFromBytesNoAlloc(data),
+				context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 				new(encryptedReaderRecord),
 				WithFooterKey(footerKey),
 				WithColumnKey("name", nameKey),
 			)
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStop()) }()
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 			nameColumn := encryptedColumnIndex(t, pr, "name")
 
-			headers, err := pr.GetAllPageHeaders(0, nameColumn)
+			headers, err := pr.GetAllPageHeaders(context.Background(), 0, nameColumn)
 			require.NoError(t, err)
 			require.NotEmpty(t, headers)
 
@@ -1035,11 +1035,11 @@ func TestPageInspectionDecryptsEncryptedColumns(t *testing.T) {
 			require.True(t, seenDictPage)
 			require.True(t, seenDataPage)
 
-			firstData, err := pr.GetFirstDataPageHeader(0, nameColumn)
+			firstData, err := pr.GetFirstDataPageHeader(context.Background(), 0, nameColumn)
 			require.NoError(t, err)
 			require.Contains(t, []format.PageType{format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2}, firstData.PageType)
 
-			values, err := pr.ReadDictionaryPageValuesInColumn(0, nameColumn)
+			values, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, nameColumn)
 			require.NoError(t, err)
 			require.NotEmpty(t, values)
 			seen := map[string]bool{}
@@ -1059,25 +1059,25 @@ func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
 	t.Run("invalid row group index", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}}}}
-		_, err := pr.ReadDictionaryPageValuesInColumn(-1, 0)
+		_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), -1, 0)
 		require.ErrorContains(t, err, "invalid row group index")
-		_, err = pr.ReadDictionaryPageValuesInColumn(99, 0)
+		_, err = pr.ReadDictionaryPageValuesInColumn(context.Background(), 99, 0)
 		require.ErrorContains(t, err, "invalid row group index")
 	})
 
 	t.Run("invalid column index", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}}}}
-		_, err := pr.ReadDictionaryPageValuesInColumn(0, -1)
+		_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, -1)
 		require.ErrorContains(t, err, "invalid column index")
-		_, err = pr.ReadDictionaryPageValuesInColumn(0, 99)
+		_, err = pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 99)
 		require.ErrorContains(t, err, "invalid column index")
 	})
 
 	t.Run("nil column metadata", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}}}}
-		_, err := pr.ReadDictionaryPageValuesInColumn(0, 0)
+		_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 0)
 		require.ErrorContains(t, err, "metadata is nil")
 	})
 
@@ -1090,7 +1090,7 @@ func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
 				},
 			},
 		}
-		_, err := pr.ReadDictionaryPageValuesInColumn(0, 0)
+		_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 0)
 		require.ErrorContains(t, err, "does not have a dictionary page")
 	})
 
@@ -1099,15 +1099,15 @@ func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
 		testFile := getTestParquetFile(t)
 		buf, err := local.NewLocalFileReader(testFile)
 		require.NoError(t, err)
-		pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(1))
 		require.NoError(t, err)
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		// Forge a dictionary page offset that actually points to a data page,
 		// so the read succeeds but the page type mismatches.
 		dataPageOffset := pr.Footer.RowGroups[0].Columns[0].MetaData.GetDataPageOffset()
 		pr.Footer.RowGroups[0].Columns[0].MetaData.DictionaryPageOffset = &dataPageOffset
-		_, err = pr.ReadDictionaryPageValuesInColumn(0, 0)
+		_, err = pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 0)
 		require.ErrorContains(t, err, "expected dictionary page")
 	})
 }
@@ -1342,7 +1342,7 @@ func buildEncryptedInspectionFile(t *testing.T, footerKey, nameKey []byte, algoO
 	var out bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		writerfile.NewWriterFile(&out),
+		context.Background(), writerfile.NewWriterFile(&out),
 		new(encryptedReaderRecord),
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),
@@ -1358,19 +1358,19 @@ func buildEncryptedInspectionFile(t *testing.T, footerKey, nameKey []byte, algoO
 	// Small page size + multiple unique names ensures the dictionary is written
 	// and we get more than one data page after it.
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 1, Name: "alpha"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 2, Name: "beta"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 2, Name: "beta"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 3, Name: "gamma"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 3, Name: "gamma"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 4, Name: "alpha"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 4, Name: "alpha"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 5, Name: "beta"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 5, Name: "beta"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 6, Name: "gamma"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 6, Name: "gamma"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return out.Bytes()
 }
 
@@ -1489,7 +1489,7 @@ func TestPageOffsetEncryptedFailsOnCorruptedColumn(t *testing.T) {
 	_, err2 := pr.pageOffsetEncrypted(123)
 	require.Equal(t, err, err2)
 
-	_, err = pr.ReadDictionaryPageValues(0, format.CompressionCodec_UNCOMPRESSED, format.Type_INT32)
+	_, err = pr.ReadDictionaryPageValues(context.Background(), 0, format.CompressionCodec_UNCOMPRESSED, format.Type_INT32)
 	require.ErrorContains(t, err, "encrypted column is missing metadata")
 }
 
@@ -1995,7 +1995,7 @@ func buildPlaintextFooterEncryptedColumnData(t *testing.T, footerKey, nameKey []
 	var out bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		writerfile.NewWriterFile(&out),
+		context.Background(), writerfile.NewWriterFile(&out),
 		new(encryptedReaderRecord),
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),
@@ -2009,11 +2009,11 @@ func buildPlaintextFooterEncryptedColumnData(t *testing.T, footerKey, nameKey []
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 1, Name: "alpha"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 2, Name: "beta"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 2, Name: "beta"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return out.Bytes()
 }
 
@@ -2023,7 +2023,7 @@ func buildMixedPlaintextFooterSuppliedAADData(t *testing.T, footerKey, nameKey, 
 	var out bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		writerfile.NewWriterFile(&out),
+		context.Background(), writerfile.NewWriterFile(&out),
 		new(encryptedReaderRecord),
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),
@@ -2038,11 +2038,11 @@ func buildMixedPlaintextFooterSuppliedAADData(t *testing.T, footerKey, nameKey, 
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 1, Name: "alpha"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(encryptedReaderRecord{ID: 2, Name: "beta"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedReaderRecord{ID: 2, Name: "beta"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return out.Bytes()
 }
 

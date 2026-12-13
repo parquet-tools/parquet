@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"time"
@@ -49,7 +50,7 @@ func main() {
 	}
 
 	// write
-	pw, err := writer.NewParquetWriter(fw, new(Student))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Student))
 	if err != nil {
 		log.Println("Failed to create parquet writer: ", err)
 		return
@@ -64,11 +65,11 @@ func main() {
 			Sex:    i%2 == 0,
 			Day:    int32(time.Now().Unix() / 3600 / 24),
 		}
-		if err = pw.Write(stu); err != nil {
+		if err = pw.Write(context.Background(), stu); err != nil {
 			log.Println("Write error: ", err)
 		}
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error: ", err)
 		return
 	}
@@ -86,7 +87,7 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(fr, new(Student), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(context.Background(), fr, new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Println("Failed to create parquet reader: ", err)
 		return
@@ -94,12 +95,12 @@ func main() {
 	num = int(pr.GetNumRows())
 	for range num / 10 {
 		stus := make([]Student, 10) // read 10 rows
-		if err = pr.Read(&stus); err != nil {
+		if err = pr.Read(context.Background(), &stus); err != nil {
 			log.Println("Read error: ", err)
 		}
 		log.Println(stus)
 	}
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	if err = fr.Close(); err != nil {
 		log.Println("Failed to close reader: ", err)
 	}

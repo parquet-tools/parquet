@@ -22,7 +22,9 @@ func TestNewSchemaHandlerFromSchemaList_MalformedChildren(t *testing.T) {
 	}
 
 	require.NotPanics(t, func() {
-		sh := NewSchemaHandlerFromSchemaList(schemas)
+		_, err := NewSchemaHandlerFromSchemaList(schemas)
+		require.Error(t, err)
+		sh := newSchemaHandlerFromSchemaList(schemas)
 		require.NotNil(t, sh)
 		// GetTypes/GetType walk the same tree and must also stay in bounds.
 		require.NotPanics(t, func() { _ = sh.GetTypes() })
@@ -45,7 +47,8 @@ func TestNewSchemaHandlerFromSchemaList(t *testing.T) {
 		{Name: "Field2", Type: &byteArrayType, ConvertedType: &utf8Conv, RepetitionType: &optionalRep},
 	}
 
-	schema2 := NewSchemaHandlerFromSchemaList(schemaElements)
+	schema2, err := NewSchemaHandlerFromSchemaList(schemaElements)
+	require.NoError(t, err)
 
 	// Verify that the schema was created correctly from the list
 	require.Equal(t, len(schemaElements), len(schema2.SchemaElements))
@@ -811,7 +814,8 @@ func TestNewSchemaHandlerFromSchemaListListWrapperNames(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sh := NewSchemaHandlerFromSchemaList(tt.schema)
+			sh, err := NewSchemaHandlerFromSchemaList(tt.schema)
+			require.NoError(t, err)
 			inPath := common.PathToStr(tt.inPath)
 			require.Contains(t, sh.MapIndex, inPath)
 			require.Equal(t, inPath, sh.ExPathToInPath[common.PathToStr(tt.exPath)])
@@ -826,7 +830,8 @@ func TestNewSchemaHandlerFromSchemaListListWrapperNames(t *testing.T) {
 }
 
 func TestIsListWrapper(t *testing.T) {
-	sh := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{{Name: "root"}})
+	sh, err := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{{Name: "root"}})
+	require.NoError(t, err)
 	for _, idx := range []int32{-1, 0, 1} {
 		require.False(t, sh.IsListWrapper(idx))
 	}
@@ -887,7 +892,7 @@ func TestNewSchemaHandlerFromSchemaListWithError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sh, err := NewSchemaHandlerFromSchemaListWithError(tt.elements)
+			sh, err := NewSchemaHandlerFromSchemaList(tt.elements)
 			if tt.errMsg != "" {
 				require.ErrorContains(t, err, "malformed schema")
 				require.ErrorContains(t, err, tt.errMsg)
@@ -895,19 +900,9 @@ func TestNewSchemaHandlerFromSchemaListWithError(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, NewSchemaHandlerFromSchemaList(tt.elements), sh)
+			require.Equal(t, newSchemaHandlerFromSchemaList(tt.elements), sh)
 		})
 	}
-}
-
-func TestNewSchemaHandlerFromSchemaListTrailingElementsCompatibility(t *testing.T) {
-	elements := []*format.SchemaElement{
-		{Name: "root", NumChildren: common.ToPtr(int32(0))},
-		{Name: "extra", Type: common.ToPtr(format.Type_INT32)},
-	}
-	sh := NewSchemaHandlerFromSchemaList(elements)
-	require.Equal(t, []string{"Extra"}, sh.ValueColumns)
-	require.Equal(t, int32(1), sh.MapIndex["Extra"])
 }
 
 func TestInferredSiblingNames(t *testing.T) {
@@ -926,7 +921,7 @@ func TestInferredSiblingNames(t *testing.T) {
 			for _, name := range tc.columns {
 				elements = append(elements, &format.SchemaElement{Name: name, Type: common.ToPtr(format.Type_INT32)})
 			}
-			sh, err := NewSchemaHandlerFromSchemaListWithError(elements)
+			sh, err := NewSchemaHandlerFromSchemaList(elements)
 			require.NoError(t, err)
 			for i, want := range tc.want {
 				require.Equal(t, want, sh.GetInName(i+1))
@@ -939,7 +934,7 @@ func TestInferredSiblingNames(t *testing.T) {
 func TestInferredNestedSiblingPaths(t *testing.T) {
 	two := common.ToPtr(int32(2))
 	leaf := common.ToPtr(format.Type_INT32)
-	sh, err := NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	sh, err := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{Name: "root", NumChildren: two},
 		{Name: "g", NumChildren: two},
 		{Name: "foo", Type: leaf},

@@ -15,19 +15,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 )
 
-// WriteStop finalizes the parquet file.
-//
-// Deprecated: use WriteStopWithContext.
-func (pw *ParquetWriter) WriteStop() error {
-	return pw.WriteStopWithContext(pw.defaultContext())
-}
-
-// WriteStopWithContext flushes pending rows and writes the footer. Context
-// values are propagated, but cancellation does not interrupt finalization; a
-// cancellation error is returned after the file has been made valid. A footer
-// schema error can be corrected and retried before finalization begins.
-// After a failure during finalization, later calls report that the file is incomplete.
-func (pw *ParquetWriter) WriteStopWithContext(ctx context.Context) (retErr error) {
+// WriteStop flushes pending rows and writes the footer using ctx.
+func (pw *ParquetWriter) WriteStop(ctx context.Context) (retErr error) {
 	if pw.stopped {
 		return pw.stopErr
 	}
@@ -47,7 +36,7 @@ func (pw *ParquetWriter) WriteStopWithContext(ctx context.Context) (retErr error
 	pw.stopped = true
 
 	var err error
-	if err = pw.FlushWithContext(finalizeCtx, true); err != nil {
+	if err = pw.Flush(finalizeCtx, true); err != nil {
 		return fmt.Errorf("flush before stop: %w", err)
 	}
 	ts := thrift.NewTSerializer()
@@ -130,16 +119,8 @@ func (pw *ParquetWriter) finishWriteStop(ctx context.Context, err error) error {
 	return errors.Join(ctx.Err(), err)
 }
 
-// Write writes one object to the parquet file.
-//
-// Deprecated: use WriteWithContext.
-func (pw *ParquetWriter) Write(src any) error {
-	return pw.WriteWithContext(pw.defaultContext(), src)
-}
-
-// WriteWithContext writes one object using ctx. Rows are buffered until a flush, so src is
-// copied wherever the caller could still change it, unless WithRowCopy(false) is set.
-func (pw *ParquetWriter) WriteWithContext(ctx context.Context, src any) error {
+// Write writes one object using ctx.
+func (pw *ParquetWriter) Write(ctx context.Context, src any) error {
 	return pw.bufferRow(ctx, src, true)
 }
 
@@ -189,7 +170,7 @@ func (pw *ParquetWriter) bufferRow(ctx context.Context, src any, shared bool) er
 
 	// Pages split only between rows. This batch can add at most one page per row to each column.
 	if pw.objsSize >= criSize || len(pw.objs) >= pw.remainingEncryptedDataPages() {
-		err = pw.FlushWithContext(ctx, false)
+		err = pw.Flush(ctx, false)
 	} else {
 		dln := (criSize - pw.objsSize + pw.objSize - 1) / pw.objSize / 2
 		pw.checkSizeCritical = dln + ln
@@ -254,15 +235,8 @@ func (pw *ParquetWriter) buildRowGroup(chunkMap map[string]*layout.Chunk) *layou
 	return rowGroup
 }
 
-// Flush the write buffer to parquet file
-//
-// Deprecated: use FlushWithContext.
-func (pw *ParquetWriter) Flush(flag bool) error {
-	return pw.FlushWithContext(pw.defaultContext(), flag)
-}
-
-// FlushWithContext flushes buffered rows using ctx.
-func (pw *ParquetWriter) FlushWithContext(ctx context.Context, flag bool) error {
+// Flush flushes buffered rows using ctx.
+func (pw *ParquetWriter) Flush(ctx context.Context, flag bool) error {
 	if err := pw.setContext(ctx); err != nil {
 		return err
 	}

@@ -39,7 +39,7 @@ func NewSchemaHandlerFromMetadata(mds []string) (*SchemaHandler, error) {
 		// schema.RepetitionType = parquet.FieldRepetitionTypePtr(parquet.FieldRepetitionType_OPTIONAL)
 		schemaList = append(schemaList, schema)
 	}
-	res, err := NewSchemaHandlerFromSchemaListWithError(schemaList)
+	res, err := NewSchemaHandlerFromSchemaList(schemaList)
 	if err != nil {
 		return nil, fmt.Errorf("build schema handler: %w", err)
 	}

@@ -49,7 +49,7 @@ func TestWriterRejectsTypedGroups(t *testing.T) {
 			{Name: "leaf", Type: common.ToPtr(format.Type_INT32)},
 		}
 		t.Run(elements[i].Name, func(t *testing.T) {
-			sh, err := schema.NewSchemaHandlerFromSchemaListWithError(elements)
+			sh, err := schema.NewSchemaHandlerFromSchemaList(elements)
 			require.NoError(t, err)
 			elements[i].Type = common.ToPtr(format.Type_INT32)
 			for _, obj := range []any{elements, sh} {
@@ -78,7 +78,7 @@ func TestValidateSchemaForWrite(t *testing.T) {
 		return fromObj(flbaSchemaList(length))
 	}
 	fromSchemaHandler := func(length *int32) func() error {
-		sh, err := schema.NewSchemaHandlerFromSchemaListWithError(flbaSchemaList(length))
+		sh, err := schema.NewSchemaHandlerFromSchemaList(flbaSchemaList(length))
 		require.NoError(t, err)
 		return fromObj(sh)
 	}
@@ -89,7 +89,7 @@ func TestValidateSchemaForWrite(t *testing.T) {
 		return func() error {
 			var buf bytes.Buffer
 			_, err := NewJSONWriter(
-				`{"Tag": "name=parquet-go-root", "Fields": [{"Tag": "`+tag+`"}]}`,
+				context.Background(), `{"Tag": "name=parquet-go-root", "Fields": [{"Tag": "`+tag+`"}]}`,
 				writerfile.NewWriterFile(&buf), WithNP(1),
 			)
 			return err
@@ -98,7 +98,7 @@ func TestValidateSchemaForWrite(t *testing.T) {
 	fromCSVWriter := func(md string) func() error {
 		return func() error {
 			var buf bytes.Buffer
-			_, err := NewCSVWriter([]string{md}, writerfile.NewWriterFile(&buf), WithNP(1))
+			_, err := NewCSVWriter(context.Background(), []string{md}, writerfile.NewWriterFile(&buf), WithNP(1))
 			return err
 		}
 	}
@@ -233,34 +233,34 @@ func TestValidateDictionaryEncodings(t *testing.T) {
 	}{
 		"struct-rle-dictionary": {
 			newWriter: func(w io.Writer) error {
-				_, err := NewParquetWriterFromWriter(w, new(boolDict), WithNP(1))
+				_, err := NewParquetWriterFromWriter(context.Background(), w, new(boolDict), WithNP(1))
 				return err
 			},
 			errMsg: "column [value]: dictionary encoding is not supported for BOOLEAN",
 		},
 		"struct-int32-dictionary-allowed": {
 			newWriter: func(w io.Writer) error {
-				_, err := NewParquetWriterFromWriter(w, new(int32Dict), WithNP(1))
+				_, err := NewParquetWriterFromWriter(context.Background(), w, new(int32Dict), WithNP(1))
 				return err
 			},
 		},
 		"json-schema-string-plain-dictionary": {
 			newWriter: func(w io.Writer) error {
-				_, err := NewParquetWriterFromWriter(w, jsonSchema("name=value, type=BOOLEAN, encoding=PLAIN_DICTIONARY"), WithNP(1))
+				_, err := NewParquetWriterFromWriter(context.Background(), w, jsonSchema("name=value, type=BOOLEAN, encoding=PLAIN_DICTIONARY"), WithNP(1))
 				return err
 			},
 			errMsg: "dictionary encoding is not supported for BOOLEAN",
 		},
 		"json-writer": {
 			newWriter: func(w io.Writer) error {
-				_, err := NewJSONWriterFromWriter(jsonSchema("name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"), w, WithNP(1))
+				_, err := NewJSONWriterFromWriter(context.Background(), jsonSchema("name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"), w, WithNP(1))
 				return err
 			},
 			errMsg: "dictionary encoding is not supported for BOOLEAN",
 		},
 		"csv-writer": {
 			newWriter: func(w io.Writer) error {
-				_, err := NewCSVWriterFromWriter([]string{"name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"}, w, WithNP(1))
+				_, err := NewCSVWriterFromWriter(context.Background(), []string{"name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"}, w, WithNP(1))
 				return err
 			},
 			errMsg: "dictionary encoding is not supported for BOOLEAN",
@@ -313,7 +313,7 @@ func TestValidateSchemaForWrite_DuplicateColumnNames(t *testing.T) {
 		{Name: "value", Type: common.ToPtr(format.Type_INT64), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	}
 
-	sh, err := schema.NewSchemaHandlerFromSchemaListWithError(schemaList)
+	sh, err := schema.NewSchemaHandlerFromSchemaList(schemaList)
 	require.NoError(t, err)
 	testCases := map[string]any{
 		"struct":         new(row),
@@ -323,7 +323,7 @@ func TestValidateSchemaForWrite_DuplicateColumnNames(t *testing.T) {
 	for name, obj := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			_, err := NewParquetWriter(writerfile.NewWriterFile(&buf), obj, WithNP(1))
+			_, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&buf), obj, WithNP(1))
 			require.Error(t, err)
 			require.Contains(t, err.Error(), `duplicate column name "value"`)
 			require.Zero(t, buf.Len())
@@ -406,7 +406,7 @@ func TestValidateOptionalFields(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			_, err := NewParquetWriter(writerfile.NewWriterFile(&buf), tc.obj, WithNP(1))
+			_, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&buf), tc.obj, WithNP(1))
 			if tc.errMsg == "" {
 				require.NoError(t, err)
 				return
@@ -450,18 +450,18 @@ func TestValidateOptionalFields_AcceptedRoundTrip(t *testing.T) {
 
 	ctx := context.Background()
 	var buf bytes.Buffer
-	pw, err := NewParquetWriterWithContext(ctx, writerfile.NewWriterFile(&buf), new(row), WithNP(1))
+	pw, err := NewParquetWriter(ctx, writerfile.NewWriterFile(&buf), new(row), WithNP(1))
 	require.NoError(t, err)
 	for _, r := range in {
-		require.NoError(t, pw.WriteWithContext(ctx, r))
+		require.NoError(t, pw.Write(ctx, r))
 	}
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.WriteStop(ctx))
 
-	pr, err := reader.NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(buf.Bytes()), new(row), reader.WithNP(1))
+	pr, err := reader.NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(buf.Bytes()), new(row), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStopWithContext(ctx) }()
+	defer func() { _ = pr.ReadStop(ctx) }()
 	rows := make([]row, len(in))
-	require.NoError(t, pr.ReadWithContext(ctx, &rows))
+	require.NoError(t, pr.Read(ctx, &rows))
 	require.Equal(t, in, rows)
 }
 

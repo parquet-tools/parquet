@@ -9,7 +9,7 @@ import (
 	"github.com/parquet-tools/parquet/types"
 )
 
-func processVariantReconstruction(variantReconstructors map[string]*variantReconstructor, root reflect.Value, prefixPath string, tableBgn, tableEnd map[string]int, sliceRecords map[any]*SliceRecord) error {
+func processVariantReconstruction(variantReconstructors map[string]*variantReconstructor, root reflect.Value, tableBgn, tableEnd map[string]int, sliceRecords map[any]*SliceRecord) error {
 	for variantPath, reconstructor := range variantReconstructors {
 		rowLevels := variantDefinitionLevels(reconstructor, tableBgn, tableEnd)
 		if len(rowLevels) == 0 {
@@ -22,11 +22,10 @@ func processVariantReconstruction(variantReconstructors map[string]*variantRecon
 		}
 		last := len(path) - 1
 		expandRootForVariants(root, len(rowLevels), sliceRecords)
-		prefixIndex := common.PathStrIndex(prefixPath)
 
 		for rowIdx, dl := range rowLevels {
 			if dl < ctx.definitionLevels[last] {
-				handled, err := leaveVariantAbsent(root, path, ctx.definitionLevels, dl, prefixIndex, rowIdx, sliceRecords)
+				handled, err := leaveVariantAbsent(root, path, ctx.definitionLevels, dl, rowIdx, sliceRecords)
 				if err != nil {
 					return fmt.Errorf("set variant at %s row %d: %w", columnpath.FromInternal(reconstructor.SchemaHandler.InPathToExPath, variantPath), rowIdx, err)
 				}
@@ -38,7 +37,7 @@ func processVariantReconstruction(variantReconstructors map[string]*variantRecon
 			if err != nil {
 				return fmt.Errorf("reconstruct variant at %s row %d: %w", columnpath.FromInternal(reconstructor.SchemaHandler.InPathToExPath, variantPath), rowIdx, err)
 			}
-			if err := setVariantValue(root, path, prefixIndex, variant, rowIdx, sliceRecords); err != nil {
+			if err := setVariantValue(root, path, variant, rowIdx, sliceRecords); err != nil {
 				return fmt.Errorf("set variant at %s row %d: %w", columnpath.FromInternal(reconstructor.SchemaHandler.InPathToExPath, variantPath), rowIdx, err)
 			}
 		}
@@ -47,13 +46,13 @@ func processVariantReconstruction(variantReconstructors map[string]*variantRecon
 }
 
 // leaveVariantAbsent allocates present parents and keeps an absent pointer nil.
-func leaveVariantAbsent(root reflect.Value, path []string, pathLevels []int32, dl int32, prefixIndex, rowIdx int, sliceRecords map[any]*SliceRecord) (bool, error) {
+func leaveVariantAbsent(root reflect.Value, path []string, pathLevels []int32, dl int32, rowIdx int, sliceRecords map[any]*SliceRecord) (bool, error) {
 	i := 0
 	// The caller checked that the leaf level exceeds dl, so at least one field is absent.
 	for pathLevels[i] <= dl {
 		i++
 	}
-	target, err := navigateToVariantTarget(root, path[:i+1], prefixIndex, types.Variant{}, rowIdx, sliceRecords)
+	target, err := navigateToVariantTarget(root, path[:i+1], types.Variant{}, rowIdx, sliceRecords)
 	if err != nil {
 		return false, fmt.Errorf("navigate variant target: %w", err)
 	}
@@ -163,13 +162,9 @@ func variantSliceRow(rows reflect.Value, rowIdx, pathIndex int, sliceRecords map
 	return rows, fmt.Errorf("row index %d out of bounds for slice at path index %d", rowIdx, pathIndex)
 }
 
-func navigateToVariantTarget(root reflect.Value, path []string, prefixIndex int, variant types.Variant, rowIdx int, sliceRecords map[any]*SliceRecord) (reflect.Value, error) {
-	// A direct projection has no fields left to traverse, but still needs its row.
-	if prefixIndex >= len(path) && root.Kind() == reflect.Slice {
-		return variantSliceRow(root, rowIdx, prefixIndex, sliceRecords)
-	}
+func navigateToVariantTarget(root reflect.Value, path []string, variant types.Variant, rowIdx int, sliceRecords map[any]*SliceRecord) (reflect.Value, error) {
 	po := root
-	for i := prefixIndex; i < len(path); i++ {
+	for i := 1; i < len(path); i++ {
 		if !po.IsValid() {
 			return po, fmt.Errorf("invalid reflect value at path index %d", i)
 		}
@@ -223,8 +218,8 @@ func navigateToVariantTarget(root reflect.Value, path []string, prefixIndex int,
 }
 
 // setVariantValue navigates the struct path and sets a variant value at the specified location.
-func setVariantValue(root reflect.Value, path []string, prefixIndex int, variant types.Variant, rowIdx int, sliceRecords map[any]*SliceRecord) error {
-	po, err := navigateToVariantTarget(root, path, prefixIndex, variant, rowIdx, sliceRecords)
+func setVariantValue(root reflect.Value, path []string, variant types.Variant, rowIdx int, sliceRecords map[any]*SliceRecord) error {
+	po, err := navigateToVariantTarget(root, path, variant, rowIdx, sliceRecords)
 	if err != nil {
 		return fmt.Errorf("navigate variant target: %w", err)
 	}

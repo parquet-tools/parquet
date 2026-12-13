@@ -180,7 +180,7 @@ func TestConvertValueReportsWhatItCannotRender(t *testing.T) {
 
 			// The deprecated wrapper keeps every substitution, so no caller changes.
 			//nolint:staticcheck // exercising the deprecated path is the point
-			require.Equal(t, tt.substitute, ConvertToJSONType(tt.val, tt.se, tt.opts...))
+			require.Equal(t, tt.substitute, convertForTest(tt.val, tt.se, tt.opts...))
 		})
 	}
 }
@@ -212,7 +212,7 @@ func TestConvertValueRendersWhatItCan(t *testing.T) {
 			got, err := ConvertValue(tt.val, tt.se)
 			require.NoError(t, err)
 			//nolint:staticcheck // the wrapper must agree wherever the strict path succeeds
-			require.Equal(t, ConvertToJSONType(tt.val, tt.se), got)
+			require.Equal(t, convertForTest(tt.val, tt.se), got)
 		})
 	}
 }
@@ -462,34 +462,14 @@ func TestConvertValueRejectsUnsupportedMode(t *testing.T) {
 	require.ErrorContains(t, err, "unsupported value mode 99")
 }
 
-// TestConvertToJSONTypeIgnoresMode pins the deprecated wrapper's contract: it renders what
-// it always rendered. Forwarding the mode would have changed its output for a caller that
-// passed one while the doc said it was not honoured, which is the opposite of what a
-// compatibility wrapper is for.
-func TestConvertToJSONTypeIgnoresMode(t *testing.T) {
-	uuidSE := readSE(format.Type_FIXED_LEN_BYTE_ARRAY, nil,
-		&format.LogicalType{UUID: format.NewUUIDType()}, common.UUIDByteLen)
-	val := string(make([]byte, common.UUIDByteLen))
-
-	for _, mode := range []ValueMode{ValueModeInterpreted, ValueModeRaw, ValueMode(99)} {
-		//nolint:staticcheck // the deprecated path's stability is the point
-		got := ConvertToJSONType(val, uuidSE, WithValueMode(mode))
-		require.Equal(t, "00000000-0000-0000-0000-000000000000", got, "%s", mode)
-	}
-}
-
 // TestConvertValueEmptyBSON covers a BSON column holding no bytes. bson.Unmarshal rejects
-// that as EOF, so it is not a valid empty document and the strict path says so; the empty
-// document stays as the value the deprecated path returns.
+// that as EOF, so it is not a valid empty document and the strict path says so.
 func TestConvertValueEmptyBSON(t *testing.T) {
 	se := readSE(format.Type_BYTE_ARRAY, format.ConvertedTypePtr(format.ConvertedType_BSON), nil, 0)
 
 	got, err := ConvertValue("", se)
 	require.ErrorContains(t, err, "document is empty")
 	require.Equal(t, "{}", got)
-
-	//nolint:staticcheck // the substitution must survive
-	require.Equal(t, "{}", ConvertToJSONType("", se))
 }
 
 // TestConvertValueGeospatialNonBytes covers a geospatial column whose value is not bytes at
@@ -542,7 +522,7 @@ func TestConvertValueReturnsSubstituteWithError(t *testing.T) {
 			require.Error(t, err)
 			require.ErrorIs(t, err, ErrUnrenderable)
 			//nolint:staticcheck // the value half must equal what the deprecated path returns
-			require.Equal(t, ConvertToJSONType(tt.val, tt.se), got)
+			require.Equal(t, convertForTest(tt.val, tt.se), got)
 		})
 	}
 }
@@ -563,7 +543,7 @@ func TestConvertValueNilSchemaElement(t *testing.T) {
 	require.Nil(t, got)
 
 	//nolint:staticcheck // the deprecated path keeps passing the value through
-	require.Equal(t, "hello", ConvertToJSONType("hello", nil))
+	require.Equal(t, "hello", convertForTest("hello", nil))
 }
 
 // TestConvertValueChecksModeBeforeValue pins that an unusable mode is reported even where
@@ -629,9 +609,9 @@ func TestConvertValueINT96Width(t *testing.T) {
 	// correctness: a longer value used to render as the timestamp its first twelve bytes
 	// spell, and a []byte used to pass straight through.
 	//nolint:staticcheck // pinning the deprecated path's new output
-	require.Equal(t, string(make([]byte, 20)), ConvertToJSONType(string(make([]byte, 20)), se))
+	require.Equal(t, string(make([]byte, 20)), convertForTest(string(make([]byte, 20)), se))
 	//nolint:staticcheck
-	require.Equal(t, "-4713-11-24T00:00:00.000000000Z", ConvertToJSONType(make([]byte, 12), se))
+	require.Equal(t, "-4713-11-24T00:00:00.000000000Z", convertForTest(make([]byte, 12), se))
 
 	fromString, err := ConvertValue(string(make([]byte, 12)), se)
 	require.NoError(t, err)
@@ -699,7 +679,7 @@ func TestConvertValueNarrowInteger(t *testing.T) {
 			require.Equal(t, tt.substitute, got)
 
 			//nolint:staticcheck // the substitution must survive
-			require.Equal(t, tt.substitute, ConvertToJSONType(tt.outside, se))
+			require.Equal(t, tt.substitute, convertForTest(tt.outside, se))
 		})
 	}
 }
@@ -723,7 +703,7 @@ func TestConvertValueNoPhysicalType(t *testing.T) {
 			require.Equal(t, int32(123), got, "%s", mode)
 		}
 		//nolint:staticcheck // the substitution must survive
-		require.Equal(t, int32(123), ConvertToJSONType(int32(123), se))
+		require.Equal(t, int32(123), convertForTest(int32(123), se))
 	}
 
 	// Every other annotation renders what it always has: none of their converters read
@@ -804,7 +784,7 @@ func TestConvertValueNoPhysicalTypeAcrossAnnotations(t *testing.T) {
 				})
 				require.NotPanics(t, func() {
 					//nolint:staticcheck // the deprecated path must not panic either
-					_ = ConvertToJSONType(val, se)
+					_ = convertForTest(val, se)
 				})
 			}
 		}
@@ -905,10 +885,6 @@ func TestValidateTextUTF8WrongType(t *testing.T) {
 	_, err := ConvertValue(42, se, WithEnforceUTF8(true))
 	require.ErrorIs(t, err, ErrUnrenderable)
 	require.ErrorContains(t, err, "not a string or bytes")
-	// The deprecated entry point cannot report validation errors.
-	//nolint:staticcheck
-	got := ConvertToJSONType("\xff", se, WithEnforceUTF8(true))
-	require.Equal(t, "\xff", got)
 }
 
 func TestValidateTextUTF8ErrorContext(t *testing.T) {
@@ -1068,9 +1044,9 @@ func TestConvertValueNamedIntegers(t *testing.T) {
 			}
 		}
 		//nolint:staticcheck // the deprecated wrapper shares the interpreted rendering
-		want := ConvertToJSONType(builtin, se)
+		want := convertForTest(builtin, se)
 		//nolint:staticcheck // the deprecated wrapper shares the interpreted rendering
-		require.Equal(t, expected(want, builtin, named), ConvertToJSONType(named, se))
+		require.Equal(t, expected(want, builtin, named), convertForTest(named, se))
 	}
 
 	for _, tc := range int32Columns {

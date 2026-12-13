@@ -40,7 +40,7 @@ func TestConvertToJSONFriendly_OldListFormat(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+			sh, shErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 				{Name: common.ParGoRootInName, NumChildren: common.ToPtr(int32(1))},
 				{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), ConvertedType: tc.convertedType, LogicalType: tc.logicalType, NumChildren: common.ToPtr(int32(1))},
 				{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), Type: common.ToPtr(format.Type_INT32)},
@@ -66,7 +66,7 @@ func TestConvertToJSONFriendly_NestedOldListFormat(t *testing.T) {
 	type row struct {
 		A outer `json:"a"`
 	}
-	sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	sh, shErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{Name: common.ParGoRootInName, NumChildren: common.ToPtr(int32(1))},
 		{Name: "a", RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
 		{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
@@ -267,7 +267,7 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			root := &format.SchemaElement{Name: common.ParGoRootInName, NumChildren: common.ToPtr(int32(1))}
-			sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError(append([]*format.SchemaElement{root}, tc.schema...))
+			sh, shErr := schema.NewSchemaHandlerFromSchemaList(append([]*format.SchemaElement{root}, tc.schema...))
 			require.NoError(t, shErr)
 			result, err := ConvertToJSONFriendly(tc.input, sh)
 			require.NoError(t, err)
@@ -544,7 +544,6 @@ func TestConvertValueToJSONFriendlyWithContext(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx := &jsonConverter{}
-	require.NoError(t, ctx.resolveRootPath(schemaHandler))
 	root := schemaHandler.GetRootInName()
 
 	tests := []struct {
@@ -1297,34 +1296,14 @@ func TestConvertToJSONFriendlyPartialRead(t *testing.T) {
 		Score float64
 	}
 	rows := []any{nested{Day: 19000, Score: math.NaN()}}
-	prefix := common.PathToStr([]string{"Parquet45go45root", "Nested"})
 
-	converted := []any{map[string]any{"Day": "2022-01-08", "Score": "NaN"}}
-
-	t.Run("without a prefix nothing resolves", func(t *testing.T) {
+	t.Run("without a matching root nothing resolves", func(t *testing.T) {
 		// The contract other callers rely on: an unknown path passes the value through.
 		got, err := ConvertToJSONFriendly(rows, sh)
 		require.NoError(t, err)
 		row := got.([]any)[0].(map[string]any)
 		require.Equal(t, int32(19000), row["Day"])
 		require.True(t, math.IsNaN(row["Score"].(float64)), "the raw NaN json.Marshal refuses")
-	})
-
-	t.Run("with the prefix the data is rooted at", func(t *testing.T) {
-		got, err := ConvertToJSONFriendly(rows, sh, WithPrefixPath(prefix))
-		require.NoError(t, err)
-		require.Equal(t, converted, got)
-	})
-
-	t.Run("the external names ReadPartial also takes", func(t *testing.T) {
-		got, err := ConvertToJSONFriendly(rows, sh, WithPrefixPath(common.PathToStr([]string{"parquet-go-root", "nested"})))
-		require.NoError(t, err)
-		require.Equal(t, converted, got)
-	})
-
-	t.Run("an unknown prefix is reported", func(t *testing.T) {
-		_, err := ConvertToJSONFriendly(rows, sh, WithPrefixPath(common.PathToStr([]string{"Parquet45go45root", "Missing"})))
-		require.Error(t, err)
 	})
 
 	t.Run("a value with no schema to consult is passed through", func(t *testing.T) {
@@ -1344,83 +1323,14 @@ func TestConvertToJSONFriendlyPartialRead(t *testing.T) {
 	})
 }
 
-// TestConvertToJSONFriendlyPartialReadRoots covers a prefix naming the value itself rather
-// than a group above it, which is what ReadPartialByNumber builds its result from.
-func TestConvertToJSONFriendlyPartialReadRoots(t *testing.T) {
-	jsonSchema := `{
-		"Tag": "name=parquet-go-root",
-		"Fields": [
-			{"Tag": "name=day, type=INT32, convertedtype=DATE"},
-			{"Tag": "name=days, type=LIST", "Fields": [{"Tag": "name=element, type=INT32, convertedtype=DATE"}]},
-			{"Tag": "name=scores, type=MAP", "Fields": [
-				{"Tag": "name=key, type=BYTE_ARRAY, convertedtype=UTF8"},
-				{"Tag": "name=value, type=INT32, convertedtype=DATE"}
-			]}
-		]
-	}`
-	sh, err := schema.NewSchemaHandlerFromJSON(jsonSchema)
-	require.NoError(t, err)
-
-	testCases := []struct {
-		name   string
-		prefix []string
-		rows   []any
-		want   any
-	}{
-		{
-			name:   "leaf",
-			prefix: []string{"Parquet45go45root", "Day"},
-			rows:   []any{int32(19000)},
-			want:   []any{"2022-01-08"},
-		},
-		{
-			name:   "list",
-			prefix: []string{"Parquet45go45root", "Days"},
-			rows:   []any{[]int32{19000, 19001}},
-			want:   []any{[]any{"2022-01-08", "2022-01-09"}},
-		},
-		{
-			name:   "map",
-			prefix: []string{"Parquet45go45root", "Scores"},
-			rows:   []any{map[string]int32{"a": 19000}},
-			want:   []any{map[string]any{"a": "2022-01-08"}},
-		},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := ConvertToJSONFriendly(tc.rows, sh, WithPrefixPath(common.PathToStr(tc.prefix)))
-			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
-		})
-	}
-
-	// The function takes one value as readily as a batch of them, and a LIST is the one
-	// root where both are slices: the batch holds a list each, the single value its
-	// elements.
-	t.Run("a list handed over as one value", func(t *testing.T) {
-		got, err := ConvertToJSONFriendly([]int32{19000, 19001}, sh,
-			WithPrefixPath(common.PathToStr([]string{"Parquet45go45root", "Days"})))
-		require.NoError(t, err)
-		require.Equal(t, []any{"2022-01-08", "2022-01-09"}, got)
-	})
-
-	t.Run("a batch of lists is still a batch", func(t *testing.T) {
-		got, err := ConvertToJSONFriendly([][]int32{{19000}, {19001}}, sh,
-			WithPrefixPath(common.PathToStr([]string{"Parquet45go45root", "Days"})))
-		require.NoError(t, err)
-		require.Equal(t, []any{[]any{"2022-01-08"}, []any{"2022-01-09"}}, got)
-	})
-}
-
-// TestConvertToJSONFriendly_InconsistentRootReported covers the root lookup that decides
-// whether the data is a batch: a handler that cannot answer it is reported, not guessed at.
+// TestConvertToJSONFriendly_InconsistentRootReported covers an inconsistent schema handler map.
 func TestConvertToJSONFriendly_InconsistentRootReported(t *testing.T) {
 	type Row struct {
 		Day int32 `parquet:"name=day, type=INT32, convertedtype=DATE"`
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(Row))
 	require.NoError(t, err)
-	sh.MapIndex[common.ParGoRootInName] = -1
+	sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+"Day"] = -1
 
 	_, err = ConvertToJSONFriendly([]any{Row{Day: 19000}}, sh)
 	require.ErrorContains(t, err, "schema handler is inconsistent")
@@ -1491,41 +1401,6 @@ func TestConvertToJSONFriendlyInt96ByteSlice(t *testing.T) {
 	}
 }
 
-// TestConvertToJSONFriendlyByteSliceAtLeafPrefix covers a partial read rooted at a byte-backed
-// leaf, where a []byte is one value and a [][]byte is a batch of them.
-func TestConvertToJSONFriendlyByteSliceAtLeafPrefix(t *testing.T) {
-	type row struct {
-		Ts    []byte `parquet:"name=ts, type=INT96"`
-		Bin   []byte `parquet:"name=bin, type=BYTE_ARRAY"`
-		Fixed []byte `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=12"`
-	}
-	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
-	require.NoError(t, err)
-
-	ts := int96Timestamp()
-	b64 := base64.StdEncoding.EncodeToString(ts)
-	for _, tc := range []struct {
-		column string
-		want   any
-	}{
-		{"Ts", "2024-01-02T03:04:05.000000000Z"},
-		{"Bin", b64},
-		{"Fixed", b64},
-	} {
-		t.Run(tc.column, func(t *testing.T) {
-			prefix := WithPrefixPath(common.PathToStr([]string{"Parquet_go_root", tc.column}))
-
-			got, err := ConvertToJSONFriendly(ts, sh, prefix)
-			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
-
-			got, err = ConvertToJSONFriendly([][]byte{ts, ts}, sh, prefix)
-			require.NoError(t, err)
-			require.Equal(t, []any{tc.want, tc.want}, got)
-		})
-	}
-}
-
 // TestConvertToJSONFriendlyFixedWidthMismatch reports a value no column of that width can
 // hold, which the interpreted rendering of a plain or DECIMAL FIXED_LEN_BYTE_ARRAY used to pass.
 func TestConvertToJSONFriendlyFixedWidthMismatch(t *testing.T) {
@@ -1553,48 +1428,6 @@ func TestConvertToJSONFriendlyFixedWidthMismatch(t *testing.T) {
 			_, err := ConvertToJSONFriendly(tc.row, sh)
 			require.ErrorIs(t, err, types.ErrUnrenderable)
 			require.ErrorContains(t, err, tc.errMsg)
-
-			// the same value handed over as a string, at a prefix naming the column
-			bad := reflect.ValueOf(tc.row).FieldByName(tc.column).Bytes()
-			_, err = ConvertToJSONFriendly(string(bad), sh, WithPrefixPath(common.PathToStr([]string{"Parquet_go_root", tc.column})))
-			require.ErrorIs(t, err, types.ErrUnrenderable)
-		})
-	}
-}
-
-// TestConvertToJSONFriendlyByteSliceListAtPrefix covers a prefix naming a list of byte-backed
-// values, where a [][]byte is one list and a [][][]byte is a batch of them.
-func TestConvertToJSONFriendlyByteSliceListAtPrefix(t *testing.T) {
-	type row struct {
-		TsList  [][]byte `parquet:"name=ts_list, type=LIST, valuetype=INT96"`
-		BinList [][]byte `parquet:"name=bin_list, type=LIST, valuetype=BYTE_ARRAY"`
-		TsRep   [][]byte `parquet:"name=ts_rep, type=INT96, repetitiontype=REPEATED"`
-		BinRep  [][]byte `parquet:"name=bin_rep, type=BYTE_ARRAY, repetitiontype=REPEATED"`
-	}
-	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
-	require.NoError(t, err)
-
-	ts := int96Timestamp()
-	b64 := base64.StdEncoding.EncodeToString(ts)
-	for _, tc := range []struct {
-		column string
-		want   any
-	}{
-		{"TsList", "2024-01-02T03:04:05.000000000Z"},
-		{"BinList", b64},
-		{"TsRep", "2024-01-02T03:04:05.000000000Z"},
-		{"BinRep", b64},
-	} {
-		t.Run(tc.column, func(t *testing.T) {
-			prefix := WithPrefixPath(common.PathToStr([]string{"Parquet_go_root", tc.column}))
-
-			got, err := ConvertToJSONFriendly([][]byte{ts}, sh, prefix)
-			require.NoError(t, err)
-			require.Equal(t, []any{tc.want}, got)
-
-			got, err = ConvertToJSONFriendly([][][]byte{{ts}, {ts, ts}}, sh, prefix)
-			require.NoError(t, err)
-			require.Equal(t, []any{[]any{tc.want}, []any{tc.want, tc.want}}, got)
 		})
 	}
 }

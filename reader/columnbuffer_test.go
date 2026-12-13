@@ -615,14 +615,14 @@ func newDictionaryOnlyChunkBuffer(t *testing.T) *ColumnBufferType {
 
 	ctx := context.Background()
 	fw := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(ctx, fw, new(dictionaryRecord))
+	pw, err := writer.NewParquetWriter(ctx, fw, new(dictionaryRecord))
 	require.NoError(t, err)
 	for _, value := range []string{"a", "b", "a"} {
-		require.NoError(t, pw.WriteWithContext(ctx, dictionaryRecord{V: value}))
+		require.NoError(t, pw.Write(ctx, dictionaryRecord{V: value}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.WriteStop(ctx))
 
-	src, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), new(dictionaryRecord))
+	src, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), new(dictionaryRecord))
 	require.NoError(t, err)
 	md := src.Footer.RowGroups[0].Columns[0].MetaData
 	require.NotNil(t, md.DictionaryPageOffset)
@@ -657,16 +657,16 @@ func newDictionaryOnlyChunkBuffer(t *testing.T) *ColumnBufferType {
 func buildThreeRowPage(t *testing.T) ([]byte, *format.ColumnMetaData, *ParquetReader) {
 	t.Helper()
 	fw := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(context.Background(), fw, new(skipCountRecord),
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(skipCountRecord),
 		writer.WithPageSize(1<<20), writer.WithRowGroupSize(1<<30),
 		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(t, err)
 	for i := range int64(3) {
-		require.NoError(t, pw.WriteWithContext(context.Background(), skipCountRecord{V: i}))
+		require.NoError(t, pw.Write(context.Background(), skipCountRecord{V: i}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
-	src, err := NewParquetReader(buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
+	src, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
 	require.NoError(t, err)
 	md := src.Footer.RowGroups[0].Columns[0].MetaData
 	require.Nil(t, md.DictionaryPageOffset, "fixture assumes a single data page with no dictionary")
@@ -706,7 +706,7 @@ func newTruncatedChunkBuffer(t *testing.T) *ColumnBufferType {
 // a footer row group containing a column chunk with no MetaData must be skipped
 // rather than dereferenced.
 func TestNextRowGroup_NilColumnMetaData(t *testing.T) {
-	sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	sh, shErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 		{Name: "col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	})
@@ -755,13 +755,13 @@ func writeStoredPathParquet(t *testing.T, mutate func(*format.FileMetaData)) []b
 func writeStoredPathRows(t *testing.T, opts ...writer.WriterOption) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(context.Background(), &buf, new(storedPathRow), append([]writer.WriterOption{writer.WithNP(1)}, opts...)...)
+	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(storedPathRow), append([]writer.WriterOption{writer.WithNP(1)}, opts...)...)
 	require.NoError(t, err)
 	for _, row := range []storedPathRow{{1, "a"}, {2, "b"}, {3, "c"}} {
-		require.NoError(t, pw.WriteWithContext(context.Background(), row))
-		require.NoError(t, pw.FlushWithContext(context.Background(), true))
+		require.NoError(t, pw.Write(context.Background(), row))
+		require.NoError(t, pw.Flush(context.Background(), true))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return buf.Bytes()
 }
 
@@ -787,15 +787,15 @@ func TestColumnChunksMatchByPosition(t *testing.T) {
 			data := writeStoredPathParquet(t, mutate)
 			open := func(t *testing.T, obj any) *ParquetReader {
 				t.Helper()
-				pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), obj, WithNP(1))
+				pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), obj, WithNP(1))
 				require.NoError(t, err)
-				t.Cleanup(func() { _ = pr.ReadStop() })
+				t.Cleanup(func() { _ = pr.ReadStop(context.Background()) })
 				return pr
 			}
 
 			for objName, obj := range map[string]any{"file-schema": nil, "struct": new(storedPathRow)} {
 				t.Run(objName, func(t *testing.T) {
-					rows, err := open(t, obj).ReadByNumberWithContext(ctx, 3)
+					rows, err := open(t, obj).ReadByNumber(ctx, 3)
 					require.NoError(t, err)
 					got, err := json.Marshal(rows)
 					require.NoError(t, err)
@@ -805,8 +805,8 @@ func TestColumnChunksMatchByPosition(t *testing.T) {
 
 			t.Run("column", func(t *testing.T) {
 				pr := open(t, nil)
-				require.NoError(t, pr.SkipRowsByIndexWithContext(ctx, 1, 1))
-				values, _, _, err := pr.ReadColumnByIndexWithContext(ctx, 1, 2)
+				require.NoError(t, pr.SkipRowsByIndex(ctx, 1, 1))
+				values, _, _, err := pr.ReadColumnByIndex(ctx, 1, 2)
 				require.NoError(t, err)
 				require.Equal(t, []any{"b", "c"}, values)
 			})
@@ -815,7 +815,7 @@ func TestColumnChunksMatchByPosition(t *testing.T) {
 			t.Run("column-index", func(t *testing.T) {
 				pr := open(t, new(storedPathRow))
 				for rowGroup, want := range []string{"a", "b", "c"} {
-					index, err := pr.ReadColumnIndexWithContext(ctx, rowGroup, 1)
+					index, err := pr.ReadColumnIndex(ctx, rowGroup, 1)
 					require.NoError(t, err)
 					require.NotNil(t, index)
 					require.Equal(t, [][]byte{[]byte(want)}, index.MinValues)
@@ -837,11 +837,11 @@ func TestColumnChunksMatchByPosition(t *testing.T) {
 
 			t.Run("bloom-filter", func(t *testing.T) {
 				pr := open(t, nil)
-				found, err := pr.BloomFilterCheckWithContext(ctx, "shoe_name", 1, "b")
+				found, err := pr.BloomFilterCheck(ctx, "shoe_name", 1, "b")
 				require.NoError(t, err)
 				require.True(t, found)
 				// A chunk without a filter reports every value as possibly present.
-				found, err = pr.BloomFilterCheckWithContext(ctx, "shoe_name", 1, "a")
+				found, err = pr.BloomFilterCheck(ctx, "shoe_name", 1, "a")
 				require.NoError(t, err)
 				require.False(t, found)
 			})
@@ -870,29 +870,29 @@ func TestEncryptedColumnChunksMatchByPosition(t *testing.T) {
 			data := rewriteEncryptedFooter(t, encrypted, footerKey, mutate)
 			open := func(t *testing.T, obj any, opts ...ReaderOption) *ParquetReader {
 				t.Helper()
-				pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), obj, append(opts, WithNP(1))...)
+				pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), obj, append(opts, WithNP(1))...)
 				require.NoError(t, err)
-				t.Cleanup(func() { _ = pr.ReadStop() })
+				t.Cleanup(func() { _ = pr.ReadStop(context.Background()) })
 				return pr
 			}
 
 			t.Run("reordered-fields", func(t *testing.T) {
 				rows := make([]reorderedRow, 3)
-				require.NoError(t, open(t, new(reorderedRow), WithFooterKey(footerKey), WithColumnKey("id", idKey)).ReadWithContext(ctx, &rows))
+				require.NoError(t, open(t, new(reorderedRow), WithFooterKey(footerKey), WithColumnKey("id", idKey)).Read(ctx, &rows))
 				require.Equal(t, []reorderedRow{{"a", 1}, {"b", 2}, {"c", 3}}, rows)
 			})
 
 			// Without id's key, reading its chunk instead of shoe_name's would fail.
 			t.Run("without-unread-column-key", func(t *testing.T) {
 				rows := make([]shoeNameRow, 3)
-				require.NoError(t, open(t, new(shoeNameRow), WithFooterKey(footerKey)).ReadWithContext(ctx, &rows))
+				require.NoError(t, open(t, new(shoeNameRow), WithFooterKey(footerKey)).Read(ctx, &rows))
 				require.Equal(t, []shoeNameRow{{"a"}, {"b"}, {"c"}}, rows)
 			})
 
 			t.Run("column", func(t *testing.T) {
 				pr := open(t, nil, WithFooterKey(footerKey))
-				require.NoError(t, pr.SkipRowsByIndexWithContext(ctx, 1, 1))
-				values, _, _, err := pr.ReadColumnByIndexWithContext(ctx, 1, 2)
+				require.NoError(t, pr.SkipRowsByIndex(ctx, 1, 1))
+				values, _, _, err := pr.ReadColumnByIndex(ctx, 1, 2)
 				require.NoError(t, err)
 				require.Equal(t, []any{"b", "c"}, values)
 			})
@@ -900,11 +900,11 @@ func TestEncryptedColumnChunksMatchByPosition(t *testing.T) {
 			t.Run("bloom-filter", func(t *testing.T) {
 				pr := open(t, nil, WithFooterKey(footerKey))
 				for rowGroup, value := range []string{"a", "b", "c"} {
-					found, err := pr.BloomFilterCheckWithContext(ctx, "shoe_name", rowGroup, value)
+					found, err := pr.BloomFilterCheck(ctx, "shoe_name", rowGroup, value)
 					require.NoError(t, err)
 					require.True(t, found)
 				}
-				found, err := pr.BloomFilterCheckWithContext(ctx, "shoe_name", 1, "a")
+				found, err := pr.BloomFilterCheck(ctx, "shoe_name", 1, "a")
 				require.NoError(t, err)
 				require.False(t, found)
 			})
@@ -915,13 +915,13 @@ func TestEncryptedColumnChunksMatchByPosition(t *testing.T) {
 func TestColumnChunksMatchSiblingsDifferingInCase(t *testing.T) {
 	ctx := context.Background()
 	data := writeFooterTestParquet(t, new(footerCaseSiblingsRecord), footerCaseSiblingsRecord{Lower: 1, Upper: 2})
-	pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), new(footerSelectedRecord), WithNP(1))
+	pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), new(footerSelectedRecord), WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// foo and Foo share one internal path in the file schema, so only their own names tell the leaves apart.
 	rows := make([]footerSelectedRecord, 1)
-	require.NoError(t, pr.ReadWithContext(ctx, &rows))
+	require.NoError(t, pr.Read(ctx, &rows))
 	require.Equal(t, int32(2), rows[0].Selected)
 }
 
@@ -950,17 +950,17 @@ func TestColumnChunksMatchByPositionErrors(t *testing.T) {
 				data := writeStoredPathParquet(t, func(f *format.FileMetaData) { tc.mutate(f.RowGroups[rowGroup]) })
 				errMsg := fmt.Sprintf("row group %d %s", rowGroup, tc.errMsg)
 
-				pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), nil, WithNP(1))
+				pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), nil, WithNP(1))
 				if err == nil {
-					defer func() { _ = pr.ReadStop() }()
-					_, err = pr.ReadByNumberWithContext(ctx, 3)
+					defer func() { _ = pr.ReadStop(context.Background()) }()
+					_, err = pr.ReadByNumber(ctx, 3)
 				}
 				require.ErrorContains(t, err, errMsg)
 
 				// The footer is changed after opening, so these lookups meet the bad row group first.
-				pr, err = NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(writeStoredPathParquet(t, func(*format.FileMetaData) {})), nil, WithNP(1))
+				pr, err = NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(writeStoredPathParquet(t, func(*format.FileMetaData) {})), nil, WithNP(1))
 				require.NoError(t, err)
-				defer func() { _ = pr.ReadStop() }()
+				defer func() { _ = pr.ReadStop(context.Background()) }()
 				tc.mutate(pr.Footer.RowGroups[rowGroup])
 				cb, err := NewColumnBuffer(pr.PFile, pr.Footer, pr.SchemaHandler, pr.SchemaHandler.ValueColumns[1], nil)
 				if err == nil {
@@ -968,7 +968,7 @@ func TestColumnChunksMatchByPositionErrors(t *testing.T) {
 					_, _, err = cb.ReadRows(3)
 				}
 				require.ErrorContains(t, err, errMsg)
-				_, err = pr.BloomFilterCheckWithContext(ctx, "shoe_name", rowGroup, "a")
+				_, err = pr.BloomFilterCheck(ctx, "shoe_name", rowGroup, "a")
 				require.ErrorContains(t, err, errMsg)
 			})
 		}
@@ -977,16 +977,16 @@ func TestColumnChunksMatchByPositionErrors(t *testing.T) {
 
 func TestColumnChunksMatchStoredPathsWithoutFileSchema(t *testing.T) {
 	ctx := context.Background()
-	pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(writeStoredPathParquet(t, func(*format.FileMetaData) {})), nil, WithNP(1))
+	pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(writeStoredPathParquet(t, func(*format.FileMetaData) {})), nil, WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// A manually assembled reader may lack a valid file schema, leaving only stored paths.
 	pr.fileSchema = nil
-	found, err := pr.BloomFilterCheckWithContext(ctx, "shoe_name", 1, "b")
+	found, err := pr.BloomFilterCheck(ctx, "shoe_name", 1, "b")
 	require.NoError(t, err)
 	require.True(t, found)
 	pr.Footer.RowGroups[1].Columns[1].MetaData.PathInSchema = []string{"shoeWname"}
-	_, err = pr.BloomFilterCheckWithContext(ctx, "shoe_name", 1, "b")
+	_, err = pr.BloomFilterCheck(ctx, "shoe_name", 1, "b")
 	require.EqualError(t, err, `column shoe_name not found in row group 1`)
 }

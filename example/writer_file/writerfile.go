@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"log"
 	"time"
 
@@ -29,7 +30,7 @@ func main() {
 
 	// write
 	pw, err := writer.NewParquetWriter(
-		fw, new(Student),
+		context.Background(), fw, new(Student),
 		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
@@ -47,11 +48,11 @@ func main() {
 			Sex:    bool(i%2 == 0),
 			Day:    int32(time.Now().Unix() / 3600 / 24),
 		}
-		if err = pw.Write(stu); err != nil {
+		if err = pw.Write(context.Background(), stu); err != nil {
 			log.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}

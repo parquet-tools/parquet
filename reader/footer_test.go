@@ -28,16 +28,16 @@ func TestNewParquetReaderFooterPathInSchemaPreservesExternalNames(t *testing.T) 
 	data := writeFooterRenamedColumnParquet(t)
 
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetReader(pf, new(footerRenamedColumnRecord), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), pf, new(footerRenamedColumnRecord), WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	require.NotEmpty(t, pr.Footer.GetRowGroups())
 	require.NotEmpty(t, pr.Footer.RowGroups[0].GetColumns())
 	require.Equal(t, "col_l1", pr.Footer.Schema[1].GetName())
 	require.Equal(t, []string{"col_l1"}, pr.Footer.RowGroups[0].Columns[0].MetaData.GetPathInSchema())
 
-	rows, err := pr.ReadByNumber(1)
+	rows, err := pr.ReadByNumber(context.Background(), 1)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, "value", rows[0].(footerRenamedColumnRecord).ColL1)
@@ -95,12 +95,12 @@ func writeFooterRenamedColumnParquet(t *testing.T) []byte {
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
 	//nolint:staticcheck
-	pw, err := writer.NewParquetWriter(fw, new(footerRenamedColumnRecord), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(footerRenamedColumnRecord), writer.WithNP(1))
 	require.NoError(t, err)
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(footerRenamedColumnRecord{ColL1: "value"}))
+	require.NoError(t, pw.Write(context.Background(), footerRenamedColumnRecord{ColL1: "value"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	return buf.Bytes()
 }
@@ -149,7 +149,7 @@ func TestParquetReader_GetFooterSize(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			actual, err := tc.reader.GetFooterSize()
+			actual, err := tc.reader.GetFooterSize(context.Background())
 
 			if tc.errMsg != "" {
 				require.Error(t, err)
@@ -205,11 +205,11 @@ func TestReadFooterRejectsMalformedTail(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			pf := buffer.NewBufferReaderFromBytesNoAlloc(tc.data)
-			_, err := NewParquetReader(pf, new(footerRenamedColumnRecord), WithNP(1))
+			_, err := NewParquetReader(context.Background(), pf, new(footerRenamedColumnRecord), WithNP(1))
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.errMsg)
 
-			_, err = NewParquetColumnReader(buffer.NewBufferReaderFromBytesNoAlloc(tc.data), WithNP(1))
+			_, err = NewParquetColumnReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(tc.data), WithNP(1))
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.errMsg)
 		})
@@ -229,10 +229,10 @@ func TestReadFooterTypedGroups(t *testing.T) {
 	var row record
 	row.Outer.Inner.Value = 42
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(ctx, &buf, new(record))
+	pw, err := writer.NewParquetWriterFromWriter(ctx, &buf, new(record))
 	require.NoError(t, err)
-	require.NoError(t, pw.WriteWithContext(ctx, row))
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.Write(ctx, row))
+	require.NoError(t, pw.WriteStop(ctx))
 	for _, tc := range []struct {
 		name  string
 		index int
@@ -248,11 +248,11 @@ func TestReadFooterTypedGroups(t *testing.T) {
 				{"inferred", nil}, {"struct", new(record)}, {"json", jsonSchema},
 			} {
 				t.Run(mode.name, func(t *testing.T) {
-					pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(data), mode.obj)
+					pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(data), mode.obj)
 					require.NoError(t, err)
-					defer func() { require.NoError(t, pr.ReadStopWithContext(ctx)) }()
+					defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 					got := make([]record, 1)
-					require.NoError(t, pr.ReadWithContext(ctx, &got))
+					require.NoError(t, pr.Read(ctx, &got))
 					require.Equal(t, row, got[0])
 					require.ErrorContains(t, schema.ValidateGroupTypes(pr.Footer.Schema), "has physical type INT32")
 				})
@@ -298,7 +298,7 @@ func TestReadFooterChecksLengthAgainstFileSize(t *testing.T) {
 			if tc.unknownSize {
 				file = unknownSizeReader{file}
 			}
-			_, err := NewParquetColumnReader(file, WithNP(1))
+			_, err := NewParquetColumnReader(context.Background(), file, WithNP(1))
 			if tc.errMsg == "" {
 				require.NoError(t, err)
 				return
@@ -365,10 +365,10 @@ func TestReadFooterMalformedSchema(t *testing.T) {
 					var err error
 					switch mode {
 					case "column":
-						_, err = NewParquetColumnReaderWithContext(context.Background(), file)
+						_, err = NewParquetColumnReader(context.Background(), file)
 					case "footer":
 						pr := &ParquetReader{PFile: file}
-						err = pr.ReadFooterWithContext(context.Background())
+						err = pr.ReadFooter(context.Background())
 					default:
 						var obj any
 						switch mode {
@@ -379,7 +379,7 @@ func TestReadFooterMalformedSchema(t *testing.T) {
 						case "list":
 							obj = []*format.SchemaElement{{Name: "root"}}
 						}
-						_, err = NewParquetReaderWithContext(context.Background(), file, obj)
+						_, err = NewParquetReader(context.Background(), file, obj)
 					}
 					require.ErrorContains(t, err, "malformed schema")
 					require.ErrorContains(t, err, tt.errMsg)
@@ -397,10 +397,10 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 		ctx := context.Background()
 		var out bytes.Buffer
 		opts = append([]writer.WriterOption{writer.WithNP(1)}, opts...)
-		pw, err := writer.NewParquetWriterWithContext(ctx, writerfile.NewWriterFile(&out), new(footerRenamedColumnRecord), opts...)
+		pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&out), new(footerRenamedColumnRecord), opts...)
 		require.NoError(t, err)
-		require.NoError(t, pw.WriteWithContext(ctx, footerRenamedColumnRecord{ColL1: "value"}))
-		require.NoError(t, pw.WriteStopWithContext(ctx))
+		require.NoError(t, pw.Write(ctx, footerRenamedColumnRecord{ColL1: "value"}))
+		require.NoError(t, pw.WriteStop(ctx))
 		return out.Bytes()
 	}
 	columnKey := []byte("abcdef0123456789")
@@ -446,8 +446,8 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			opts := append([]ReaderOption{WithNP(1)}, tt.opts...)
-			pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(tt.data), new(footerRenamedColumnRecord), opts...)
-			cr, crErr := NewParquetColumnReader(buffer.NewBufferReaderFromBytesNoAlloc(tt.data), opts...)
+			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(tt.data), new(footerRenamedColumnRecord), opts...)
+			cr, crErr := NewParquetColumnReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(tt.data), opts...)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				require.ErrorContains(t, crErr, tt.wantErr)
@@ -455,15 +455,15 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 			}
 			require.NoError(t, err)
 			got := make([]footerRenamedColumnRecord, 1)
-			require.NoError(t, pr.Read(&got))
+			require.NoError(t, pr.Read(context.Background(), &got))
 			require.Equal(t, "value", got[0].ColL1)
-			require.NoError(t, pr.ReadStop())
+			require.NoError(t, pr.ReadStop(context.Background()))
 
 			require.NoError(t, crErr)
-			values, _, _, err := cr.ReadColumnByPath(valueColumnPathWithLeaf(t, cr, "col_l1"), 1)
+			values, _, _, err := cr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, cr, "col_l1"), 1)
 			require.NoError(t, err)
 			require.Equal(t, []any{"value"}, values)
-			require.NoError(t, cr.ReadStop())
+			require.NoError(t, cr.ReadStop(context.Background()))
 		})
 	}
 }

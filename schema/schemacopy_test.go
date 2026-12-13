@@ -25,7 +25,7 @@ func TestNewSchemaHandlerFromSchemaHandlerWithError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sh, err := NewSchemaHandlerFromSchemaHandlerWithError(tt.handler)
+			sh, err := NewSchemaHandlerFromSchemaHandler(tt.handler)
 			require.ErrorContains(t, err, tt.errMsg)
 			require.Nil(t, sh)
 		})
@@ -34,9 +34,9 @@ func TestNewSchemaHandlerFromSchemaHandlerWithError(t *testing.T) {
 		Value int32 `parquet:"name=value, type=INT32"`
 	}))
 	require.NoError(t, err)
-	copied, err := NewSchemaHandlerFromSchemaHandlerWithError(original)
+	copied, err := NewSchemaHandlerFromSchemaHandler(original)
 	require.NoError(t, err)
-	require.Equal(t, NewSchemaHandlerFromSchemaHandler(original), copied)
+	require.Equal(t, newSchemaHandlerFromSchemaHandler(original), copied)
 	require.NotSame(t, original.Infos[1], copied.Infos[1])
 }
 
@@ -49,7 +49,8 @@ func TestNewSchemaHandlerFromSchemaHandler(t *testing.T) {
 	require.NoError(t, err)
 
 	// Test NewSchemaHandlerFromSchemaHandler
-	schema2 := NewSchemaHandlerFromSchemaHandler(originalSchema)
+	schema2, err := NewSchemaHandlerFromSchemaHandler(originalSchema)
+	require.NoError(t, err)
 
 	// Verify that the schema was copied correctly
 	require.Equal(t, len(originalSchema.SchemaElements), len(schema2.SchemaElements))
@@ -95,7 +96,7 @@ func TestNewSchemaHandlerFromSchemaHandlerWithErrorNames(t *testing.T) {
 				},
 				Infos: tt.infos,
 			}
-			rebuilt, err := NewSchemaHandlerFromSchemaHandlerWithError(original)
+			rebuilt, err := NewSchemaHandlerFromSchemaHandler(original)
 			if tt.errMsg != "" {
 				require.ErrorContains(t, err, tt.errMsg)
 				require.Nil(t, rebuilt)
@@ -118,7 +119,7 @@ func TestNewSchemaHandlerFromSchemaHandlerWithErrorNamesAcrossGroups(t *testing.
 		} `parquet:"name=right"`
 	}))
 	require.NoError(t, err)
-	rebuilt, err := NewSchemaHandlerFromSchemaHandlerWithError(original)
+	rebuilt, err := NewSchemaHandlerFromSchemaHandler(original)
 	require.NoError(t, err)
 	require.Len(t, rebuilt.ValueColumns, 2)
 	require.NotEqual(t, rebuilt.ValueColumns[0], rebuilt.ValueColumns[1])

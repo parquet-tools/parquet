@@ -155,13 +155,13 @@ func TestNewParquetColumnReader(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.expectPanic {
-				_, err := NewParquetColumnReader(tt.setupReader(), tt.opts...)
+				_, err := NewParquetColumnReader(context.Background(), tt.setupReader(), tt.opts...)
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tt.errMsg)
 				return
 			}
 
-			reader, err := NewParquetColumnReader(tt.setupReader(), tt.opts...)
+			reader, err := NewParquetColumnReader(context.Background(), tt.setupReader(), tt.opts...)
 
 			if tt.errMsg != "" {
 				require.Error(t, err)
@@ -181,7 +181,7 @@ func TestParquetReader_EdgeCases(t *testing.T) {
 			SchemaHandler: nil,
 		}
 
-		err := pr.SkipRowsByPath("test", 1)
+		err := pr.SkipRowsByPath(context.Background(), "test", 1)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "SchemaHandler is nil")
 	})
@@ -196,7 +196,7 @@ func TestParquetReader_EdgeCases(t *testing.T) {
 			ColumnBuffers: nil, // This should cause issues
 		}
 
-		err := pr.SkipRowsByPath("test", 1)
+		err := pr.SkipRowsByPath(context.Background(), "test", 1)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "ColumnBuffers is nil")
 	})
@@ -257,13 +257,13 @@ func TestParquetReader_ReadColumnByIndex(t *testing.T) {
 
 			// Handle error case for negative index
 			if tt.index < 0 {
-				_, _, _, err := pr.ReadColumnByIndex(tt.index, tt.num)
+				_, _, _, err := pr.ReadColumnByIndex(context.Background(), tt.index, tt.num)
 				require.Error(t, err)
 				require.Contains(t, err.Error(), "out of range")
 				return
 			}
 
-			values, rls, dls, err := pr.ReadColumnByIndex(tt.index, tt.num)
+			values, rls, dls, err := pr.ReadColumnByIndex(context.Background(), tt.index, tt.num)
 
 			if tt.expectError {
 				require.Error(t, err)
@@ -295,7 +295,7 @@ func TestParquetReader_ReadColumnByIndex_ErrorPropagation(t *testing.T) {
 			ExPathToInPath: map[string]string{"column1": "column1"},
 		}
 
-		values, rls, dls, err := pr.ReadColumnByIndex(0, 5)
+		values, rls, dls, err := pr.ReadColumnByIndex(context.Background(), 0, 5)
 
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "not found")
@@ -398,7 +398,7 @@ func TestParquetReader_ReadColumnByPath_Comprehensive(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			pr := tt.setupReader()
 
-			values, rls, dls, err := pr.ReadColumnByPath(tt.pathStr, tt.num)
+			values, rls, dls, err := pr.ReadColumnByPath(context.Background(), tt.pathStr, tt.num)
 
 			if tt.expectedError != "" {
 				require.Error(t, err)
@@ -478,7 +478,7 @@ func TestParquetReader_SkipRowsByIndex(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			pr := tt.setupReader()
 
-			err := pr.SkipRowsByIndex(tt.index, tt.num)
+			err := pr.SkipRowsByIndex(context.Background(), tt.index, tt.num)
 			if tt.errMsg != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tt.errMsg)
@@ -493,10 +493,10 @@ func TestNewParquetColumnReader_Success(t *testing.T) {
 	// Create a real parquet file to test with
 	pr, err := parquetReader()
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Now test NewParquetColumnReader with a real parquet file
-	columnReader, err := NewParquetColumnReader(pr.PFile, WithNP(1))
+	columnReader, err := NewParquetColumnReader(context.Background(), pr.PFile, WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, columnReader)
 	require.Equal(t, int64(1), columnReader.np)
@@ -504,24 +504,24 @@ func TestNewParquetColumnReader_Success(t *testing.T) {
 	require.NotNil(t, columnReader.SchemaHandler)
 	require.NotNil(t, columnReader.ColumnBuffers)
 
-	_ = columnReader.ReadStop()
+	_ = columnReader.ReadStop(context.Background())
 }
 
 func TestParquetReader_SkipRowsByPath_WithValidData(t *testing.T) {
 	// Create a real parquet reader
 	pr, err := parquetReader()
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Create column reader to test the successful path
-	columnReader, err := NewParquetColumnReader(pr.PFile, WithNP(1))
+	columnReader, err := NewParquetColumnReader(context.Background(), pr.PFile, WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = columnReader.ReadStop() }()
+	defer func() { _ = columnReader.ReadStop(context.Background()) }()
 
 	// Test skipping rows with valid path
 	if len(columnReader.SchemaHandler.ValueColumns) > 0 {
 		validPath := columnReader.SchemaHandler.ValueColumns[0]
-		err = columnReader.SkipRowsByPath(validPath, 5)
+		err = columnReader.SkipRowsByPath(context.Background(), validPath, 5)
 		require.NoError(t, err)
 	}
 }
@@ -530,28 +530,28 @@ func TestParquetReader_SkipRowsByIndex_Success(t *testing.T) {
 	// Create a real parquet reader
 	pr, err := parquetReader()
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Create column reader
-	columnReader, err := NewParquetColumnReader(pr.PFile, WithNP(1))
+	columnReader, err := NewParquetColumnReader(context.Background(), pr.PFile, WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = columnReader.ReadStop() }()
+	defer func() { _ = columnReader.ReadStop(context.Background()) }()
 
 	// Test with valid index
 	if len(columnReader.SchemaHandler.ValueColumns) > 0 {
-		err = columnReader.SkipRowsByIndex(0, 5)
+		err = columnReader.SkipRowsByIndex(context.Background(), 0, 5)
 		require.NoError(t, err)
 	}
 
 	// Test with nil SchemaHandler - should return error
 	emptyReader := &ParquetReader{SchemaHandler: nil}
-	err = emptyReader.SkipRowsByIndex(0, 5)
+	err = emptyReader.SkipRowsByIndex(context.Background(), 0, 5)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "SchemaHandler is nil")
 
 	// Nil ValueColumns is an empty schema, so any index is out of range
 	emptyReader.SchemaHandler = &schema.SchemaHandler{ValueColumns: nil}
-	err = emptyReader.SkipRowsByIndex(0, 5)
+	err = emptyReader.SkipRowsByIndex(context.Background(), 0, 5)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "out of range")
 }
@@ -560,17 +560,17 @@ func TestParquetReader_ReadColumnByPath_WithValidData(t *testing.T) {
 	// Create a real parquet reader
 	pr, err := parquetReader()
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Create column reader
-	columnReader, err := NewParquetColumnReader(pr.PFile, WithNP(1))
+	columnReader, err := NewParquetColumnReader(context.Background(), pr.PFile, WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = columnReader.ReadStop() }()
+	defer func() { _ = columnReader.ReadStop(context.Background()) }()
 
 	// Test reading column with valid path
 	if len(columnReader.SchemaHandler.ValueColumns) > 0 {
 		validPath := columnReader.SchemaHandler.ValueColumns[0]
-		values, rls, dls, err := columnReader.ReadColumnByPath(validPath, 5)
+		values, rls, dls, err := columnReader.ReadColumnByPath(context.Background(), validPath, 5)
 		require.NoError(t, err)
 		require.NotNil(t, values)
 		require.NotNil(t, rls)
@@ -591,7 +591,7 @@ func TestParquetReader_ErrorPaths(t *testing.T) {
 			ExPathToInPath: map[string]string{"test.field": "test.field"},
 		}
 
-		err := pr.SkipRowsByPath("test.field", 5)
+		err := pr.SkipRowsByPath(context.Background(), "test.field", 5)
 		require.Error(t, err) // This should hit the NewColumnBuffer error path (line 47-49)
 		require.Contains(t, err.Error(), "footer is nil")
 	})
@@ -608,7 +608,7 @@ func TestParquetReader_ErrorPaths(t *testing.T) {
 			ExPathToInPath: map[string]string{"test.field": "test.field"},
 		}
 
-		values, rls, dls, err := pr.ReadColumnByPath("test.field", 5)
+		values, rls, dls, err := pr.ReadColumnByPath(context.Background(), "test.field", 5)
 		require.Error(t, err) // This should hit the NewColumnBuffer error path (line 88-90)
 		require.Contains(t, err.Error(), "footer is nil")
 		require.Empty(t, values)
@@ -629,7 +629,7 @@ func TestParquetReader_ErrorPaths(t *testing.T) {
 
 		// Manually add a column buffer but then test a path that won't be found due to race condition
 		// This is tricky to test, but we can simulate by modifying the path after adding
-		err := pr.SkipRowsByPath("test.field", 5)
+		err := pr.SkipRowsByPath(context.Background(), "test.field", 5)
 		if err != nil {
 			// This will fail at NewColumnBuffer, which is expected
 			require.Error(t, err)
@@ -648,7 +648,7 @@ func TestParquetReader_ErrorPaths(t *testing.T) {
 			ExPathToInPath: map[string]string{"test.field": "test.field"},
 		}
 
-		values, rls, dls, err := pr.ReadColumnByPath("test.field", 5)
+		values, rls, dls, err := pr.ReadColumnByPath(context.Background(), "test.field", 5)
 		// This will either error at NewColumnBuffer or return the fallback error
 		if err != nil {
 			require.Error(t, err)
@@ -757,7 +757,7 @@ func TestParquetReader_SkipRowsByPath_Comprehensive(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			pr := tt.setupReader()
 
-			err := pr.SkipRowsByPath(tt.pathStr, tt.num)
+			err := pr.SkipRowsByPath(context.Background(), tt.pathStr, tt.num)
 
 			if tt.expectedError != "" {
 				require.Error(t, err)
@@ -774,9 +774,9 @@ func requireResetForCursorOperations(t *testing.T, pr *ParquetReader) {
 	ctx := t.Context()
 	rows := make([]cancellationRow, 1)
 	path := pr.SchemaHandler.ValueColumns[0]
-	_, _, _, pathErr := pr.ReadColumnByPathWithContext(ctx, path, 1)
-	_, _, _, indexErr := pr.ReadColumnByIndexWithContext(ctx, 0, 1)
-	for _, err := range []error{pr.ReadWithContext(ctx, &rows), pr.SkipRowsWithContext(ctx, 1), pathErr, indexErr, pr.SkipRowsByPathWithContext(ctx, path, 1), pr.SkipRowsByIndexWithContext(ctx, 0, 1)} {
+	_, _, _, pathErr := pr.ReadColumnByPath(ctx, path, 1)
+	_, _, _, indexErr := pr.ReadColumnByIndex(ctx, 0, 1)
+	for _, err := range []error{pr.Read(ctx, &rows), pr.SkipRows(ctx, 1), pathErr, indexErr, pr.SkipRowsByPath(ctx, path, 1), pr.SkipRowsByIndex(ctx, 0, 1)} {
 		require.ErrorIs(t, err, ErrResetRequired)
 		require.NotErrorIs(t, err, context.Canceled)
 	}
@@ -795,7 +795,7 @@ func TestCancelledMultiColumnSkipRequiresReset(t *testing.T) {
 	for _, cb := range pr.ColumnBuffers {
 		cb.PFile = cancelDuringRead{cb.PFile, cancel, false}
 	}
-	err := pr.SkipRowsWithContext(skipCtx, 1)
+	err := pr.SkipRows(skipCtx, 1)
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorIs(t, err, ErrResetRequired)
 	// Only the first column consumed a row before dispatch stopped.
@@ -807,11 +807,11 @@ func TestCancelledMultiColumnSkipRequiresReset(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, advanced)
-	require.ErrorIs(t, pr.ResetWithContext(skipCtx), context.Canceled)
+	require.ErrorIs(t, pr.Reset(skipCtx), context.Canceled)
 	requireResetForCursorOperations(t, pr)
-	require.NoError(t, pr.ResetWithContext(ctx))
+	require.NoError(t, pr.Reset(ctx))
 	rows := make([]cancellationRow, 2)
-	require.NoError(t, pr.ReadWithContext(ctx, &rows))
+	require.NoError(t, pr.Read(ctx, &rows))
 	require.Equal(t, []cancellationRow{{0, 0, 0}, {1, 1, 1}}, rows)
 }
 
@@ -826,7 +826,7 @@ func TestColumnFailureRequiresReset(t *testing.T) {
 	for _, cb := range pr.ColumnBuffers {
 		cb.PFile = cancelDuringRead{cb.PFile, cancel, true}
 	}
-	err := pr.SkipRowsWithContext(ctx, 1)
+	err := pr.SkipRows(ctx, 1)
 	require.ErrorIs(t, err, ErrResetRequired)
 	require.ErrorIs(t, err, context.Canceled)
 	requireResetForCursorOperations(t, pr)
@@ -848,32 +848,32 @@ func TestColumnOperationFailureBlocksItsColumn(t *testing.T) {
 			var err error
 			switch operation {
 			case "read column":
-				_, _, _, err = pr.ReadColumnByIndexWithContext(failCtx, 0, 1)
+				_, _, _, err = pr.ReadColumnByIndex(failCtx, 0, 1)
 			case "skip column":
-				err = pr.SkipRowsByIndexWithContext(failCtx, 0, 1)
+				err = pr.SkipRowsByIndex(failCtx, 0, 1)
 			}
 			require.ErrorIs(t, err, ErrResetRequired)
 			require.ErrorIs(t, err, context.Canceled)
 
 			ctx := t.Context()
-			_, _, _, pathErr := pr.ReadColumnByPathWithContext(ctx, failed, 1)
-			_, _, _, indexErr := pr.ReadColumnByIndexWithContext(ctx, 0, 1)
+			_, _, _, pathErr := pr.ReadColumnByPath(ctx, failed, 1)
+			_, _, _, indexErr := pr.ReadColumnByIndex(ctx, 0, 1)
 			rows := make([]cancellationRow, 1)
-			for _, err := range []error{pathErr, indexErr, pr.SkipRowsByPathWithContext(ctx, failed, 1), pr.SkipRowsByIndexWithContext(ctx, 0, 1), pr.ReadWithContext(ctx, &rows), pr.SkipRowsWithContext(ctx, 1)} {
+			for _, err := range []error{pathErr, indexErr, pr.SkipRowsByPath(ctx, failed, 1), pr.SkipRowsByIndex(ctx, 0, 1), pr.Read(ctx, &rows), pr.SkipRows(ctx, 1)} {
 				require.ErrorIs(t, err, ErrResetRequired)
 				require.NotErrorIs(t, err, context.Canceled)
 			}
 
-			require.NoError(t, pr.SkipRowsByIndexWithContext(ctx, 1, 1))
-			values, _, _, err := pr.ReadColumnByIndexWithContext(ctx, 1, 2)
+			require.NoError(t, pr.SkipRowsByIndex(ctx, 1, 1))
+			values, _, _, err := pr.ReadColumnByIndex(ctx, 1, 2)
 			require.NoError(t, err)
 			require.Equal(t, []any{int32(1), int32(2)}, values)
-			values, _, _, err = pr.ReadColumnByIndexWithContext(ctx, 2, 1)
+			values, _, _, err = pr.ReadColumnByIndex(ctx, 2, 1)
 			require.NoError(t, err)
 			require.Equal(t, []any{int32(0)}, values)
 
-			require.NoError(t, pr.ResetWithContext(ctx))
-			require.NoError(t, pr.ReadWithContext(ctx, &rows))
+			require.NoError(t, pr.Reset(ctx))
+			require.NoError(t, pr.Read(ctx, &rows))
 			require.Equal(t, []cancellationRow{{0, 0, 0}}, rows)
 		})
 	}
@@ -886,23 +886,23 @@ func TestColumnOperationFailureClearedWithBuffer(t *testing.T) {
 	defer cancel()
 	failed := pr.SchemaHandler.ValueColumns[0]
 	pr.ColumnBuffers[failed].PFile = cancelDuringRead{pr.ColumnBuffers[failed].PFile, cancel, true}
-	_, _, _, err := pr.ReadColumnByIndexWithContext(failCtx, 0, 1)
+	_, _, _, err := pr.ReadColumnByIndex(failCtx, 0, 1)
 	require.ErrorIs(t, err, ErrResetRequired)
 
 	// Another column moves on while the failed one is replaced at row zero.
 	ctx := t.Context()
-	require.NoError(t, pr.SkipRowsByIndexWithContext(ctx, 1, 3))
+	require.NoError(t, pr.SkipRowsByIndex(ctx, 1, 3))
 	require.NoError(t, source.CloseWithContext(ctx, pr.ColumnBuffers[failed].PFile))
 	delete(pr.ColumnBuffers, failed)
-	values, _, _, err := pr.ReadColumnByIndexWithContext(ctx, 0, 2)
+	values, _, _, err := pr.ReadColumnByIndex(ctx, 0, 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{int32(0), int32(1)}, values)
 
 	rows := make([]cancellationRow, 1)
-	require.ErrorIs(t, pr.ReadWithContext(ctx, &rows), ErrResetRequired)
-	require.ErrorIs(t, pr.SkipRowsWithContext(ctx, 1), ErrResetRequired)
-	require.NoError(t, pr.ResetWithContext(ctx))
-	require.NoError(t, pr.ReadWithContext(ctx, &rows))
+	require.ErrorIs(t, pr.Read(ctx, &rows), ErrResetRequired)
+	require.ErrorIs(t, pr.SkipRows(ctx, 1), ErrResetRequired)
+	require.NoError(t, pr.Reset(ctx))
+	require.NoError(t, pr.Read(ctx, &rows))
 	require.Equal(t, []cancellationRow{{0, 0, 0}}, rows)
 }
 
@@ -913,15 +913,15 @@ func TestCancelledSkipBeforeDispatchCanRetry(t *testing.T) {
 			pr := newCancellationReader(t)
 			skipCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			cr, err := NewParquetColumnReaderWithContext(ctx, &cancelOnColumnOpen{pr.PFile, opened, cancel}, WithNP(1))
+			cr, err := NewParquetColumnReader(ctx, &cancelOnColumnOpen{pr.PFile, opened, cancel}, WithNP(1))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, cr.ReadStopWithContext(ctx)) }()
-			err = cr.SkipRowsWithContext(skipCtx, 2)
+			defer func() { require.NoError(t, cr.ReadStop(ctx)) }()
+			err = cr.SkipRows(skipCtx, 2)
 			require.ErrorIs(t, err, context.Canceled)
 			require.NotErrorIs(t, err, ErrResetRequired)
-			require.NoError(t, cr.SkipRowsWithContext(ctx, 2))
+			require.NoError(t, cr.SkipRows(ctx, 2))
 			rows := make([]cancellationRow, 1)
-			require.NoError(t, cr.ReadWithContext(ctx, &rows))
+			require.NoError(t, cr.Read(ctx, &rows))
 			require.Equal(t, []cancellationRow{{2, 2, 2}}, rows)
 		})
 	}

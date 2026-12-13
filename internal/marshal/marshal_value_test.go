@@ -268,7 +268,7 @@ func TestMarshalRepeatedVariantMapRow(t *testing.T) {
 	tables, err := Marshal([]any{map[string]any{"V": values}}, sh)
 	require.NoError(t, err)
 	var got []row
-	require.NoError(t, Unmarshal(tables, 0, 1, &got, sh, ""))
+	require.NoError(t, Unmarshal(tables, 0, 1, &got, sh))
 	require.Equal(t, []row{{values}}, got)
 }
 
@@ -281,7 +281,7 @@ func TestMarshalOptionalVariantMapRow(t *testing.T) {
 	tables, err := Marshal([]any{map[string]any{"V": nil}, map[string]any{"V": "x"}}, sh)
 	require.NoError(t, err)
 	var got []row
-	require.NoError(t, Unmarshal(tables, 0, 2, &got, sh, ""))
+	require.NoError(t, Unmarshal(tables, 0, 2, &got, sh))
 	var x any = "x"
 	require.Equal(t, []row{{}, {&x}}, got)
 }

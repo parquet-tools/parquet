@@ -396,7 +396,7 @@ func TestReadDataPageBody_Required(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
@@ -433,7 +433,7 @@ func TestReadDataPageBody_V2Header(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
@@ -456,7 +456,7 @@ func TestReadDataPageBody_V2Header(t *testing.T) {
 }
 
 func TestReadDataPageBody_NumValuesExceedsChunk(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 		{Name: "test_col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	})
@@ -490,7 +490,7 @@ func TestReadDictionaryPageBody_NumValuesExceedsChunk(t *testing.T) {
 }
 
 func TestReadDataPageBody_NilDataPageHeader(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 		{Name: "test_col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	})
@@ -504,7 +504,7 @@ func TestReadDataPageBody_NilDataPageHeader(t *testing.T) {
 }
 
 func TestReadDataPageBody_NilDataPageHeaderV2(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 		{Name: "test_col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	})
@@ -667,7 +667,7 @@ func TestReadDataPageBody_WithNulls(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
@@ -709,7 +709,7 @@ func TestReadDataPageBody_ConvertedType(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
@@ -742,7 +742,7 @@ func TestReadDataPageBody_DefinitionLevelError(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
@@ -773,7 +773,7 @@ func TestReadDataPageBody_ValuesError(t *testing.T) {
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 

@@ -43,145 +43,13 @@ func TestParquetReader_SkipRows(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			pr, err := parquetReader()
 			require.NoError(t, err)
-			err = pr.SkipRows(tc.skip)
+			err = pr.SkipRows(context.Background(), tc.skip)
 			require.NoError(t, err)
 			num, err := rowsLeft(pr)
 			require.NoError(t, err)
 			require.Equal(t, numRecord-tc.skip, num)
 		})
 	}
-}
-
-func TestParquetReader_ReadPartial(t *testing.T) {
-	// Create test data with nested structure
-	data, err := createNestedParquetData()
-	require.NoError(t, err)
-
-	buf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetReader(buf, new(NestedRecord), WithNP(1))
-	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
-
-	// First, let's check what paths are available in the schema
-	require.NotNil(t, pr.SchemaHandler)
-	require.NotEmpty(t, pr.SchemaHandler.IndexMap)
-
-	// Schema paths are available for testing
-
-	// Use any available field path for testing
-	var nameField string
-	for path := range pr.SchemaHandler.MapIndex {
-		if path != common.ParGoRootInName && path != "" {
-			nameField = path
-			break
-		}
-	}
-
-	require.NotEmpty(t, nameField)
-
-	var invalidResult []string
-	err = pr.ReadPartial(&invalidResult, "nonexistent_field")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "path not found")
-
-	require.ErrorContains(t, pr.ReadPartial(nil, nameField), "non-nil pointer to a slice")
-}
-
-func TestParquetReader_ReadPartial_SiblingPrefix(t *testing.T) {
-	// Reproduces issue #325: reading prefix "name" must not pick up data from
-	// the sibling column "name2" whose path shares the same string prefix.
-	type siblingInner struct {
-		Value int64 `parquet:"name=value, type=INT64"`
-	}
-	type siblingRecord struct {
-		Name  *siblingInner `parquet:"name=name"`
-		Name2 *siblingInner `parquet:"name=name2"`
-	}
-
-	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
-	//nolint:staticcheck
-	pw, err := writer.NewParquetWriter(fw, new(siblingRecord), writer.WithNP(1))
-	require.NoError(t, err)
-
-	const rows = 3
-	for i := range int64(rows) {
-		//nolint:staticcheck
-		require.NoError(t, pw.Write(siblingRecord{
-			Name:  &siblingInner{Value: i},
-			Name2: &siblingInner{Value: i + 100},
-		}))
-	}
-	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
-
-	// Run multiple times: before the fix, map iteration order made the sibling
-	// column's data win nondeterministically.
-	for range 20 {
-		br := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-		pr, err := NewParquetReader(br, new(siblingRecord), WithNP(1))
-		require.NoError(t, err)
-
-		out := make([]siblingInner, rows)
-		err = pr.ReadPartial(&out, common.PathToStr([]string{common.ParGoRootExName, "name"}))
-		require.NoError(t, err)
-		_ = pr.ReadStop()
-
-		for i := range int64(rows) {
-			require.Equal(t, i, out[i].Value)
-		}
-	}
-}
-
-func TestParquetReader_ReadPartialByNumber(t *testing.T) {
-	// Create test data
-	data, err := createNestedParquetData()
-	require.NoError(t, err)
-
-	buf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetReader(buf, new(NestedRecord), WithNP(1))
-	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
-
-	// Use any available field path for testing
-	var nameField string
-	for path := range pr.SchemaHandler.MapIndex {
-		if path != common.ParGoRootInName && path != "" {
-			nameField = path
-			break
-		}
-	}
-
-	// Skip this test if we can't find any field paths
-	if nameField == "" {
-		t.Skip("No field paths found in schema")
-	}
-
-	// Test reading partial by number
-	results, err := pr.ReadPartialByNumber(1, nameField)
-	require.NoError(t, err)
-	require.Len(t, results, 1)
-	// Results type depends on the field - could be string, int32, float64, or bool
-
-	// Test reading more records than available
-	results, err = pr.ReadPartialByNumber(10, nameField)
-	require.NoError(t, err)
-	require.LessOrEqual(t, len(results), 2) // We only have 2 records
-
-	// Test reading zero records
-	results, err = pr.ReadPartialByNumber(0, nameField)
-	require.NoError(t, err)
-	require.Empty(t, results)
-
-	// Test with invalid path
-	_, err = pr.ReadPartialByNumber(1, "nonexistent_field")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "path not found")
-
-	// Test with negative number (should return error)
-	_, err = pr.ReadPartialByNumber(-1, nameField)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "negative maxReadNumber")
 }
 
 type partialTypeRecord struct {
@@ -192,68 +60,27 @@ type partialTypeRecord struct {
 
 func writePartialTypeFile(t *testing.T) []byte {
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterWithContext(t.Context(), writerfile.NewWriterFile(&buf), new(partialTypeRecord), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(t.Context(), writerfile.NewWriterFile(&buf), new(partialTypeRecord), writer.WithNP(1))
 	require.NoError(t, err)
-	require.NoError(t, pw.WriteWithContext(t.Context(), partialTypeRecord{Small: 1, Big: 5000000000, Text: "a"}))
-	require.NoError(t, pw.WriteWithContext(t.Context(), partialTypeRecord{Small: 2, Big: -1, Text: "b"}))
-	require.NoError(t, pw.WriteStopWithContext(t.Context()))
+	require.NoError(t, pw.Write(t.Context(), partialTypeRecord{Small: 1, Big: 5000000000, Text: "a"}))
+	require.NoError(t, pw.Write(t.Context(), partialTypeRecord{Small: 2, Big: -1, Text: "b"}))
+	require.NoError(t, pw.WriteStop(t.Context()))
 	return buf.Bytes()
 }
 
 func openPartialTypeFile(t *testing.T, data []byte) *ParquetReader {
-	pr, err := NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytesNoAlloc(data), nil, WithNP(1))
+	pr, err := NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytesNoAlloc(data), nil, WithNP(1))
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) })
+	t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
 	return pr
-}
-
-func partialTypePath(name string) string {
-	return common.PathToStr([]string{common.ParGoRootExName, name})
-}
-
-func TestParquetReader_ReadPartialByNumber_TypeFollowsPrefix(t *testing.T) {
-	data := writePartialTypeFile(t)
-	expected := map[string][]any{
-		"small": {int32(1), int32(2)},
-		"big":   {int64(5000000000), int64(-1)},
-		"text":  {"a", "b"},
-	}
-	// Each prefix is read once per reader because a read advances its columns.
-	testCases := map[string][]string{
-		"int64-after-int32":  {"small", "big"},
-		"string-after-int32": {"small", "text"},
-		"three-prefixes":     {"small", "big", "text"},
-		"numbers-after-text": {"text", "big", "small"},
-	}
-
-	for name, prefixes := range testCases {
-		t.Run(name, func(t *testing.T) {
-			pr := openPartialTypeFile(t, data)
-			for _, prefix := range prefixes {
-				got, err := pr.ReadPartialByNumberWithContext(t.Context(), 2, partialTypePath(prefix))
-				require.NoError(t, err)
-				require.Equal(t, expected[prefix], got)
-				require.Equal(t, reflect.TypeOf(expected[prefix][0]), pr.ObjPartialType)
-			}
-		})
-	}
-}
-
-func TestParquetReader_ReadPartial_NamedType(t *testing.T) {
-	type customerID int64
-	pr := openPartialTypeFile(t, writePartialTypeFile(t))
-
-	ids := make([]customerID, 10)
-	require.NoError(t, pr.ReadPartialWithContext(t.Context(), &ids, partialTypePath("big")))
-	require.Equal(t, []customerID{5000000000, -1}, ids)
 }
 
 func TestParquetReader_ReadByNumber_Negative(t *testing.T) {
 	pr, err := parquetReader()
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
-	_, err = pr.ReadByNumber(-1)
+	_, err = pr.ReadByNumber(context.Background(), -1)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "negative maxReadNumber")
 }
@@ -267,11 +94,11 @@ func TestParquetReader_ReadStop(t *testing.T) {
 	require.NotEmpty(t, pr.ColumnBuffers)
 
 	// Call ReadStop - should succeed
-	err = pr.ReadStop()
+	err = pr.ReadStop(context.Background())
 	require.NoError(t, err)
 
 	// Calling again should be safe (files already closed)
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	// May return error because files are already closed, but shouldn't panic
 	// We don't assert on error here as behavior may vary
 
@@ -279,25 +106,25 @@ func TestParquetReader_ReadStop(t *testing.T) {
 	pr2, err := parquetReader()
 	require.NoError(t, err)
 	pr2.ColumnBuffers = nil
-	err = pr2.ReadStop()
+	err = pr2.ReadStop(context.Background())
 	require.NoError(t, err) // Should not error with nil buffers
 
 	// Test ReadStop with empty column buffers
 	pr3, err := parquetReader()
 	require.NoError(t, err)
 	pr3.ColumnBuffers = make(map[string]*ColumnBufferType)
-	err = pr3.ReadStop()
+	err = pr3.ReadStop(context.Background())
 	require.NoError(t, err) // Should not error with empty buffers
 }
 
 func TestParquetReader_Reset(t *testing.T) {
 	pr, err := parquetReader()
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Read first 10 records
 	records1 := make([]Record, 10)
-	err = pr.Read(&records1)
+	err = pr.Read(context.Background(), &records1)
 	require.NoError(t, err)
 	require.Len(t, records1, 10)
 
@@ -309,7 +136,7 @@ func TestParquetReader_Reset(t *testing.T) {
 
 	// Read next 10 records
 	records2 := make([]Record, 10)
-	err = pr.Read(&records2)
+	err = pr.Read(context.Background(), &records2)
 	require.NoError(t, err)
 	require.Len(t, records2, 10)
 
@@ -320,12 +147,12 @@ func TestParquetReader_Reset(t *testing.T) {
 	}
 
 	// Reset the reader
-	err = pr.Reset()
+	err = pr.Reset(context.Background())
 	require.NoError(t, err)
 
 	// Read first 10 records again after reset
 	records3 := make([]Record, 10)
-	err = pr.Read(&records3)
+	err = pr.Read(context.Background(), &records3)
 	require.NoError(t, err)
 	require.Len(t, records3, 10)
 
@@ -342,7 +169,7 @@ func TestParquetReader_Reset(t *testing.T) {
 func TestParquetReader_Reset_MultipleResets(t *testing.T) {
 	pr, err := parquetReader()
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Read and reset multiple times
 	for iteration := range 3 {
@@ -350,7 +177,7 @@ func TestParquetReader_Reset_MultipleResets(t *testing.T) {
 
 		// Read first 5 records
 		records := make([]Record, 5)
-		err = pr.Read(&records)
+		err = pr.Read(context.Background(), &records)
 		require.NoError(t, err)
 		require.Len(t, records, 5)
 
@@ -362,7 +189,7 @@ func TestParquetReader_Reset_MultipleResets(t *testing.T) {
 
 		// Reset for next iteration
 		if iteration < 2 { // Don't reset after last iteration
-			err = pr.Reset()
+			err = pr.Reset(context.Background())
 			require.NoError(t, err)
 		}
 	}
@@ -414,22 +241,22 @@ func roundTripComplexRows(t *testing.T, dataPageVersion int32) []rtComplexRow {
 		opts = append(opts, writer.WithDataPageVersion(2))
 	}
 	//nolint:staticcheck
-	pw, err := writer.NewParquetWriter(fw, new(rtComplexRow), opts...)
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(rtComplexRow), opts...)
 	require.NoError(t, err)
 	for _, r := range in {
 		//nolint:staticcheck
-		require.NoError(t, pw.Write(r))
+		require.NoError(t, pw.Write(context.Background(), r))
 	}
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	fr := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr, err := NewParquetReader(fr, new(rtComplexRow), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), fr, new(rtComplexRow), WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	out := make([]rtComplexRow, len(in))
-	require.NoError(t, pr.Read(&out))
+	require.NoError(t, pr.Read(context.Background(), &out))
 	return out
 }
 
@@ -469,22 +296,22 @@ func TestReadUnknownLogicalType(t *testing.T) {
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
 	//nolint:staticcheck
-	pw, err := writer.NewParquetWriter(fw, new(Row), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Row), writer.WithNP(1))
 	require.NoError(t, err)
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(Row{Name: "foo", NullCol: nil}))
+	require.NoError(t, pw.Write(context.Background(), Row{Name: "foo", NullCol: nil}))
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(Row{Name: "bar", NullCol: nil}))
+	require.NoError(t, pw.Write(context.Background(), Row{Name: "bar", NullCol: nil}))
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	fr := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr, err := NewParquetReader(fr, new(Row), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), fr, new(Row), WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rows := make([]Row, 2)
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, "foo", rows[0].Name)
 	require.Nil(t, rows[0].NullCol)
 	require.Equal(t, "bar", rows[1].Name)
@@ -504,13 +331,13 @@ func TestReadUnknownLogicalType_LooseRead(t *testing.T) {
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
 	//nolint:staticcheck
-	pw, err := writer.NewParquetWriter(fw, new(WriterRow), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(WriterRow), writer.WithNP(1))
 	require.NoError(t, err)
 	val := int32(42)
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(WriterRow{Name: "foo", NullCol: &val}))
+	require.NoError(t, pw.Write(context.Background(), WriterRow{Name: "foo", NullCol: &val}))
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	// Patch the footer: mark null_col as UNKNOWN logical type.
 	patched, err := patchSchemaElementUnknown(buf.Bytes(), "null_col")
@@ -523,12 +350,12 @@ func TestReadUnknownLogicalType_LooseRead(t *testing.T) {
 	}
 
 	fr := buffer.NewBufferReaderFromBytesNoAlloc(patched)
-	pr, err := NewParquetReader(fr, new(ReaderRow), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), fr, new(ReaderRow), WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rows := make([]ReaderRow, 1)
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, "foo", rows[0].Name)
 	require.NotNil(t, rows[0].NullCol)
 	require.Equal(t, int32(42), *rows[0].NullCol)
@@ -588,11 +415,11 @@ func patchSchemaElementUnknown(data []byte, columnName string) ([]byte, error) {
 func TestParquetReader_Reset_AfterReadAll(t *testing.T) {
 	pr, err := parquetReader()
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Read all records
 	allRecords := make([]Record, numRecord)
-	err = pr.Read(&allRecords)
+	err = pr.Read(context.Background(), &allRecords)
 	require.NoError(t, err)
 	require.Len(t, allRecords, int(numRecord))
 
@@ -604,18 +431,18 @@ func TestParquetReader_Reset_AfterReadAll(t *testing.T) {
 
 	// Try to read more (should get nothing since we're at EOF)
 	moreRecords := make([]Record, 10)
-	err = pr.Read(&moreRecords)
+	err = pr.Read(context.Background(), &moreRecords)
 	require.NoError(t, err)
 	// The slice gets resized to 0 when there's no more data
 	require.Len(t, moreRecords, 0)
 
 	// Reset the reader
-	err = pr.Reset()
+	err = pr.Reset(context.Background())
 	require.NoError(t, err)
 
 	// Read all records again
 	allRecords2 := make([]Record, numRecord)
-	err = pr.Read(&allRecords2)
+	err = pr.Read(context.Background(), &allRecords2)
 	require.NoError(t, err)
 	require.Len(t, allRecords2, int(numRecord))
 
@@ -700,21 +527,21 @@ func TestNestedListWithEmptyStrings(t *testing.T) {
 			var buf bytes.Buffer
 			fw := writerfile.NewWriterFile(&buf)
 			//nolint:staticcheck
-			pw, err := writer.NewParquetWriter(fw, jsonSchema, writer.WithNP(1), writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
+			pw, err := writer.NewParquetWriter(context.Background(), fw, jsonSchema, writer.WithNP(1), writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 			require.NoError(t, err)
 
 			for _, rec := range tc.records {
 				//nolint:staticcheck
-				err = pw.Write(rec)
+				err = pw.Write(context.Background(), rec)
 				require.NoError(t, err)
 			}
 			//nolint:staticcheck
-			err = pw.WriteStop()
+			err = pw.WriteStop(context.Background())
 			require.NoError(t, err)
 
 			// Read back from buffer
 			fr := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-			pr, err := NewParquetReader(fr, jsonSchema, WithNP(1))
+			pr, err := NewParquetReader(context.Background(), fr, jsonSchema, WithNP(1))
 			require.NoError(t, err)
 
 			numRows := pr.GetNumRows()
@@ -722,12 +549,12 @@ func TestNestedListWithEmptyStrings(t *testing.T) {
 
 			for i, expected := range tc.records {
 				result := make([]NestedListRecord, 1)
-				err = pr.Read(&result)
+				err = pr.Read(context.Background(), &result)
 				require.NoError(t, err, "Failed to read row %d", i)
 				require.Equal(t, expected.Matrix, result[0].Matrix, "Matrix mismatch at row %d", i)
 			}
 
-			_ = pr.ReadStop()
+			_ = pr.ReadStop(context.Background())
 		})
 	}
 }
@@ -748,21 +575,21 @@ func TestGeospatialConfigRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
 	//nolint:staticcheck
-	pw, err := writer.NewParquetWriter(fw, new(GeoRow), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(GeoRow), writer.WithNP(1))
 	require.NoError(t, err)
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(GeoRow{Geom: wkbPoint}))
+	require.NoError(t, pw.Write(context.Background(), GeoRow{Geom: wkbPoint}))
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 	require.NoError(t, fw.Close())
 
 	// Read
 	fr := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr, err := NewParquetReader(fr, nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), fr, nil, WithNP(1))
 	require.NoError(t, err)
-	data, err := pr.ReadByNumber(1)
+	data, err := pr.ReadByNumber(context.Background(), 1)
 	require.NoError(t, err)
-	require.NoError(t, pr.ReadStop())
+	require.NoError(t, pr.ReadStop(context.Background()))
 
 	tests := []struct {
 		name     string
@@ -831,7 +658,7 @@ func TestNonFiniteFloatJSONRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	jw, err := writer.NewJSONWriterWithContext(ctx, jsonSchema, fw, writer.WithNP(1))
+	jw, err := writer.NewJSONWriter(ctx, jsonSchema, fw, writer.WithNP(1))
 	require.NoError(t, err)
 
 	rows := []string{
@@ -841,17 +668,17 @@ func TestNonFiniteFloatJSONRoundTrip(t *testing.T) {
 		`{"score": 1.5, "score32": 1.5, "score16": 1.5}`,
 	}
 	for _, row := range rows {
-		require.NoError(t, jw.WriteWithContext(ctx, row))
+		require.NoError(t, jw.Write(ctx, row))
 	}
-	require.NoError(t, jw.WriteStopWithContext(ctx))
+	require.NoError(t, jw.WriteStop(ctx))
 	require.NoError(t, fw.Close())
 
 	fr := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr, err := NewParquetReader(fr, nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), fr, nil, WithNP(1))
 	require.NoError(t, err)
-	data, err := pr.ReadByNumber(len(rows))
+	data, err := pr.ReadByNumber(context.Background(), len(rows))
 	require.NoError(t, err)
-	require.NoError(t, pr.ReadStop())
+	require.NoError(t, pr.ReadStop(context.Background()))
 
 	out, err := ConvertToJSONFriendly(data, pr.SchemaHandler)
 	require.NoError(t, err)
@@ -897,18 +724,18 @@ func TestLegacyRepeatedJSONRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	jw, err := writer.NewJSONWriterWithContext(ctx, jsonSchema, fw, writer.WithNP(1))
+	jw, err := writer.NewJSONWriter(ctx, jsonSchema, fw, writer.WithNP(1))
 	require.NoError(t, err)
-	require.NoError(t, jw.WriteWithContext(ctx, `{"scores": ["NaN", "+Inf", 1.5], "days": [19000], "groups": [{"value": "-Inf"}]}`))
-	require.NoError(t, jw.WriteStopWithContext(ctx))
+	require.NoError(t, jw.Write(ctx, `{"scores": ["NaN", "+Inf", 1.5], "days": [19000], "groups": [{"value": "-Inf"}]}`))
+	require.NoError(t, jw.WriteStop(ctx))
 	require.NoError(t, fw.Close())
 
 	fr := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr, err := NewParquetReader(fr, nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), fr, nil, WithNP(1))
 	require.NoError(t, err)
-	data, err := pr.ReadByNumber(1)
+	data, err := pr.ReadByNumber(context.Background(), 1)
 	require.NoError(t, err)
-	require.NoError(t, pr.ReadStop())
+	require.NoError(t, pr.ReadStop(context.Background()))
 
 	out, err := ConvertToJSONFriendly(data, pr.SchemaHandler)
 	require.NoError(t, err)
@@ -932,21 +759,21 @@ func TestReadInferredRowsIgnoreRootRepetition(t *testing.T) {
 		V int32 `parquet:"name=v, type=INT32"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(context.Background(), &buf, new(row), writer.WithNP(1))
+	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(row), writer.WithNP(1))
 	require.NoError(t, err)
 	for _, v := range []int32{1, 2, 3} {
-		require.NoError(t, pw.WriteWithContext(context.Background(), row{V: v}))
+		require.NoError(t, pw.Write(context.Background(), row{V: v}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	for _, rt := range []format.FieldRepetitionType{format.FieldRepetitionType_REPEATED, format.FieldRepetitionType_OPTIONAL} {
 		t.Run(rt.String(), func(t *testing.T) {
 			data := rewriteFooter(t, buf.Bytes(), func(f *format.FileMetaData) { f.Schema[0].RepetitionType = &rt })
-			pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), nil, WithNP(1))
+			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), nil, WithNP(1))
 			require.NoError(t, err)
-			defer func() { _ = pr.ReadStop() }()
+			defer func() { _ = pr.ReadStop(context.Background()) }()
 
-			rows, err := pr.ReadByNumberWithContext(context.Background(), 3)
+			rows, err := pr.ReadByNumber(context.Background(), 3)
 			require.NoError(t, err)
 			got, err := json.Marshal(rows)
 			require.NoError(t, err)
@@ -971,25 +798,25 @@ func TestRoundTrip_NestedRepeatedNamedArray(t *testing.T) {
 		{Array: []nestedArrayInner{{Array: []int32{5}}, {}, {Array: []int32{6, 7, 8}}}},
 	}
 	fw := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(ctx, fw, new(nestedArrayRow))
+	pw, err := writer.NewParquetWriter(ctx, fw, new(nestedArrayRow))
 	require.NoError(t, err)
 	for _, row := range src {
-		require.NoError(t, pw.WriteWithContext(ctx, row))
+		require.NoError(t, pw.Write(ctx, row))
 	}
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.WriteStop(ctx))
 
 	t.Run("typed", func(t *testing.T) {
-		pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), new(nestedArrayRow))
+		pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), new(nestedArrayRow))
 		require.NoError(t, err)
 		got := make([]nestedArrayRow, len(src))
-		require.NoError(t, pr.ReadWithContext(ctx, &got))
+		require.NoError(t, pr.Read(ctx, &got))
 		require.Equal(t, src, got)
 	})
 
 	t.Run("schema-less", func(t *testing.T) {
-		pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), nil)
+		pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), nil)
 		require.NoError(t, err)
-		got, err := pr.ReadByNumberWithContext(ctx, len(src))
+		got, err := pr.ReadByNumber(ctx, len(src))
 		require.NoError(t, err)
 		raw, err := json.Marshal(got)
 		require.NoError(t, err)
@@ -1019,20 +846,20 @@ func TestRoundTrip_TwoLevelList(t *testing.T) {
 	for name, annotate := range testCases {
 		t.Run(name, func(t *testing.T) {
 			fw := buffer.NewBufferWriter()
-			pw, err := writer.NewParquetWriterWithContext(ctx, fw, new(nestedArrayRow))
+			pw, err := writer.NewParquetWriter(ctx, fw, new(nestedArrayRow))
 			require.NoError(t, err)
 			for _, row := range src {
-				require.NoError(t, pw.WriteWithContext(ctx, row))
+				require.NoError(t, pw.Write(ctx, row))
 			}
 			// Two-level levels match the unannotated nesting, so only the footer needs the annotation.
 			group := *pw.Footer.Schema[1]
 			annotate(&group)
 			pw.Footer.Schema[1] = &group
-			require.NoError(t, pw.WriteStopWithContext(ctx))
+			require.NoError(t, pw.WriteStop(ctx))
 
-			pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), nil)
+			pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), nil)
 			require.NoError(t, err)
-			got, err := pr.ReadByNumberWithContext(ctx, len(src))
+			got, err := pr.ReadByNumber(ctx, len(src))
 			require.NoError(t, err)
 			friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
 			require.NoError(t, err)
@@ -1050,9 +877,9 @@ func TestRead_OldListStructure(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx := context.Background()
-	pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(data), nil)
+	pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(data), nil)
 	require.NoError(t, err)
-	got, err := pr.ReadByNumberWithContext(ctx, int(pr.GetNumRows()))
+	got, err := pr.ReadByNumber(ctx, int(pr.GetNumRows()))
 	require.NoError(t, err)
 	friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
 	require.NoError(t, err)
@@ -1111,17 +938,17 @@ func TestRead_FixedLenByteArrayDeltaByteArray(t *testing.T) {
 			require.NoError(t, err)
 
 			ctx := context.Background()
-			pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(data), nil)
+			pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(data), nil)
 			require.NoError(t, err)
 			for i, col := range pr.Footer.RowGroups[0].Columns {
 				require.Equal(t, format.Type_FIXED_LEN_BYTE_ARRAY, col.MetaData.Type)
 				require.Contains(t, col.MetaData.Encodings, format.Encoding_DELTA_BYTE_ARRAY)
-				header, err := pr.GetFirstDataPageHeader(0, i)
+				header, err := pr.GetFirstDataPageHeader(context.Background(), 0, i)
 				require.NoError(t, err)
 				require.Equal(t, tc.pageType, header.PageType)
 				require.Equal(t, format.Encoding_DELTA_BYTE_ARRAY, header.Encoding)
 			}
-			got, err := pr.ReadByNumberWithContext(ctx, int(pr.GetNumRows()))
+			got, err := pr.ReadByNumber(ctx, int(pr.GetNumRows()))
 			require.NoError(t, err)
 			friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
 			require.NoError(t, err)
@@ -1144,7 +971,7 @@ func TestRead_FixedLenByteArrayDeltaByteArrayWidthMismatch(t *testing.T) {
 			data, err := base64.StdEncoding.DecodeString(tc.data)
 			require.NoError(t, err)
 			ctx := context.Background()
-			pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(data), nil)
+			pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(data), nil)
 			require.NoError(t, err)
 
 			// Declare f as 3 bytes wide while its pages still hold 4-byte values.
@@ -1164,17 +991,17 @@ func TestRead_FixedLenByteArrayDeltaByteArrayWidthMismatch(t *testing.T) {
 			patched = binary.LittleEndian.AppendUint32(patched, uint32(len(footerBytes)))
 			patched = append(patched, "PAR1"...)
 
-			pr, err = NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(patched), nil)
+			pr, err = NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(patched), nil)
 			require.NoError(t, err)
-			_, err = pr.ReadByNumberWithContext(ctx, int(pr.GetNumRows()))
+			_, err = pr.ReadByNumber(ctx, int(pr.GetNumRows()))
 			require.ErrorContains(t, err, "column f:")
 			require.NotContains(t, err.Error(), "column [f]")
 			require.ErrorContains(t, err, "byte array of length 4 does not match column length 3")
 
-			pr, err = NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(patched), nil)
+			pr, err = NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(patched), nil)
 			require.NoError(t, err)
 			path := common.PathToStr([]string{pr.SchemaHandler.GetRootExName(), "f"})
-			_, _, _, err = pr.ReadColumnByPathWithContext(ctx, path, pr.GetNumRows())
+			_, _, _, err = pr.ReadColumnByPath(ctx, path, pr.GetNumRows())
 			require.ErrorContains(t, err, "read rows f:")
 			require.NotContains(t, err.Error(), "column [f]")
 			require.ErrorContains(t, err, "byte array of length 4 does not match column length 3")
@@ -1213,26 +1040,26 @@ func TestDeltaByteArrayRoundTrip(t *testing.T) {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
 			ctx := context.Background()
 			var out bytes.Buffer
-			pw, err := writer.NewParquetWriterWithContext(ctx, writerfile.NewWriterFile(&out), new(record), writer.WithNP(1), writer.WithDataPageVersion(version), writer.WithPageSize(1024))
+			pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&out), new(record), writer.WithNP(1), writer.WithDataPageVersion(version), writer.WithPageSize(1024))
 			require.NoError(t, err)
 			for _, r := range records {
-				require.NoError(t, pw.WriteWithContext(ctx, r))
+				require.NoError(t, pw.Write(ctx, r))
 			}
-			require.NoError(t, pw.WriteStopWithContext(ctx))
+			require.NoError(t, pw.WriteStop(ctx))
 
-			pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(out.Bytes()), new(record), WithNP(1))
+			pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(out.Bytes()), new(record), WithNP(1))
 			require.NoError(t, err)
 			pageType := map[int32]format.PageType{1: format.PageType_DATA_PAGE, 2: format.PageType_DATA_PAGE_V2}[version]
 			for i, col := range pr.Footer.RowGroups[0].Columns {
 				require.Equal(t, []format.Encoding{format.Encoding_RLE, format.Encoding_DELTA_BYTE_ARRAY}, col.MetaData.Encodings)
-				header, err := pr.GetFirstDataPageHeader(0, i)
+				header, err := pr.GetFirstDataPageHeader(context.Background(), 0, i)
 				require.NoError(t, err)
 				require.Equal(t, pageType, header.PageType)
 			}
 			got := make([]record, len(records))
-			require.NoError(t, pr.ReadWithContext(ctx, &got))
+			require.NoError(t, pr.Read(ctx, &got))
 			require.Equal(t, records, got)
-			require.NoError(t, pr.ReadStopWithContext(ctx))
+			require.NoError(t, pr.ReadStop(ctx))
 		})
 	}
 }
@@ -1247,7 +1074,7 @@ func TestReadListWithRepeatedElementField(t *testing.T) {
 		} `parquet:"name=v"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(context.Background(), &buf, new(record), writer.WithNP(1))
+	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(record), writer.WithNP(1))
 	require.NoError(t, err)
 	var row record
 	row.V.List = append(row.V.List, struct {
@@ -1255,8 +1082,8 @@ func TestReadListWithRepeatedElementField(t *testing.T) {
 	}{Element: []int32{1, 2}}, struct {
 		Element []int32 `parquet:"name=element, type=INT32, repetitiontype=REPEATED"`
 	}{Element: []int32{3}})
-	require.NoError(t, pw.WriteWithContext(context.Background(), row))
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.Write(context.Background(), row))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	// The writer leaves a struct group unannotated, so mark v as a LIST in the footer.
 	data := rewriteFooter(t, buf.Bytes(), func(footer *format.FileMetaData) {
@@ -1264,10 +1091,10 @@ func TestReadListWithRepeatedElementField(t *testing.T) {
 		footer.Schema[1].LogicalType = &format.LogicalType{LIST: format.NewListType()}
 	})
 
-	pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
-	got, err := pr.ReadByNumberWithContext(context.Background(), 1)
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+	got, err := pr.ReadByNumber(context.Background(), 1)
 	require.NoError(t, err)
 	friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
 	require.NoError(t, err)
@@ -1281,10 +1108,10 @@ func TestReadMapAnnotatedByLogicalTypeOnly(t *testing.T) {
 		M map[string]int32 `parquet:"name=m, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(context.Background(), &buf, new(record), writer.WithNP(1))
+	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(record), writer.WithNP(1))
 	require.NoError(t, err)
-	require.NoError(t, pw.WriteWithContext(context.Background(), record{M: map[string]int32{"a": 1}}))
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.Write(context.Background(), record{M: map[string]int32{"a": 1}}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	// converted_type is optional, so a writer may annotate the MAP with only its logical type.
 	data := rewriteFooter(t, buf.Bytes(), func(footer *format.FileMetaData) {
@@ -1296,177 +1123,14 @@ func TestReadMapAnnotatedByLogicalTypeOnly(t *testing.T) {
 		}
 	})
 
-	pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
-	got, err := pr.ReadByNumberWithContext(context.Background(), 1)
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+	got, err := pr.ReadByNumber(context.Background(), 1)
 	require.NoError(t, err)
 	jsonBytes, err := json.Marshal(got)
 	require.NoError(t, err)
 	require.JSONEq(t, `[{"m":{"a":1}}]`, string(jsonBytes))
-}
-
-func TestPartialReadRowGrouping(t *testing.T) {
-	type group struct {
-		Value int32 `parquet:"name=value, type=INT32"`
-	}
-	type row struct {
-		G            *group             `parquet:"name=g"`
-		OptionalMap  *map[string]*int32 `parquet:"name=optional_map, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
-		OptionalList *[]*int32          `parquet:"name=optional_list, type=LIST, valuetype=INT32"`
-		Optional     *int32             `parquet:"name=optional, type=INT32"`
-		Repeated     []int32            `parquet:"name=repeated, type=INT32, repetitiontype=REPEATED"`
-		List         []int32            `parquet:"name=list, type=LIST, valuetype=INT32"`
-	}
-	rows := []row{
-		{List: []int32{}},
-		{
-			G: &group{}, Optional: common.ToPtr(int32(0)),
-			Repeated: []int32{1, 2}, List: []int32{3, 4},
-			OptionalMap:  common.ToPtr(map[string]*int32{}),
-			OptionalList: common.ToPtr([]*int32{}),
-		},
-		{
-			G: &group{Value: 42}, Optional: common.ToPtr(int32(5)),
-			Repeated: []int32{6}, List: []int32{7},
-			OptionalMap:  common.ToPtr(map[string]*int32{"a": nil, "b": common.ToPtr(int32(3))}),
-			OptionalList: common.ToPtr([]*int32{nil, common.ToPtr(int32(4))}),
-		},
-	}
-	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterWithContext(t.Context(), writerfile.NewWriterFile(&buf), new(row))
-	require.NoError(t, err)
-	for _, r := range rows {
-		require.NoError(t, pw.WriteWithContext(t.Context(), r))
-	}
-	require.NoError(t, pw.WriteStopWithContext(t.Context()))
-
-	for _, tc := range []struct {
-		name string
-		want any
-	}{
-		{"optional_map", []*map[string]*int32{nil, rows[1].OptionalMap, rows[2].OptionalMap}},
-		{"optional_list", []*[]*int32{nil, rows[1].OptionalList, rows[2].OptionalList}},
-		{"optional", []*int32{nil, rows[1].Optional, rows[2].Optional}},
-		{"repeated", [][]int32{nil, rows[1].Repeated, rows[2].Repeated}},
-		{"list", [][]int32{rows[0].List, rows[1].List, rows[2].List}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := partialTypePath(tc.name)
-			want := reflect.ValueOf(tc.want)
-			pr := openPartialTypeFile(t, buf.Bytes())
-			dst := reflect.New(want.Type())
-			dst.Elem().Set(reflect.MakeSlice(want.Type(), 4, 4))
-			require.NoError(t, pr.ReadPartialWithContext(t.Context(), dst.Interface(), path))
-			require.Equal(t, tc.want, dst.Elem().Interface())
-
-			pr = openPartialTypeFile(t, buf.Bytes())
-			got, err := pr.ReadPartialByNumberWithContext(t.Context(), 3, path)
-			require.NoError(t, err)
-			require.Len(t, got, want.Len())
-			for i := range got {
-				require.Equal(t, want.Index(i).Interface(), got[i])
-			}
-		})
-	}
-
-	t.Run("required leaf under optional group", func(t *testing.T) {
-		path := common.PathToStr([]string{common.ParGoRootExName, "g", "value"})
-		pr := openPartialTypeFile(t, buf.Bytes())
-		got, err := pr.ReadPartialByNumberWithContext(t.Context(), 3, path)
-		require.NoError(t, err)
-		require.Equal(t, []any{int32(0), int32(0), int32(42)}, got)
-
-		pr = openPartialTypeFile(t, buf.Bytes())
-		dst := make([]*int32, 3)
-		require.NoError(t, pr.ReadPartialWithContext(t.Context(), &dst, path))
-		require.Equal(t, []*int32{nil, common.ToPtr(int32(0)), common.ToPtr(int32(42))}, dst)
-	})
-}
-
-func TestPartialReadBelowRepeatedAncestor(t *testing.T) {
-	type item struct {
-		X *int32 `parquet:"name=x, type=INT32"`
-	}
-	type pair struct {
-		A int32 `parquet:"name=a, type=INT32"`
-	}
-	type row struct {
-		L []item `parquet:"name=l, type=LIST"`
-		R []pair `parquet:"name=r, repetitiontype=REPEATED"`
-	}
-	rows := []row{
-		{L: []item{{X: common.ToPtr(int32(1))}, {X: common.ToPtr(int32(2))}}, R: []pair{{A: 4}, {A: 5}}},
-		{L: []item{{X: common.ToPtr(int32(3))}}, R: []pair{{A: 6}}},
-		{L: []item{{}}},
-	}
-	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterWithContext(t.Context(), writerfile.NewWriterFile(&buf), new(row))
-	require.NoError(t, err)
-	for _, r := range rows {
-		require.NoError(t, pw.WriteWithContext(t.Context(), r))
-	}
-	require.NoError(t, pw.WriteStopWithContext(t.Context()))
-
-	for name, tc := range map[string]struct {
-		path     []string
-		repeated string
-	}{
-		"list element field":   {[]string{"l", "list", "element", "x"}, "l.list"},
-		"list element":         {[]string{"l", "list", "element"}, "l.list"},
-		"repeated group field": {[]string{"r", "a"}, "r"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := common.PathToStr(append([]string{common.ParGoRootExName}, tc.path...))
-			wantErr := strings.Join(tc.path, ".") + " is below repeated field " + tc.repeated + ":"
-
-			// rejected before allocating, or a slice this long would panic
-			pr := openPartialTypeFile(t, buf.Bytes())
-			_, err := pr.ReadPartialByNumberWithContext(t.Context(), math.MaxInt, path)
-			require.ErrorContains(t, err, wantErr)
-
-			dst := make([]*int32, 3)
-			err = pr.ReadPartialWithContext(t.Context(), &dst, path)
-			require.ErrorContains(t, err, wantErr)
-
-			// the rejected reads must leave every row for the enclosing collection
-			got, err := pr.ReadPartialByNumberWithContext(t.Context(), 3, partialTypePath(tc.path[0]))
-			require.NoError(t, err)
-			require.Len(t, got, 3)
-		})
-	}
-
-	t.Run("enclosing list", func(t *testing.T) {
-		pr := openPartialTypeFile(t, buf.Bytes())
-		got := make([][]item, 3)
-		require.NoError(t, pr.ReadPartialWithContext(t.Context(), &got, partialTypePath("l")))
-		require.Equal(t, [][]item{rows[0].L, rows[1].L, rows[2].L}, got)
-	})
-
-	t.Run("inconsistent schema handler", func(t *testing.T) {
-		pr := openPartialTypeFile(t, buf.Bytes())
-		sh := pr.SchemaHandler
-		sh.SchemaElements[sh.MapIndex[common.PathToStr([]string{sh.GetRootInName(), "L"})]] = nil
-		path := common.PathToStr([]string{common.ParGoRootExName, "l", "list", "element", "x"})
-		err := pr.ReadPartialWithContext(t.Context(), &[]*int32{nil}, path)
-		require.ErrorContains(t, err, "get repetition type")
-	})
-
-	t.Run("result type cannot be built", func(t *testing.T) {
-		pr := openPartialTypeFile(t, buf.Bytes())
-		sh := pr.SchemaHandler
-		// UNKNOWN must annotate an OPTIONAL column, so this required leaf breaks GetType but not the prefix
-		sh.SchemaElements[sh.MapIndex[common.PathToStr([]string{sh.GetRootInName(), "R", "A"})]].LogicalType = &format.LogicalType{UNKNOWN: &format.NullType{}}
-		_, err := pr.ReadPartialByNumberWithContext(t.Context(), 3, partialTypePath("r"))
-		require.ErrorContains(t, err, "get type for prefix")
-	})
-
-	t.Run("repeated field itself", func(t *testing.T) {
-		pr := openPartialTypeFile(t, buf.Bytes())
-		got := make([][]pair, 3)
-		require.NoError(t, pr.ReadPartialWithContext(t.Context(), &got, partialTypePath("r")))
-		require.Equal(t, [][]pair{rows[0].R, rows[1].R, nil}, got)
-	})
 }
 
 func TestReadOptionalGroupWithVariant(t *testing.T) {
@@ -1482,31 +1146,18 @@ func TestReadOptionalGroupWithVariant(t *testing.T) {
 	}
 	rows := []row{{}, {G: &group{Number: 7}}, {G: &group{Inner: &inner{}}}, {G: &group{Inner: &inner{V: "hello"}}}}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(t.Context(), &buf, new(row))
+	pw, err := writer.NewParquetWriterFromWriter(t.Context(), &buf, new(row))
 	require.NoError(t, err)
 	for _, r := range rows {
-		require.NoError(t, pw.WriteWithContext(t.Context(), r))
+		require.NoError(t, pw.Write(t.Context(), r))
 	}
-	require.NoError(t, pw.WriteStopWithContext(t.Context()))
+	require.NoError(t, pw.WriteStop(t.Context()))
 
 	t.Run("full", func(t *testing.T) {
 		pr := openPartialTypeFile(t, buf.Bytes())
 		got := make([]row, len(rows))
-		require.NoError(t, pr.ReadWithContext(t.Context(), &got))
+		require.NoError(t, pr.Read(t.Context(), &got))
 		require.Equal(t, rows, got)
-	})
-	t.Run("partial group", func(t *testing.T) {
-		pr := openPartialTypeFile(t, buf.Bytes())
-		got := make([]*group, len(rows))
-		require.NoError(t, pr.ReadPartialWithContext(t.Context(), &got, partialTypePath("g")))
-		require.Equal(t, []*group{nil, rows[1].G, rows[2].G, rows[3].G}, got)
-	})
-	t.Run("partial group containing only a variant", func(t *testing.T) {
-		pr := openPartialTypeFile(t, buf.Bytes())
-		got := make([]*inner, len(rows))
-		path := common.PathToStr([]string{common.ParGoRootExName, "g", "inner"})
-		require.NoError(t, pr.ReadPartialWithContext(t.Context(), &got, path))
-		require.Equal(t, []*inner{nil, nil, rows[2].G.Inner, rows[3].G.Inner}, got)
 	})
 }
 
@@ -1679,12 +1330,12 @@ func TestRoundTrip_NamedTypesMatchBuiltins(t *testing.T) {
 
 	writeRows := func(obj any, rows []any) []byte {
 		fw := buffer.NewBufferWriter()
-		pw, err := writer.NewParquetWriterWithContext(t.Context(), fw, obj)
+		pw, err := writer.NewParquetWriter(t.Context(), fw, obj)
 		require.NoError(t, err)
 		for _, row := range rows {
-			require.NoError(t, pw.WriteWithContext(t.Context(), row))
+			require.NoError(t, pw.Write(t.Context(), row))
 		}
-		require.NoError(t, pw.WriteStopWithContext(t.Context()))
+		require.NoError(t, pw.WriteStop(t.Context()))
 		return fw.Bytes()
 	}
 	builtinFile := writeRows(new(namedParityRow), builtinAny)
@@ -1697,12 +1348,12 @@ func TestRoundTrip_NamedTypesMatchBuiltins(t *testing.T) {
 
 	t.Run("read", func(t *testing.T) {
 		readRows := func(file []byte, obj any, rowType reflect.Type) reflect.Value {
-			pr, err := NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytes(file), obj)
+			pr, err := NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(file), obj)
 			require.NoError(t, err)
-			defer func() { _ = pr.ReadStop() }()
+			defer func() { _ = pr.ReadStop(context.Background()) }()
 			rows := reflect.New(reflect.SliceOf(rowType))
 			rows.Elem().Set(reflect.MakeSlice(reflect.SliceOf(rowType), len(namedRows), len(namedRows)))
-			require.NoError(t, pr.ReadWithContext(t.Context(), rows.Interface()))
+			require.NoError(t, pr.Read(t.Context(), rows.Interface()))
 			return rows.Elem()
 		}
 		// The built-in read is the reference: an absent list reads back empty for both.
@@ -1799,12 +1450,12 @@ func TestRoundTrip_IntegerKindsMatchColumnTypes(t *testing.T) {
 
 	writeRows := func(obj any, rows []any) []byte {
 		fw := buffer.NewBufferWriter()
-		pw, err := writer.NewParquetWriterWithContext(t.Context(), fw, obj)
+		pw, err := writer.NewParquetWriter(t.Context(), fw, obj)
 		require.NoError(t, err)
 		for _, row := range rows {
-			require.NoError(t, pw.WriteWithContext(t.Context(), row))
+			require.NoError(t, pw.Write(t.Context(), row))
 		}
-		require.NoError(t, pw.WriteStopWithContext(t.Context()))
+		require.NoError(t, pw.WriteStop(t.Context()))
 		return fw.Bytes()
 	}
 	columnFile := writeRows(new(integerKindRow), columnAny)
@@ -1815,12 +1466,12 @@ func TestRoundTrip_IntegerKindsMatchColumnTypes(t *testing.T) {
 	})
 
 	t.Run("read", func(t *testing.T) {
-		pr, err := NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytes(kindFile), reflect.New(kindType).Interface())
+		pr, err := NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(kindFile), reflect.New(kindType).Interface())
 		require.NoError(t, err)
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 		got := reflect.New(reflect.SliceOf(kindType))
 		got.Elem().Set(reflect.MakeSlice(reflect.SliceOf(kindType), len(kindAny), len(kindAny)))
-		require.NoError(t, pr.ReadWithContext(t.Context(), got.Interface()))
+		require.NoError(t, pr.Read(t.Context(), got.Interface()))
 		for i, want := range kindAny {
 			require.Equal(t, want, got.Elem().Index(i).Interface())
 		}
@@ -1852,17 +1503,17 @@ func TestRoundTrip_UINT32IntoWiderField(t *testing.T) {
 		Any any    `parquet:"name=any, type=INT32, convertedtype=UINT_32"`
 	}
 	fw := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(t.Context(), fw, new(row))
+	pw, err := writer.NewParquetWriter(t.Context(), fw, new(row))
 	require.NoError(t, err)
 	written := row{U64: math.MaxUint32, I64: math.MaxUint32, I32: -1, Any: int32(-1)}
-	require.NoError(t, pw.WriteWithContext(t.Context(), written))
-	require.NoError(t, pw.WriteStopWithContext(t.Context()))
+	require.NoError(t, pw.Write(t.Context(), written))
+	require.NoError(t, pw.WriteStop(t.Context()))
 
-	pr, err := NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytes(fw.Bytes()), new(row))
+	pr, err := NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(fw.Bytes()), new(row))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 	got := make([]row, 1)
-	require.NoError(t, pr.ReadWithContext(t.Context(), &got))
+	require.NoError(t, pr.Read(t.Context(), &got))
 	// An int32 field and an any keep the stored bit pattern, as they always have.
 	require.Equal(t, written, got[0])
 }
@@ -1875,19 +1526,19 @@ func TestReadIntegerOutOfRange(t *testing.T) {
 		Count int8 `parquet:"name=count, type=INT32"`
 	}
 	fw := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(t.Context(), fw, new(sourceRow))
+	pw, err := writer.NewParquetWriter(t.Context(), fw, new(sourceRow))
 	require.NoError(t, err)
-	require.NoError(t, pw.WriteWithContext(t.Context(), sourceRow{Count: 1000}))
-	require.NoError(t, pw.WriteWithContext(t.Context(), sourceRow{Count: 42}))
-	require.NoError(t, pw.WriteStopWithContext(t.Context()))
+	require.NoError(t, pw.Write(t.Context(), sourceRow{Count: 1000}))
+	require.NoError(t, pw.Write(t.Context(), sourceRow{Count: 42}))
+	require.NoError(t, pw.WriteStop(t.Context()))
 
-	pr, err := NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytes(fw.Bytes()), new(destRow))
+	pr, err := NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(fw.Bytes()), new(destRow))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 	rows := make([]destRow, 1)
-	require.ErrorContains(t, pr.ReadWithContext(t.Context(), &rows), "integer value 1000 out of range for int8")
+	require.ErrorContains(t, pr.Read(t.Context(), &rows), "integer value 1000 out of range for int8")
 	// The failed row is consumed, so a caller that logs the error and reads on gets the next one.
-	require.NoError(t, pr.ReadWithContext(t.Context(), &rows))
+	require.NoError(t, pr.Read(t.Context(), &rows))
 	require.Equal(t, []destRow{{Count: 42}}, rows)
 }
 
@@ -1896,10 +1547,10 @@ func TestReadUint64Destinations(t *testing.T) {
 		Value uint64 `parquet:"name=value, type=INT64, convertedtype=UINT_64"`
 	}
 	fw := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(t.Context(), fw, new(row))
+	pw, err := writer.NewParquetWriter(t.Context(), fw, new(row))
 	require.NoError(t, err)
-	require.NoError(t, pw.WriteWithContext(t.Context(), row{Value: math.MaxUint64}))
-	require.NoError(t, pw.WriteStopWithContext(t.Context()))
+	require.NoError(t, pw.Write(t.Context(), row{Value: math.MaxUint64}))
+	require.NoError(t, pw.WriteStop(t.Context()))
 
 	for _, tc := range []struct {
 		destination reflect.Type
@@ -1918,12 +1569,12 @@ func TestReadUint64Destinations(t *testing.T) {
 		field.Type = tc.destination
 		t.Run(field.Type.String(), func(t *testing.T) {
 			dest := reflect.StructOf([]reflect.StructField{field})
-			pr, err := NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytes(fw.Bytes()), reflect.New(dest).Interface())
+			pr, err := NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(fw.Bytes()), reflect.New(dest).Interface())
 			require.NoError(t, err)
-			defer func() { _ = pr.ReadStop() }()
+			defer func() { _ = pr.ReadStop(context.Background()) }()
 			rows := reflect.New(reflect.SliceOf(dest))
 			rows.Elem().Set(reflect.MakeSlice(rows.Elem().Type(), 1, 1))
-			err = pr.ReadWithContext(t.Context(), rows.Interface())
+			err = pr.Read(t.Context(), rows.Interface())
 			if tc.overflow {
 				require.ErrorContains(t, err, "18446744073709551615 out of range for "+field.Type.String())
 				return
@@ -1945,12 +1596,12 @@ func TestReadOptionalVariantPointers(t *testing.T) {
 	null := types.Variant{Metadata: types.EncodeVariantMetadata(nil), Value: types.EncodeVariantNull()}
 	input := []row[any]{{G: &group[any]{}}, {V: null, G: &group[any]{V: null}}}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(t.Context(), &buf, new(row[any]))
+	pw, err := writer.NewParquetWriterFromWriter(t.Context(), &buf, new(row[any]))
 	require.NoError(t, err)
 	for _, r := range input {
-		require.NoError(t, pw.WriteWithContext(t.Context(), r))
+		require.NoError(t, pw.Write(t.Context(), r))
 	}
-	require.NoError(t, pw.WriteStopWithContext(t.Context()))
+	require.NoError(t, pw.WriteStop(t.Context()))
 
 	var decoded any
 	decodedRows := make([]row[*any], len(input))
@@ -1964,62 +1615,29 @@ func TestReadOptionalVariantPointers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pr := openPartialTypeFile(t, buf.Bytes())
-			require.NoError(t, pr.ReadWithContext(t.Context(), tc.dst))
+			require.NoError(t, pr.Read(t.Context(), tc.dst))
 			require.Equal(t, tc.want, tc.dst)
 		})
 	}
-	decodedValues := make([]*any, len(input))
-	rawValues := make([]*types.Variant, len(input))
-	for _, tc := range []struct {
-		name      string
-		dst, want any
-	}{
-		{"partial column decoded", &decodedValues, &[]*any{nil, &decoded}},
-		{"partial column raw", &rawValues, &[]*types.Variant{nil, &null}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			pr := openPartialTypeFile(t, buf.Bytes())
-			require.NoError(t, pr.ReadPartialWithContext(t.Context(), tc.dst, partialTypePath("v")))
-			require.Equal(t, tc.want, tc.dst)
-		})
-	}
-	t.Run("inferred partial group", func(t *testing.T) {
-		pr := openPartialTypeFile(t, buf.Bytes())
-		got, err := pr.ReadPartialByNumberWithContext(t.Context(), 2, partialTypePath("g"))
-		require.NoError(t, err)
-		require.Len(t, got, 2)
-		for i, r := range got {
-			g := reflect.Indirect(reflect.ValueOf(r))
-			require.True(t, g.IsValid())
-			v, ok := g.FieldByName("V").Interface().(*any)
-			require.True(t, ok)
-			if i == 0 {
-				require.Nil(t, v)
-			} else {
-				require.NotNil(t, v)
-				require.Nil(t, *v)
-			}
-		}
-	})
 }
 
 func TestReadRejectsInvalidDestination(t *testing.T) {
 	pr, err := parquetReader()
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 	for name, dst := range map[string]any{
 		"struct_pointer":    new(Record),
 		"slice_value":       []Record{{}},
 		"nil_slice_pointer": (*[]Record)(nil),
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.ErrorContains(t, pr.Read(dst), "non-nil pointer to a slice")
+			require.ErrorContains(t, pr.Read(context.Background(), dst), "non-nil pointer to a slice")
 		})
 	}
 	var empty []Record
-	require.NoError(t, pr.Read(&empty))
+	require.NoError(t, pr.Read(context.Background(), &empty))
 	got := make([]Record, 1)
-	require.NoError(t, pr.Read(&got))
+	require.NoError(t, pr.Read(context.Background(), &got))
 	require.Equal(t, "0", got[0].Str1)
 }
 
@@ -2032,12 +1650,12 @@ func TestReadErrorConsumesBatch(t *testing.T) {
 	want := []row{{"first", []int32{1, 2}}, {"second", []int32{3}}, {"third", []int32{4, 5, 6}}}
 	ctx := t.Context()
 	f := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(ctx, f, new(row))
+	pw, err := writer.NewParquetWriter(ctx, f, new(row))
 	require.NoError(t, err)
 	for _, r := range want {
-		require.NoError(t, pw.WriteWithContext(ctx, r))
+		require.NoError(t, pw.Write(ctx, r))
 	}
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.WriteStop(ctx))
 	for _, tc := range []struct {
 		name  string
 		batch int
@@ -2047,34 +1665,22 @@ func TestReadErrorConsumesBatch(t *testing.T) {
 		{"past_end", len(want) + 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(f.Bytes()), new(row))
+			pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(f.Bytes()), new(row))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStopWithContext(ctx)) }()
+			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 			bad := make([]int32, tc.batch)
-			require.ErrorContains(t, pr.ReadWithContext(ctx, &bad), "cannot convert")
+			require.ErrorContains(t, pr.Read(ctx, &bad), "cannot convert")
 			require.Equal(t, make([]int32, tc.batch), bad)
 			for _, r := range want[min(tc.batch, len(want)):] {
 				got := make([]row, 1)
-				require.NoError(t, pr.ReadWithContext(ctx, &got))
+				require.NoError(t, pr.Read(ctx, &got))
 				require.Equal(t, []row{r}, got)
 			}
 			got := make([]row, 1)
-			require.NoError(t, pr.ReadWithContext(ctx, &got))
+			require.NoError(t, pr.Read(ctx, &got))
 			require.Empty(t, got)
 		})
 	}
-
-	t.Run("partial", func(t *testing.T) {
-		pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(f.Bytes()), new(row))
-		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStopWithContext(ctx)) }()
-		path := common.PathToStr([]string{pr.SchemaHandler.GetRootInName(), "Name"})
-		bad := make([]int32, 2)
-		require.ErrorContains(t, pr.ReadPartialWithContext(ctx, &bad, path), "cannot convert")
-		names := make([]string, 2)
-		require.NoError(t, pr.ReadPartialWithContext(ctx, &names, path))
-		require.Equal(t, []string{"third"}, names)
-	})
 }
 
 type cancelDuringRead struct {
@@ -2105,18 +1711,18 @@ func newCancellationReader(t *testing.T) *ParquetReader {
 	t.Helper()
 	ctx := t.Context()
 	f := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(ctx, f, new(cancellationRow), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(ctx, f, new(cancellationRow), writer.WithNP(1))
 	require.NoError(t, err)
 	for i := range int32(8) {
-		require.NoError(t, pw.WriteWithContext(ctx, cancellationRow{i, i, i}))
+		require.NoError(t, pw.Write(ctx, cancellationRow{i, i, i}))
 		if i == 3 {
-			require.NoError(t, pw.FlushWithContext(ctx, true))
+			require.NoError(t, pw.Flush(ctx, true))
 		}
 	}
-	require.NoError(t, pw.WriteStopWithContext(ctx))
-	pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(f.Bytes()), new(cancellationRow), WithNP(1))
+	require.NoError(t, pw.WriteStop(ctx))
+	pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(f.Bytes()), new(cancellationRow), WithNP(1))
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) })
+	t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
 	return pr
 }
 
@@ -2126,26 +1732,26 @@ func TestReadRetriesAfterCancellation(t *testing.T) {
 			ctx := t.Context()
 			pr := newCancellationReader(t)
 			got := make([]cancellationRow, 1)
-			require.NoError(t, pr.ReadWithContext(ctx, &got))
+			require.NoError(t, pr.Read(ctx, &got))
 			readCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			for _, cb := range pr.ColumnBuffers {
 				cb.PFile = cancelDuringRead{cb.PFile, cancel, partial}
 			}
 			batch := make([]cancellationRow, 4)
-			err := pr.ReadWithContext(readCtx, &batch)
+			err := pr.Read(readCtx, &batch)
 			require.ErrorIs(t, err, context.Canceled)
 			next := int32(1)
 			if partial {
 				require.ErrorIs(t, err, ErrResetRequired)
 				requireResetForCursorOperations(t, pr)
-				require.NoError(t, pr.ResetWithContext(ctx))
+				require.NoError(t, pr.Reset(ctx))
 				next = 0
 			} else {
 				require.NotErrorIs(t, err, ErrResetRequired)
 			}
 			for i := next; i < 8; i++ {
-				require.NoError(t, pr.ReadWithContext(ctx, &got))
+				require.NoError(t, pr.Read(ctx, &got))
 				require.Equal(t, []cancellationRow{{i, i, i}}, got)
 			}
 		})
@@ -2196,19 +1802,19 @@ func TestReadNumericConversions(t *testing.T) {
 			src := reflect.New(reflect.StructOf([]reflect.StructField{field}))
 			src.Elem().Field(0).Set(reflect.ValueOf(tc.value))
 			var buf bytes.Buffer
-			pw, err := writer.NewParquetWriterFromWriterWithContext(t.Context(), &buf, src.Interface())
+			pw, err := writer.NewParquetWriterFromWriter(t.Context(), &buf, src.Interface())
 			require.NoError(t, err)
-			require.NoError(t, pw.WriteWithContext(t.Context(), src.Interface()))
-			require.NoError(t, pw.WriteStopWithContext(t.Context()))
+			require.NoError(t, pw.Write(t.Context(), src.Interface()))
+			require.NoError(t, pw.WriteStop(t.Context()))
 
 			field.Type = reflect.TypeOf(tc.destination)
 			dst := reflect.StructOf([]reflect.StructField{field})
-			pr, err := NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytes(buf.Bytes()), reflect.New(dst).Interface())
+			pr, err := NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytes(buf.Bytes()), reflect.New(dst).Interface())
 			require.NoError(t, err)
-			defer func() { _ = pr.ReadStop() }()
+			defer func() { _ = pr.ReadStop(context.Background()) }()
 			rows := reflect.New(reflect.SliceOf(dst))
 			rows.Elem().Set(reflect.MakeSlice(rows.Elem().Type(), 1, 1))
-			err = pr.ReadWithContext(t.Context(), rows.Interface())
+			err = pr.Read(t.Context(), rows.Interface())
 			if tc.wantError != "" {
 				require.ErrorContains(t, err, tc.wantError)
 				return
@@ -2233,10 +1839,10 @@ func TestReadNamesTruncatedColumn(t *testing.T) {
 
 	ctx := t.Context()
 	f := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(ctx, f, new(row))
+	pw, err := writer.NewParquetWriter(ctx, f, new(row))
 	require.NoError(t, err)
-	require.NoError(t, pw.WriteWithContext(ctx, row{}))
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.Write(ctx, row{}))
+	require.NoError(t, pw.WriteStop(ctx))
 
 	for column, name := range []string{`customer."field.id"`, "customer.field.id"} {
 		t.Run(name, func(t *testing.T) {
@@ -2244,11 +1850,11 @@ func TestReadNamesTruncatedColumn(t *testing.T) {
 			data := rewriteFooter(t, f.Bytes(), func(footer *format.FileMetaData) {
 				footer.RowGroups[0].Columns[column].MetaData.NumValues++
 			})
-			pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(data), new(row))
+			pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(data), new(row))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStopWithContext(ctx)) }()
+			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 			rows := make([]row, 1)
-			err = pr.ReadWithContext(ctx, &rows)
+			err = pr.Read(ctx, &rows)
 			require.ErrorIs(t, err, io.EOF)
 			require.ErrorIs(t, err, ErrResetRequired)
 			require.ErrorContains(t, err, "column "+name+": read rows: read page: truncated column chunk")

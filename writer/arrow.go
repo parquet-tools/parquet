@@ -24,30 +24,16 @@ type ArrowWriter struct {
 	ParquetWriter
 }
 
-// NewArrowWriterFromWriter creates an ArrowWriter from an io.Writer.
-//
-// Deprecated: use NewArrowWriterFromWriterWithContext.
-func NewArrowWriterFromWriter(arrowSchema *arrow.Schema, w io.Writer, opts ...WriterOption) (*ArrowWriter, error) {
-	return NewArrowWriterFromWriterWithContext(context.Background(), arrowSchema, w, opts...)
-}
-
-// NewArrowWriterFromWriterWithContext creates an ArrowWriter using ctx.
-func NewArrowWriterFromWriterWithContext(ctx context.Context, arrowSchema *arrow.Schema, w io.Writer, opts ...WriterOption) (*ArrowWriter, error) {
+// NewArrowWriterFromWriter creates an ArrowWriter from an io.Writer using ctx.
+func NewArrowWriterFromWriter(ctx context.Context, arrowSchema *arrow.Schema, w io.Writer, opts ...WriterOption) (*ArrowWriter, error) {
 	wf := writerfile.NewWriterFile(w)
-	return NewArrowWriterWithContext(ctx, arrowSchema, wf, opts...)
+	return NewArrowWriter(ctx, arrowSchema, wf, opts...)
 }
 
-// NewArrowWriter creates a parquet writer from an Arrow schema.
+// NewArrowWriter creates an ArrowWriter from an Arrow schema using ctx.
 // The default compression for Arrow writers is GZIP (unlike SNAPPY for other writers).
 // Use WithCompressionCodec to override.
-//
-// Deprecated: use NewArrowWriterWithContext.
-func NewArrowWriter(arrowSchema *arrow.Schema, pfile source.ParquetFileWriter, opts ...WriterOption) (*ArrowWriter, error) {
-	return NewArrowWriterWithContext(context.Background(), arrowSchema, pfile, opts...)
-}
-
-// NewArrowWriterWithContext creates an ArrowWriter using ctx.
-func NewArrowWriterWithContext(ctx context.Context, arrowSchema *arrow.Schema, pfile source.ParquetFileWriter, opts ...WriterOption) (*ArrowWriter, error) {
+func NewArrowWriter(ctx context.Context, arrowSchema *arrow.Schema, pfile source.ParquetFileWriter, opts ...WriterOption) (*ArrowWriter, error) {
 	res := new(ArrowWriter)
 	// ArrowWriter defaults to GZIP; user opts come after and can override.
 	allOpts := append([]WriterOption{WithCompressionCodec(format.CompressionCodec_GZIP)}, opts...)
@@ -67,16 +53,8 @@ func NewArrowWriterWithContext(ctx context.Context, arrowSchema *arrow.Schema, p
 	return res, nil
 }
 
-// WriteArrow writes an Arrow RecordBatch to the parquet file.
-// It transposes columnar Arrow data into row-oriented format for parquet-go.
-//
-// Deprecated: use WriteArrowWithContext.
-func (w *ArrowWriter) WriteArrow(batch arrow.RecordBatch) error {
-	return w.WriteArrowWithContext(w.defaultContext(), batch)
-}
-
-// WriteArrowWithContext writes an Arrow record batch using ctx.
-func (w *ArrowWriter) WriteArrowWithContext(ctx context.Context, batch arrow.RecordBatch) error {
+// WriteArrow writes an Arrow record batch using ctx.
+func (w *ArrowWriter) WriteArrow(ctx context.Context, batch arrow.RecordBatch) error {
 	if err := w.setContext(ctx); err != nil {
 		return err
 	}

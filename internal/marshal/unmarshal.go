@@ -59,13 +59,10 @@ type tableContext struct {
 	repeatedLeaf     bool // the path ends in a REPEATED element, so its values fill the slice there
 }
 
-func computeTableBounds(tableMap *map[string]*layout.Table, prefixPath string, bgn, end int) (map[string]*layout.Table, map[string]int, map[string]int, bool) {
+func computeTableBounds(tableMap *map[string]*layout.Table, bgn, end int) (map[string]*layout.Table, map[string]int, map[string]int, bool) {
 	tableNeeds := make(map[string]*layout.Table)
 	tableBgn, tableEnd := make(map[string]int), make(map[string]int)
 	for name, table := range *tableMap {
-		if prefixPath != "" && !common.IsChildPath(prefixPath, name) {
-			continue
-		}
 		tableNeeds[name] = table
 		ln := len(table.Values)
 		num := -1
@@ -92,16 +89,13 @@ func computeTableBounds(tableMap *map[string]*layout.Table, prefixPath string, b
 	return tableNeeds, tableBgn, tableEnd, true
 }
 
-func identifyVariants(schemaHandler *schema.SchemaHandler, prefixPath string, tableNeeds map[string]*layout.Table, tableMap *map[string]*layout.Table) (map[string]*variantReconstructor, map[string]string) {
+func identifyVariants(schemaHandler *schema.SchemaHandler, tableNeeds map[string]*layout.Table, tableMap *map[string]*layout.Table) (map[string]*variantReconstructor, map[string]string) {
 	variantReconstructors := make(map[string]*variantReconstructor)
 	variantChildPaths := make(map[string]string)
 	if schemaHandler.VariantSchemas == nil {
 		return variantReconstructors, variantChildPaths
 	}
 	for variantPath, info := range schemaHandler.VariantSchemas {
-		if prefixPath != "" && !common.IsChildPath(prefixPath, variantPath) {
-			continue
-		}
 		variantReconstructors[variantPath] = newVariantReconstructor(variantPath, info, tableMap, schemaHandler)
 		for childPath := range tableNeeds {
 			if strings.HasPrefix(childPath, variantPath+common.ParGoPathDelimiter) {
@@ -138,7 +132,7 @@ func buildTableContext(path []string, sh *schema.SchemaHandler) (tableContext, e
 	return tc, nil
 }
 
-func (s *unmarshalState) processTable(root reflect.Value, prefixIndex int, table *layout.Table, bgn, end int) error {
+func (s *unmarshalState) processTable(root reflect.Value, table *layout.Table, bgn, end int) error {
 	tc, err := buildTableContext(table.Path, s.schemaHandler)
 	if err != nil {
 		return fmt.Errorf("build table context for %s: %w", columnpath.FromInternal(s.schemaHandler.InPathToExPath, common.PathToStr(table.Path)), err)
@@ -157,67 +151,29 @@ func (s *unmarshalState) processTable(root reflect.Value, prefixIndex int, table
 	s.prevSlicePo = nil
 	s.prevSliceRecord = nil
 
-	// The outer slice groups partial results by file row; Unmarshal has rejected prefixes below a repeated field.
-	var rows *SliceRecord
-	if prefixIndex > 0 && prefixIndex < len(tc.path) && root.Kind() == reflect.Slice {
-		rows = s.getSliceRecord(root)
-	}
 	for i := bgn; i < end; i++ {
 		rl, dl := table.RepetitionLevels[i], table.DefinitionLevels[i]
-		dst := root
-		if rows != nil {
-			if rl == 0 {
-				rows.Index++
-				if rows.Index == len(rows.Values) {
-					rows.Values = append(rows.Values, reflect.New(root.Type().Elem()).Elem())
-				}
-			}
-			if dl < tc.definitionLevels[prefixIndex] {
-				continue
-			}
-			dst = rows.Values[rows.Index]
-		}
-		if err := s.processValue(dst, prefixIndex, &tc, rl, dl, table.Values[i]); err != nil {
+		if err := s.processValue(root, &tc, rl, dl, table.Values[i]); err != nil {
 			return fmt.Errorf("process row %d of %v: %w", i, columnpath.FromInternal(s.schemaHandler.InPathToExPath, common.PathToStr(table.Path)), err)
 		}
 	}
 	return nil
 }
 
-// checkPrefix rejects a prefix below a repeated field, since one result per row cannot hold its values.
-func checkPrefix(sh *schema.SchemaHandler, prefixPath string) error {
-	path := common.StrToPath(prefixPath)
-	if len(path) < 3 {
-		return nil
-	}
-	rl, err := sh.MaxRepetitionLevel(path[:len(path)-1])
-	if err != nil {
-		return fmt.Errorf("check prefix: %w", err)
-	}
-	if rl > 0 {
-		return fmt.Errorf("prefix is below a repeated field: one result per row cannot hold its values")
-	}
-	return nil
-}
-
 // Convert the table map to objects slice. dstInterface is a slice of pointers of objects
-func Unmarshal(tableMap *map[string]*layout.Table, bgn, end int, dstInterface any, schemaHandler *schema.SchemaHandler, prefixPath string) error {
+func Unmarshal(tableMap *map[string]*layout.Table, bgn, end int, dstInterface any, schemaHandler *schema.SchemaHandler) error {
 	rootValue := reflect.ValueOf(dstInterface)
 	if !rootValue.IsValid() || rootValue.Kind() != reflect.Pointer || rootValue.IsNil() {
 		return fmt.Errorf("dstInterface must be a non-nil pointer")
 	}
-	if err := checkPrefix(schemaHandler, prefixPath); err != nil {
-		return err
-	}
 
-	tableNeeds, tableBgn, tableEnd, ok := computeTableBounds(tableMap, prefixPath, bgn, end)
+	tableNeeds, tableBgn, tableEnd, ok := computeTableBounds(tableMap, bgn, end)
 	if !ok {
 		return nil
 	}
 
 	root := rootValue.Elem()
-	prefixIndex := common.PathStrIndex(prefixPath) - 1
-	variantReconstructors, variantChildPaths := identifyVariants(schemaHandler, prefixPath, tableNeeds, tableMap)
+	variantReconstructors, variantChildPaths := identifyVariants(schemaHandler, tableNeeds, tableMap)
 
 	state := &unmarshalState{
 		schemaHandler: schemaHandler,
@@ -229,7 +185,7 @@ func Unmarshal(tableMap *map[string]*layout.Table, bgn, end int, dstInterface an
 		if _, isVariantChild := variantChildPaths[name]; isVariantChild {
 			continue
 		}
-		if err := state.processTable(root, prefixIndex, table, tableBgn[name], tableEnd[name]); err != nil {
+		if err := state.processTable(root, table, tableBgn[name], tableEnd[name]); err != nil {
 			return fmt.Errorf("process table %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, name), err)
 		}
 	}
@@ -251,13 +207,13 @@ func Unmarshal(tableMap *map[string]*layout.Table, bgn, end int, dstInterface an
 		if err != nil {
 			return fmt.Errorf("reconstruct %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, path), err)
 		}
-		if err := state.processTable(root, prefixIndex, table, 0, len(table.Values)); err != nil {
+		if err := state.processTable(root, table, 0, len(table.Values)); err != nil {
 			return err
 		}
 		delete(variantReconstructors, path)
 	}
 
-	if err := processVariantReconstruction(variantReconstructors, root, prefixPath, tableBgn, tableEnd, state.sliceRecords); err != nil {
+	if err := processVariantReconstruction(variantReconstructors, root, tableBgn, tableEnd, state.sliceRecords); err != nil {
 		return fmt.Errorf("reconstruct variants: %w", err)
 	}
 

@@ -93,7 +93,7 @@ func checkShreddedArrays(t *testing.T, physical any, rows []any, want []shredded
 	for _, bounds := range boundsList {
 		t.Run(fmt.Sprint(bounds), func(t *testing.T) {
 			var got []shreddedArrayRow
-			require.NoError(t, Unmarshal(tables, bounds[0], bounds[1], &got, sh, ""))
+			require.NoError(t, Unmarshal(tables, bounds[0], bounds[1], &got, sh))
 			require.Equal(t, want[bounds[0]:bounds[1]], got)
 		})
 	}
@@ -107,7 +107,7 @@ func shreddedArrayTables(t *testing.T, physical any, rows []any) (*schema.Schema
 	require.NoError(t, err)
 	// Write the physical columns first, then read them with the file's VARIANT annotation.
 	sh.SchemaElements[sh.MapIndex[sh.PathMap.Children["V"].Path]].LogicalType = &format.LogicalType{VARIANT: format.NewVariantType()}
-	sh, err = schema.NewSchemaHandlerFromSchemaHandlerWithError(sh)
+	sh, err = schema.NewSchemaHandlerFromSchemaHandler(sh)
 	require.NoError(t, err)
 	return sh, tables
 }
@@ -144,7 +144,7 @@ func TestRepeatedVariantMalformedArrayElement(t *testing.T) {
 			key := common.PathToStr([]string{common.ParGoRootInName, "V", "Typed_value", "List", "Element", "Value"})
 			tc.damage((*tables)[key])
 			var dst []shreddedArrayRow
-			require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh, ""), tc.want)
+			require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh), tc.want)
 		})
 	}
 }

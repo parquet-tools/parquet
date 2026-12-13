@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 
@@ -49,22 +50,22 @@ func main() {
 // work on encrypted column chunks until they are touched, so this succeeds
 // with no key options at all.
 func readPlaintextColumnsNoKeys() error {
-	fr, err := sourcehttp.NewHttpReader(fileURL, false, false, map[string]string{})
+	fr, err := sourcehttp.NewHttpReader(context.Background(), fileURL, false, false, map[string]string{})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(fr, nil)
+	pr, err := reader.NewParquetReader(context.Background(), fr, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	numRows := pr.GetNumRows()
 	log.Printf("opened %d-row file without any encryption key", numRows)
 	for _, path := range plaintextColumns {
-		values, _, _, err := pr.ReadColumnByPath(schema.PathToStr(path), numRows)
+		values, _, _, err := pr.ReadColumnByPath(context.Background(), schema.PathToStr(path), numRows)
 		if err != nil {
 			return err
 		}
@@ -78,19 +79,19 @@ func readPlaintextColumnsNoKeys() error {
 // to fail with a clear key-related error: the no-key property only holds
 // when encrypted columns stay untouched.
 func confirmEncryptedColumnReadFails() error {
-	fr, err := sourcehttp.NewHttpReader(fileURL, false, false, map[string]string{})
+	fr, err := sourcehttp.NewHttpReader(context.Background(), fileURL, false, false, map[string]string{})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(fr, nil)
+	pr, err := reader.NewParquetReader(context.Background(), fr, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
-	if _, _, _, err := pr.ReadColumnByPath(schema.PathToStr(encryptedColumn), pr.GetNumRows()); err != nil {
+	if _, _, _, err := pr.ReadColumnByPath(context.Background(), schema.PathToStr(encryptedColumn), pr.GetNumRows()); err != nil {
 		log.Printf("expected failure reading encrypted column without key: %v", err)
 		return nil
 	}

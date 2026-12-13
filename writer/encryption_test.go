@@ -101,7 +101,7 @@ func TestEncryptedWriterRoundTrip(t *testing.T) {
 
 			var buf bytes.Buffer
 			pw, err := NewParquetWriter(
-				writerfile.NewWriterFile(&buf),
+				context.Background(), writerfile.NewWriterFile(&buf),
 				new(encryptedWriterRecord),
 				append([]WriterOption{
 					WithNP(1),
@@ -111,18 +111,18 @@ func TestEncryptedWriterRoundTrip(t *testing.T) {
 				}, tt.writerOptions...)...,
 			)
 			require.NoError(t, err)
-			require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-			require.NoError(t, pw.FlushWithContext(t.Context(), true))
-			require.NoError(t, pw.Write(encryptedWriterRecord{ID: 2, Name: "beta"}))
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+			require.NoError(t, pw.Flush(t.Context(), true))
+			require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 2, Name: "beta"}))
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			data := buf.Bytes()
 			require.Equal(t, tt.wantTailMagic, string(data[len(data)-4:]))
 
-			pr, err := reader.NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(encryptedWriterRecord), tt.readerOptions...)
+			pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(encryptedWriterRecord), tt.readerOptions...)
 			require.NoError(t, err)
 			defer func() {
-				require.NoError(t, pr.ReadStopWithContext(context.Background()))
+				require.NoError(t, pr.ReadStop(context.Background()))
 			}()
 
 			require.Len(t, pr.Footer.RowGroups, 2)
@@ -131,14 +131,14 @@ func TestEncryptedWriterRoundTrip(t *testing.T) {
 				require.Equal(t, int16(i), group.GetOrdinal())
 			}
 			rows := make([]encryptedWriterRecord, 2)
-			require.NoError(t, pr.ReadWithContext(context.Background(), &rows))
+			require.NoError(t, pr.Read(context.Background(), &rows))
 			require.Equal(t, []encryptedWriterRecord{{ID: 1, Name: "alpha"}, {ID: 2, Name: "beta"}}, rows)
 
-			columnIndex, err := pr.ReadColumnIndexWithContext(context.Background(), 0, 1)
+			columnIndex, err := pr.ReadColumnIndex(context.Background(), 0, 1)
 			require.NoError(t, err)
 			require.NotNil(t, columnIndex)
 
-			found, err := pr.BloomFilterCheckWithContext(context.Background(), "name", 0, "alpha")
+			found, err := pr.BloomFilterCheck(context.Background(), "name", 0, "alpha")
 			require.NoError(t, err)
 			require.True(t, found)
 		})
@@ -152,7 +152,7 @@ func TestEncryptedWriterAuthFailure(t *testing.T) {
 		t.Helper()
 		var buf bytes.Buffer
 		pw, err := NewParquetWriter(
-			writerfile.NewWriterFile(&buf),
+			context.Background(), writerfile.NewWriterFile(&buf),
 			new(encryptedWriterRecord),
 			append([]WriterOption{
 				WithNP(1),
@@ -162,13 +162,13 @@ func TestEncryptedWriterAuthFailure(t *testing.T) {
 			}, opts...)...,
 		)
 		require.NoError(t, err)
-		require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 		return buf.Bytes()
 	}
 
 	tryRead := func(data []byte, opts ...reader.ReaderOption) error {
-		pr, err := reader.NewParquetReaderWithContext(
+		pr, err := reader.NewParquetReader(
 			context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 			new(encryptedWriterRecord),
 			opts...,
@@ -176,9 +176,9 @@ func TestEncryptedWriterAuthFailure(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		defer pr.ReadStopWithContext(context.Background()) //nolint:errcheck
+		defer pr.ReadStop(context.Background()) //nolint:errcheck
 		rows := make([]encryptedWriterRecord, 1)
-		return pr.ReadWithContext(context.Background(), &rows)
+		return pr.Read(context.Background(), &rows)
 	}
 
 	t.Run("wrong footer key", func(t *testing.T) {
@@ -236,7 +236,7 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -248,54 +248,54 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 		WithAADFileUnique([]byte("bi-test-001")),
 	)
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-	require.NoError(t, pw.Write(encryptedWriterRecord{ID: 2, Name: "beta"}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 2, Name: "beta"}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	data := buf.Bytes()
 
 	// With correct keys: column index works for every column, bloom filter
 	// works for the name column (encrypted with its own key).
-	pr, err := reader.NewParquetReaderWithContext(
+	pr, err := reader.NewParquetReader(
 		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
 	)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	for rg, rowGroup := range pr.Footer.RowGroups {
 		for col := range rowGroup.GetColumns() {
-			idx, idxErr := pr.ReadColumnIndexWithContext(context.Background(), rg, col)
+			idx, idxErr := pr.ReadColumnIndex(context.Background(), rg, col)
 			require.NoError(t, idxErr)
 			require.NotNil(t, idx)
 		}
 	}
 
-	found, err := pr.BloomFilterCheckWithContext(context.Background(), "name", 0, "alpha")
+	found, err := pr.BloomFilterCheck(context.Background(), "name", 0, "alpha")
 	require.NoError(t, err)
 	require.True(t, found)
 
-	notFound, err := pr.BloomFilterCheckWithContext(context.Background(), "name", 0, "nosuchvalue")
+	notFound, err := pr.BloomFilterCheck(context.Background(), "name", 0, "nosuchvalue")
 	require.NoError(t, err)
 	require.False(t, notFound)
 
 	// Without the name column key: the reader can open the file because
 	// the encrypted footer contains plaintext column metadata, but reading
 	// encrypted name-column modules still requires the name key.
-	prMissingNameKey, err := reader.NewParquetReaderWithContext(
+	prMissingNameKey, err := reader.NewParquetReader(
 		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
 	)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, prMissingNameKey.ReadStopWithContext(context.Background())) }()
+	defer func() { require.NoError(t, prMissingNameKey.ReadStop(context.Background())) }()
 
-	_, err = prMissingNameKey.ReadColumnIndexWithContext(context.Background(), 0, 1)
+	_, err = prMissingNameKey.ReadColumnIndex(context.Background(), 0, 1)
 	require.ErrorContains(t, err, "decryption key required for column name")
 
-	_, err = prMissingNameKey.BloomFilterCheckWithContext(context.Background(), "name", 0, "alpha")
+	_, err = prMissingNameKey.BloomFilterCheck(context.Background(), "name", 0, "alpha")
 	require.ErrorContains(t, err, "decryption key required for column name")
 }
 
@@ -341,7 +341,7 @@ func TestEncryptedFooterColumnMetadataLayout(t *testing.T) {
 
 			var buf bytes.Buffer
 			pw, err := NewParquetWriter(
-				writerfile.NewWriterFile(&buf),
+				context.Background(), writerfile.NewWriterFile(&buf),
 				new(encryptedWriterRecord),
 				append([]WriterOption{
 					WithNP(1),
@@ -351,8 +351,8 @@ func TestEncryptedFooterColumnMetadataLayout(t *testing.T) {
 				}, tt.opts...)...,
 			)
 			require.NoError(t, err)
-			require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			columnKeyCols := make(map[string]bool, len(tt.wantColumnKeyCols))
 			for _, c := range tt.wantColumnKeyCols {
@@ -392,7 +392,7 @@ func TestPlaintextFooterColumnMetadataLayout(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -405,9 +405,9 @@ func TestPlaintextFooterColumnMetadataLayout(t *testing.T) {
 		WithAADFileUnique([]byte("pf-layout-001")),
 	)
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-	require.NoError(t, pw.Write(encryptedWriterRecord{ID: 2, Name: "beta"}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 2, Name: "beta"}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	for rgIdx, rg := range pw.Footer.RowGroups {
 		for colIdx, col := range rg.Columns {
@@ -433,7 +433,7 @@ func TestEncryptedWriterPlaintextFooterSignatureVerification(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -445,25 +445,25 @@ func TestEncryptedWriterPlaintextFooterSignatureVerification(t *testing.T) {
 		WithAADFileUnique([]byte("pft-001")),
 	)
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	data := buf.Bytes()
 
 	// Correct key: footer signature verifies and rows are readable.
-	pr, err := reader.NewParquetReaderWithContext(
+	pr, err := reader.NewParquetReader(
 		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
 	)
 	require.NoError(t, err)
 	rows := make([]encryptedWriterRecord, 1)
-	require.NoError(t, pr.ReadWithContext(context.Background(), &rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, int32(1), rows[0].ID)
-	require.NoError(t, pr.ReadStopWithContext(context.Background()))
+	require.NoError(t, pr.ReadStop(context.Background()))
 
 	// Wrong key: footer signature verification must fail.
-	_, err = reader.NewParquetReaderWithContext(
+	_, err = reader.NewParquetReader(
 		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey([]byte("abcdef0123456789")),
@@ -793,18 +793,18 @@ func TestEncryptedWriterRowGroupOrdinal(t *testing.T) {
 	pw, buf, err := createTestParquetWriter(new(encryptedWriterRecord), WithFooterKey([]byte("0123456789abcdef")))
 	require.NoError(t, err)
 	pw.Footer.RowGroups = make([]*format.RowGroup, limit-1)
-	require.NoError(t, pw.WriteWithContext(t.Context(), encryptedWriterRecord{}))
-	require.NoError(t, pw.FlushWithContext(t.Context(), true))
+	require.NoError(t, pw.Write(t.Context(), encryptedWriterRecord{}))
+	require.NoError(t, pw.Flush(t.Context(), true))
 	group := pw.Footer.RowGroups[limit-1]
 	require.True(t, group.IsSetOrdinal())
 	require.Equal(t, int16(limit-1), group.GetOrdinal())
 
 	start := buf.Len()
-	require.NoError(t, pw.WriteWithContext(t.Context(), encryptedWriterRecord{}))
-	require.ErrorContains(t, pw.FlushWithContext(t.Context(), true), "row group ordinal 32768")
+	require.NoError(t, pw.Write(t.Context(), encryptedWriterRecord{}))
+	require.ErrorContains(t, pw.Flush(t.Context(), true), "row group ordinal 32768")
 	require.Equal(t, start, buf.Len())
 	require.Len(t, pw.Footer.RowGroups, limit)
-	require.ErrorContains(t, pw.FlushWithContext(t.Context(), true), "row group ordinal 32768")
+	require.ErrorContains(t, pw.Flush(t.Context(), true), "row group ordinal 32768")
 	require.EqualValues(t, 1, pw.numRows)
 }
 
@@ -820,7 +820,7 @@ func TestEncryptedDataPageOrdinalBackstop(t *testing.T) {
 	require.NoError(t, pw.validateEncryptionOrdinals())
 	pw.pagesMapBuf[name] = pages
 	start := buf.Len()
-	require.ErrorContains(t, pw.FlushWithContext(t.Context(), true), "data page ordinal 32768")
+	require.ErrorContains(t, pw.Flush(t.Context(), true), "data page ordinal 32768")
 	require.Equal(t, start, buf.Len())
 	require.Empty(t, pw.Footer.RowGroups)
 }
@@ -838,14 +838,14 @@ func TestEncryptedDictionaryPageOrdinalBoundary(t *testing.T) {
 	want := make([]record, pages+2)
 	for i := range want {
 		want[i].ID = int32(i % 257)
-		require.NoError(t, pw.WriteWithContext(ctx, want[i]))
+		require.NoError(t, pw.Write(ctx, want[i]))
 	}
 	require.Len(t, pw.Footer.RowGroups, 1)
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.WriteStop(ctx))
 
 	pr, _, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithFooterKey(key))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStopWithContext(ctx)) }()
+	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 	require.Len(t, pr.Footer.RowGroups, 2)
 	for group, count := range []int{pages, 2} {
 		rg := pr.Footer.RowGroups[group]
@@ -853,14 +853,14 @@ func TestEncryptedDictionaryPageOrdinalBoundary(t *testing.T) {
 		chunk := rg.Columns[0]
 		require.NotNil(t, chunk.CryptoMetadata)
 		require.True(t, chunk.MetaData.IsSetDictionaryPageOffset())
-		index, err := pr.ReadOffsetIndexWithContext(ctx, group, 0)
+		index, err := pr.ReadOffsetIndex(ctx, group, 0)
 		require.NoError(t, err)
 		require.Len(t, index.PageLocations, count)
 	}
 	for start := 0; start < len(want); start += 256 {
 		end := min(start+256, len(want))
 		got := make([]record, end-start)
-		require.NoError(t, pr.ReadWithContext(ctx, &got))
+		require.NoError(t, pr.Read(ctx, &got))
 		require.Equal(t, want[start:end], got)
 	}
 }

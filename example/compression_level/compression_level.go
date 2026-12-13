@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 
@@ -31,7 +32,7 @@ func main() {
 	// 2. GZIP compression level set to 9 (will be used by 'Description' column)
 	// 3. ZSTD compression level set to 10 (will be used by 'Content' column)
 	pw, err := writer.NewParquetWriterFromWriter(
-		f, new(Data),
+		context.Background(), f, new(Data),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 		writer.WithCompressionLevel(format.CompressionCodec_GZIP, 9),
 		writer.WithCompressionLevel(format.CompressionCodec_ZSTD, 10),
@@ -46,12 +47,12 @@ func main() {
 	}
 
 	for _, d := range data {
-		if err := pw.Write(d); err != nil {
+		if err := pw.Write(context.Background(), d); err != nil {
 			log.Fatal(err)
 		}
 	}
 
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 

@@ -81,17 +81,17 @@ func TestReadAllPageHeaders(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	buf, err := local.NewLocalFileReader(testFile)
 	require.NoError(t, err)
-	pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	}()
 
 	require.NotEmpty(t, pr.Footer.RowGroups)
 	require.NotEmpty(t, pr.Footer.RowGroups[0].Columns)
 
 	// Test via public API
-	headers, err := pr.GetAllPageHeaders(0, 0)
+	headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.NotEmpty(t, headers)
 
@@ -348,17 +348,17 @@ func TestReadAllPageHeaders_NegativeCases(t *testing.T) {
 		testFile := getTestParquetFile(t)
 		buf, err := local.NewLocalFileReader(testFile)
 		require.NoError(t, err)
-		pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
-			_ = pr.ReadStop()
+			_ = pr.ReadStop(context.Background())
 		}()
 
-		_, err = pr.GetAllPageHeaders(-1, 0)
+		_, err = pr.GetAllPageHeaders(context.Background(), -1, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid row group index")
 
-		_, err = pr.GetAllPageHeaders(999, 0)
+		_, err = pr.GetAllPageHeaders(context.Background(), 999, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid row group index")
 	})
@@ -367,17 +367,17 @@ func TestReadAllPageHeaders_NegativeCases(t *testing.T) {
 		testFile := getTestParquetFile(t)
 		buf, err := local.NewLocalFileReader(testFile)
 		require.NoError(t, err)
-		pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
-			_ = pr.ReadStop()
+			_ = pr.ReadStop(context.Background())
 		}()
 
-		_, err = pr.GetAllPageHeaders(0, -1)
+		_, err = pr.GetAllPageHeaders(context.Background(), 0, -1)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid column index")
 
-		_, err = pr.GetAllPageHeaders(0, 999)
+		_, err = pr.GetAllPageHeaders(context.Background(), 0, 999)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid column index")
 	})
@@ -387,10 +387,10 @@ func TestReadFirstDataPageHeader_NegativeCases(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	buf, err := local.NewLocalFileReader(testFile)
 	require.NoError(t, err)
-	pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	}()
 
 	t.Run("nil column chunk metadata", func(t *testing.T) {
@@ -400,7 +400,7 @@ func TestReadFirstDataPageHeader_NegativeCases(t *testing.T) {
 		// the internal function, so it will never pass nil metadata to it.
 
 		// Just verify the public API works correctly with valid indices
-		_, err = pr.GetFirstDataPageHeader(0, 0)
+		_, err = pr.GetFirstDataPageHeader(context.Background(), 0, 0)
 		require.NoError(t, err)
 	})
 
@@ -413,7 +413,7 @@ func TestReadFirstDataPageHeader_NegativeCases(t *testing.T) {
 		// ParquetReader infrastructure, which is complex.
 		// The important thing is that the function has proper error handling.
 
-		_, err := pr.GetFirstDataPageHeader(0, 0)
+		_, err := pr.GetFirstDataPageHeader(context.Background(), 0, 0)
 		require.NoError(t, err)
 	})
 }

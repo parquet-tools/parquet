@@ -24,18 +24,10 @@ type columnCompressorKey struct {
 	level int
 }
 
-// NewParquetWriterFromWriter creates a ParquetWriter from an io.Writer.
-//
-// Deprecated: use NewParquetWriterFromWriterWithContext.
-func NewParquetWriterFromWriter(w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error) {
-	return NewParquetWriterFromWriterWithContext(context.Background(), w, obj, opts...)
-}
-
-// NewParquetWriterFromWriterWithContext creates a ParquetWriter from an
-// io.Writer and uses ctx for initialization.
-func NewParquetWriterFromWriterWithContext(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error) {
+// NewParquetWriterFromWriter creates a ParquetWriter from an io.Writer using ctx.
+func NewParquetWriterFromWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error) {
 	wf := writerfile.NewWriterFile(w)
-	return NewParquetWriterWithContext(ctx, wf, obj, opts...)
+	return NewParquetWriter(ctx, wf, obj, opts...)
 }
 
 // initBase sets up the ParquetWriter with defaults and applies and validates
@@ -44,7 +36,6 @@ func NewParquetWriterFromWriterWithContext(ctx context.Context, w io.Writer, obj
 //
 // Callers set marshalFunc and any available schema before calling start.
 func (pw *ParquetWriter) initBase(ctx context.Context, pFile source.ParquetFileWriter, opts ...WriterOption) error {
-	pw.defaultCtx = ctx
 	if err := pw.setContext(ctx); err != nil {
 		return err
 	}
@@ -185,16 +176,8 @@ func (pw *ParquetWriter) compressorForColumn(name string) *compress.Compressor {
 	return pw.compressor
 }
 
-// NewParquetWriter creates a parquet writer. Obj is an object with tags or a JSON schema string.
-//
-// Deprecated: use NewParquetWriterWithContext.
-func NewParquetWriter(pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error) {
-	return NewParquetWriterWithContext(context.Background(), pFile, obj, opts...)
-}
-
-// NewParquetWriterWithContext creates a parquet writer and uses ctx for
-// initialization, including writing the magic header.
-func NewParquetWriterWithContext(ctx context.Context, pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error) {
+// NewParquetWriter creates a parquet writer and uses ctx for initialization, including writing the magic header.
+func NewParquetWriter(ctx context.Context, pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error) {
 	res := new(ParquetWriter)
 	if err := res.initBase(ctx, pFile, opts...); err != nil {
 		return nil, fmt.Errorf("init writer base: %w", err)
@@ -212,9 +195,9 @@ func NewParquetWriterWithContext(ctx context.Context, pFile source.ParquetFileWr
 			return nil, fmt.Errorf("set schema from JSON: %w", err)
 		}
 	case *schema.SchemaHandler:
-		res.SchemaHandler, err = schema.NewSchemaHandlerFromSchemaHandlerWithError(v)
+		res.SchemaHandler, err = schema.NewSchemaHandlerFromSchemaHandler(v)
 	case []*format.SchemaElement:
-		res.SchemaHandler, err = schema.NewSchemaHandlerFromSchemaListWithError(v)
+		res.SchemaHandler, err = schema.NewSchemaHandlerFromSchemaList(v)
 	default:
 		res.SchemaHandler, err = schema.NewSchemaHandlerFromStruct(obj)
 		if err == nil {

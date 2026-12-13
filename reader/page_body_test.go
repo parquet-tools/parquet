@@ -20,17 +20,17 @@ func TestReadPageData(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	buf, err := local.NewLocalFileReader(testFile)
 	require.NoError(t, err)
-	pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
-		_ = pr.ReadStop()
+		_ = pr.ReadStop(context.Background())
 	}()
 
 	require.NotEmpty(t, pr.Footer.RowGroups)
 	require.NotEmpty(t, pr.Footer.RowGroups[0].Columns)
 
 	// Get headers via public API
-	headers, err := pr.GetAllPageHeaders(0, 0)
+	headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.NotEmpty(t, headers)
 
@@ -58,7 +58,7 @@ func TestReadPageData_V2(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriterWithContext(
+	pw, err := writer.NewParquetWriterFromWriter(
 		context.Background(), &buf, new(Record),
 		writer.WithNP(1),
 		writer.WithDataPageVersion(2),
@@ -68,18 +68,18 @@ func TestReadPageData_V2(t *testing.T) {
 
 	for i := range 100 {
 		s := fmt.Sprintf("name_%d", i)
-		require.NoError(t, pw.WriteWithContext(context.Background(), Record{Name: &s}))
+		require.NoError(t, pw.Write(context.Background(), Record{Name: &s}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	// Read back and verify ReadPageData handles V2 pages with level data
 	data := buf.Bytes()
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetReader(pf, new(Record), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), pf, new(Record), WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
-	headers, err := pr.GetAllPageHeaders(0, 0)
+	headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.NotEmpty(t, headers)
 
@@ -131,14 +131,14 @@ func TestDecodeDictionaryPage(t *testing.T) {
 		testFile := getTestParquetFile(t)
 		buf, err := local.NewLocalFileReader(testFile)
 		require.NoError(t, err)
-		pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
-			_ = pr.ReadStop()
+			_ = pr.ReadStop(context.Background())
 		}()
 
 		dictCol := pr.Footer.RowGroups[0].Columns[0]
-		headers, err := pr.GetAllPageHeaders(0, 0)
+		headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 		require.NoError(t, err)
 
 		dictPageHeader := headers[0]
@@ -357,15 +357,15 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 		testFile := getTestParquetFile(t)
 		buf, err := local.NewLocalFileReader(testFile)
 		require.NoError(t, err)
-		pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
-			_ = pr.ReadStop()
+			_ = pr.ReadStop(context.Background())
 		}()
 
 		// Get a valid offset
 		col := pr.Footer.RowGroups[0].Columns[0]
-		headers, err := pr.GetAllPageHeaders(0, 0)
+		headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 		require.NoError(t, err)
 		require.NotEmpty(t, headers)
 
@@ -400,14 +400,14 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 		testFile := getTestParquetFile(t)
 		buf, err := local.NewLocalFileReader(testFile)
 		require.NoError(t, err)
-		pr, err := NewParquetReader(buf, new(TestPageRecord), WithNP(4))
+		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
-			_ = pr.ReadStop()
+			_ = pr.ReadStop(context.Background())
 		}()
 
 		col := pr.Footer.RowGroups[0].Columns[0]
-		headers, err := pr.GetAllPageHeaders(0, 0)
+		headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
 		require.NoError(t, err)
 		require.NotEmpty(t, headers)
 
@@ -536,12 +536,12 @@ func TestCRCValidation_ValidFile(t *testing.T) {
 				_ = pf.Close()
 			}()
 
-			pr, err := NewParquetReader(pf, nil,
+			pr, err := NewParquetReader(context.Background(), pf, nil,
 				WithNP(1), WithCRCMode(tc.mode))
 			require.NoError(t, err)
-			defer func() { _ = pr.ReadStop() }()
+			defer func() { _ = pr.ReadStop(context.Background()) }()
 
-			values, _, _, err := pr.ReadColumnByIndex(0, pr.GetNumRows())
+			values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, pr.GetNumRows())
 			require.NoError(t, err)
 			require.NotEmpty(t, values)
 		})
@@ -566,12 +566,12 @@ func TestCRCValidation_CorruptFile(t *testing.T) {
 				_ = pf.Close()
 			}()
 
-			pr, err := NewParquetReader(pf, nil,
+			pr, err := NewParquetReader(context.Background(), pf, nil,
 				WithNP(1), WithCRCMode(tc.mode))
 			require.NoError(t, err)
-			defer func() { _ = pr.ReadStop() }()
+			defer func() { _ = pr.ReadStop(context.Background()) }()
 
-			_, _, _, err = pr.ReadColumnByIndex(0, pr.GetNumRows())
+			_, _, _, err = pr.ReadColumnByIndex(context.Background(), 0, pr.GetNumRows())
 			if tc.errMsg == "" {
 				require.NoError(t, err)
 			} else {

@@ -11,20 +11,8 @@ import (
 	"github.com/parquet-tools/parquet/source"
 )
 
-// BloomFilterCheck checks if a value might exist in the given column of the given row group.
-// It returns true if the value might exist (or if there is no bloom filter), false if the value
-// is definitely not present. columnPath is rootless and matched against the parquet tag names;
-// its components must be separated by common.ParGoPathDelimiter (build it with common.PathToStr,
-// e.g. common.PathToStr([]string{"address", "city"})). "." is treated as an ordinary character,
-// so a column whose name itself contains a dot is a single path component.
-//
-// Deprecated: use BloomFilterCheckWithContext.
-func (pr *ParquetReader) BloomFilterCheck(columnPath string, rowGroupIndex int, value any) (bool, error) {
-	return pr.BloomFilterCheckWithContext(pr.defaultContext(), columnPath, rowGroupIndex, value)
-}
-
-// BloomFilterCheckWithContext checks a bloom filter using ctx.
-func (pr *ParquetReader) BloomFilterCheckWithContext(ctx context.Context, columnPath string, rowGroupIndex int, value any) (bool, error) {
+// BloomFilterCheck checks if a value might exist in the given column of the given row group using ctx.
+func (pr *ParquetReader) BloomFilterCheck(ctx context.Context, columnPath string, rowGroupIndex int, value any) (bool, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return false, err
 	}
@@ -62,7 +50,7 @@ func (pr *ParquetReader) BloomFilterCheckWithContext(ctx context.Context, column
 
 // BloomFilterSize returns one row group's bloom filter bitset size in bytes, 0 when it has none.
 func (pr *ParquetReader) BloomFilterSize(ctx context.Context, columnPath string, rowGroupIndex int) (int32, error) {
-	// columnPath follows the same rules as BloomFilterCheckWithContext
+	// columnPath follows the same rules as BloomFilterCheck
 	if err := pr.setContext(ctx); err != nil {
 		return 0, err
 	}
@@ -171,7 +159,7 @@ func (pr *ParquetReader) readBloomFilterForColumn(pf source.ParquetFileReader, r
 	}
 	rs := source.ReadSeekerWithContext{Ctx: pr.context(), ReadSeeker: pf}
 	if opt == nil {
-		return bloomfilter.ReadBloomFilterWithContext(pr.context(), rs, offset)
+		return bloomfilter.ReadBloomFilter(pr.context(), rs, offset)
 	}
 	return bloomfilter.ReadEncryptedBloomFilter(rs, offset, *opt)
 }

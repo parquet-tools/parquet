@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"time"
 
@@ -32,7 +33,7 @@ func main() {
 
 	// write
 	pw, err := writer.NewParquetWriter(
-		fw, new(Student),
+		context.Background(), fw, new(Student),
 		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithPageSize(writer.DefaultPageSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -51,13 +52,13 @@ func main() {
 			Sex:    bool(i%2 == 0),
 			Day:    int32(time.Now().Unix() / 3600 / 24),
 		}
-		if err = pw.Write(stu); err != nil {
+		if err = pw.Write(context.Background(), stu); err != nil {
 			log.Println("Write error", err)
 		}
 	}
 
 	// To add KeyValueMetadata, you must call the Flush after all data written
-	_ = pw.Flush(true)
+	_ = pw.Flush(context.Background(), true)
 
 	// add global KeyValueMetadata
 	pw.Footer.KeyValueMetadata = make([]*format.KeyValue, 0)
@@ -85,7 +86,7 @@ func main() {
 		}
 	}
 
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}
@@ -99,7 +100,7 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(fr, new(Student), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(context.Background(), fr, new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -107,12 +108,12 @@ func main() {
 	num = int(pr.GetNumRows())
 	for range num {
 		stus := make([]Student, 1)
-		if err = pr.Read(&stus); err != nil {
+		if err = pr.Read(context.Background(), &stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)
 	}
 
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }

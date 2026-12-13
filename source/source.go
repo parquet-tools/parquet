@@ -63,17 +63,8 @@ type ContextCloser interface {
 
 const bufferSize = 4096
 
-// ConvertToThriftReader converts a file reader to a Thrift buffered transport.
-// It seeks to the given offset before wrapping the reader.
-//
-// Deprecated: use ConvertToThriftReaderWithContext.
-func ConvertToThriftReader(file ParquetFileReader, offset int64) (*thrift.TBufferedTransport, error) {
-	return ConvertToThriftReaderWithContext(context.Background(), file, offset)
-}
-
-// ConvertToThriftReaderWithContext converts a file reader to a Thrift buffered
-// transport and uses ctx for the initial seek and subsequent reads.
-func ConvertToThriftReaderWithContext(ctx context.Context, file ParquetFileReader, offset int64) (*thrift.TBufferedTransport, error) {
+// ConvertToThriftReader converts a file reader to a Thrift buffered transport and uses ctx for the initial seek and subsequent reads.
+func ConvertToThriftReader(ctx context.Context, file ParquetFileReader, offset int64) (*thrift.TBufferedTransport, error) {
 	if file == nil {
 		return nil, fmt.Errorf("file reader is nil")
 	}

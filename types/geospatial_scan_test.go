@@ -366,7 +366,7 @@ func TestGeospatialGeoJSONFallback(t *testing.T) {
 	opt := WithGeospatialConfig(NewGeospatialConfig(WithGeometryJSONMode(GeospatialModeGeoJSON)))
 
 	//nolint:staticcheck // the deprecated path is where the fallback rendering survives
-	rendered := ConvertToJSONType(string(wkb), se, opt)
+	rendered := convertForTest(string(wkb), se, opt)
 	require.Contains(t, rendered, "wkb_hex")
 
 	text, err := json.Marshal(rendered)

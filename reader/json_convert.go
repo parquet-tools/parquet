@@ -15,11 +15,9 @@ import (
 // jsonConverter holds configuration and caches for JSON conversion operations
 type jsonConverter struct {
 	enforceUTF8      bool
-	schemaCache      sync.Map                // map[string]*parquet.SchemaElement
+	schemaCache      sync.Map                // map[string]*format.SchemaElement
 	fieldCache       sync.Map                // map[reflect.Type]map[string]fieldInfo
 	geospatialConfig *types.GeospatialConfig // nil means use default
-	prefixPath       string                  // subtree the data is rooted at, "" for the file root
-	rootPath         string                  // prefixPath in in-path form, resolved once per call
 }
 
 // JSONConvertOption configures ConvertToJSONFriendly behavior.
@@ -29,15 +27,6 @@ type JSONConvertOption func(*jsonConverter)
 // If not provided or nil, the default config (Hex for GEOMETRY, GeoJSON for GEOGRAPHY) is used.
 func WithGeospatialConfig(cfg *types.GeospatialConfig) JSONConvertOption {
 	return func(converter *jsonConverter) { converter.geospatialConfig = cfg }
-}
-
-// WithPrefixPath names the subtree the data is rooted at, as passed to ReadPartial.
-//
-// Deprecated: partial reads are deprecated; rows from a reader opened with a smaller schema need no prefix.
-func WithPrefixPath(prefixPath string) JSONConvertOption {
-	// Without it those objects are looked up under the file root, where they do not exist,
-	// and a path resolving to nothing means "pass the value through" rather than an error.
-	return func(converter *jsonConverter) { converter.prefixPath = prefixPath }
 }
 
 // WithEnforceUTF8 enables UTF-8 validation for STRING, UTF8, JSON and ENUM values.
@@ -57,18 +46,15 @@ func ConvertToJSONFriendly(data any, schemaHandler *schema.SchemaHandler, opts .
 	for _, opt := range opts {
 		opt(converter)
 	}
-	if err := converter.resolveRootPath(schemaHandler); err != nil {
-		return nil, err
+	var rootPath string
+	if schemaHandler != nil {
+		rootPath = schemaHandler.GetRootInName()
 	}
 	val := reflect.ValueOf(data)
-	batch, err := converter.isRowBatch(val, schemaHandler)
-	if err != nil {
-		return nil, err
-	}
-	if batch {
+	if val.IsValid() && (val.Kind() == reflect.Slice || val.Kind() == reflect.Array) {
 		rows := make([]any, val.Len())
 		for i := range val.Len() {
-			converted, err := convertValueToJSONFriendlyWithContext(val.Index(i), schemaHandler, converter.rootPath, converter)
+			converted, err := convertValueToJSONFriendlyWithContext(val.Index(i), schemaHandler, rootPath, converter)
 			if err != nil {
 				return nil, fmt.Errorf("convert row %d: %w", i, err)
 			}
@@ -76,7 +62,7 @@ func ConvertToJSONFriendly(data any, schemaHandler *schema.SchemaHandler, opts .
 		}
 		return rows, nil
 	}
-	return convertValueToJSONFriendlyWithContext(val, schemaHandler, converter.rootPath, converter)
+	return convertValueToJSONFriendlyWithContext(val, schemaHandler, rootPath, converter)
 }
 
 // convertValueToJSONFriendlyWithContext recursively converts a value to JSON-friendly format with caching context

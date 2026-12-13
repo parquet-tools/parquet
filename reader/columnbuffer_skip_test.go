@@ -142,19 +142,19 @@ func testSkipRowsUsesOffsetIndexVersion(t *testing.T, pageVersion int) {
 	if pageVersion == 2 {
 		options = append(options, writer.WithDataPageVersion(2))
 	}
-	pw, err := writer.NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&parquetData), new(record), options...)
+	pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&parquetData), new(record), options...)
 	require.NoError(t, err)
 	for i := range int64(256) {
-		require.NoError(t, pw.WriteWithContext(context.Background(), record{Value: i}))
+		require.NoError(t, pw.Write(context.Background(), record{Value: i}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pf := newRecordingReader("main", map[string][]byte{"main": parquetData.Bytes()})
-	pr, err := NewParquetReader(pf, new(record), WithNP(1))
+	pr, err := NewParquetReader(context.Background(), pf, new(record), WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-	index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, 0)
+	index, err := pr.ReadOffsetIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(index.PageLocations), 3)
 	targetPage := 2
@@ -183,11 +183,11 @@ func testSkipRowsUsesOffsetIndexVersion(t *testing.T, pageVersion int) {
 }
 
 func testIndexedSkipReadRanges(t *testing.T, pr *ParquetReader, pf *recordingReader, index *format.OffsetIndex, targetPage int, skip int64) {
-	require.NoError(t, pr.Reset())
+	require.NoError(t, pr.Reset(context.Background()))
 	pf.state.reset()
 
-	require.NoError(t, pr.SkipRows(skip))
-	values, _, _, err := pr.ReadColumnByIndex(0, 1)
+	require.NoError(t, pr.SkipRows(context.Background(), skip))
+	values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1)
 	require.NoError(t, err)
 	require.Equal(t, []any{skip}, values)
 	// Pages entirely before the landing page are jumped over via the offset index and
@@ -597,14 +597,14 @@ func TestSkipRows_AfterReadRowsExhaustionReturnsZero(t *testing.T) {
 // so a subsequent read resumes at the correct row.
 func TestSkipRows_ReportsCountAcrossPages(t *testing.T) {
 	fw := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(context.Background(), fw, new(skipCountRecord), writer.WithPageSize(8), writer.WithRowGroupSize(1<<30))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(skipCountRecord), writer.WithPageSize(8), writer.WithRowGroupSize(1<<30))
 	require.NoError(t, err)
 	for i := range int64(100) {
-		require.NoError(t, pw.WriteWithContext(context.Background(), skipCountRecord{V: i}))
+		require.NoError(t, pw.Write(context.Background(), skipCountRecord{V: i}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, err := NewParquetReader(buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
 	require.NoError(t, err)
 	require.Equal(t, 1, len(pr.Footer.RowGroups), "fixture should be a single multi-page row group")
 
@@ -828,18 +828,18 @@ func TestSkipRows_RowGroupSkipping(t *testing.T) {
 func TestSkipRows_UnevenRowGroupsUsesCurrentSize(t *testing.T) {
 	ctx := context.Background()
 	fw := buffer.NewBufferWriter()
-	pw, err := writer.NewParquetWriterWithContext(ctx, fw, new(skipCountRecord), writer.WithRowGroupSize(1<<30))
+	pw, err := writer.NewParquetWriter(ctx, fw, new(skipCountRecord), writer.WithRowGroupSize(1<<30))
 	require.NoError(t, err)
 	for i := range int64(200) {
-		require.NoError(t, pw.WriteWithContext(ctx, skipCountRecord{V: i}))
+		require.NoError(t, pw.Write(ctx, skipCountRecord{V: i}))
 	}
-	require.NoError(t, pw.FlushWithContext(ctx, true))
+	require.NoError(t, pw.Flush(ctx, true))
 	for i := int64(200); i < 300; i++ {
-		require.NoError(t, pw.WriteWithContext(ctx, skipCountRecord{V: i}))
+		require.NoError(t, pw.Write(ctx, skipCountRecord{V: i}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.WriteStop(ctx))
 
-	pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
+	pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(fw.Bytes()), new(skipCountRecord))
 	require.NoError(t, err)
 	require.Len(t, pr.Footer.RowGroups, 2)
 	require.Equal(t, int64(200), pr.Footer.RowGroups[0].NumRows)
@@ -901,21 +901,21 @@ func TestReadPageForSkip_RecursiveCall(t *testing.T) {
 }
 
 func TestSkipRejectsMalformedDictionaryIndices(t *testing.T) {
-	pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(dictionaryIndexParquet(t, 2)), nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(dictionaryIndexParquet(t, 2)), nil, WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	// A partial skip decodes the retained rows and rejects the truncated packed group.
-	require.ErrorContains(t, pr.SkipRowsWithContext(context.Background(), 1), "bit-packed run exceeds remaining data 1")
+	require.ErrorContains(t, pr.SkipRows(context.Background(), 1), "bit-packed run exceeds remaining data 1")
 }
 
 func TestSkipRejectsMissingDictionary(t *testing.T) {
 	data := withoutDictionaryPage(t, dictionaryIndexParquet(t, 1))
-	pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-	require.ErrorContains(t, pr.SkipRowsWithContext(context.Background(), 1), "dictionary-encoded page has no dictionary")
+	require.ErrorContains(t, pr.SkipRows(context.Background(), 1), "dictionary-encoded page has no dictionary")
 }
 
 func TestSkipRowsRejectsPageCountBeyondChunk(t *testing.T) {
@@ -929,10 +929,10 @@ func TestSkipRowsRejectsPageCountBeyondChunk(t *testing.T) {
 				data = writeOffsetIndexRecords(t, new(row), []row{{true}, {true}, {true}}, writer.WithPageSize(1<<20))
 			}
 			data = rewriteFooter(t, data, func(footer *format.FileMetaData) { footer.RowGroups[0].Columns[0].MetaData.NumValues = 1 })
-			pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(row), WithNP(1))
+			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(row), WithNP(1))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) }()
-			err = pr.SkipRowsWithContext(context.Background(), 1)
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+			err = pr.SkipRows(context.Background(), 1)
 			require.ErrorContains(t, err, "data page value count 3 exceeds column chunk total 1")
 			for _, cb := range pr.ColumnBuffers {
 				require.Equal(t, indexed, cb.hasIndexedPageCursor())

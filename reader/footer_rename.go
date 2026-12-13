@@ -30,16 +30,6 @@ func (pr *ParquetReader) InternalFooter() (*format.FileMetaData, error) {
 	return footer, nil
 }
 
-// RenameSchema converts Footer in place to internal Go names, leaving it unchanged where InternalFooter fails.
-//
-// Deprecated: use InternalFooter, which leaves Footer unchanged.
-func (pr *ParquetReader) RenameSchema() {
-	if pr == nil {
-		return
-	}
-	_ = renameFooterSchema(pr.SchemaHandler, pr.fileSchemaHandler, pr.Footer, pr.caseInsensitive)
-}
-
 func cloneFileMetaData(footer *format.FileMetaData) (*format.FileMetaData, error) {
 	if footer == nil {
 		return nil, nil

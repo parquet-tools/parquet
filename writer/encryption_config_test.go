@@ -28,7 +28,7 @@ func TestEncryptedWriterKeyRetriever(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -41,21 +41,21 @@ func TestEncryptedWriterKeyRetriever(t *testing.T) {
 		WithAADFileUnique([]byte("file-unique3")),
 	)
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, err := reader.NewParquetReaderWithContext(
+	pr, err := reader.NewParquetReader(
 		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()),
 		new(encryptedWriterRecord),
 		reader.WithKeyRetriever(keyRetriever),
 	)
 	require.NoError(t, err)
 	defer func() {
-		require.NoError(t, pr.ReadStopWithContext(context.Background()))
+		require.NoError(t, pr.ReadStop(context.Background()))
 	}()
 
 	rows := make([]encryptedWriterRecord, 1)
-	require.NoError(t, pr.ReadWithContext(context.Background(), &rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, []encryptedWriterRecord{{ID: 1, Name: "alpha"}}, rows)
 }
 
@@ -70,7 +70,7 @@ func TestEncryptedWriterFooterKeyPrecedence(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -83,22 +83,22 @@ func TestEncryptedWriterFooterKeyPrecedence(t *testing.T) {
 		WithAADFileUnique([]byte("file-unique4")),
 	)
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	// WithFooterKey wins: file was encrypted with footerKey, not wrongFooterKey from retriever
-	pr, err := reader.NewParquetReaderWithContext(
+	pr, err := reader.NewParquetReader(
 		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
 	)
 	require.NoError(t, err)
 	defer func() {
-		require.NoError(t, pr.ReadStopWithContext(context.Background()))
+		require.NoError(t, pr.ReadStop(context.Background()))
 	}()
 
 	rows := make([]encryptedWriterRecord, 1)
-	require.NoError(t, pr.ReadWithContext(context.Background(), &rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, []encryptedWriterRecord{{ID: 1, Name: "alpha"}}, rows)
 }
 
@@ -117,7 +117,7 @@ func TestEncryptedWriterColumnKeyPrecedence(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -130,10 +130,10 @@ func TestEncryptedWriterColumnKeyPrecedence(t *testing.T) {
 		WithAADFileUnique([]byte("file-unique5")),
 	)
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, err := reader.NewParquetReaderWithContext(
+	pr, err := reader.NewParquetReader(
 		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
@@ -141,11 +141,11 @@ func TestEncryptedWriterColumnKeyPrecedence(t *testing.T) {
 	)
 	require.NoError(t, err)
 	defer func() {
-		require.NoError(t, pr.ReadStopWithContext(context.Background()))
+		require.NoError(t, pr.ReadStop(context.Background()))
 	}()
 
 	rows := make([]encryptedWriterRecord, 1)
-	require.NoError(t, pr.ReadWithContext(context.Background(), &rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, []encryptedWriterRecord{{ID: 1, Name: "alpha"}}, rows)
 }
 
@@ -291,7 +291,7 @@ func TestWithColumnEncryptedValidatesPathAgainstSchema(t *testing.T) {
 		t.Parallel()
 		var buf bytes.Buffer
 		pw, err := NewParquetWriter(
-			writerfile.NewWriterFile(&buf),
+			context.Background(), writerfile.NewWriterFile(&buf),
 			nil,
 			WithFooterKey([]byte("0123456789abcdef")),
 			WithColumnEncrypted("invalid_name", ColumnKey([]byte("abcdef0123456789"))),

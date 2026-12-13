@@ -1,6 +1,7 @@
 package writer
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -157,9 +158,9 @@ func TestColumnIndexBoundaryOrder(t *testing.T) {
 			pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1), WithPageSize(8))
 			require.NoError(t, err)
 			for _, value := range tt.values {
-				require.NoError(t, pw.Write(Entry{Value: value}))
+				require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 			}
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 			require.NoError(t, err)
@@ -183,9 +184,9 @@ func TestDictionaryColumnIndexBoundaryOrder(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1), WithPageSize(8))
 		require.NoError(t, err)
 		for _, value := range []string{"azzz", "azzz", "baaa", "baaa", "czzz", "czzz", "daaa", "daaa"} {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
@@ -206,9 +207,9 @@ func TestDictionaryColumnIndexBoundaryOrder(t *testing.T) {
 		require.NoError(t, err)
 		values := []uint32{0x7ffffffe, 0x7ffffffe, 0x7fffffff, 0x7fffffff, 0x80000000, 0x80000000, 0xffffffff, 0xffffffff}
 		for _, value := range values {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)

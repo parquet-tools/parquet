@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log"
 	"mime/multipart"
@@ -62,17 +63,17 @@ func main() {
 
 	// create readers
 	fr := source.NewMultipartFileWrapper(fileHeader, reqFile)
-	pr, err := reader.NewParquetReader(fr, new(Student), reader.WithNP(4))
+	pr, err := reader.NewParquetReader(context.Background(), fr, new(Student), reader.WithNP(4))
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// read contents
 	num := int(pr.GetNumRows())
 	for range num {
 		stus := make([]Student, 1)
-		if err = pr.Read(&stus); err != nil {
+		if err = pr.Read(context.Background(), &stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)

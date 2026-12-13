@@ -195,7 +195,7 @@ func TestINT96PhysicalRoundTrip(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			rendered := ConvertToJSONType(tc.value, se)
+			rendered := convertForTest(tc.value, se)
 			require.Equal(t, tc.rendered, rendered)
 
 			back, err := StrToParquetType(tc.rendered, format.TypePtr(format.Type_INT96), nil, 0, 0)

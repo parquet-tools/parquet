@@ -2,6 +2,7 @@ package reader
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -24,7 +25,7 @@ func validReaderSeed(tb testing.TB) []byte {
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
 	//nolint:staticcheck
-	pw, err := writer.NewParquetWriter(fw, new(fuzzReaderRow), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(fuzzReaderRow), writer.WithNP(1))
 	if err != nil {
 		tb.Fatalf("new writer: %v", err)
 	}
@@ -35,12 +36,12 @@ func validReaderSeed(tb testing.TB) []byte {
 	}
 	for _, r := range rows {
 		//nolint:staticcheck
-		if err := pw.Write(r); err != nil {
+		if err := pw.Write(context.Background(), r); err != nil {
 			tb.Fatalf("write: %v", err)
 		}
 	}
 	//nolint:staticcheck
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		tb.Fatalf("write stop: %v", err)
 	}
 	return buf.Bytes()
@@ -60,27 +61,27 @@ func FuzzParquetReader(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		fr := buffer.NewBufferReaderFromBytesNoAlloc(data)
-		pr, err := NewParquetReader(fr, new(fuzzReaderRow), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), fr, new(fuzzReaderRow), WithNP(1))
 		if err != nil {
 			return // malformed footer/schema rejected cleanly
 		}
 
 		// Exercise the row-reading path (column buffers -> page reads -> unmarshal).
-		_, _ = pr.ReadByNumber(8)
+		_, _ = pr.ReadByNumber(context.Background(), 8)
 
 		// Exercise per-column index and bloom-filter readers when present.
 		if pr.Footer != nil {
 			for rg := range pr.Footer.RowGroups {
-				_, _ = pr.ReadOffsetIndex(rg, 0)
-				_, _ = pr.ReadColumnIndex(rg, 0)
-				_, _ = pr.GetAllPageHeaders(rg, 0)
-				_, _ = pr.BloomFilterCheck("id", rg, int64(1))
-				_, _ = pr.BloomFilterCheck("name", rg, "alice")
+				_, _ = pr.ReadOffsetIndex(context.Background(), rg, 0)
+				_, _ = pr.ReadColumnIndex(context.Background(), rg, 0)
+				_, _ = pr.GetAllPageHeaders(context.Background(), rg, 0)
+				_, _ = pr.BloomFilterCheck(context.Background(), "id", rg, int64(1))
+				_, _ = pr.BloomFilterCheck(context.Background(), "name", rg, "alice")
 			}
 		}
 
 		// Reset and stop must also tolerate whatever state we reached.
-		_ = pr.Reset()
-		_ = pr.ReadStop()
+		_ = pr.Reset(context.Background())
+		_ = pr.ReadStop(context.Background())
 	})
 }

@@ -28,14 +28,8 @@ const (
 	contentRangeHeader = "Content-Range"
 )
 
-// NewHttpReaderWithClient creates an HTTP-based ParquetFileReader using the provided client.
-func NewHttpReaderWithClient(uri string, client *http.Client, extraHeaders map[string]string) (source.ParquetFileReader, error) {
-	return NewHttpReaderWithClientAndContext(context.Background(), uri, client, extraHeaders)
-}
-
-// NewHttpReaderWithClientAndContext creates an HTTP reader and uses ctx for
-// the initial range request.
-func NewHttpReaderWithClientAndContext(ctx context.Context, uri string, client *http.Client, extraHeaders map[string]string) (source.ParquetFileReader, error) {
+// NewHttpReaderWithClient creates an HTTP reader using the provided client and ctx for the initial range request.
+func NewHttpReaderWithClient(ctx context.Context, uri string, client *http.Client, extraHeaders map[string]string) (source.ParquetFileReader, error) {
 	if client == nil {
 		return nil, fmt.Errorf("client must not be nil")
 	}
@@ -93,16 +87,8 @@ func NewHttpReaderWithClientAndContext(ctx context.Context, uri string, client *
 	}, nil
 }
 
-// NewHttpReader creates an HTTP-based ParquetFileReader.
-//
-// Deprecated: use NewHttpReaderWithContext.
-func NewHttpReader(uri string, dedicatedTransport, ignoreTLSError bool, extraHeaders map[string]string) (source.ParquetFileReader, error) {
-	return NewHttpReaderWithContext(context.Background(), uri, dedicatedTransport, ignoreTLSError, extraHeaders)
-}
-
-// NewHttpReaderWithContext creates an HTTP reader and uses ctx for the initial
-// range request.
-func NewHttpReaderWithContext(ctx context.Context, uri string, dedicatedTransport, ignoreTLSError bool, extraHeaders map[string]string) (source.ParquetFileReader, error) {
+// NewHttpReader creates an HTTP reader and uses ctx for the initial range request.
+func NewHttpReader(ctx context.Context, uri string, dedicatedTransport, ignoreTLSError bool, extraHeaders map[string]string) (source.ParquetFileReader, error) {
 	var transport *http.Transport
 	if dedicatedTransport {
 		transport = &http.Transport{}
@@ -114,15 +100,15 @@ func NewHttpReaderWithContext(ctx context.Context, uri string, dedicatedTranspor
 	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: ignoreTLSError}
 	client := &http.Client{Transport: transport}
 
-	return NewHttpReaderWithClientAndContext(ctx, uri, client, extraHeaders)
+	return NewHttpReaderWithClient(ctx, uri, client, extraHeaders)
 }
 
 func (r *httpReader) Open(_ string) (source.ParquetFileReader, error) {
-	return NewHttpReaderWithClient(r.url, r.httpClient, r.extraHeaders)
+	return NewHttpReaderWithClient(context.Background(), r.url, r.httpClient, r.extraHeaders)
 }
 
 func (r *httpReader) OpenContext(ctx context.Context, _ string) (source.ParquetFileReader, error) {
-	return NewHttpReaderWithClientAndContext(ctx, r.url, r.httpClient, r.extraHeaders)
+	return NewHttpReaderWithClient(ctx, r.url, r.httpClient, r.extraHeaders)
 }
 
 func (r httpReader) Clone() (source.ParquetFileReader, error) {

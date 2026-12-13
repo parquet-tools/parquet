@@ -39,7 +39,7 @@ func TestCSVWriter(t *testing.T) {
 				var buf bytes.Buffer
 				bw := bufio.NewWriter(&buf)
 				wf := writerfile.NewWriterFile(bw)
-				cw, err := NewCSVWriter(tc.schema, wf)
+				cw, err := NewCSVWriter(context.Background(), tc.schema, wf)
 				if tc.errMsg == "" {
 					require.NoError(t, err)
 					require.Equal(t, cw.np, int64(4))
@@ -61,7 +61,7 @@ func TestCSVWriter(t *testing.T) {
 		}
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		cw, err := NewCSVWriterFromWriter(schema, bw)
+		cw, err := NewCSVWriterFromWriter(context.Background(), schema, bw)
 		require.NoError(t, err)
 		require.Equal(t, cw.np, int64(4))
 		require.Equal(t, cw.pageSize, int64(8*1024))
@@ -76,7 +76,7 @@ func TestCSVWriter(t *testing.T) {
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
 		cw, err := NewCSVWriterFromWriter(
-			schema, bw,
+			context.Background(), schema, bw,
 			WithNP(2),
 			WithPageSize(4096),
 			WithCompressionCodec(format.CompressionCodec_GZIP),
@@ -90,7 +90,7 @@ func TestCSVWriter(t *testing.T) {
 	t.Run("new_csv_writer_invalid_option", func(t *testing.T) {
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		_, err := NewCSVWriterFromWriter(nil, bw, WithNP(0))
+		_, err := NewCSVWriterFromWriter(context.Background(), nil, bw, WithNP(0))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "init CSV writer base")
 	})
@@ -103,7 +103,7 @@ func TestCSVWriter(t *testing.T) {
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
 		_, err := NewCSVWriterFromWriter(
-			schema,
+			context.Background(), schema,
 			bw,
 			WithFooterKey([]byte("0123456789abcdef")),
 			WithColumnEncrypted("invalid_name", ColumnKey([]byte("abcdef0123456789"))),
@@ -128,11 +128,11 @@ func TestCSVWriter(t *testing.T) {
 		}
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		cw, _ := NewCSVWriterFromWriter(schema, bw)
+		cw, _ := NewCSVWriterFromWriter(context.Background(), schema, bw)
 
 		for name, tc := range testCases {
 			t.Run(name, func(t *testing.T) {
-				err := cw.WriteString(tc.data)
+				err := cw.WriteString(context.Background(), tc.data)
 				if tc.errMsg == "" {
 					require.NoError(t, err)
 				} else {
@@ -163,13 +163,13 @@ func TestCSVWriter(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				var buf bytes.Buffer
 				bw := bufio.NewWriter(&buf)
-				cw, err := NewCSVWriterFromWriter(schema, bw)
+				cw, err := NewCSVWriterFromWriter(context.Background(), schema, bw)
 				require.NoError(t, err)
 
-				err = cw.WriteString([]*string{common.ToPtr(tc.value)})
+				err = cw.WriteString(context.Background(), []*string{common.ToPtr(tc.value)})
 				if tc.errMsg == "" {
 					require.NoError(t, err)
-					require.NoError(t, cw.WriteStop())
+					require.NoError(t, cw.WriteStop(context.Background()))
 				} else {
 					require.Error(t, err)
 					require.Contains(t, err.Error(), tc.errMsg)
@@ -181,18 +181,18 @@ func TestCSVWriter(t *testing.T) {
 	t.Run("uuid_column_length_omitted", func(t *testing.T) {
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		cw, err := NewCSVWriterFromWriter([]string{"Name=Id, Type=FIXED_LEN_BYTE_ARRAY, LogicalType=UUID"}, bw)
+		cw, err := NewCSVWriterFromWriter(context.Background(), []string{"Name=Id, Type=FIXED_LEN_BYTE_ARRAY, LogicalType=UUID"}, bw)
 		require.NoError(t, err)
 		require.Equal(t, int32(16), cw.SchemaHandler.SchemaElements[1].GetTypeLength())
 
-		require.NoError(t, cw.WriteString([]*string{common.ToPtr("550e8400-e29b-41d4-a716-446655440000")}))
-		require.NoError(t, cw.WriteStop())
+		require.NoError(t, cw.WriteString(context.Background(), []*string{common.ToPtr("550e8400-e29b-41d4-a716-446655440000")}))
+		require.NoError(t, cw.WriteStop(context.Background()))
 	})
 
 	t.Run("uuid_column_wrong_length", func(t *testing.T) {
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		_, err := NewCSVWriterFromWriter([]string{"Name=Id, Type=FIXED_LEN_BYTE_ARRAY, Length=8, LogicalType=UUID"}, bw)
+		_, err := NewCSVWriterFromWriter(context.Background(), []string{"Name=Id, Type=FIXED_LEN_BYTE_ARRAY, Length=8, LogicalType=UUID"}, bw)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "LogicalType UUID requires FIXED_LEN_BYTE_ARRAY with length 16")
 	})
@@ -214,13 +214,13 @@ func TestCSVWriter(t *testing.T) {
 		}
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		cw, err := NewCSVWriterFromWriter(schema, bw)
+		cw, err := NewCSVWriterFromWriter(context.Background(), schema, bw)
 		require.NoError(t, err)
 
 		for name, tc := range testCases {
 			t.Run(name, func(t *testing.T) {
 				require.NotPanics(t, func() {
-					err := cw.WriteString(tc.data)
+					err := cw.WriteString(context.Background(), tc.data)
 					require.Error(t, err)
 					require.Equal(t, tc.errMsg, err.Error())
 				})
@@ -261,7 +261,7 @@ func TestCSVWriterByteSliceValues(t *testing.T) {
 	for _, version := range []int32{1, 2} {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
 			var buf bytes.Buffer
-			cw, err := NewCSVWriter(md, writerfile.NewWriterFile(&buf), WithNP(1), WithDataPageVersion(version))
+			cw, err := NewCSVWriter(context.Background(), md, writerfile.NewWriterFile(&buf), WithNP(1), WithDataPageVersion(version))
 			require.NoError(t, err)
 
 			const rows = 6
@@ -276,16 +276,16 @@ func TestCSVWriterByteSliceValues(t *testing.T) {
 					}
 				}
 				want[i] = record{strs[0], strs[1], strs[2], strs[3], strs[4], strs[5], strs[6], strs[7]}
-				require.NoError(t, cw.Write(row))
+				require.NoError(t, cw.Write(context.Background(), row))
 			}
-			require.NoError(t, cw.WriteStop())
+			require.NoError(t, cw.WriteStop(context.Background()))
 
 			pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 			require.NoError(t, err)
 			defer func() { _ = pf.Close() }()
 			got := make([]record, rows)
 			//nolint:staticcheck
-			require.NoError(t, pr.Read(&got))
+			require.NoError(t, pr.Read(context.Background(), &got))
 			require.Equal(t, want, got)
 			for _, col := range pr.Footer.RowGroups[0].Columns {
 				// INTERVAL has no defined sort order, so it carries no bounds.
@@ -303,7 +303,7 @@ func TestCSVWriterCopiesReusedRows(t *testing.T) {
 		N int32  `parquet:"name=n, type=INT32"`
 	}
 	var buf bytes.Buffer
-	cw, err := NewCSVWriter([]string{"name=b, type=BYTE_ARRAY", "name=n, type=INT32"}, writerfile.NewWriterFile(&buf), WithNP(1))
+	cw, err := NewCSVWriter(context.Background(), []string{"name=b, type=BYTE_ARRAY", "name=n, type=INT32"}, writerfile.NewWriterFile(&buf), WithNP(1))
 	require.NoError(t, err)
 	// Both the row and the bytes in it are reused for every Write.
 	value := make([]byte, 1)
@@ -311,17 +311,17 @@ func TestCSVWriterCopiesReusedRows(t *testing.T) {
 	for i := range 3 {
 		value[0] = byte('a' + i)
 		row[0], row[1] = value, int32(i)
-		require.NoError(t, cw.Write(row))
+		require.NoError(t, cw.Write(context.Background(), row))
 	}
 	value[0], row[1] = 'z', int32(99)
-	require.NoError(t, cw.WriteStop())
+	require.NoError(t, cw.WriteStop(context.Background()))
 
 	pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 	got := make([]record, 3)
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&got))
+	require.NoError(t, pr.Read(context.Background(), &got))
 	require.Equal(t, []record{{"a", 0}, {"b", 1}, {"c", 2}}, got)
 }
 
@@ -336,19 +336,19 @@ func TestCSVWriterNilByteSlice(t *testing.T) {
 	want := []record{{nil}, {common.ToPtr("")}, {common.ToPtr("")}, {common.ToPtr("a")}}
 
 	var buf bytes.Buffer
-	cw, err := NewCSVWriter([]string{"name=v, type=BYTE_ARRAY, repetitiontype=OPTIONAL"}, writerfile.NewWriterFile(&buf), WithNP(1))
+	cw, err := NewCSVWriter(context.Background(), []string{"name=v, type=BYTE_ARRAY, repetitiontype=OPTIONAL"}, writerfile.NewWriterFile(&buf), WithNP(1))
 	require.NoError(t, err)
 	for _, v := range rows {
-		require.NoError(t, cw.Write([]any{v}))
+		require.NoError(t, cw.Write(context.Background(), []any{v}))
 	}
-	require.NoError(t, cw.WriteStop())
+	require.NoError(t, cw.WriteStop(context.Background()))
 
 	pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pf.Close() }()
 	got := make([]record, len(rows))
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&got))
+	require.NoError(t, pr.Read(context.Background(), &got))
 	require.Equal(t, want, got)
 	require.Equal(t, int64(1), pr.Footer.RowGroups[0].Columns[0].MetaData.Statistics.GetNullCount())
 }
@@ -376,21 +376,21 @@ func TestCSVWriterFixedLenByteArrayWidth(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
 			cw, err := NewCSVWriter(
-				[]string{"name=V, type=FIXED_LEN_BYTE_ARRAY, length=16"},
+				context.Background(), []string{"name=V, type=FIXED_LEN_BYTE_ARRAY, length=16"},
 				writerfile.NewWriterFile(&buf), WithNP(1),
 			)
 			require.NoError(t, err)
 
 			// A width the converter cannot satisfy is reported here, not once the
 			// page is built from a value the caller never supplied.
-			err = cw.WriteString([]*string{common.ToPtr(tc.value)})
+			err = cw.WriteString(context.Background(), []*string{common.ToPtr(tc.value)})
 			if tc.errMsg != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tc.errMsg)
 				return
 			}
 			require.NoError(t, err)
-			require.NoError(t, cw.WriteStop())
+			require.NoError(t, cw.WriteStop(context.Background()))
 		})
 	}
 }
@@ -425,16 +425,16 @@ func csvCell(rendered any) (string, error) {
 // writeCSVColumn writes one column of CSV cells and reads the physical values back.
 func writeCSVColumn(tag string, cells []string, opts ...WriterOption) ([]any, error) {
 	var buf bytes.Buffer
-	cw, err := NewCSVWriterFromWriter([]string{tag}, &buf, append([]WriterOption{WithNP(1)}, opts...)...)
+	cw, err := NewCSVWriterFromWriter(context.Background(), []string{tag}, &buf, append([]WriterOption{WithNP(1)}, opts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("create CSV writer: %w", err)
 	}
 	for _, cell := range cells {
-		if err := cw.WriteString([]*string{&cell}); err != nil {
+		if err := cw.WriteString(context.Background(), []*string{&cell}); err != nil {
 			return nil, fmt.Errorf("write %q: %w", cell, err)
 		}
 	}
-	if err := cw.WriteStop(); err != nil {
+	if err := cw.WriteStop(context.Background()); err != nil {
 		return nil, fmt.Errorf("stop CSV writer: %w", err)
 	}
 	return readBackColumn(buf.Bytes(), len(cells))
@@ -444,7 +444,7 @@ func writeCSVColumn(tag string, cells []string, opts ...WriterOption) ([]any, er
 func writeJSONColumn(tag string, rendered []any, opts ...WriterOption) ([]any, error) {
 	schemaJSON := fmt.Sprintf(`{"Tag":"name=parquet-go-root","Fields":[{"Tag":%q}]}`, tag)
 	var buf bytes.Buffer
-	jw, err := NewJSONWriterFromWriter(schemaJSON, &buf, append([]WriterOption{WithNP(1)}, opts...)...)
+	jw, err := NewJSONWriterFromWriter(context.Background(), schemaJSON, &buf, append([]WriterOption{WithNP(1)}, opts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("create JSON writer: %w", err)
 	}
@@ -453,11 +453,11 @@ func writeJSONColumn(tag string, rendered []any, opts ...WriterOption) ([]any, e
 		if err != nil {
 			return nil, err
 		}
-		if err := jw.Write(string(row)); err != nil {
+		if err := jw.Write(context.Background(), string(row)); err != nil {
 			return nil, fmt.Errorf("write %s: %w", row, err)
 		}
 	}
-	if err := jw.WriteStop(); err != nil {
+	if err := jw.WriteStop(context.Background()); err != nil {
 		return nil, fmt.Errorf("stop JSON writer: %w", err)
 	}
 	return readBackColumn(buf.Bytes(), len(rendered))
@@ -467,12 +467,12 @@ func writeJSONColumn(tag string, rendered []any, opts ...WriterOption) ([]any, e
 func readBackColumn(raw []byte, num int) ([]any, error) {
 	ctx := context.Background()
 	fr := buffer.NewBufferReaderFromBytes(raw)
-	pr, err := reader.NewParquetColumnReaderWithContext(ctx, fr, reader.WithNP(1))
+	pr, err := reader.NewParquetColumnReader(ctx, fr, reader.WithNP(1))
 	if err != nil {
 		return nil, fmt.Errorf("open reader: %w", err)
 	}
-	defer func() { _ = pr.ReadStopWithContext(ctx) }()
-	values, _, _, err := pr.ReadColumnByIndexWithContext(ctx, 0, int64(num))
+	defer func() { _ = pr.ReadStop(ctx) }()
+	values, _, _, err := pr.ReadColumnByIndex(ctx, 0, int64(num))
 	if err != nil {
 		return nil, fmt.Errorf("read column: %w", err)
 	}
@@ -893,7 +893,7 @@ func TestInterpretedModeRefusesWKT(t *testing.T) {
 // when the writer is built, rather than quietly taking the interpreted grammar.
 func TestValueModeOptionValidation(t *testing.T) {
 	var buf bytes.Buffer
-	_, err := NewCSVWriterFromWriter([]string{"name=V, type=INT32"}, &buf,
+	_, err := NewCSVWriterFromWriter(context.Background(), []string{"name=V, type=INT32"}, &buf,
 		WithValueMode(types.ValueMode(7)))
 	require.ErrorIs(t, err, types.ErrUnsupportedValueMode)
 	require.ErrorContains(t, err, "WithValueMode: unsupported value mode 7")
@@ -947,17 +947,17 @@ func TestCSVWriterEnforceUTF8(t *testing.T) {
 func TestCSVWriterColumnCompressionLevels(t *testing.T) {
 	value := strings.Repeat("parquet", 512)
 	testColumnCompressionLevels(t, func(buf *bytes.Buffer, tags []string, opts ...WriterOption) (compressionTestWriter, error) {
-		return NewCSVWriterFromWriterWithContext(t.Context(), tags, buf, opts...)
+		return NewCSVWriterFromWriter(t.Context(), tags, buf, opts...)
 	}, []any{value, value, value}, value)
 }
 
 func TestCSVWriterRejectsInvalidRow(t *testing.T) {
-	require.ErrorContains(t, new(CSVWriter).WriteString([]*string{}), "schema handler not initialized")
-	w, err := NewCSVWriterFromWriter([]string{"name=id, type=INT32"}, new(bytes.Buffer))
+	require.ErrorContains(t, new(CSVWriter).WriteString(context.Background(), []*string{}), "schema handler not initialized")
+	w, err := NewCSVWriterFromWriter(context.Background(), []string{"name=id, type=INT32"}, new(bytes.Buffer))
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name  string
-		write func(any) error
+		write func(context.Context, any) error
 		row   any
 		want  string
 	}{
@@ -970,18 +970,18 @@ func TestCSVWriterRejectsInvalidRow(t *testing.T) {
 		{"long_string", w.WriteString, []*string{nil, common.ToPtr("2")}, "got 2, want 1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			require.ErrorContains(t, tc.write(tc.row), tc.want)
+			require.ErrorContains(t, tc.write(t.Context(), tc.row), tc.want)
 		})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	require.ErrorIs(t, w.WriteWithContext(ctx, nil), context.Canceled)
+	require.ErrorIs(t, w.Write(ctx, nil), context.Canceled)
 	row := []any{int32(7)}
-	require.NoError(t, w.Write(&row))
-	require.NoError(t, w.WriteString([]*string{common.ToPtr("8")}))
-	require.NoError(t, w.WriteStop())
+	require.NoError(t, w.Write(context.Background(), &row))
+	require.NoError(t, w.WriteString(context.Background(), []*string{common.ToPtr("8")}))
+	require.NoError(t, w.WriteStop(context.Background()))
 	require.EqualValues(t, 2, w.Footer.NumRows)
-	require.ErrorContains(t, w.Write(row), "writer stopped")
-	require.ErrorContains(t, w.WriteString([]*string{}), "writer stopped")
-	require.ErrorContains(t, w.WriteString([]*string{common.ToPtr("invalid")}), "writer stopped")
+	require.ErrorContains(t, w.Write(context.Background(), row), "writer stopped")
+	require.ErrorContains(t, w.WriteString(context.Background(), []*string{}), "writer stopped")
+	require.ErrorContains(t, w.WriteString(context.Background(), []*string{common.ToPtr("invalid")}), "writer stopped")
 }

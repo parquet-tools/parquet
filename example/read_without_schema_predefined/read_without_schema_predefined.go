@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"time"
 
@@ -33,7 +34,7 @@ func main() {
 
 	// write
 	pw, err := writer.NewParquetWriter(
-		fw, new(Student),
+		context.Background(), fw, new(Student),
 		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
@@ -56,11 +57,11 @@ func main() {
 				"computer": int32(80 + i%10),
 			},
 		}
-		if err = pw.Write(stu); err != nil {
+		if err = pw.Write(context.Background(), stu); err != nil {
 			log.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}
@@ -74,14 +75,14 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithNP(4))
+	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 
 	num = int(pr.GetNumRows())
-	res, err := pr.ReadByNumber(num)
+	res, err := pr.ReadByNumber(context.Background(), num)
 	if err != nil {
 		log.Println("Can't read", err)
 		return
@@ -89,6 +90,6 @@ func main() {
 
 	log.Println(res)
 
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }

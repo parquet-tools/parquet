@@ -200,13 +200,13 @@ func writeSizeLimitFile(t *testing.T, footerKey []byte, codec format.Compression
 			writer.WithColumnEncrypted("delta"), writer.WithColumnEncrypted("plain"), writer.WithColumnEncrypted("dict"))
 	}
 	ctx := context.Background()
-	pw, err := writer.NewParquetWriterWithContext(ctx, writerfile.NewWriterFile(&buf), new(sizeLimitRecord), opts...)
+	pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&buf), new(sizeLimitRecord), opts...)
 	require.NoError(t, err)
 	value := strings.Repeat("x", 1024)
 	for i := range 1024 {
-		require.NoError(t, pw.WriteWithContext(ctx, sizeLimitRecord{Delta: sizeLimitDelta(i), Plain: value, Dict: value}))
+		require.NoError(t, pw.Write(ctx, sizeLimitRecord{Delta: sizeLimitDelta(i), Plain: value, Dict: value}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.WriteStop(ctx))
 	return buf.Bytes()
 }
 
@@ -225,11 +225,11 @@ func TestReaderSizeLimits(t *testing.T) {
 					if key != nil {
 						opts = append(opts, WithFooterKey(key))
 					}
-					pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(sizeLimitRecord), opts...)
+					pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(sizeLimitRecord), opts...)
 					require.NoError(t, err)
-					defer func() { require.NoError(t, pr.ReadStop()) }()
+					defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 					rows := make([]sizeLimitRecord, pr.GetNumRows())
-					if err := pr.ReadWithContext(context.Background(), &rows); err != nil {
+					if err := pr.Read(context.Background(), &rows); err != nil {
 						return err
 					}
 					require.Len(t, rows, 1024)
@@ -270,17 +270,17 @@ func TestPageInspectionSizeLimits(t *testing.T) {
 				if key != nil {
 					opts = append(opts, WithFooterKey(key))
 				}
-				pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), nil, opts...)
+				pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), nil, opts...)
 				require.NoError(t, err)
-				t.Cleanup(func() { require.NoError(t, pr.ReadStop()) })
+				t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
 				return pr
 			}
 			dictionaries := func(pr *ParquetReader) []error {
-				_, err := pr.ReadDictionaryPageValuesInColumn(0, 2)
+				_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 2)
 				errs := []error{err}
 				if key == nil {
 					meta := pr.Footer.RowGroups[0].Columns[2].MetaData
-					_, err = pr.ReadDictionaryPageValues(meta.GetDictionaryPageOffset(), meta.GetCodec(), meta.GetType())
+					_, err = pr.ReadDictionaryPageValues(context.Background(), meta.GetDictionaryPageOffset(), meta.GetCodec(), meta.GetType())
 					errs = append(errs, err)
 				}
 				return errs
@@ -288,8 +288,8 @@ func TestPageInspectionSizeLimits(t *testing.T) {
 
 			// Header listing seeks past plaintext bodies without reading them, so only encrypted lengths are checked.
 			pr := open(WithMaxPageSize(16 << 10))
-			_, allErr := pr.GetAllPageHeaders(0, 1)
-			_, firstErr := pr.GetFirstDataPageHeader(0, 1)
+			_, allErr := pr.GetAllPageHeaders(context.Background(), 0, 1)
+			_, firstErr := pr.GetFirstDataPageHeader(context.Background(), 0, 1)
 			for _, err := range []error{allErr, firstErr} {
 				if key == nil {
 					require.NoError(t, err)
@@ -297,7 +297,7 @@ func TestPageInspectionSizeLimits(t *testing.T) {
 					require.ErrorContains(t, err, "reader.WithMaxPageSize")
 				}
 			}
-			_, err := pr.GetFirstDataPageHeader(0, 2)
+			_, err := pr.GetFirstDataPageHeader(context.Background(), 0, 2)
 			require.NoError(t, err)
 
 			for _, err := range dictionaries(open(WithMaxPageSize(16))) {
@@ -322,20 +322,20 @@ func TestWithByteSlices(t *testing.T) {
 	}
 	ctx := t.Context()
 	var buf bytes.Buffer
-	w, err := writer.NewParquetWriterFromWriterWithContext(ctx, &buf, new(row))
+	w, err := writer.NewParquetWriterFromWriter(ctx, &buf, new(row))
 	require.NoError(t, err)
 	ts := "abcdefghijkl"
-	require.NoError(t, w.WriteWithContext(ctx, row{Raw: "abc", Ts: &ts, Items: map[string]string{"key": "xy"}}))
-	require.NoError(t, w.WriteWithContext(ctx, row{Raw: "abc"}))
-	require.NoError(t, w.WriteStopWithContext(ctx))
+	require.NoError(t, w.Write(ctx, row{Raw: "abc", Ts: &ts, Items: map[string]string{"key": "xy"}}))
+	require.NoError(t, w.Write(ctx, row{Raw: "abc"}))
+	require.NoError(t, w.WriteStop(ctx))
 	open := func() *ParquetReader {
-		r, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, WithByteSlices(true))
+		r, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, WithByteSlices(true))
 		require.NoError(t, err)
-		t.Cleanup(func() { require.NoError(t, r.ReadStopWithContext(context.Background())) })
+		t.Cleanup(func() { require.NoError(t, r.ReadStop(context.Background())) })
 		return r
 	}
 	r := open()
-	rows, err := r.ReadByNumberWithContext(ctx, 2)
+	rows, err := r.ReadByNumber(ctx, 2)
 	require.NoError(t, err)
 	v := reflect.ValueOf(rows[0])
 	require.Equal(t, []byte("abc"), v.FieldByName("Raw").Interface())
@@ -346,22 +346,17 @@ func TestWithByteSlices(t *testing.T) {
 	require.Equal(t, []byte("abc"), reflect.ValueOf(rows[1]).FieldByName("Raw").Bytes())
 
 	r = open()
-	//nolint:staticcheck // Partial reads also infer their output type.
-	partial, err := r.ReadPartialByNumberWithContext(ctx, 1, r.SchemaHandler.ValueColumns[0])
-	require.NoError(t, err)
-	require.Equal(t, []any{[]byte("abc")}, partial)
-	r = open()
-	got, _, _, err := r.ReadColumnByIndexWithContext(ctx, 0, 1)
+	got, _, _, err := r.ReadColumnByIndex(ctx, 0, 1)
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("abc")}, got)
-	got, err = r.ReadDictionaryPageValuesInColumnWithContext(ctx, 0, 0)
+	got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 0)
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("abc")}, got)
 	meta := r.Footer.RowGroups[0].Columns[0].MetaData
-	got, err = r.ReadDictionaryPageValuesWithContext(ctx, meta.GetDictionaryPageOffset(), meta.GetCodec(), meta.GetType())
+	got, err = r.ReadDictionaryPageValues(ctx, meta.GetDictionaryPageOffset(), meta.GetCodec(), meta.GetType())
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("abc")}, got)
-	got, err = r.ReadDictionaryPageValuesInColumnWithContext(ctx, 0, 3)
+	got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("xy")}, got)
 }

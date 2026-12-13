@@ -33,16 +33,8 @@ type ReadOptions struct {
 	MaxHeaderModuleSize int64
 }
 
-// ReadBloomFilter reads a bloom filter from the given ReadSeeker at the specified offset.
-// It reads the Thrift-encoded BloomFilterHeader followed by the raw bitset bytes.
-//
-// Deprecated: use ReadBloomFilterWithContext.
-func ReadBloomFilter(r io.ReadSeeker, offset int64) (*Filter, error) {
-	return ReadBloomFilterWithContext(context.Background(), r, offset)
-}
-
-// ReadBloomFilterWithContext reads a bloom filter using ctx.
-func ReadBloomFilterWithContext(ctx context.Context, r io.ReadSeeker, offset int64) (*Filter, error) {
+// ReadBloomFilter reads a bloom filter from the given ReadSeeker at the specified offset using ctx.
+func ReadBloomFilter(ctx context.Context, r io.ReadSeeker, offset int64) (*Filter, error) {
 	header, err := readHeaderAt(ctx, r, offset)
 	if err != nil {
 		return nil, err

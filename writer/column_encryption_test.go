@@ -1,6 +1,7 @@
 package writer
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -287,8 +288,8 @@ func TestColumnKeyByMetadataWritesColumnCryptoMetadata(t *testing.T) {
 		}),
 	)
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(encryptedWriterRecord{ID: 1, Name: "alpha"}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	rg := pw.Footer.RowGroups[0]
 	var idCol, nameCol *format.ColumnChunk

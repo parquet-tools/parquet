@@ -106,7 +106,7 @@ func readPageHeader(ctx context.Context, pFile io.ReadSeeker, offset int64, decr
 	if err != nil {
 		return nil, 0, fmt.Errorf("read encrypted page header module: %w", err)
 	}
-	pageHeader, err := layout.DecryptPageHeaderWithContext(ctx, module, decryptor)
+	pageHeader, err := layout.DecryptPageHeader(ctx, module, decryptor)
 	if err != nil {
 		return nil, 0, fmt.Errorf("decrypt page header: %w", err)
 	}

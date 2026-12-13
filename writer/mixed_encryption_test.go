@@ -45,15 +45,15 @@ func writeMixedFile(t *testing.T, opts ...WriterOption) []byte {
 		WithAADFileUnique([]byte("mixed-001")),
 	}
 	pw, err := NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(mixedRecord),
 		append(base, opts...)...,
 	)
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(mixedRecord{ID: 1, Name: "alpha", Score: 1.1}))
-	require.NoError(t, pw.Write(mixedRecord{ID: 2, Name: "beta", Score: 2.2}))
-	require.NoError(t, pw.Write(mixedRecord{ID: 3, Name: "gamma", Score: 3.3}))
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.Write(context.Background(), mixedRecord{ID: 1, Name: "alpha", Score: 1.1}))
+	require.NoError(t, pw.Write(context.Background(), mixedRecord{ID: 2, Name: "beta", Score: 2.2}))
+	require.NoError(t, pw.Write(context.Background(), mixedRecord{ID: 3, Name: "gamma", Score: 3.3}))
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return buf.Bytes()
 }
 
@@ -69,19 +69,19 @@ func writePlaintextDictionaryFile(t *testing.T, opts ...WriterOption) []byte {
 		WithAADFileUnique([]byte("plain-dict-001")),
 	}
 	pw, err := NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(plaintextDictionaryRecord),
 		append(base, opts...)...,
 	)
 	require.NoError(t, err)
 	for i, category := range []string{"red", "blue", "red", "green", "blue", "red"} {
-		require.NoError(t, pw.Write(plaintextDictionaryRecord{
+		require.NoError(t, pw.Write(context.Background(), plaintextDictionaryRecord{
 			ID:       int64(i + 1),
 			Category: category,
 			Secret:   []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta"}[i],
 		}))
 	}
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return buf.Bytes()
 }
 
@@ -147,18 +147,18 @@ func TestMixedEncryptedFooterRoundTrip(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rows := make([]mixedRecord, 3)
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, []mixedRecord{
 		{ID: 1, Name: "alpha", Score: 1.1},
 		{ID: 2, Name: "beta", Score: 2.2},
@@ -183,14 +183,14 @@ func TestMixedEncryptedFooterMetadata(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	require.NotEmpty(t, pr.Footer.RowGroups)
 	rg := pr.Footer.RowGroups[0]
@@ -230,32 +230,32 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	//nolint:staticcheck
-	idValues, _, _, err := pr.ReadColumnByPath(common.PathToStr([]string{"parquet_go_root", "id"}), 3)
+	idValues, _, _, err := pr.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "id"}), 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{int64(1), int64(2), int64(3)}, idValues)
 
 	//nolint:staticcheck
-	require.NoError(t, pr.Reset())
+	require.NoError(t, pr.Reset(context.Background()))
 
 	//nolint:staticcheck
-	scoreValues, _, _, err := pr.ReadColumnByPath(common.PathToStr([]string{"parquet_go_root", "score"}), 3)
+	scoreValues, _, _, err := pr.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "score"}), 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{1.1, 2.2, 3.3}, scoreValues)
 
 	//nolint:staticcheck
-	require.NoError(t, pr.Reset())
+	require.NoError(t, pr.Reset(context.Background()))
 
 	//nolint:staticcheck
-	_, _, _, err = pr.ReadColumnByPath(common.PathToStr([]string{"parquet_go_root", "name"}), 3)
+	_, _, _, err = pr.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "name"}), 3)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "decryption key required for column")
 }
@@ -275,17 +275,17 @@ func TestMixedAllColumnsPlaintextWithEncryptedFooter(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rows := make([]mixedRecord, 3)
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, []mixedRecord{
 		{ID: 1, Name: "alpha", Score: 1.1},
 		{ID: 2, Name: "beta", Score: 2.2},
@@ -299,7 +299,7 @@ func TestMixedAllColumnsPlaintextWithEncryptedFooter(t *testing.T) {
 
 	//nolint:staticcheck
 	_, err = reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 	)
 	require.Error(t, err)
@@ -323,17 +323,17 @@ func TestMixedFooterKeyColumn(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rows := make([]mixedRecord, 3)
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, []mixedRecord{
 		{ID: 1, Name: "alpha", Score: 1.1},
 		{ID: 2, Name: "beta", Score: 2.2},
@@ -368,18 +368,18 @@ func TestMixedPlaintextFooterRoundTrip(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rows := make([]mixedRecord, 3)
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, []mixedRecord{
 		{ID: 1, Name: "alpha", Score: 1.1},
 		{ID: 2, Name: "beta", Score: 2.2},
@@ -405,14 +405,14 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rg := pr.Footer.RowGroups[0]
 	cols := make(map[string]*format.ColumnChunk, len(rg.Columns))
@@ -430,13 +430,13 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 	// inspect the raw footer instead (parse a fresh copy).
 	//nolint:staticcheck
 	prRaw, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { _ = prRaw.ReadStop() }()
+	defer func() { _ = prRaw.ReadStop(context.Background()) }()
 	rgRaw := prRaw.Footer.RowGroups[0]
 	for _, c := range rgRaw.Columns {
 		if !strings.EqualFold(c.MetaData.PathInSchema[len(c.MetaData.PathInSchema)-1], "name") {
@@ -487,14 +487,14 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(plaintextDictionaryRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("secret", secretKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	rg := pr.Footer.RowGroups[0]
 	cols := make(map[string]*format.ColumnChunk, len(rg.Columns))
@@ -531,15 +531,15 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 
 	//nolint:staticcheck
 	prNoColumnKey, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(plaintextDictionaryRecord),
 		reader.WithFooterKey(footerKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { _ = prNoColumnKey.ReadStop() }()
+	defer func() { _ = prNoColumnKey.ReadStop(context.Background()) }()
 	//nolint:staticcheck
-	values, _, _, err := prNoColumnKey.ReadColumnByPath(common.PathToStr([]string{"parquet_go_root", "category"}), 6)
+	values, _, _, err := prNoColumnKey.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "category"}), 6)
 	require.NoError(t, err)
 	require.Equal(t, []any{"red", "blue", "red", "green", "blue", "red"}, values)
 }
@@ -573,20 +573,20 @@ func writeThreeWayFile(t *testing.T, opts ...WriterOption) []byte {
 		WithAADFileUnique([]byte("three-way-001")),
 	}
 	pw, err := NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(threeWayRecord),
 		append(base, opts...)...,
 	)
 	require.NoError(t, err)
 	for i, name := range []string{"alpha", "beta", "gamma", "alpha", "beta"} {
-		require.NoError(t, pw.Write(threeWayRecord{
+		require.NoError(t, pw.Write(context.Background(), threeWayRecord{
 			PlainID:    int64(i + 1),
 			FooterTag:  []string{"red", "blue", "red", "green", "blue"}[i],
 			SecretName: name,
 			PlainScore: float64(i+1) * 1.1,
 		}))
 	}
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return buf.Bytes()
 }
 
@@ -609,18 +609,18 @@ func TestThreeWayMixRoundTrip(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(threeWayRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("secret_name", nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rows := make([]threeWayRecord, 5)
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, []threeWayRecord{
 		{PlainID: 1, FooterTag: "red", SecretName: "alpha", PlainScore: 1.1},
 		{PlainID: 2, FooterTag: "blue", SecretName: "beta", PlainScore: 2.2},
@@ -660,31 +660,31 @@ func TestThreeWayBloomFilterAccess(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(threeWayRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("secret_name", nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	// Plaintext column bloom filter - accessible with no special key,
 	// but the reader still needs the footer key to open the file.
 	//nolint:staticcheck
-	found, err := pr.BloomFilterCheck("plain_score", 0, 1.1)
+	found, err := pr.BloomFilterCheck(context.Background(), "plain_score", 0, 1.1)
 	require.NoError(t, err)
 	require.True(t, found)
 
 	// Footer-key column bloom filter - decrypts with the footer key.
 	//nolint:staticcheck
-	found, err = pr.BloomFilterCheck("footer_tag", 0, "red")
+	found, err = pr.BloomFilterCheck(context.Background(), "footer_tag", 0, "red")
 	require.NoError(t, err)
 	require.True(t, found)
 
 	// Column-key column bloom filter - decrypts with the column key.
 	//nolint:staticcheck
-	found, err = pr.BloomFilterCheck("secret_name", 0, "alpha")
+	found, err = pr.BloomFilterCheck(context.Background(), "secret_name", 0, "alpha")
 	require.NoError(t, err)
 	require.True(t, found)
 
@@ -714,24 +714,24 @@ func TestThreeWayColumnIndexAccess(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(threeWayRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("secret_name", nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rg := pr.Footer.RowGroups[0]
 	require.Len(t, rg.Columns, 4)
 	for i := range rg.Columns {
 		//nolint:staticcheck
-		idx, err := pr.ReadColumnIndex(0, i)
+		idx, err := pr.ReadColumnIndex(context.Background(), 0, i)
 		require.NoErrorf(t, err, "column %d ColumnIndex must decode under configured keys", i)
 		require.NotNil(t, idx)
 		//nolint:staticcheck
-		off, err := pr.ReadOffsetIndex(0, i)
+		off, err := pr.ReadOffsetIndex(context.Background(), 0, i)
 		require.NoErrorf(t, err, "column %d OffsetIndex must decode under configured keys", i)
 		require.NotNil(t, off)
 	}
@@ -755,16 +755,16 @@ func TestMixedPlaintextFooterNoKeyOpens(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(mixedRecord),
 		// no keys at all
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	//nolint:staticcheck
-	idValues, _, _, err := pr.ReadColumnByPath(common.PathToStr([]string{"parquet_go_root", "id"}), 3)
+	idValues, _, _, err := pr.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "id"}), 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{int64(1), int64(2), int64(3)}, idValues)
 }
@@ -834,8 +834,8 @@ func TestColumnKeysFollowReplacedSchema(t *testing.T) {
 	// A schema without the encrypted column is rejected, and the keys stay with the current schema.
 	require.ErrorContains(t, pw.SetSchemaHandlerFromJSON(missing), "WithColumnEncrypted: path name does not match any schema column")
 
-	require.NoError(t, pw.WriteWithContext(t.Context(), row{1, "alpha"}))
-	require.NoError(t, pw.WriteStopWithContext(t.Context()))
+	require.NoError(t, pw.Write(t.Context(), row{1, "alpha"}))
+	require.NoError(t, pw.WriteStop(t.Context()))
 	columns := pw.Footer.RowGroups[0].Columns
 	require.Len(t, columns, 2)
 	require.Equal(t, []string{"name"}, columns[1].MetaData.PathInSchema)

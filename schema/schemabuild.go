@@ -180,15 +180,8 @@ func createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos
 	return nil
 }
 
-// NewSchemaHandlerFromSchemaList creates a schema handler without validating the schema tree.
-//
-// Deprecated: use NewSchemaHandlerFromSchemaListWithError.
-func NewSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHandler {
-	return newSchemaHandlerFromSchemaList(schemas)
-}
-
-// NewSchemaHandlerFromSchemaListWithError checks tree completeness and builds a handler; physical/group compatibility is not checked.
-func NewSchemaHandlerFromSchemaListWithError(schemas []*format.SchemaElement) (*SchemaHandler, error) {
+// NewSchemaHandlerFromSchemaList checks tree completeness and builds a handler; physical/group compatibility is not checked.
+func NewSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) (*SchemaHandler, error) {
 	if err := schematree.Validate(schemas); err != nil {
 		return nil, err
 	}

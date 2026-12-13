@@ -2,6 +2,7 @@ package reader
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -117,7 +118,7 @@ func TestNewParquetReaderRejectsUnknownColumnKeyPath(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := NewParquetReader(
-				buffer.NewBufferReaderFromBytesNoAlloc(data),
+				context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 				new(columnKeyTestRecord),
 				WithFooterKey(footerKey),
 				WithColumnKey(tt.path, nameKey),
@@ -138,7 +139,7 @@ func TestNewParquetColumnReaderRejectsUnknownColumnKeyPath(t *testing.T) {
 	data := writeColumnKeyTestFile(t, footerKey, nameKey)
 
 	_, err := NewParquetColumnReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		WithFooterKey(footerKey),
 		WithColumnKey("invalid_name", nameKey),
 	)
@@ -209,7 +210,7 @@ func TestNewParquetReaderColumnKeyCaseInsensitiveCombinations(t *testing.T) {
 			}
 			opts = append(opts, tt.opts...)
 			pr, err := NewParquetReader(
-				buffer.NewBufferReaderFromBytesNoAlloc(data),
+				context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 				new(columnKeyTestRecord),
 				opts...,
 			)
@@ -220,10 +221,10 @@ func TestNewParquetReaderColumnKeyCaseInsensitiveCombinations(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStop()) }()
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 			rows := make([]columnKeyTestRecord, 1)
-			require.NoError(t, pr.Read(&rows))
+			require.NoError(t, pr.Read(context.Background(), &rows))
 			require.Equal(t, []columnKeyTestRecord{{ID: 1, Name: "alpha"}}, rows)
 		})
 	}
@@ -237,16 +238,16 @@ func TestNewParquetReaderAcceptsColumnNamedLikeRoot(t *testing.T) {
 	data := writeRootNamedColumnKeyTestFile(t, footerKey, nameKey)
 
 	pr, err := NewParquetReader(
-		buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 		new(columnKeyRootNamedTestRecord),
 		WithFooterKey(footerKey),
 		WithColumnKey(common.PathToStr([]string{common.ParGoRootExName, "name"}), nameKey),
 	)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop()) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	rows := make([]columnKeyRootNamedTestRecord, 1)
-	require.NoError(t, pr.Read(&rows))
+	require.NoError(t, pr.Read(context.Background(), &rows))
 	require.Equal(t, []columnKeyRootNamedTestRecord{{ID: 1, Root: columnKeyRootNamedGroup{Name: "alpha"}}}, rows)
 }
 
@@ -270,7 +271,7 @@ func writeColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []byte {
 	var buf bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(columnKeyTestRecord),
 		writer.WithFooterKey(footerKey),
 		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey)),
@@ -278,9 +279,9 @@ func writeColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []byte {
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(columnKeyTestRecord{ID: 1, Name: "alpha"}))
+	require.NoError(t, pw.Write(context.Background(), columnKeyTestRecord{ID: 1, Name: "alpha"}))
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return buf.Bytes()
 }
 
@@ -290,7 +291,7 @@ func writeRootNamedColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []
 	var buf bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		writerfile.NewWriterFile(&buf),
+		context.Background(), writerfile.NewWriterFile(&buf),
 		new(columnKeyRootNamedTestRecord),
 		writer.WithFooterKey(footerKey),
 		writer.WithColumnEncrypted(common.PathToStr([]string{common.ParGoRootExName, "name"}), writer.ColumnKey(nameKey)),
@@ -298,9 +299,9 @@ func writeRootNamedColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(columnKeyRootNamedTestRecord{ID: 1, Root: columnKeyRootNamedGroup{Name: "alpha"}}))
+	require.NoError(t, pw.Write(context.Background(), columnKeyRootNamedTestRecord{ID: 1, Root: columnKeyRootNamedGroup{Name: "alpha"}}))
 	//nolint:staticcheck
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 	return buf.Bytes()
 }
 
@@ -349,7 +350,7 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 		var buf bytes.Buffer
 		//nolint:staticcheck
 		pw, err := writer.NewParquetWriter(
-			writerfile.NewWriterFile(&buf),
+			context.Background(), writerfile.NewWriterFile(&buf),
 			new(dotAmbiguityRecord),
 			writer.WithNP(1),
 			writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
@@ -360,35 +361,35 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 		)
 		require.NoError(t, err)
 		//nolint:staticcheck
-		require.NoError(t, pw.Write(dotAmbiguityRecord{Dotted: literalV0, Group: dotAmbiguityGroup{B: nestedV0}}))
+		require.NoError(t, pw.Write(context.Background(), dotAmbiguityRecord{Dotted: literalV0, Group: dotAmbiguityGroup{B: nestedV0}}))
 		//nolint:staticcheck
-		require.NoError(t, pw.Write(dotAmbiguityRecord{Dotted: literalV1, Group: dotAmbiguityGroup{B: nestedV1}}))
+		require.NoError(t, pw.Write(context.Background(), dotAmbiguityRecord{Dotted: literalV1, Group: dotAmbiguityGroup{B: nestedV1}}))
 		//nolint:staticcheck
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 		return buf.Bytes()
 	}
 
 	probe := func(t *testing.T, data []byte, fullPath string) error {
 		t.Helper()
-		pr, err := NewParquetReader(buffer.NewBufferReaderFromBytesNoAlloc(data), new(dotAmbiguityRecord), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(dotAmbiguityRecord), WithNP(1))
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStop()) }()
-		_, _, _, e := pr.ReadColumnByPath(fullPath, pr.GetNumRows())
+		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+		_, _, _, e := pr.ReadColumnByPath(context.Background(), fullPath, pr.GetNumRows())
 		return e
 	}
 
 	readWithKey := func(t *testing.T, data []byte, keyRootless, fullPath string) []any {
 		t.Helper()
 		pr, err := NewParquetReader(
-			buffer.NewBufferReaderFromBytesNoAlloc(data),
+			context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
 			new(dotAmbiguityRecord),
 			WithNP(1),
 			WithFooterKey(footerKey),
 			WithColumnKey(keyRootless, colKey),
 		)
 		require.NoError(t, err)
-		defer func() { require.NoError(t, pr.ReadStop()) }()
-		values, _, _, e := pr.ReadColumnByPath(fullPath, pr.GetNumRows())
+		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+		values, _, _, e := pr.ReadColumnByPath(context.Background(), fullPath, pr.GetNumRows())
 		require.NoError(t, e)
 		return values
 	}

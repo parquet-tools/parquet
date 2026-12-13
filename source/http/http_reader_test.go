@@ -35,7 +35,7 @@ func TestHttpReader_ReadContextCancellation(t *testing.T) {
 	}))
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 	contextReader, ok := reader.(source.ContextReader)
 	require.True(t, ok)
@@ -228,7 +228,7 @@ func TestHttpReader_Clone(t *testing.T) {
 	}))
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	// Record the number of requests after creating the initial reader
@@ -251,7 +251,7 @@ func TestHttpReader_Close(t *testing.T) {
 	server := createTestServer()
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	// Test Close method (should not return error)
@@ -263,7 +263,7 @@ func TestHttpReader_Open(t *testing.T) {
 	server := createTestServer()
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	// Test Open method
@@ -280,7 +280,7 @@ func TestHttpReader_Read(t *testing.T) {
 	server := createTestServer()
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	// Test reading first 10 bytes
@@ -300,7 +300,7 @@ func TestHttpReader_ReadSingleByte(t *testing.T) {
 	server := createTestServer()
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	// Test reading exactly 1 byte (this was the bug case)
@@ -324,7 +324,7 @@ func TestHttpReader_ReadAfterSeek(t *testing.T) {
 	server := createTestServer()
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	// Seek to position 20
@@ -348,7 +348,7 @@ func TestHttpReader_ReadMultiple(t *testing.T) {
 	server := createTestServer()
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	// Read in two chunks to test multiple reads
@@ -401,7 +401,7 @@ func TestHttpReader_Seek(t *testing.T) {
 	server := createTestServer()
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	for _, tt := range tests {
@@ -529,7 +529,7 @@ func TestNewHttpReader(t *testing.T) {
 			url, cleanup := tt.setupServer()
 			defer cleanup()
 
-			reader, err := NewHttpReader(url, tt.dedicatedTransport, tt.ignoreTLS, tt.extraHeaders)
+			reader, err := NewHttpReader(context.Background(), url, tt.dedicatedTransport, tt.ignoreTLS, tt.extraHeaders)
 
 			if tt.errMsg != "" {
 				require.Error(t, err)
@@ -589,7 +589,7 @@ func TestNewHttpReader_ProbeResponse(t *testing.T) {
 			defer server.Close()
 
 			// A presigned URL carries credentials in its path and query, which errors must not repeat.
-			reader, err := NewHttpReader(server.URL+"/key.parquet?X-Amz-Signature=secret", false, false, nil)
+			reader, err := NewHttpReader(context.Background(), server.URL+"/key.parquet?X-Amz-Signature=secret", false, false, nil)
 			if tt.errMsg != "" {
 				require.ErrorContains(t, err, tt.errMsg)
 				require.Contains(t, err.Error(), server.URL+"/key.parquet")
@@ -607,7 +607,7 @@ func TestNewHttpReaderWithClient(t *testing.T) {
 	defer server.Close()
 
 	customClient := &http.Client{}
-	reader, err := NewHttpReaderWithClient(server.URL, customClient, nil)
+	reader, err := NewHttpReaderWithClient(context.Background(), server.URL, customClient, nil)
 	require.NoError(t, err)
 	require.NotNil(t, reader)
 
@@ -624,7 +624,7 @@ func TestNewHttpReaderWithClient(t *testing.T) {
 }
 
 func TestNewHttpReaderWithClient_NilClient(t *testing.T) {
-	_, err := NewHttpReaderWithClient("http://example.com", nil, nil)
+	_, err := NewHttpReaderWithClient(context.Background(), "http://example.com", nil, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "client must not be nil")
 }
@@ -643,7 +643,7 @@ func TestNewHttpReaderWithClient_ExtraHeaders(t *testing.T) {
 		"X-Custom-Header": "custom-value",
 		"Authorization":   "Bearer test-token",
 	}
-	reader, err := NewHttpReaderWithClient(server.URL, &http.Client{}, headers)
+	reader, err := NewHttpReaderWithClient(context.Background(), server.URL, &http.Client{}, headers)
 	require.NoError(t, err)
 	require.NotNil(t, reader)
 
@@ -664,7 +664,7 @@ func TestHttp_reader_no_range_support(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		_, err := NewHttpReader(tc.URL, false, false, map[string]string{})
+		_, err := NewHttpReader(context.Background(), tc.URL, false, false, map[string]string{})
 		if tc.expectedError == nil {
 			require.NoError(t, err, "expected nil error but got [%v]", err)
 		} else {
@@ -688,7 +688,7 @@ func TestHttpReader_ReadWithExtraHeaders(t *testing.T) {
 		"X-Custom-Header": "custom-value",
 		"Authorization":   "Bearer test-token",
 	}
-	reader, err := NewHttpReader(server.URL, false, false, headers)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, headers)
 	require.NoError(t, err)
 
 	buf := make([]byte, 1)
@@ -769,7 +769,7 @@ func TestHttpReader_ReadRejectsBadResponses(t *testing.T) {
 			server := createProbedServer(tt.respond)
 			defer server.Close()
 
-			reader, err := NewHttpReader(server.URL, false, false, nil)
+			reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 			require.NoError(t, err)
 			_, err = reader.Seek(10, io.SeekStart)
 			require.NoError(t, err)
@@ -816,7 +816,7 @@ func TestHttpReader_ReadServedRangeLength(t *testing.T) {
 			server := createProbedServer(rangeResponse(tt.contentRange, tt.body, contentLength))
 			defer server.Close()
 
-			reader, err := NewHttpReader(server.URL, false, false, nil)
+			reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 			require.NoError(t, err)
 			_, err = reader.Seek(tt.offset, io.SeekStart)
 			require.NoError(t, err)
@@ -835,7 +835,7 @@ func TestHttpReader_ReadOneByteAtStart(t *testing.T) {
 	server := createProbedServer(rangeResponse("bytes 1-1/"+testSize, testData[1:2], 1))
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	n, err := reader.Read(make([]byte, 1))
@@ -876,7 +876,7 @@ func TestHttpReader_ReadPastDeclaredLength(t *testing.T) {
 				return resp, nil
 			})}
 
-			reader, err := NewHttpReaderWithClient("http://example.test/key.parquet", client, nil)
+			reader, err := NewHttpReaderWithClient(context.Background(), "http://example.test/key.parquet", client, nil)
 			require.NoError(t, err)
 			_, err = reader.Seek(10, io.SeekStart)
 			require.NoError(t, err)
@@ -911,7 +911,7 @@ func TestHttpReader_ReadWithoutRequest(t *testing.T) {
 			}))
 			defer server.Close()
 
-			reader, err := NewHttpReader(server.URL, false, false, nil)
+			reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 			require.NoError(t, err)
 			_, err = reader.Seek(tt.offset, tt.whence)
 			require.NoError(t, err)
@@ -928,7 +928,7 @@ func TestHttpReader_ReadPastEnd(t *testing.T) {
 	server := createTestServer()
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 	_, err = reader.Seek(-3, io.SeekEnd)
 	require.NoError(t, err)
@@ -953,7 +953,7 @@ func TestHttpReader_ReadPastEnd(t *testing.T) {
 func TestHttpReader_ReadServerDown(t *testing.T) {
 	server := createTestServer()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	// Shut down the server so Read's client.Do fails
@@ -984,7 +984,7 @@ func TestNewHttpReader_ConcurrentSafety(t *testing.T) {
 			dedicatedTransport := idx%2 == 0
 			ignoreTLS := idx%3 == 0
 
-			reader, err := NewHttpReader(server.URL, dedicatedTransport, ignoreTLS, nil)
+			reader, err := NewHttpReader(context.Background(), server.URL, dedicatedTransport, ignoreTLS, nil)
 			if err != nil {
 				results <- err
 				return
@@ -1016,7 +1016,7 @@ func TestHttpReader_ReadUsesReadFull(t *testing.T) {
 	server := createTestServer()
 	defer server.Close()
 
-	reader, err := NewHttpReader(server.URL, false, false, nil)
+	reader, err := NewHttpReader(context.Background(), server.URL, false, false, nil)
 	require.NoError(t, err)
 
 	// Read exactly the number of bytes available in the range
@@ -1036,7 +1036,7 @@ func TestHttpReader_RequestErrors(t *testing.T) {
 		run  func(string) error
 	}{
 		{"probe", func(uri string) error {
-			_, err := NewHttpReaderWithClient(uri, client, nil)
+			_, err := NewHttpReaderWithClient(context.Background(), uri, client, nil)
 			return err
 		}},
 		{"read", func(uri string) error {
@@ -1070,7 +1070,7 @@ func TestHttpReader_RedirectErrors(t *testing.T) {
 			w.WriteHeader(http.StatusFound)
 		}))
 		defer server.Close()
-		_, err := NewHttpReaderWithClient(server.URL+"/start", server.Client(), nil)
+		_, err := NewHttpReaderWithClient(context.Background(), server.URL+"/start", server.Client(), nil)
 		require.EqualError(t, err, fmt.Sprintf("Get %q: invalid redirect URL", server.URL+"/start"))
 		require.NotContains(t, err.Error(), "secret")
 	})
@@ -1093,7 +1093,7 @@ func TestHttpReader_RedirectErrors(t *testing.T) {
 			}
 			return nil
 		}
-		_, err := NewHttpReaderWithClient(first.URL, client, nil)
+		_, err := NewHttpReaderWithClient(context.Background(), first.URL, client, nil)
 		var urlErr *url.Error
 		require.ErrorAs(t, err, &urlErr)
 		require.Equal(t, next.URL+"/second", urlErr.URL)
@@ -1107,7 +1107,7 @@ func TestHttpReader_TransportDiagnostics(t *testing.T) {
 	t.Run("untrusted certificate", func(t *testing.T) {
 		server := httptest.NewTLSServer(http.NotFoundHandler())
 		defer server.Close()
-		_, err := NewHttpReaderWithClient(server.URL+"/key?sig=secret", &http.Client{}, nil)
+		_, err := NewHttpReaderWithClient(context.Background(), server.URL+"/key?sig=secret", &http.Client{}, nil)
 		require.ErrorContains(t, err, "x509:")
 		require.NotContains(t, err.Error(), "secret")
 	})
@@ -1116,7 +1116,7 @@ func TestHttpReader_TransportDiagnostics(t *testing.T) {
 			http.Redirect(w, r, "/loop?sig=secret", http.StatusFound)
 		}))
 		defer server.Close()
-		_, err := NewHttpReaderWithClient(server.URL, server.Client(), nil)
+		_, err := NewHttpReaderWithClient(context.Background(), server.URL, server.Client(), nil)
 		require.ErrorContains(t, err, "stopped after 10 redirects")
 		require.NotContains(t, err.Error(), "secret")
 	})
@@ -1129,7 +1129,7 @@ func TestHttpReader_TransportDiagnostics(t *testing.T) {
 			Transport: roundTripFunc(server.Client().Do),
 			Timeout:   50 * time.Millisecond,
 		}
-		_, err := NewHttpReaderWithClient(server.URL+"/key?X-Amz-Signature=secret", client, nil)
+		_, err := NewHttpReaderWithClient(context.Background(), server.URL+"/key?X-Amz-Signature=secret", client, nil)
 		require.EqualError(t, err, fmt.Sprintf("Get %q: HTTP request failed", server.URL+"/key"))
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		var urlErr *url.Error
@@ -1143,7 +1143,7 @@ func TestHttpReader_TransportDiagnostics(t *testing.T) {
 		defer server.Close()
 		client := server.Client()
 		client.Timeout = 50 * time.Millisecond
-		_, err := NewHttpReaderWithClient(server.URL+"/key?sig=secret", client, nil)
+		_, err := NewHttpReaderWithClient(context.Background(), server.URL+"/key?sig=secret", client, nil)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		require.ErrorContains(t, err, "Client.Timeout exceeded while awaiting headers")
 		require.NotContains(t, err.Error(), "secret")

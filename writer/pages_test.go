@@ -48,9 +48,9 @@ func TestNaNExcludedFromBounds(t *testing.T) {
 			pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1))
 			require.NoError(t, err)
 			for _, value := range tt.values {
-				require.NoError(t, pw.Write(Entry{Value: value}))
+				require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 			}
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 			require.NoError(t, err)
@@ -96,15 +96,15 @@ func TestOffsetIndexFirstRowIndex(t *testing.T) {
 			for j := range values {
 				values[j] = int32(i*valuesPerRow + j)
 			}
-			require.NoError(t, pw.Write(ListStruct{ID: int32(i), Values: values}))
+			require.NoError(t, pw.Write(context.Background(), ListStruct{ID: int32(i), Values: values}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(ListStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		require.Equal(t, int64(numRows), pr.GetNumRows())
 
@@ -113,7 +113,7 @@ func TestOffsetIndexFirstRowIndex(t *testing.T) {
 		var checkedMultiPage bool
 		for col := range pr.Footer.RowGroups[0].Columns {
 			//nolint:staticcheck
-			oi, err := pr.ReadOffsetIndex(0, col)
+			oi, err := pr.ReadOffsetIndex(context.Background(), 0, col)
 			require.NoError(t, err)
 			if oi == nil {
 				continue
@@ -154,15 +154,15 @@ func TestColumnIndex(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1), WithBinaryMinMaxTruncateLength(3))
 		require.NoError(t, err)
 		for _, value := range []string{"aaaaaa", "zzzzzz"} {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() { require.NoError(t, pf.Close()) }()
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1)) //nolint:staticcheck
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1)) //nolint:staticcheck
 		require.NoError(t, err)
-		require.NoError(t, pr.ReadFooter()) //nolint:staticcheck
+		require.NoError(t, pr.ReadFooter(context.Background())) //nolint:staticcheck
 
 		chunk := pr.Footer.RowGroups[0].Columns[0]
 		require.Equal(t, []byte("aaa"), chunk.MetaData.Statistics.MinValue)
@@ -183,15 +183,15 @@ func TestColumnIndex(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1), WithBinaryMinMaxTruncateLength(3))
 		require.NoError(t, err)
 		for _, value := range []string{`{"a":1}`, `{"z":9}`} {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() { require.NoError(t, pf.Close()) }()
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1)) //nolint:staticcheck
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1)) //nolint:staticcheck
 		require.NoError(t, err)
-		require.NoError(t, pr.ReadFooter()) //nolint:staticcheck
+		require.NoError(t, pr.ReadFooter(context.Background())) //nolint:staticcheck
 
 		chunk := pr.Footer.RowGroups[0].Columns[0]
 		require.Equal(t, []byte(`{"a":1}`), chunk.MetaData.Statistics.MinValue)
@@ -226,14 +226,14 @@ func TestColumnIndex(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				pw, buf, err := createTestParquetWriter(tt.obj, WithNP(1))
 				require.NoError(t, err)
-				require.NoError(t, pw.Write(tt.row))
-				require.NoError(t, pw.WriteStop())
+				require.NoError(t, pw.Write(context.Background(), tt.row))
+				require.NoError(t, pw.WriteStop(context.Background()))
 
 				pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 				defer func() { require.NoError(t, pf.Close()) }()
-				pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1)) //nolint:staticcheck
+				pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1)) //nolint:staticcheck
 				require.NoError(t, err)
-				require.NoError(t, pr.ReadFooter()) //nolint:staticcheck
+				require.NoError(t, pr.ReadFooter(context.Background())) //nolint:staticcheck
 
 				chunk := pr.Footer.RowGroups[0].Columns[0]
 				require.Equal(t, []byte(value), chunk.MetaData.Statistics.MinValue)
@@ -289,15 +289,15 @@ func TestColumnIndex(t *testing.T) {
 				pw, buf, err := createTestParquetWriter(tt.obj, WithNP(1), WithBinaryMinMaxTruncateLength(3))
 				require.NoError(t, err)
 				for _, row := range tt.rows {
-					require.NoError(t, pw.Write(row))
+					require.NoError(t, pw.Write(context.Background(), row))
 				}
-				require.NoError(t, pw.WriteStop())
+				require.NoError(t, pw.WriteStop(context.Background()))
 
 				pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 				defer func() { require.NoError(t, pf.Close()) }()
-				pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1)) //nolint:staticcheck
+				pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1)) //nolint:staticcheck
 				require.NoError(t, err)
-				require.NoError(t, pr.ReadFooter()) //nolint:staticcheck
+				require.NoError(t, pr.ReadFooter(context.Background())) //nolint:staticcheck
 
 				chunk := pr.Footer.RowGroups[0].Columns[0]
 				stats := chunk.MetaData.Statistics
@@ -321,14 +321,14 @@ func TestColumnIndex(t *testing.T) {
 
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1), WithBinaryMinMaxTruncateLength(2))
 		require.NoError(t, err)
-		require.NoError(t, pw.Write(Entry{Value: string([]byte{0xff, 0xff, 0x01})}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Entry{Value: string([]byte{0xff, 0xff, 0x01})}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() { require.NoError(t, pf.Close()) }()
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1)) //nolint:staticcheck
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1)) //nolint:staticcheck
 		require.NoError(t, err)
-		require.NoError(t, pr.ReadFooter()) //nolint:staticcheck
+		require.NoError(t, pr.ReadFooter(context.Background())) //nolint:staticcheck
 
 		chunk := pr.Footer.RowGroups[0].Columns[0]
 		require.True(t, chunk.IsSetColumnIndexOffset())
@@ -350,7 +350,7 @@ func TestColumnIndex(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewParquetWriter(fw, new(Entry), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 		require.NoError(t, err)
 
 		entries := []Entry{
@@ -362,20 +362,20 @@ func TestColumnIndex(t *testing.T) {
 			{common.ToPtr(int64(5)), nil},
 		}
 		for _, entry := range entries {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() {
 			require.NoError(t, pf.Close())
 		}()
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 		require.Nil(t, err)
 
 		//nolint:staticcheck
-		require.Nil(t, pr.ReadFooter())
+		require.Nil(t, pr.ReadFooter(context.Background()))
 
 		require.Equal(t, 1, len(pr.Footer.RowGroups))
 		columns := pr.Footer.RowGroups[0].GetColumns()
@@ -411,23 +411,23 @@ func TestColumnIndex(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewParquetWriter(fw, new(Entry), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 		require.NoError(t, err)
 
 		for range 4 {
-			require.NoError(t, pw.Write(Entry{S: nil}))
+			require.NoError(t, pw.Write(context.Background(), Entry{S: nil}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() {
 			require.NoError(t, pf.Close())
 		}()
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 		require.NoError(t, err)
 		//nolint:staticcheck
-		require.NoError(t, pr.ReadFooter())
+		require.NoError(t, pr.ReadFooter(context.Background()))
 
 		columns := pr.Footer.RowGroups[0].GetColumns()
 		require.Equal(t, 1, len(columns))
@@ -458,7 +458,7 @@ func TestColumnIndex(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewParquetWriter(fw, new(Entry), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 		require.NoError(t, err)
 
 		entries := []Entry{
@@ -467,20 +467,20 @@ func TestColumnIndex(t *testing.T) {
 			{nil, nil, nil, 3, 3},
 		}
 		for _, entry := range entries {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() {
 			require.NoError(t, pf.Close())
 		}()
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 		require.Nil(t, err)
 
 		//nolint:staticcheck
-		require.Nil(t, pr.ReadFooter())
+		require.Nil(t, pr.ReadFooter(context.Background()))
 
 		require.Equal(t, 1, len(pr.Footer.RowGroups))
 		chunks := pr.Footer.RowGroups[0].GetColumns()
@@ -520,7 +520,7 @@ func TestColumnIndex(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		pw, err := NewParquetWriter(fw, new(Entry), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 		require.NoError(t, err)
 
 		entries := []Entry{
@@ -529,19 +529,19 @@ func TestColumnIndex(t *testing.T) {
 			{Val: "alpha"},
 		}
 		for _, entry := range entries {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() {
 			require.NoError(t, pf.Close())
 		}()
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 		require.NoError(t, err)
 		//nolint:staticcheck
-		require.NoError(t, pr.ReadFooter())
+		require.NoError(t, pr.ReadFooter(context.Background()))
 
 		require.Equal(t, 1, len(pr.Footer.RowGroups))
 		columns := pr.Footer.RowGroups[0].GetColumns()
@@ -574,19 +574,19 @@ func TestColumnIndex(t *testing.T) {
 			{common.ToPtr(int64(3))},
 		}
 		for _, entry := range entries {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() {
 			require.NoError(t, pf.Close())
 		}()
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 		require.NoError(t, err)
 		//nolint:staticcheck
-		require.NoError(t, pr.ReadFooter())
+		require.NoError(t, pr.ReadFooter(context.Background()))
 
 		columns := pr.Footer.RowGroups[0].GetColumns()
 		colIdx, err := readColumnIndex(pr.PFile, *columns[0].ColumnIndexOffset)
@@ -610,18 +610,18 @@ func TestColumnIndex(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, pw.Write(Entry{X: 42}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Entry{X: 42}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() {
 			require.NoError(t, pf.Close())
 		}()
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
 		require.NoError(t, err)
 		//nolint:staticcheck
-		require.NoError(t, pr.ReadFooter())
+		require.NoError(t, pr.ReadFooter(context.Background()))
 
 		columns := pr.Footer.RowGroups[0].GetColumns()
 		colIdx, err := readColumnIndex(pr.PFile, *columns[0].ColumnIndexOffset)
@@ -644,10 +644,10 @@ func TestSizeStatistics(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, pw.Write(Entry{S: "ab"}))
-		require.NoError(t, pw.Write(Entry{S: "cde"}))
-		require.NoError(t, pw.Write(Entry{S: "f"}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Entry{S: "ab"}))
+		require.NoError(t, pw.Write(context.Background(), Entry{S: "cde"}))
+		require.NoError(t, pw.Write(context.Background(), Entry{S: "f"}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
@@ -672,8 +672,8 @@ func TestSizeStatistics(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, pw.Write(Entry{X: 42}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Entry{X: 42}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
@@ -694,8 +694,8 @@ func TestSizeStatistics(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, pw.Write(Entry{X: common.ToPtr(int64(42))}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Entry{X: common.ToPtr(int64(42))}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
@@ -721,10 +721,10 @@ func TestSizeStatistics(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, pw.Write(Entry{X: common.ToPtr(int64(1))}))
-		require.NoError(t, pw.Write(Entry{X: nil}))
-		require.NoError(t, pw.Write(Entry{X: common.ToPtr(int64(3))}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Entry{X: common.ToPtr(int64(1))}))
+		require.NoError(t, pw.Write(context.Background(), Entry{X: nil}))
+		require.NoError(t, pw.Write(context.Background(), Entry{X: common.ToPtr(int64(3))}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
@@ -750,8 +750,8 @@ func TestSizeStatistics(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1))
 		require.NoError(t, err)
 
-		require.NoError(t, pw.Write(Entry{X: 42}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Entry{X: 42}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
@@ -775,10 +775,10 @@ func TestSizeStatistics(t *testing.T) {
 		require.NoError(t, err)
 
 		s1, s2 := "hello", "go"
-		require.NoError(t, pw.Write(Entry{S: &s1}))
-		require.NoError(t, pw.Write(Entry{S: nil}))
-		require.NoError(t, pw.Write(Entry{S: &s2}))
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.Write(context.Background(), Entry{S: &s1}))
+		require.NoError(t, pw.Write(context.Background(), Entry{S: nil}))
+		require.NoError(t, pw.Write(context.Background(), Entry{S: &s2}))
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
@@ -818,9 +818,9 @@ func TestDataPageVersion(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		require.Greater(t, buf.Len(), 0)
 
@@ -828,13 +828,13 @@ func TestDataPageVersion(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		require.Equal(t, int64(4), pr.GetNumRows())
 
 		results := make([]TestStruct, 4)
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&results))
+		require.NoError(t, pr.Read(context.Background(), &results))
 
 		for i := range testData {
 			require.Equal(t, testData[i].Name, results[i].Name)
@@ -867,9 +867,9 @@ func TestDataPageVersion(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		require.Greater(t, buf.Len(), 0)
 
@@ -877,13 +877,13 @@ func TestDataPageVersion(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		require.Equal(t, int64(6), pr.GetNumRows())
 
 		results := make([]DictStruct, 6)
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&results))
+		require.NoError(t, pr.Read(context.Background(), &results))
 
 		for i := range testData {
 			require.Equal(t, testData[i].Category, results[i].Category)
@@ -907,15 +907,15 @@ func TestDataPageVersion(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(SimpleStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		require.Equal(t, int64(2), pr.GetNumRows())
 	})
@@ -939,21 +939,21 @@ func TestDataPageVersion(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(ValueStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		require.Equal(t, int64(3), pr.GetNumRows())
 
 		results := make([]ValueStruct, 3)
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&results))
+		require.NoError(t, pr.Read(context.Background(), &results))
 
 		for i := range testData {
 			require.Equal(t, testData[i].Value, results[i].Value)
@@ -969,24 +969,24 @@ func TestDataPageVersion(t *testing.T) {
 		require.NoError(t, err)
 
 		for i := 0; i < 100; i++ {
-			require.NoError(t, pw.Write(ValueStruct{Value: int32(i)}))
+			require.NoError(t, pw.Write(context.Background(), ValueStruct{Value: int32(i)}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 		defer func() { _ = pf.Close() }()
 
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(pf, new(ValueStruct), reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, new(ValueStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		require.Equal(t, int64(100), pr.GetNumRows())
 
 		results := make([]ValueStruct, 100)
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&results))
+		require.NoError(t, pr.Read(context.Background(), &results))
 
 		for i := range results {
 			require.Equal(t, int32(i), results[i].Value)
@@ -1013,19 +1013,19 @@ func TestDataPageVersion(t *testing.T) {
 		}
 
 		for _, rec := range records {
-			require.NoError(t, pw.Write(rec))
+			require.NoError(t, pw.Write(context.Background(), rec))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(MyStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		res := make([]MyStruct, len(records))
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&res))
+		require.NoError(t, pr.Read(context.Background(), &res))
 
 		for i, rec := range res {
 			if i == 3 {
@@ -1057,7 +1057,7 @@ func TestDataPageVersion(t *testing.T) {
 		jsonSchema := `{"Tag":"name=parquet-go-root","Fields":[{"Tag":"name=val, type=VARIANT, repetitiontype=OPTIONAL"}]}`
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		jw, err := NewJSONWriter(jsonSchema, fw, WithNP(1))
+		jw, err := NewJSONWriter(context.Background(), jsonSchema, fw, WithNP(1))
 		require.NoError(t, err)
 
 		records := []string{
@@ -1066,9 +1066,9 @@ func TestDataPageVersion(t *testing.T) {
 		}
 
 		for _, rec := range records {
-			require.NoError(t, jw.Write(rec))
+			require.NoError(t, jw.Write(context.Background(), rec))
 		}
-		require.NoError(t, jw.WriteStop())
+		require.NoError(t, jw.WriteStop(context.Background()))
 
 		type MyStruct struct {
 			Val any `parquet:"name=val, type=VARIANT, repetitiontype=OPTIONAL"`
@@ -1077,11 +1077,11 @@ func TestDataPageVersion(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		res := make([]MyStruct, 2)
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&res))
+		require.NoError(t, pr.Read(context.Background(), &res))
 
 		require.NotNil(t, res[0].Val)
 		// Value is already decoded
@@ -1099,7 +1099,7 @@ func TestDataPageVersion(t *testing.T) {
 		pw, _, err := createTestParquetWriter(new(PlainDictStruct), WithNP(1), WithDataPageVersion(2))
 		require.NoError(t, err)
 
-		err = pw.Write(PlainDictStruct{Field: "test"})
+		err = pw.Write(context.Background(), PlainDictStruct{Field: "test"})
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "PLAIN_DICTIONARY")
 		require.Contains(t, err.Error(), "v1")
@@ -1115,7 +1115,7 @@ func TestDataPageVersion(t *testing.T) {
 		// Default is v1
 		require.Equal(t, int32(1), pw.dataPageVersion)
 
-		err = pw.Write(DeltaStruct{Field: "test"})
+		err = pw.Write(context.Background(), DeltaStruct{Field: "test"})
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "DELTA_LENGTH_BYTE_ARRAY")
 		require.Contains(t, err.Error(), "v2")
@@ -1129,7 +1129,7 @@ func TestDataPageVersion(t *testing.T) {
 		require.NoError(t, err)
 
 		// Default is v1
-		err = pw.Write(DeltaIntStruct{Value: 123})
+		err = pw.Write(context.Background(), DeltaIntStruct{Value: 123})
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "DELTA_BINARY_PACKED")
 		require.Contains(t, err.Error(), "v2")
@@ -1144,9 +1144,9 @@ func TestDataPageVersion(t *testing.T) {
 
 		// Write multiple records - validation should only happen on first write
 		for i := range 100 {
-			require.NoError(t, pw.Write(SimpleStruct{Value: int32(i)}))
+			require.NoError(t, pw.Write(context.Background(), SimpleStruct{Value: int32(i)}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 		require.Greater(t, buf.Len(), 0)
 	})
 }
@@ -1170,22 +1170,22 @@ func TestPerColumnCompression(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		// Read back and verify
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(TestStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		require.Equal(t, int64(3), pr.GetNumRows())
 
 		results := make([]TestStruct, 3)
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&results))
+		require.NoError(t, pr.Read(context.Background(), &results))
 
 		for i := range testData {
 			require.Equal(t, testData[i].Name, results[i].Name)
@@ -1224,21 +1224,21 @@ func TestPerColumnCompression(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(DictStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		require.Equal(t, int64(4), pr.GetNumRows())
 
 		results := make([]DictStruct, 4)
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&results))
+		require.NoError(t, pr.Read(context.Background(), &results))
 
 		for i := range testData {
 			require.Equal(t, testData[i].Category, results[i].Category)
@@ -1266,15 +1266,15 @@ func TestPerColumnCompression(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(TestStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		columns := pr.Footer.RowGroups[0].GetColumns()
 		require.Equal(t, format.CompressionCodec_UNCOMPRESSED, columns[0].MetaData.GetCodec())
@@ -1298,15 +1298,15 @@ func TestPerColumnCompression(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(TestStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		// All columns should use file-level compression (GZIP)
 		columns := pr.Footer.RowGroups[0].GetColumns()
@@ -1318,7 +1318,7 @@ func TestPerColumnCompression(t *testing.T) {
 		// Verify data integrity
 		results := make([]TestStruct, 2)
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&results))
+		require.NoError(t, pr.Read(context.Background(), &results))
 		for i := range testData {
 			require.Equal(t, testData[i], results[i])
 		}
@@ -1339,15 +1339,15 @@ func TestPerColumnCompression(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(TestStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		// Verify compression codecs - map has key and value columns
 		columns := pr.Footer.RowGroups[0].GetColumns()
@@ -1373,15 +1373,15 @@ func TestPerColumnCompression(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(TestStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		// Verify compression codec - list has one element column
 		columns := pr.Footer.RowGroups[0].GetColumns()
@@ -1407,15 +1407,15 @@ func TestPerColumnCompression(t *testing.T) {
 		}
 
 		for _, entry := range testData {
-			require.NoError(t, pw.Write(entry))
+			require.NoError(t, pw.Write(context.Background(), entry))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(TestStruct), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pf.Close() }()
 		//nolint:staticcheck
-		defer func() { _ = pr.ReadStop() }()
+		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		columns := pr.Footer.RowGroups[0].GetColumns()
 		require.Equal(t, format.CompressionCodec_GZIP, columns[0].MetaData.GetCodec())
@@ -1426,7 +1426,7 @@ func TestPerColumnCompression(t *testing.T) {
 		// Verify data is read correctly
 		results := make([]TestStruct, 2)
 		//nolint:staticcheck
-		require.NoError(t, pr.Read(&results))
+		require.NoError(t, pr.Read(context.Background(), &results))
 		for i := range testData {
 			require.Equal(t, testData[i], results[i])
 		}
@@ -1468,25 +1468,25 @@ func TestWriteCRC_RoundTrip(t *testing.T) {
 			require.NoError(t, err)
 
 			for i := range 10 {
-				require.NoError(t, pw.Write(testRecord{
+				require.NoError(t, pw.Write(context.Background(), testRecord{
 					Name: fmt.Sprintf("name_%d", i),
 					Age:  int32(20 + i),
 				}))
 			}
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			// Read
 			pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 			//nolint:staticcheck
-			pr, err := reader.NewParquetReader(pf, new(testRecord),
+			pr, err := reader.NewParquetReader(context.Background(), pf, new(testRecord),
 				reader.WithNP(1), reader.WithCRCMode(tc.crcMode))
 			require.NoError(t, err)
 
 			results := make([]testRecord, 10)
 			//nolint:staticcheck
-			require.NoError(t, pr.Read(&results))
+			require.NoError(t, pr.Read(context.Background(), &results))
 			//nolint:staticcheck
-			require.NoError(t, pr.ReadStop())
+			require.NoError(t, pr.ReadStop(context.Background()))
 			_ = pf.Close()
 
 			require.Len(t, results, 10)
@@ -1508,24 +1508,24 @@ func TestWriteCRC_DictEncoding_RoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	for i := range 20 {
-		require.NoError(t, pw.Write(testRecord{
+		require.NoError(t, pw.Write(context.Background(), testRecord{
 			Category: fmt.Sprintf("cat_%d", i%5),
 		}))
 	}
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	// Read with strict CRC
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 	//nolint:staticcheck
-	pr, err := reader.NewParquetReader(pf, new(testRecord),
+	pr, err := reader.NewParquetReader(context.Background(), pf, new(testRecord),
 		reader.WithNP(1), reader.WithCRCMode(reader.CRCStrict))
 	require.NoError(t, err)
 
 	results := make([]testRecord, 20)
 	//nolint:staticcheck
-	require.NoError(t, pr.Read(&results))
+	require.NoError(t, pr.Read(context.Background(), &results))
 	//nolint:staticcheck
-	require.NoError(t, pr.ReadStop())
+	require.NoError(t, pr.ReadStop(context.Background()))
 	_ = pf.Close()
 
 	require.Len(t, results, 20)
@@ -1548,17 +1548,17 @@ func TestOmitStats_SerializedMetadata(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	pw, err := NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), new(row), WithNP(1))
+	pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), new(row), WithNP(1))
 	require.NoError(t, err)
 	for i := range 8 {
 		value := fmt.Sprintf("value-%d", i)
-		require.NoError(t, pw.WriteWithContext(context.Background(), row{Plain: value, Text: value, Dict: "repeated"}))
+		require.NoError(t, pw.Write(context.Background(), row{Plain: value, Text: value, Dict: "repeated"}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, err := reader.NewParquetColumnReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(out.Bytes()), reader.WithNP(1))
+	pr, err := reader.NewParquetColumnReader(context.Background(), buffer.NewBufferReaderFromBytes(out.Bytes()), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	columns := map[string]*format.ColumnChunk{}
 	for _, column := range pr.Footer.RowGroups[0].Columns {
@@ -1599,17 +1599,17 @@ func TestOffsetIndex_UnencodedByteArrayDataBytes(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	pw, err := NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), new(row),
+	pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), new(row),
 		WithNP(1), WithPageSize(64), WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(t, err)
 	for i, text := range texts {
-		require.NoError(t, pw.WriteWithContext(context.Background(), row{Text: text, Dict: text, Num: int64(i), Omitted: text}))
+		require.NoError(t, pw.Write(context.Background(), row{Text: text, Dict: text, Num: int64(i), Omitted: text}))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, err := reader.NewParquetColumnReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(out.Bytes()), reader.WithNP(1))
+	pr, err := reader.NewParquetColumnReader(context.Background(), buffer.NewBufferReaderFromBytes(out.Bytes()), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	columnOf := map[string]int{}
 	for i, column := range pr.Footer.RowGroups[0].Columns {
@@ -1620,7 +1620,7 @@ func TestOffsetIndex_UnencodedByteArrayDataBytes(t *testing.T) {
 	// values it holds are known and its total can be predicted exactly.
 	assertPageTotals := func(t *testing.T, name string) {
 		t.Helper()
-		index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, columnOf[name])
+		index, err := pr.ReadOffsetIndex(context.Background(), 0, columnOf[name])
 		require.NoError(t, err)
 		require.Greater(t, len(index.PageLocations), 1, "the test needs more than one page to be worth anything")
 		require.Len(t, index.UnencodedByteArrayDataBytes, len(index.PageLocations))
@@ -1652,14 +1652,14 @@ func TestOffsetIndex_UnencodedByteArrayDataBytes(t *testing.T) {
 	})
 
 	t.Run("a column of another type carries none", func(t *testing.T) {
-		index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, columnOf["num"])
+		index, err := pr.ReadOffsetIndex(context.Background(), 0, columnOf["num"])
 		require.NoError(t, err)
 		require.NotEmpty(t, index.PageLocations)
 		require.Nil(t, index.UnencodedByteArrayDataBytes)
 	})
 
 	t.Run("omitstats carries none", func(t *testing.T) {
-		index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, columnOf["omitted"])
+		index, err := pr.ReadOffsetIndex(context.Background(), 0, columnOf["omitted"])
 		require.NoError(t, err)
 		require.NotEmpty(t, index.PageLocations, "the offset index itself is positional and stays")
 		require.Nil(t, index.UnencodedByteArrayDataBytes)
@@ -1674,7 +1674,7 @@ func TestOffsetIndex_UnencodedByteArrayDataBytes_NullPage(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	pw, err := NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), new(row),
+	pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), new(row),
 		WithNP(1), WithPageSize(64), WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(t, err)
 	for i := range 128 {
@@ -1683,15 +1683,15 @@ func TestOffsetIndex_UnencodedByteArrayDataBytes_NullPage(t *testing.T) {
 			text := strings.Repeat("y", 1+i%17)
 			value.Text = &text
 		}
-		require.NoError(t, pw.WriteWithContext(context.Background(), value))
+		require.NoError(t, pw.Write(context.Background(), value))
 	}
-	require.NoError(t, pw.WriteStopWithContext(context.Background()))
+	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, err := reader.NewParquetColumnReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(out.Bytes()), reader.WithNP(1))
+	pr, err := reader.NewParquetColumnReader(context.Background(), buffer.NewBufferReaderFromBytes(out.Bytes()), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) }()
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-	index, err := pr.ReadOffsetIndexWithContext(context.Background(), 0, 0)
+	index, err := pr.ReadOffsetIndex(context.Background(), 0, 0)
 	require.NoError(t, err)
 	require.Len(t, index.UnencodedByteArrayDataBytes, len(index.PageLocations))
 	require.Contains(t, index.UnencodedByteArrayDataBytes, int64(0), "an all-null page measures zero bytes and keeps its slot")
@@ -1724,13 +1724,13 @@ func TestSignedZeroBounds(t *testing.T) {
 				require.NoError(t, err)
 				for _, value := range tc.values {
 					f, half := float32(value), string(float16FromFloat32(float32(value)))
-					require.NoError(t, pw.Write(entry{f, value, half, f, value, half}))
+					require.NoError(t, pw.Write(context.Background(), entry{f, value, half, f, value, half}))
 				}
-				require.NoError(t, pw.WriteStop())
+				require.NoError(t, pw.WriteStop(context.Background()))
 				pr, pf, err := createTestParquetReader(buf.Bytes(), new(entry), reader.WithNP(1))
 				require.NoError(t, err)
 				defer func() { require.NoError(t, pf.Close()) }()
-				defer func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) }()
+				defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 				columns := pr.Footer.RowGroups[0].Columns
 				require.Len(t, columns, 6)

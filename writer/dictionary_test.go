@@ -28,9 +28,9 @@ func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {
 
 		values := []string{"alpha", "beta", "gamma", "delta", "epsilon", "alpha"}
 		for _, value := range values {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		column := pw.Footer.RowGroups[0].Columns[0]
 		header, headerLen := rawPageHeaderAt(t, buf.Bytes(), column.MetaData.DataPageOffset)
@@ -52,9 +52,9 @@ func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {
 
 		values := []string{"alpha", "bravo", "charlie", "delta"}
 		for _, value := range values {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		column := pw.Footer.RowGroups[0].Columns[0]
 		require.Contains(t, column.MetaData.Encodings, format.Encoding_RLE_DICTIONARY)
@@ -75,10 +75,10 @@ func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pf.Close()) }()
 		//nolint:staticcheck
-		defer func() { require.NoError(t, pr.ReadStop()) }()
+		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 		got := make([]Entry, len(values))
-		require.NoError(t, pr.ReadWithContext(context.Background(), &got))
+		require.NoError(t, pr.Read(context.Background(), &got))
 		for i := range values {
 			require.Equal(t, values[i], got[i].Value)
 		}
@@ -106,15 +106,15 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 
 		values := []string{"alpha", "beta", "gamma", "alpha", "beta", "alpha"}
 		for _, value := range values {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pf.Close()) }()
 		//nolint:staticcheck
-		defer func() { require.NoError(t, pr.ReadStop()) }()
+		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 		stats := pr.Footer.RowGroups[0].Columns[0].MetaData.Statistics
 		require.NotNil(t, stats.DistinctCount)
@@ -134,9 +134,9 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 
 		alpha, beta := "alpha", "beta"
 		for _, value := range []*string{&alpha, nil, &beta, nil, &alpha} {
-			require.NoError(t, pw.Write(OptionalEntry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), OptionalEntry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		stats := pw.Footer.RowGroups[0].Columns[0].MetaData.Statistics
 		require.NotNil(t, stats.DistinctCount)
@@ -155,9 +155,9 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 		require.NoError(t, err)
 
 		for _, value := range []string{"alpha", "bravo", "charlie", "delta"} {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		column := pw.Footer.RowGroups[0].Columns[0]
 		require.Contains(t, column.MetaData.Encodings, format.Encoding_PLAIN)
@@ -173,9 +173,9 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 		require.NoError(t, err)
 
 		for _, value := range []string{"alpha", "beta", "alpha"} {
-			require.NoError(t, pw.Write(PlainEntry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), PlainEntry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		require.Nil(t, pw.Footer.RowGroups[0].Columns[0].MetaData.Statistics.DistinctCount)
 	})
@@ -189,9 +189,9 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 		require.NoError(t, err)
 
 		for _, value := range []string{"alpha", "beta", "alpha"} {
-			require.NoError(t, pw.Write(OmitStatsEntry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), OmitStatsEntry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		// omitstats leaves the whole statistic off, distinct count included, and the size
 		// statistics with it.
@@ -215,9 +215,9 @@ func TestDictionaryDistinctCountFloatNaN(t *testing.T) {
 		)
 		require.NoError(t, err)
 		for _, value := range values {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 		return pw.Footer.RowGroups[0].Columns[0].MetaData.Statistics
 	}
 
@@ -247,9 +247,9 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 
 		// Sign-extended encodings of unscaled 1: three map keys, one decimal.
 		for _, value := range []string{"\x01", "\x00\x01", "\x00\x00\x01"} {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		column := pw.Footer.RowGroups[0].Columns[0]
 		require.Contains(t, column.MetaData.Encodings, format.Encoding_RLE_DICTIONARY)
@@ -269,9 +269,9 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 
 		// A fixed width gives each value one encoding.
 		for _, value := range []string{"\x00\x00\x00\x01", "\x00\x00\x00\x01", "\x00\x00\x00\x02"} {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		stats := pw.Footer.RowGroups[0].Columns[0].MetaData.Statistics
 		require.NotNil(t, stats.DistinctCount)
@@ -291,9 +291,9 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 
 		// +0.0 and -0.0 are distinct byte keys but compare equal as float16.
 		for _, value := range []string{"\x00\x00", "\x00\x80"} {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
-		require.NoError(t, pw.WriteStop())
+		require.NoError(t, pw.WriteStop(context.Background()))
 
 		require.Nil(t, pw.Footer.RowGroups[0].Columns[0].MetaData.Statistics.DistinctCount)
 	})
@@ -346,9 +346,9 @@ func TestDictionaryDistinctCountGeospatial(t *testing.T) {
 			require.NoError(t, err)
 
 			for _, entry := range tt.entries {
-				require.NoError(t, pw.Write(entry))
+				require.NoError(t, pw.Write(context.Background(), entry))
 			}
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			column := pw.Footer.RowGroups[0].Columns[0]
 			require.Contains(t, column.MetaData.Encodings, format.Encoding_RLE_DICTIONARY)
@@ -372,15 +372,15 @@ func TestDictionaryDistinctCountAcrossRowGroups(t *testing.T) {
 	write := func(values ...string) {
 		t.Helper()
 		for _, value := range values {
-			require.NoError(t, pw.Write(Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
 		}
 	}
 
 	write("alpha", "beta", "gamma", "alpha")
-	require.NoError(t, pw.Flush(true))
+	require.NoError(t, pw.Flush(context.Background(), true))
 	// "alpha" counts again: each row group has its own dictionary.
 	write("alpha", "delta", "alpha")
-	require.NoError(t, pw.WriteStop())
+	require.NoError(t, pw.WriteStop(context.Background()))
 
 	require.Len(t, pw.Footer.RowGroups, 2)
 	for i, expected := range []int64{3, 2} {
@@ -408,16 +408,16 @@ func TestDictionarySignedZero(t *testing.T) {
 			pw, buf, err := createTestParquetWriter(new(Row), WithNP(1))
 			require.NoError(t, err)
 			for _, value := range tc.values {
-				require.NoError(t, pw.Write(Row{Float: float32(value), Double: value}))
+				require.NoError(t, pw.Write(context.Background(), Row{Float: float32(value), Double: value}))
 			}
-			require.NoError(t, pw.WriteStop())
+			require.NoError(t, pw.WriteStop(context.Background()))
 
 			pr, pf, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pf.Close()) }()
-			defer func() { require.NoError(t, pr.ReadStopWithContext(t.Context())) }()
+			defer func() { require.NoError(t, pr.ReadStop(t.Context())) }()
 			got := make([]Row, len(tc.values))
-			require.NoError(t, pr.ReadWithContext(t.Context(), &got))
+			require.NoError(t, pr.Read(t.Context(), &got))
 			for i, want := range tc.values {
 				require.Equal(t, math.Float32bits(float32(want)), math.Float32bits(got[i].Float))
 				require.Equal(t, math.Float64bits(want), math.Float64bits(got[i].Double))

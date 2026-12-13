@@ -46,16 +46,6 @@ type ValueConfig struct {
 // ValueOption configures value conversion.
 type ValueOption func(*ValueConfig)
 
-// JSONTypeConfig is the former name of ValueConfig.
-//
-// Deprecated: use ValueConfig.
-type JSONTypeConfig = ValueConfig
-
-// JSONTypeOption is the former name of ValueOption.
-//
-// Deprecated: use ValueOption.
-type JSONTypeOption = ValueOption
-
 // NewValueConfig builds a ValueConfig with default values, modified by opts.
 func NewValueConfig(opts ...ValueOption) *ValueConfig {
 	cfg := resolveValueConfig(opts)

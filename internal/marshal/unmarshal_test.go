@@ -113,7 +113,7 @@ func TestMarshalUnmarshal(t *testing.T) {
 
 	dst := make([]Student, 0)
 	// return error till we can change function signature
-	_ = Unmarshal(src, 0, len(stus), &dst, schemaHandler, "")
+	_ = Unmarshal(src, 0, len(stus), &dst, schemaHandler)
 
 	s0 := fmt.Sprint(stus)
 	s1 := fmt.Sprint(dst)
@@ -136,7 +136,7 @@ func TestUnmarshal_PanicZeroValue(t *testing.T) {
 		},
 	}
 	dst := (*any)(nil)
-	err = Unmarshal(&tableMap, 0, 1, dst, schemaHandler, "")
+	err = Unmarshal(&tableMap, 0, 1, dst, schemaHandler)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "dstInterface must be a non-nil pointer")
 }
@@ -159,7 +159,7 @@ func TestUnmarshalStringToByteArray(t *testing.T) {
 	require.NoError(t, err)
 
 	dst := make([]ByteStruct, 0)
-	err = Unmarshal(tableMap, 0, 2, &dst, sh, "")
+	err = Unmarshal(tableMap, 0, 2, &dst, sh)
 	require.NoError(t, err)
 
 	require.Len(t, dst, 2)
@@ -188,7 +188,7 @@ func TestUnmarshal_ErrorHandling_ReflectionSafety(t *testing.T) {
 		require.NoError(t, err)
 
 		dst := make([]SimpleTestStruct, 0)
-		err = Unmarshal(marshaled, 0, 1, &dst, schemaHandler, "")
+		err = Unmarshal(marshaled, 0, 1, &dst, schemaHandler)
 		require.NoError(t, err)
 		require.Len(t, dst, 1)
 		require.Equal(t, "test", dst[0].Name)
@@ -200,7 +200,7 @@ func TestUnmarshal_ErrorHandling_ReflectionSafety(t *testing.T) {
 		marshaled, err := Marshal([]any{src[0]}, schemaHandler)
 		require.NoError(t, err)
 
-		err = Unmarshal(marshaled, 0, 1, nil, schemaHandler, "")
+		err = Unmarshal(marshaled, 0, 1, nil, schemaHandler)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "dstInterface must be a non-nil pointer")
 	})
@@ -223,7 +223,7 @@ func TestUnmarshal_EdgeCases_InvalidValues(t *testing.T) {
 		require.NoError(t, err)
 
 		dst := make([]SimpleStruct, 0)
-		err = Unmarshal(marshaled, 0, 0, &dst, schemaHandler, "") // Note: end=0 for empty data
+		err = Unmarshal(marshaled, 0, 0, &dst, schemaHandler) // Note: end=0 for empty data
 		require.NoError(t, err)
 		require.Len(t, dst, 0)
 	})
@@ -236,7 +236,7 @@ func TestUnmarshal_EdgeCases_InvalidValues(t *testing.T) {
 		require.NoError(t, err)
 
 		dst := make([]SimpleStruct, 0)
-		err = Unmarshal(marshaled, 0, 1, &dst, schemaHandler, "")
+		err = Unmarshal(marshaled, 0, 1, &dst, schemaHandler)
 		require.NoError(t, err)
 		require.Len(t, dst, 1)
 		require.Equal(t, "test", dst[0].Name)
@@ -261,7 +261,7 @@ func TestUnmarshal_ReflectionSafety_TypeConversion(t *testing.T) {
 		require.NoError(t, err)
 
 		dst := make([]ConversionTestStruct, 0)
-		err = Unmarshal(marshaled, 0, 1, &dst, schemaHandler, "")
+		err = Unmarshal(marshaled, 0, 1, &dst, schemaHandler)
 		require.NoError(t, err)
 		require.Len(t, dst, 1)
 		require.Equal(t, int32(42), dst[0].IntField)
@@ -289,7 +289,7 @@ func TestUnmarshal_ReflectionSafety_TypeConversion(t *testing.T) {
 
 		// Unmarshal the data back
 		dst := make([]ConversionTestStruct, 0)
-		err = Unmarshal(marshaled, 0, len(src), &dst, schemaHandler, "")
+		err = Unmarshal(marshaled, 0, len(src), &dst, schemaHandler)
 		require.NoError(t, err)
 		require.Len(t, dst, len(src))
 
@@ -330,14 +330,14 @@ func TestUnmarshal_TypeConversionAndNilHandling(t *testing.T) {
 	tblA.Values[0] = int32(123) // different type than destination (int64)
 
 	dst := make([]Conv, 0)
-	require.NoError(t, Unmarshal(tmap, 0, 1, &dst, sh, ""))
+	require.NoError(t, Unmarshal(tmap, 0, 1, &dst, sh))
 	require.Len(t, dst, 1)
 	require.Equal(t, int64(123), dst[0].A)
 
 	// Now exercise the val == nil path in default case; value should be skipped gracefully
 	tblA.Values[0] = nil
 	dst = make([]Conv, 0)
-	require.NoError(t, Unmarshal(tmap, 0, 1, &dst, sh, ""))
+	require.NoError(t, Unmarshal(tmap, 0, 1, &dst, sh))
 	require.Len(t, dst, 1)
 	require.Equal(t, int64(0), dst[0].A) // remained zero value
 }
@@ -372,7 +372,7 @@ func TestUnmarshal_FieldNotFound(t *testing.T) {
 	}
 
 	dst := make([]Pair, 0)
-	err = Unmarshal(tmap, 0, 1, &dst, sh, "")
+	err = Unmarshal(tmap, 0, 1, &dst, sh)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "name not in schema")
 }
@@ -400,7 +400,7 @@ func TestUnmarshal_MapAndList_MultipleEntries(t *testing.T) {
 
 	// Unmarshal back and ensure data integrity; this also exercises slice/map stacks flushing
 	dst := make([]Combo, 0)
-	require.NoError(t, Unmarshal(tmap, 0, len(src), &dst, sh, ""))
+	require.NoError(t, Unmarshal(tmap, 0, len(src), &dst, sh))
 	require.Equal(t, src, dst)
 }
 
@@ -448,7 +448,7 @@ func createOldListSchema(t *testing.T) *schema.SchemaHandler {
 		{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), Type: common.ToPtr(format.Type_INT32)},
 	}
 
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 	// Set up the critical MapIndex entries for old list detection
 	schemaHandler.MapIndex[common.ParGoRootInName] = 1
@@ -493,7 +493,7 @@ func TestUnmarshal_MapPathMissingKeyValueComponent(t *testing.T) {
 	}
 
 	dst := make([]MapStruct, 0)
-	err = Unmarshal(tableMap, 0, 1, &dst, schemaHandler, "")
+	err = Unmarshal(tableMap, 0, 1, &dst, schemaHandler)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing key/value component after map")
 }
@@ -509,7 +509,7 @@ func TestOldStyleList(t *testing.T) {
 		tableMap := createOldListTable([]string{common.ParGoRootInName, "array", "array"}, values, repetitionLevels, definitionLevels)
 
 		result := make([]TestTarget, 0)
-		require.NoError(t, Unmarshal(tableMap, 0, 3, &result, schemaHandler, ""))
+		require.NoError(t, Unmarshal(tableMap, 0, 3, &result, schemaHandler))
 		require.Len(t, result, 3)
 	})
 
@@ -523,7 +523,7 @@ func TestOldStyleList(t *testing.T) {
 
 		tableMap := createOldListTable([]string{"value"}, []interface{}{nil}, []int32{0}, []int32{0})
 		result := make([]TestStruct, 0)
-		err = Unmarshal(tableMap, 0, 1, &result, schemaHandler, "")
+		err = Unmarshal(tableMap, 0, 1, &result, schemaHandler)
 		require.NoError(t, err)
 	})
 }
@@ -558,7 +558,7 @@ func TestUnmarshal_ErrorHandling_TypeConversion(t *testing.T) {
 	}
 
 	dst := make([]DestStruct, 0)
-	err = Unmarshal(&tableMap, 0, 1, &dst, sh, "")
+	err = Unmarshal(&tableMap, 0, 1, &dst, sh)
 
 	// We expect an error here, not a panic.
 	require.Error(t, err)
@@ -583,7 +583,7 @@ func TestUnmarshal_ByteSlice(t *testing.T) {
 	require.NoError(t, err)
 
 	dst := make([]ByteSliceStruct, 0)
-	err = Unmarshal(tmap, 0, 1, &dst, sh, "")
+	err = Unmarshal(tmap, 0, 1, &dst, sh)
 	require.NoError(t, err)
 
 	require.Len(t, dst, 1)
@@ -609,7 +609,7 @@ func TestUnmarshal_NestedRepeatedWithoutListAnnotation(t *testing.T) {
 	require.NoError(t, err)
 
 	dst := []row{}
-	require.NoError(t, Unmarshal(tmap, 0, len(src), &dst, sh, ""))
+	require.NoError(t, Unmarshal(tmap, 0, len(src), &dst, sh))
 	require.Equal(t, []row{src[0].(row), src[1].(row)}, dst)
 }
 
@@ -629,76 +629,6 @@ func TestUnmarshal_LogicalTypeOnlyList(t *testing.T) {
 	require.NoError(t, err)
 
 	dst := []row{}
-	require.NoError(t, Unmarshal(tmap, 0, len(src), &dst, sh, ""))
+	require.NoError(t, Unmarshal(tmap, 0, len(src), &dst, sh))
 	require.Equal(t, []row{src[0].(row), src[1].(row)}, dst)
-}
-
-func TestUnmarshalPartialOptionalGroup(t *testing.T) {
-	type group struct {
-		A int32 `parquet:"name=a, type=INT32"`
-		B int32 `parquet:"name=b, type=INT32"`
-	}
-	type row struct {
-		G *group `parquet:"name=g"`
-	}
-	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
-	require.NoError(t, err)
-	values := []any{row{G: &group{A: 1}}, row{}, row{G: &group{A: 2, B: 3}}}
-	tables, err := Marshal(values, sh)
-	require.NoError(t, err)
-
-	var dst []*group
-	path := common.PathToStr([]string{sh.GetRootInName(), "G"})
-	require.NoError(t, Unmarshal(tables, 1, 3, &dst, sh, path))
-	require.Equal(t, []*group{nil, {A: 2, B: 3}}, dst)
-}
-
-func TestUnmarshalPartialBelowRepeatedField(t *testing.T) {
-	type item struct {
-		X *int32 `parquet:"name=x, type=INT32"`
-	}
-	type group struct {
-		V any `parquet:"name=v, type=VARIANT"`
-	}
-	type pair struct {
-		G group `parquet:"name=g"`
-	}
-	type row struct {
-		L []item `parquet:"name=l, type=LIST"`
-		R []pair `parquet:"name=r, repetitiontype=REPEATED"`
-	}
-	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
-	require.NoError(t, err)
-	values := []any{
-		row{L: []item{{X: common.ToPtr(int32(1))}, {X: common.ToPtr(int32(2))}}, R: []pair{{G: group{V: int32(1)}}, {G: group{V: int32(2)}}}},
-		row{L: []item{{}}},
-	}
-	tables, err := Marshal(values, sh)
-	require.NoError(t, err)
-
-	for name, tc := range map[string]struct {
-		path    []string
-		wantErr string
-	}{
-		"list element field": {[]string{"L", "List", "Element", "X"}, "prefix is below a repeated field"},
-		// variant columns skip the per-table walk, so only a prefix check up front sees this one
-		"group holding only a variant": {[]string{"R", "G"}, "prefix is below a repeated field"},
-		"unknown ancestor":             {[]string{"Missing", "X"}, "check prefix"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			var dst []any
-			prefix := common.PathToStr(append([]string{sh.GetRootInName()}, tc.path...))
-			require.ErrorContains(t, Unmarshal(tables, 0, 2, &dst, sh, prefix), tc.wantErr)
-		})
-	}
-
-	t.Run("repeated field itself", func(t *testing.T) {
-		type element struct {
-			Element item
-		}
-		var dst [][]element
-		prefix := common.PathToStr([]string{sh.GetRootInName(), "L", "List"})
-		require.NoError(t, Unmarshal(tables, 0, 2, &dst, sh, prefix))
-		require.Equal(t, [][]element{{{values[0].(row).L[0]}, {values[0].(row).L[1]}}, {{}}}, dst)
-	})
 }

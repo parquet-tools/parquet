@@ -39,8 +39,8 @@ func TestLifecycleWithAlreadyCancelledContext(t *testing.T) {
 		run        func(*ParquetReader, context.Context) error
 		wantClosed bool
 	}{
-		{name: "reset", run: func(pr *ParquetReader, ctx context.Context) error { return pr.ResetWithContext(ctx) }},
-		{name: "stop", wantClosed: true, run: func(pr *ParquetReader, ctx context.Context) error { return pr.ReadStopWithContext(ctx) }},
+		{name: "reset", run: func(pr *ParquetReader, ctx context.Context) error { return pr.Reset(ctx) }},
+		{name: "stop", wantClosed: true, run: func(pr *ParquetReader, ctx context.Context) error { return pr.ReadStop(ctx) }},
 	}
 
 	for _, tt := range tests {
@@ -65,8 +65,8 @@ func TestLifecycleWithContextCloseErrors(t *testing.T) {
 		name string
 		run  func(*ParquetReader) error
 	}{
-		{name: "reset", run: func(pr *ParquetReader) error { return pr.ResetWithContext(context.Background()) }},
-		{name: "stop", run: func(pr *ParquetReader) error { return pr.ReadStopWithContext(context.Background()) }},
+		{name: "reset", run: func(pr *ParquetReader) error { return pr.Reset(context.Background()) }},
+		{name: "stop", run: func(pr *ParquetReader) error { return pr.ReadStop(context.Background()) }},
 	}
 
 	for _, tt := range tests {
@@ -120,13 +120,13 @@ func (f cancelDuringClose) Close() error {
 func TestAlreadyCancelledResetPreservesPosition(t *testing.T) {
 	pr := newCancellationReader(t)
 	rows := make([]cancellationRow, 1)
-	require.NoError(t, pr.ReadWithContext(t.Context(), &rows))
+	require.NoError(t, pr.Read(t.Context(), &rows))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	err := pr.ResetWithContext(ctx)
+	err := pr.Reset(ctx)
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotErrorIs(t, err, ErrResetRequired)
-	require.NoError(t, pr.ReadWithContext(t.Context(), &rows))
+	require.NoError(t, pr.Read(t.Context(), &rows))
 	require.Equal(t, []cancellationRow{{1, 1, 1}}, rows)
 }
 
@@ -136,7 +136,7 @@ func TestCancelledResetRequiresRecovery(t *testing.T) {
 			ctx := t.Context()
 			pr := newCancellationReader(t)
 			rows := make([]cancellationRow, 3)
-			require.NoError(t, pr.ReadWithContext(ctx, &rows))
+			require.NoError(t, pr.Read(ctx, &rows))
 			resetCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			if stage == "closing" {
@@ -146,12 +146,12 @@ func TestCancelledResetRequiresRecovery(t *testing.T) {
 			} else {
 				pr.PFile = &cancelOnColumnOpen{pr.PFile, 1, cancel}
 			}
-			err := pr.ResetWithContext(resetCtx)
+			err := pr.Reset(resetCtx)
 			require.ErrorIs(t, err, context.Canceled)
 			require.ErrorIs(t, err, ErrResetRequired)
 			requireResetForCursorOperations(t, pr)
-			require.NoError(t, pr.ResetWithContext(ctx))
-			require.NoError(t, pr.ReadWithContext(ctx, &rows))
+			require.NoError(t, pr.Reset(ctx))
+			require.NoError(t, pr.Read(ctx, &rows))
 			require.Equal(t, []cancellationRow{{0, 0, 0}, {1, 1, 1}, {2, 2, 2}}, rows)
 		})
 	}

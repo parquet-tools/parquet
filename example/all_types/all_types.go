@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -188,7 +189,7 @@ func main() {
 	// )
 
 	pw, err := writer.NewParquetWriter(
-		fw, new(AllTypes),
+		context.Background(), fw, new(AllTypes),
 		writer.WithRowGroupSize(128*1024*1024),
 		writer.WithPageSize(8*1024),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -308,11 +309,11 @@ func main() {
 			value.NestedList = append(value.NestedList, nested)
 		}
 
-		if err = pw.Write(value); err != nil {
+		if err = pw.Write(context.Background(), value); err != nil {
 			fmt.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		fmt.Println("WriteStop error", err)
 		return
 	}
@@ -325,14 +326,14 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithNP(4))
+	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 
 	num := int(pr.GetNumRows())
-	res, err := pr.ReadByNumber(num)
+	res, err := pr.ReadByNumber(context.Background(), num)
 	if err != nil {
 		log.Println("Can't read", err)
 		return
@@ -347,6 +348,6 @@ func main() {
 	jsonBs, _ := json.Marshal(jsonFriendly)
 	log.Println(string(jsonBs))
 
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }

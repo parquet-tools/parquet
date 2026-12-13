@@ -9,18 +9,8 @@ import (
 	"github.com/parquet-tools/parquet/source"
 )
 
-// GetAllPageHeaders returns metadata for all pages in a column chunk. When the
-// column is encrypted the reader's configured keys are used to decrypt page
-// headers transparently. Missing keys surface the standard "decryption key
-// required for column" error.
-//
-// Deprecated: use GetAllPageHeadersWithContext.
-func (pr *ParquetReader) GetAllPageHeaders(rgIndex, colIndex int) ([]PageHeaderInfo, error) {
-	return pr.GetAllPageHeadersWithContext(pr.defaultContext(), rgIndex, colIndex)
-}
-
-// GetAllPageHeadersWithContext returns metadata for all pages using ctx.
-func (pr *ParquetReader) GetAllPageHeadersWithContext(ctx context.Context, rgIndex, colIndex int) ([]PageHeaderInfo, error) {
+// GetAllPageHeaders returns metadata for all pages in a column chunk using ctx.
+func (pr *ParquetReader) GetAllPageHeaders(ctx context.Context, rgIndex, colIndex int) ([]PageHeaderInfo, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}
@@ -41,17 +31,8 @@ func (pr *ParquetReader) GetAllPageHeadersWithContext(ctx context.Context, rgInd
 	return readAllPageHeaders(ctx, source.ReadSeekerWithContext{Ctx: ctx, ReadSeeker: pr.PFile}, column, decryptor, pr.resolvedMaxPageSize())
 }
 
-// GetFirstDataPageHeader returns metadata for the first data page in a column
-// chunk. When the column is encrypted the reader's configured keys are used to
-// decrypt page headers transparently.
-//
-// Deprecated: use GetFirstDataPageHeaderWithContext.
-func (pr *ParquetReader) GetFirstDataPageHeader(rgIndex, colIndex int) (*PageHeaderInfo, error) {
-	return pr.GetFirstDataPageHeaderWithContext(pr.defaultContext(), rgIndex, colIndex)
-}
-
-// GetFirstDataPageHeaderWithContext returns first-page metadata using ctx.
-func (pr *ParquetReader) GetFirstDataPageHeaderWithContext(ctx context.Context, rgIndex, colIndex int) (*PageHeaderInfo, error) {
+// GetFirstDataPageHeader returns first-page metadata in a column chunk using ctx.
+func (pr *ParquetReader) GetFirstDataPageHeader(ctx context.Context, rgIndex, colIndex int) (*PageHeaderInfo, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}
@@ -72,18 +53,8 @@ func (pr *ParquetReader) GetFirstDataPageHeaderWithContext(ctx context.Context, 
 	return readFirstDataPageHeader(ctx, source.ReadSeekerWithContext{Ctx: ctx, ReadSeeker: pr.PFile}, column, decryptor, pr.resolvedMaxPageSize())
 }
 
-// ReadDictionaryPageValues reads and decodes dictionary page values at the
-// given offset. This offset-based form is plaintext-only because the offset
-// cannot identify the column whose key would be required to decrypt the page;
-// use ReadDictionaryPageValuesInColumn for encrypted columns.
-//
-// Deprecated: use ReadDictionaryPageValuesWithContext.
-func (pr *ParquetReader) ReadDictionaryPageValues(offset int64, codec format.CompressionCodec, physicalType format.Type) ([]interface{}, error) {
-	return pr.ReadDictionaryPageValuesWithContext(pr.defaultContext(), offset, codec, physicalType)
-}
-
-// ReadDictionaryPageValuesWithContext reads dictionary-page values using ctx.
-func (pr *ParquetReader) ReadDictionaryPageValuesWithContext(ctx context.Context, offset int64, codec format.CompressionCodec, physicalType format.Type) ([]interface{}, error) {
+// ReadDictionaryPageValues reads dictionary-page values at offset using ctx.
+func (pr *ParquetReader) ReadDictionaryPageValues(ctx context.Context, offset int64, codec format.CompressionCodec, physicalType format.Type) ([]interface{}, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}
@@ -121,18 +92,8 @@ func (pr *ParquetReader) ReadDictionaryPageValuesWithContext(ctx context.Context
 	return pr.inspectionValues(values), nil
 }
 
-// ReadDictionaryPageValuesInColumn reads and decodes dictionary page values
-// for the dictionary page of the given column chunk. Offset, codec, and
-// physical type are derived from the column metadata, and encrypted columns
-// are decrypted transparently when the reader has the right keys.
-//
-// Deprecated: use ReadDictionaryPageValuesInColumnWithContext.
-func (pr *ParquetReader) ReadDictionaryPageValuesInColumn(rgIndex, colIndex int) ([]interface{}, error) {
-	return pr.ReadDictionaryPageValuesInColumnWithContext(pr.defaultContext(), rgIndex, colIndex)
-}
-
-// ReadDictionaryPageValuesInColumnWithContext reads column dictionary values using ctx.
-func (pr *ParquetReader) ReadDictionaryPageValuesInColumnWithContext(ctx context.Context, rgIndex, colIndex int) ([]interface{}, error) {
+// ReadDictionaryPageValuesInColumn reads column dictionary values using ctx.
+func (pr *ParquetReader) ReadDictionaryPageValuesInColumn(ctx context.Context, rgIndex, colIndex int) ([]interface{}, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}

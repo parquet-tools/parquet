@@ -32,7 +32,7 @@ func TestSetVariantValue(t *testing.T) {
 			Value:    []byte{0x00},
 		}
 
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, variant, 0, sliceRecords)
 		require.NoError(t, err)
 		require.Equal(t, variant, testStruct.Var)
 	})
@@ -53,7 +53,7 @@ func TestSetVariantValue(t *testing.T) {
 			Value:    []byte{0x00},
 		}
 
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, variant, 0, sliceRecords)
 		require.NoError(t, err)
 		require.NotNil(t, testStruct.Var)
 		require.Equal(t, variant, *testStruct.Var)
@@ -77,7 +77,7 @@ func TestSetVariantValue(t *testing.T) {
 			Value:    []byte{0x00},
 		}
 
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Inner", "Var"}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Inner", "Var"}, variant, 0, sliceRecords)
 		require.NoError(t, err)
 		require.Equal(t, variant, testStruct.Inner.Var)
 	})
@@ -106,7 +106,7 @@ func TestSetVariantValue(t *testing.T) {
 			Value:    []byte{0x00},
 		}
 
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, 1, variant, 1, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, variant, 1, sliceRecords)
 		require.NoError(t, err)
 		require.Equal(t, variant, testSlice[1].Var)
 	})
@@ -126,7 +126,7 @@ func TestSetVariantValue(t *testing.T) {
 			Value:    []byte{0x00},
 		}
 
-		err := setVariantValue(root, []string{common.ParGoRootInName, "NonExistent"}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "NonExistent"}, variant, 0, sliceRecords)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "not found")
 	})
@@ -148,7 +148,7 @@ func TestSetVariantValue(t *testing.T) {
 			Value:    []byte{0x00},
 		}
 
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Inner", "Var"}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Inner", "Var"}, variant, 0, sliceRecords)
 		require.NoError(t, err)
 		require.NotNil(t, testStruct.Inner)
 		require.Equal(t, variant, testStruct.Inner.Var)
@@ -170,7 +170,7 @@ func TestSetVariantValue(t *testing.T) {
 		}
 
 		// rowIdx 5 is out of bounds for a slice with 1 element
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, 1, variant, 5, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, variant, 5, sliceRecords)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "out of bounds")
 	})
@@ -190,7 +190,7 @@ func TestSetVariantValue(t *testing.T) {
 			Value:    []byte{0x00},
 		}
 
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Data", "Var"}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Data", "Var"}, variant, 0, sliceRecords)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "[]byte")
 	})
@@ -210,7 +210,7 @@ func TestSetVariantValue(t *testing.T) {
 			Value:    []byte{0x00},
 		}
 
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Value", "Var"}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Value", "Var"}, variant, 0, sliceRecords)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "unexpected kind")
 	})
@@ -230,7 +230,7 @@ func TestSetVariantValue(t *testing.T) {
 			Value:    []byte{0x00},
 		}
 
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Name"}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Name"}, variant, 0, sliceRecords)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "could not set variant value at path end")
 	})
@@ -251,7 +251,7 @@ func TestSetVariantValue(t *testing.T) {
 		}
 
 		// Access row 1 without SliceRecord - should use direct po.Index(rowIdx)
-		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, 1, variant, 1, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName, "Var"}, variant, 1, sliceRecords)
 		require.NoError(t, err)
 		require.Equal(t, variant, testSlice[1].Var)
 	})
@@ -270,7 +270,7 @@ func TestSetVariantValue(t *testing.T) {
 		}
 
 		// Path is just the root (empty path after prefix)
-		err := setVariantValue(root, []string{common.ParGoRootInName}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName}, variant, 0, sliceRecords)
 		require.NoError(t, err)
 		require.Equal(t, variant, testVariant)
 	})
@@ -288,7 +288,7 @@ func TestSetVariantValue(t *testing.T) {
 		}
 
 		// Path is just the root (empty path after prefix)
-		err := setVariantValue(root, []string{common.ParGoRootInName}, 1, variant, 0, sliceRecords)
+		err := setVariantValue(root, []string{common.ParGoRootInName}, variant, 0, sliceRecords)
 		require.NoError(t, err)
 		require.NotNil(t, testVariant)
 		require.Equal(t, variant, *testVariant)
@@ -371,7 +371,7 @@ func TestUnmarshal_ShreddedVariant_NoDuplicateRows(t *testing.T) {
 	}
 
 	dst := make([]VariantRow, 0)
-	err = Unmarshal(&tableMap, 0, numRows, &dst, sh, "")
+	err = Unmarshal(&tableMap, 0, numRows, &dst, sh)
 	require.NoError(t, err)
 	require.Len(t, dst, numRows, "Row count should match input rows without duplication")
 
@@ -454,7 +454,7 @@ func TestNavigateToVariantTarget_Coverage(t *testing.T) {
 		var i any
 		root := reflect.ValueOf(&i).Elem()
 		variant := types.Variant{Value: []byte{0x01}}
-		res, err := navigateToVariantTarget(root, []string{"Root"}, 0, variant, 0, nil)
+		res, err := navigateToVariantTarget(root, []string{"Root", "Var"}, variant, 0, nil)
 		require.NoError(t, err)
 		require.Equal(t, variant, i)
 		require.Equal(t, variant, res.Interface())
@@ -464,7 +464,7 @@ func TestNavigateToVariantTarget_Coverage(t *testing.T) {
 		var i any
 		root := reflect.ValueOf(&i).Elem()
 		variant := types.Variant{Value: []byte{0x01}}
-		_, err := navigateToVariantTarget(root, []string{"Root", "Child"}, 0, variant, 0, nil)
+		_, err := navigateToVariantTarget(root, []string{"Root", "Child", "Leaf"}, variant, 0, nil)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "cannot navigate through nil interface")
 	})
@@ -474,10 +474,9 @@ func TestNavigateToVariantTarget_Coverage(t *testing.T) {
 		var i any = S{}
 		root := reflect.ValueOf(&i).Elem()
 		variant := types.Variant{Value: []byte{0x01}}
-		// Note: navigateToVariantTarget on interface elem will return a non-settable value if not careful
-		// but we just want to hit the code path.
-		_, err := navigateToVariantTarget(root, []string{"Root", "Var"}, 0, variant, 0, nil)
-		require.Error(t, err) // Struct fields from interface elem are not settable
+		// Note: navigateToVariantTarget on interface elem unwraps the interface and walks the struct.
+		_, err := navigateToVariantTarget(root, []string{"Root", "Missing", "Var"}, variant, 0, nil)
+		require.Error(t, err)
 	})
 }
 
@@ -522,7 +521,7 @@ func TestUnmarshalNestedVariantGroupBatch(t *testing.T) {
 	require.NoError(t, err)
 
 	var got []row
-	require.NoError(t, Unmarshal(tables, 1, 4, &got, sh, ""))
+	require.NoError(t, Unmarshal(tables, 1, 4, &got, sh))
 	require.Equal(t, []row{{}, {Outer: &outer{}}, {Outer: &outer{Inner: &inner{}}}}, got)
 }
 
@@ -538,7 +537,7 @@ func TestUnmarshalAbsentParentOfRequiredVariant(t *testing.T) {
 	tables, err := Marshal([]any{row{}}, sh)
 	require.NoError(t, err)
 	var got []row
-	require.NoError(t, Unmarshal(tables, 0, 1, &got, sh, ""))
+	require.NoError(t, Unmarshal(tables, 0, 1, &got, sh))
 	require.Equal(t, []row{{}}, got)
 }
 
@@ -584,7 +583,7 @@ func TestUnmarshalRepeatedVariant(t *testing.T) {
 			require.NoError(t, err)
 			for _, bounds := range [][2]int{{0, 3}, {0, 1}, {1, 2}, {2, 3}} {
 				dst := reflect.New(reflect.SliceOf(rowType))
-				require.NoError(t, Unmarshal(tables, bounds[0], bounds[1], dst.Interface(), sh, ""))
+				require.NoError(t, Unmarshal(tables, bounds[0], bounds[1], dst.Interface(), sh))
 				result := dst.Elem()
 				require.Equal(t, bounds[1]-bounds[0], result.Len())
 				for i := range result.Len() {
@@ -614,7 +613,7 @@ func TestUnmarshalAbsentVariantIntoExistingRow(t *testing.T) {
 
 	var previous any = "previous"
 	got := []row{{V: &previous, G: &group{V: &previous}}, {G: &group{V: &previous}}}
-	require.NoError(t, Unmarshal(tables, 0, 2, &got, sh, ""))
+	require.NoError(t, Unmarshal(tables, 0, 2, &got, sh))
 	require.Equal(t, []row{{}, {G: &group{}}}, got)
 
 	type rawRow struct {
@@ -624,7 +623,7 @@ func TestUnmarshalAbsentVariantIntoExistingRow(t *testing.T) {
 	raw, err := types.AnyToVariant("previous")
 	require.NoError(t, err)
 	rawRows := []rawRow{{V: raw}}
-	require.NoError(t, Unmarshal(tables, 0, 1, &rawRows, sh, ""))
+	require.NoError(t, Unmarshal(tables, 0, 1, &rawRows, sh))
 	require.Equal(t, types.Variant{Metadata: []byte{1, 0, 0}, Value: []byte{0}}, rawRows[0].V)
 }
 
@@ -638,43 +637,9 @@ func TestUnmarshalAbsentVariantMissingField(t *testing.T) {
 	require.NoError(t, err)
 
 	var missing []struct{}
-	err = Unmarshal(tables, 0, 1, &missing, sh, "")
+	err = Unmarshal(tables, 0, 1, &missing, sh)
 	require.ErrorContains(t, err, "set variant at v row 0")
 	require.ErrorContains(t, err, `field "V" not found`)
-}
-
-func TestUnmarshalDirectVariantColumn(t *testing.T) {
-	type row struct {
-		V any `parquet:"name=v, type=VARIANT, repetitiontype=OPTIONAL"`
-	}
-	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
-	require.NoError(t, err)
-	null := types.Variant{Metadata: types.EncodeVariantMetadata(nil), Value: types.EncodeVariantNull()}
-	value, err := types.AnyToVariant("last")
-	require.NoError(t, err)
-	input := []any{row{}, row{V: null}, row{V: value}}
-	tables, err := Marshal(input, sh)
-	require.NoError(t, err)
-
-	var raw []types.Variant
-	var decoded []any
-	var pointers []*any
-	var nilValue any
-	var last any = "last"
-	path := common.PathToStr([]string{common.ParGoRootInName, "V"})
-	for _, tc := range []struct {
-		name      string
-		dst, want any
-	}{
-		{"raw", &raw, &[]types.Variant{null, null, value}},
-		{"decoded", &decoded, &[]any{nil, nil, "last"}},
-		{"decoded pointers", &pointers, &[]*any{nil, &nilValue, &last}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			require.NoError(t, Unmarshal(tables, 0, len(input), tc.dst, sh, path))
-			require.Equal(t, tc.want, tc.dst)
-		})
-	}
 }
 
 func TestOptionalVariantPointerRoundTrip(t *testing.T) {
@@ -693,7 +658,7 @@ func TestOptionalVariantPointerRoundTrip(t *testing.T) {
 	tables, err := Marshal([]any{rows[0], rows[1], rows[2], rows[3]}, sh)
 	require.NoError(t, err)
 	var got []row
-	require.NoError(t, Unmarshal(tables, 0, len(rows), &got, sh, ""))
+	require.NoError(t, Unmarshal(tables, 0, len(rows), &got, sh))
 	require.Equal(t, rows, got)
 }
 
@@ -719,7 +684,7 @@ func TestUnmarshalVariantCollectionAlignment(t *testing.T) {
 			table.DefinitionLevels = make([]int32, len(tc.levels))
 			table.RepetitionLevels = tc.levels
 			var dst []row
-			require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh, ""), tc.want)
+			require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh), tc.want)
 		})
 	}
 }
@@ -733,15 +698,15 @@ func TestUnmarshalVariantCollectionErrors(t *testing.T) {
 	tables, err := Marshal([]any{row{[]any{"a"}}}, sh)
 	require.NoError(t, err)
 	var missingField []struct{}
-	require.ErrorContains(t, Unmarshal(tables, 0, 1, &missingField, sh, ""), "field \"V\" not found")
+	require.ErrorContains(t, Unmarshal(tables, 0, 1, &missingField, sh), "field \"V\" not found")
 	var dst []row
 	pm := sh.PathMap.Children["V"]
 	(*tables)[pm.Children["Value"].Path].Values[0] = 42
-	require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh, ""), "unexpected value type")
+	require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh), "unexpected value type")
 	delete(sh.MapIndex, pm.Path)
-	require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh, ""), "name not in schema")
+	require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh), "name not in schema")
 	delete(*tables, pm.Children["Metadata"].Path)
-	require.NoError(t, Unmarshal(tables, 0, 1, &dst, sh, ""))
+	require.NoError(t, Unmarshal(tables, 0, 1, &dst, sh))
 }
 
 // TestUnmarshalVariantIntoInterfaceWithMethods pins that a decoded value an interface cannot hold is an error, not a panic.
@@ -771,7 +736,7 @@ func TestUnmarshalVariantIntoInterfaceWithMethods(t *testing.T) {
 			tables, err := Marshal([]any{tc.row}, sh)
 			require.NoError(t, err)
 			dst := reflect.New(reflect.TypeOf(tc.target)).Interface()
-			require.NotPanics(t, func() { err = Unmarshal(tables, 0, 1, dst, sh, "") })
+			require.NotPanics(t, func() { err = Unmarshal(tables, 0, 1, dst, sh) })
 			require.ErrorContains(t, err, "does not implement")
 		})
 	}

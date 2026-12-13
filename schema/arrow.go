@@ -142,7 +142,7 @@ func NewSchemaHandlerFromArrow(arrowSchema *arrow.Schema) (
 		}
 		schemaList = append(schemaList, schema)
 	}
-	res, err := NewSchemaHandlerFromSchemaListWithError(schemaList)
+	res, err := NewSchemaHandlerFromSchemaList(schemaList)
 	if err != nil {
 		return nil, fmt.Errorf("build schema handler: %w", err)
 	}
