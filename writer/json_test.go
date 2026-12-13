@@ -12,12 +12,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/marshal"
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/source/buffer"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
-	"github.com/hangxie/parquet-go/v3/types"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/source/buffer"
+	"github.com/parquet-tools/parquet/source/writerfile"
+	"github.com/parquet-tools/parquet/types"
 )
 
 func TestJSONWriter(t *testing.T) {

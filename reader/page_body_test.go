@@ -8,13 +8,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/compress"
-	"github.com/hangxie/parquet-go/v3/internal/layout"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/source/buffer"
-	"github.com/hangxie/parquet-go/v3/source/local"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/compress"
+	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/source/buffer"
+	"github.com/parquet-tools/parquet/source/local"
+	"github.com/parquet-tools/parquet/writer"
 )
 
 func TestReadPageData(t *testing.T) {

@@ -6,7 +6,7 @@ SHELL:=/bin/bash
 BUILD_TIME  = $(shell date +%FT%T%z)
 BUILD_DIR   = $(CURDIR)/build
 GIT_HASH    = $(shell git rev-parse --short HEAD)
-PKG_PREFIX  = github.com/hangxie/parquet-go
+PKG_PREFIX  = github.com/parquet-tools/parquet
 VERSION     = $(shell git describe --tags --always)
 
 PAGES_DIR    = $(BUILD_DIR)/pages
@@ -102,7 +102,7 @@ test: deps testdata  ## Run unit tests and build coverage reports
 		cd $(BUILD_DIR)/test; \
 		CGO_ENABLED=1 go test -race -count 1 -trimpath \
 			-coverprofile=coverage.out.tmp $(CURDIR)/... ; \
-		grep -v /parquet/ coverage.out.tmp > coverage.out; \
+		grep -v '^$(PKG_PREFIX)/parquet/' coverage.out.tmp > coverage.out; \
 		go tool cover -html=coverage.out -o coverage.html ; \
 		go tool cover -func=coverage.out -o coverage.txt ; \
 		cat coverage.txt
@@ -120,7 +120,7 @@ pages-coverage: deps testdata  ## Collect coverage history and build charts (COL
 	@set -euo pipefail ; \
 		CGO_ENABLED=1 $(GO) test -parallel 4 -count 1 -trimpath \
 			-coverprofile=$(BUILD_DIR)/test/coverage.out.tmp ./... ; \
-		grep -v /parquet/ $(BUILD_DIR)/test/coverage.out.tmp > $(BUILD_DIR)/test/coverage.out ; \
+		grep -v '^$(PKG_PREFIX)/parquet/' $(BUILD_DIR)/test/coverage.out.tmp > $(BUILD_DIR)/test/coverage.out ; \
 		$(GO) tool cover -html=$(BUILD_DIR)/test/coverage.out -o $(PAGES_DIR)/coverage.html
 
 .PHONY: example

@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/schematree"
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/schematree"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 type Item struct {

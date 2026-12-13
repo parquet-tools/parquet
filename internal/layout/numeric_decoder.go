@@ -5,8 +5,8 @@ import (
 	"io"
 	"math"
 
-	"github.com/hangxie/parquet-go/v3/internal/encoding"
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/internal/encoding"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 func numericWidth(typ parquet.Type) uint64 {

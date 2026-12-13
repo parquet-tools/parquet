@@ -3,7 +3,7 @@ package marshal
 import (
 	"testing"
 
-	"github.com/hangxie/parquet-go/v3/schema"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 type TestListStructIssue struct {

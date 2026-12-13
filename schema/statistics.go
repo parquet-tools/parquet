@@ -8,8 +8,8 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
-	"github.com/hangxie/parquet-go/v3/internal/encoding"
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/internal/encoding"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // DecodeStatisticsMinMax decodes the plain-encoded MinValue and MaxValue bytes

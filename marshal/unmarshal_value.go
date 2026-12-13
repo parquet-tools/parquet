@@ -7,12 +7,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/annotation"
-	"github.com/hangxie/parquet-go/v3/internal/columnpath"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
-	"github.com/hangxie/parquet-go/v3/types"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/annotation"
+	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/types"
 )
 
 func setByteSliceValue(po reflect.Value, val any) (bool, error) {

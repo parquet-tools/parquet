@@ -12,7 +12,7 @@ import (
 
 	"github.com/pierrec/lz4/v4"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 func init() {

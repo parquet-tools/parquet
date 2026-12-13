@@ -17,10 +17,10 @@ import (
 	"os"
 	"slices"
 
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/writer"
 
-	"github.com/hangxie/parquet-go/v3/source/gcs"
+	"github.com/parquet-tools/parquet/source/gcs"
 )
 
 type Student struct {

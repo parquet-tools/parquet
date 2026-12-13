@@ -7,7 +7,7 @@ import (
 
 	"cloud.google.com/go/storage"
 
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/source"
 )
 
 // Compile time check that *gcsFile implement the source.ParquetFileWriter interface.

@@ -5,7 +5,7 @@ import (
 	"math"
 	"reflect"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // ConvertValue renders a parquet value for output from the schema element's type

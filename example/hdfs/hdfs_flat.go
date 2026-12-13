@@ -5,10 +5,10 @@ package main
 import (
 	"log"
 
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/writer"
 
-	"github.com/hangxie/parquet-go/v3/source/hdfs"
+	"github.com/parquet-tools/parquet/source/hdfs"
 )
 
 type Student struct {

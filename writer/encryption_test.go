@@ -7,15 +7,15 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/encoding"
-	internalEncryption "github.com/hangxie/parquet-go/v3/internal/encryption"
-	"github.com/hangxie/parquet-go/v3/internal/layout"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/schema"
-	"github.com/hangxie/parquet-go/v3/source/buffer"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/encoding"
+	internalEncryption "github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/source/buffer"
+	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 const (

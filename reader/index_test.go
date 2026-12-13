@@ -9,11 +9,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/encryption"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/source"
-	"github.com/hangxie/parquet-go/v3/source/buffer"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func TestReadColumnAndOffsetIndex(t *testing.T) {

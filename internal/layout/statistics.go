@@ -4,8 +4,8 @@ import (
 	"math"
 	"unicode/utf8"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // signedZeroBound widens a floating-point zero to cover either sign under TYPE_ORDER.

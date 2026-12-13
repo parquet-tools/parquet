@@ -14,11 +14,11 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/source"
-	"github.com/hangxie/parquet-go/v3/source/buffer"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/buffer"
+	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestParquetWriterContextCancellation(t *testing.T) {
@@ -403,7 +403,7 @@ func TestParquetWriter(t *testing.T) {
 
 		require.Equal(t, int64(0), pr.GetNumRows())
 		require.Equal(t, int32(1), pr.Footer.Version)
-		require.Equal(t, "github.com/hangxie/parquet-go/v3", *pr.Footer.CreatedBy)
+		require.Equal(t, "github.com/parquet-tools/parquet", *pr.Footer.CreatedBy)
 	})
 
 	t.Run("invalid_file", func(t *testing.T) {

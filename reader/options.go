@@ -3,9 +3,9 @@ package reader
 import (
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/compress"
-	"github.com/hangxie/parquet-go/v3/internal/layout"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/compress"
+	"github.com/parquet-tools/parquet/internal/layout"
 )
 
 // ReaderOption configures a ParquetReader when passed to constructors such as

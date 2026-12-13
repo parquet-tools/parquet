@@ -8,12 +8,12 @@ import (
 	"log"
 	"math"
 
-	"github.com/hangxie/parquet-go/v3/marshal"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/source/local"
-	"github.com/hangxie/parquet-go/v3/types"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/source/local"
+	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/writer"
 )
 
 type Row struct {

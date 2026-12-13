@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/afero"
 
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/source"
 )
 
 // OnCloseFunc function type, handles what to do

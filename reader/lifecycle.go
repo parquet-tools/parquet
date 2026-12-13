@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/source"
 )
 
 // GetNumRows returns the number of rows declared by the file footer.

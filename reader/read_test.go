@@ -18,15 +18,15 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/marshal"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
-	"github.com/hangxie/parquet-go/v3/source"
-	"github.com/hangxie/parquet-go/v3/source/buffer"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
-	"github.com/hangxie/parquet-go/v3/types"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/buffer"
+	"github.com/parquet-tools/parquet/source/writerfile"
+	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/writer"
 )
 
 func TestParquetReader_SkipRows(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hangxie/parquet-go/v3/common"
+	"github.com/parquet-tools/parquet/common"
 )
 
 // ParseFloat16String parses a float string and returns 2-byte IEEE 754 half-precision binary

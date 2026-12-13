@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"math/bits"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/encoding"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/encoding"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 // PageBatchSize bounds decoded scratch space independently of page value counts.

@@ -7,9 +7,9 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestWithSortingColumns(t *testing.T) {

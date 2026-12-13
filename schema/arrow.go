@@ -5,8 +5,8 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // Schema metadata used to parse the native and converted types and

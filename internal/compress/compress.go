@@ -7,7 +7,7 @@ import (
 	"math"
 	"sync"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // DefaultMaxDecompressedSize is the default maximum size for decompressed data (256 MB).

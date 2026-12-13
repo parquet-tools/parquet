@@ -12,9 +12,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/source"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/writer"
 )
 
 // mockFileReader implements hdfsFileReaderIface for testing.

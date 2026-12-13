@@ -19,11 +19,15 @@ jobs:
       - name: Generate change log
         run: |
           VERSION=$(git describe --tags --always)
-          PREV_VERSION=$(git describe --abbrev=0 --tags ${VERSION}^)
+          PREV_VERSION=$(git describe --abbrev=0 --tags "${VERSION}^" 2>/dev/null || true)
           (
-              echo "Changes since [${PREV_VERSION}](https://github.com/hangxie/parquet-go/releases/tag/${PREV_VERSION}):"
-              echo
-              git log --pretty=format:"* %h %s" ${VERSION}...${PREV_VERSION}
+              if [ -n "${PREV_VERSION}" ]; then
+                  echo "Changes since [${PREV_VERSION}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${PREV_VERSION}):"
+                  echo
+                  git log --pretty=format:"* %h %s" "${VERSION}...${PREV_VERSION}"
+              else
+                  echo "Initial release ${VERSION}."
+              fi
               echo
           ) > CHANGELOG
           echo ${VERSION} > VERSION

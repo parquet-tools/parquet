@@ -3,10 +3,10 @@ package marshal
 import (
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/columnpath"
-	"github.com/hangxie/parquet-go/v3/internal/layout"
-	"github.com/hangxie/parquet-go/v3/schema"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 // MarshalArrow accepts a slice of rows with which it creates a table object.

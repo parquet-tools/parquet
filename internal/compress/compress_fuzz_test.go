@@ -3,7 +3,7 @@ package compress
 import (
 	"testing"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // fuzzCodecs lists the codecs supported by the default compressor. The index

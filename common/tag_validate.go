@@ -3,7 +3,7 @@ package common
 import (
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // ValidateTagAnnotations validates converted and logical type annotations supplied on tags.

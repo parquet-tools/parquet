@@ -3,7 +3,7 @@ package layout
 import (
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // fixedLenByteArrayWidth returns the width of a FIXED_LEN_BYTE_ARRAY or INT96 column, false for any other.

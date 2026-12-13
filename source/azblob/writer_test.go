@@ -16,7 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/source"
 )
 
 // Test interface compliance

@@ -3,9 +3,9 @@ package marshal
 import (
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/columnpath"
-	"github.com/hangxie/parquet-go/v3/types"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/types"
 )
 
 // variantElementWindow tracks the physical range of one logical occurrence in each descendant column.

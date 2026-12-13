@@ -8,12 +8,12 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/columnpath"
-	"github.com/hangxie/parquet-go/v3/internal/layout"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/source"
 )
 
 type ColumnBufferType struct {

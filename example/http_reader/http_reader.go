@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/hangxie/parquet-go/v3/reader"
+	"github.com/parquet-tools/parquet/reader"
 
-	"github.com/hangxie/parquet-go/v3/source/http"
+	"github.com/parquet-tools/parquet/source/http"
 )
 
 func main() {

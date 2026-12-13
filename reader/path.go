@@ -3,9 +3,9 @@ package reader
 import (
 	"strings"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 // schemaRootInName reports the root element's internal name and whether a root exists.

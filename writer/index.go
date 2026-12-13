@@ -5,7 +5,7 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
-	"github.com/hangxie/parquet-go/v3/internal/encryption"
+	"github.com/parquet-tools/parquet/internal/encryption"
 )
 
 // Write the footer and stop writing

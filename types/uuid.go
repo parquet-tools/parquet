@@ -3,7 +3,7 @@ package types
 import (
 	"github.com/google/uuid"
 
-	"github.com/hangxie/parquet-go/v3/common"
+	"github.com/parquet-tools/parquet/common"
 )
 
 // ConvertUUIDValue handles UUID conversion from binary data to standard UUID string format.

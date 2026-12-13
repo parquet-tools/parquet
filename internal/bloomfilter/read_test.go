@@ -15,8 +15,8 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/internal/encryption"
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // serializeBloomFilter creates the on-disk bytes for a bloom filter (header + bitset).

@@ -12,9 +12,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/hangxie/parquet-go/v3/reader"
+	"github.com/parquet-tools/parquet/reader"
 
-	source "github.com/hangxie/parquet-go/v3/source/http"
+	source "github.com/parquet-tools/parquet/source/http"
 )
 
 type Student struct {

@@ -7,7 +7,7 @@ import (
 
 	"gocloud.dev/blob"
 
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/source"
 )
 
 // Compile time check that *blobFile implement the source.ParquetFileReader interface.

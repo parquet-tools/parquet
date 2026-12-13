@@ -3,7 +3,7 @@ package common
 import (
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // Fixed widths required by the Parquet spec for FIXED_LEN_BYTE_ARRAY annotations.

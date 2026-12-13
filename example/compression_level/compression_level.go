@@ -6,8 +6,8 @@ import (
 	"log"
 	"os"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/writer"
 )
 
 type Data struct {

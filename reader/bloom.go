@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/bloomfilter"
-	"github.com/hangxie/parquet-go/v3/internal/columnpath"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/bloomfilter"
+	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/source"
 )
 
 // BloomFilterCheck checks if a value might exist in the given column of the given row group.

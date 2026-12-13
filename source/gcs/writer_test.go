@@ -18,7 +18,7 @@ import (
 
 	"cloud.google.com/go/storage"
 
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/source"
 )
 
 func TestGcsFileInterfaceComplianceWriter(t *testing.T) {

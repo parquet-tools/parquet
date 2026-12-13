@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/internal/encoding"
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/internal/encoding"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 func readDictionaryValues(reader *bytes.Reader, dataType parquet.Type, count int32, width uint64) ([]any, error) {

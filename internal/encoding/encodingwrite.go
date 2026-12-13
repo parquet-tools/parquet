@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // MaxInt32Length is the largest length or count a 32-bit Parquet field holds; tests lower it.

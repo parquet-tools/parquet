@@ -5,7 +5,7 @@ import (
 
 	"github.com/ncw/swift"
 
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/source"
 )
 
 // Compile time check that *swiftFile implement the source.ParquetFileWriter interface.

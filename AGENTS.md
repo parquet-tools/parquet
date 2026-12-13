@@ -1,6 +1,6 @@
-# Engineering Skills & Workflow Standards (parquet-go)
+# Engineering Skills & Workflow Standards (parquet)
 
-This document defines expectations for contributors to the parquet-go library project.
+This document defines expectations for contributors to the `github.com/parquet-tools/parquet` library project.
 
 ---
 

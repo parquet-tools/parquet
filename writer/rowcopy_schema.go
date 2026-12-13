@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 // schemaCopier copies only the parts of a row that marshal.Marshal reads for its schema,

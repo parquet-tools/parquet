@@ -6,9 +6,9 @@ import (
 	"errors"
 	"log"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/reader"
-	sourcehttp "github.com/hangxie/parquet-go/v3/source/http"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/reader"
+	sourcehttp "github.com/parquet-tools/parquet/source/http"
 )
 
 // fileURL is a parquet-testing reference file with a plaintext footer.

@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/hangxie/parquet-go/v3/internal/columnpath"
-	"github.com/hangxie/parquet-go/v3/internal/compress"
-	"github.com/hangxie/parquet-go/v3/internal/layout"
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/compress"
+	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 func (pw *ParquetWriter) tableCompressionCodec(table *layout.Table) parquet.CompressionCodec {

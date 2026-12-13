@@ -7,12 +7,12 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/marshal"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
-	"github.com/hangxie/parquet-go/v3/source"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 // ArrowWriter writes Arrow record batches to parquet files.

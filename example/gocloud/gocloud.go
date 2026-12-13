@@ -25,10 +25,10 @@ import (
 	_ "gocloud.dev/blob/memblob"
 	_ "gocloud.dev/blob/s3blob"
 
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/writer"
 
-	"github.com/hangxie/parquet-go/v3/source/gocloud"
+	"github.com/parquet-tools/parquet/source/gocloud"
 )
 
 type Student struct {

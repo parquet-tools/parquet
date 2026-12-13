@@ -7,7 +7,7 @@ import (
 	"math/bits"
 	"reflect"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 func ToInt64(nums []any) []int64 { // convert bool/int values to int64 values

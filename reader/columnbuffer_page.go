@@ -1,6 +1,6 @@
 package reader
 
-import "github.com/hangxie/parquet-go/v3/internal/layout"
+import "github.com/parquet-tools/parquet/internal/layout"
 
 func (cbt *ColumnBufferType) retainPage(page *layout.Page) {
 	if page.HasMoreValues() {

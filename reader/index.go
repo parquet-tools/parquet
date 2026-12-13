@@ -8,10 +8,10 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
-	"github.com/hangxie/parquet-go/v3/internal/encryption"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/source"
 )
 
 // ReadColumnIndex reads the column index for a row-group column. It returns nil

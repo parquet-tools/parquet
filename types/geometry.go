@@ -4,7 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // ConvertGeometryLogicalValue converts WKB bytes to a JSON-friendly wrapper with hex and CRS.

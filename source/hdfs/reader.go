@@ -10,7 +10,7 @@ import (
 
 	"github.com/colinmarc/hdfs/v2"
 
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/source"
 )
 
 var _ source.ParquetFileReader = (*hdfsReader)(nil)

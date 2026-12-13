@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/types"
+	"github.com/parquet-tools/parquet/types"
 )
 
 func TestToByteSlice(t *testing.T) {

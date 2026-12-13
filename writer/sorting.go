@@ -3,7 +3,7 @@ package writer
 import (
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // WithSortingColumns declares the ordering of rows within every row group.

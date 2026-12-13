@@ -6,10 +6,10 @@ import (
 	"io"
 	"math"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/compress"
-	"github.com/hangxie/parquet-go/v3/internal/encryption"
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/compress"
+	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // DefaultMaxPageSize is the default maximum size for page data (256 MB).

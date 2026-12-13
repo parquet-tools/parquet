@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/columnpath"
-	"github.com/hangxie/parquet-go/v3/internal/layout"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/layout"
 )
 
 func (r *variantReconstructor) findChildTables(pathPrefix string) map[string][]*layout.Table {

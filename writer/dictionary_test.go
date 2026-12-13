@@ -9,8 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/reader"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/reader"
 )
 
 func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {

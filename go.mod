@@ -1,4 +1,4 @@
-module github.com/hangxie/parquet-go/v3
+module github.com/parquet-tools/parquet
 
 go 1.25.0
 

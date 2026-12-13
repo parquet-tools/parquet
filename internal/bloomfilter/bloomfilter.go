@@ -8,7 +8,7 @@ import (
 	"math"
 	"math/bits"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 const (

@@ -9,10 +9,10 @@ import (
 	"encoding/json"
 	"log"
 
-	"github.com/hangxie/parquet-go/v3/marshal"
-	"github.com/hangxie/parquet-go/v3/reader"
-	"github.com/hangxie/parquet-go/v3/source/local"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/source/local"
+	"github.com/parquet-tools/parquet/writer"
 )
 
 // Named types defined from string and []byte are written and read like the types they

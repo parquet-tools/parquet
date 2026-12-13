@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/schema"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 // columnName keeps only the characters a column name contributes to a Go field name, so the

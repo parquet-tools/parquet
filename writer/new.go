@@ -8,14 +8,14 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/compress"
-	"github.com/hangxie/parquet-go/v3/internal/layout"
-	"github.com/hangxie/parquet-go/v3/marshal"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
-	"github.com/hangxie/parquet-go/v3/source"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/compress"
+	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 // columnCompressorKey uniquely identifies a (codec, level) combination for sharing compressor instances.
@@ -72,7 +72,7 @@ func (pw *ParquetWriter) initBase(ctx context.Context, pFile source.ParquetFileW
 	pw.offsetIndexes = make([]*parquet.OffsetIndex, 0)
 	// include the createdBy to avoid
 	// WARN  CorruptStatistics:118 - Ignoring statistics because created_by is null or empty! See PARQUET-251 and PARQUET-297
-	pw.Footer.CreatedBy = common.ToPtr("github.com/hangxie/parquet-go/v3")
+	pw.Footer.CreatedBy = common.ToPtr("github.com/parquet-tools/parquet")
 	// marshalFunc must be set by the caller (NewParquetWriter, NewCSVWriter, etc.)
 	// after initBase returns. Each writer type uses a different marshal function.
 	// stopped starts true so that a partially-constructed writer (e.g. after

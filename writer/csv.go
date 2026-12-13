@@ -6,11 +6,11 @@ import (
 	"io"
 	"reflect"
 
-	"github.com/hangxie/parquet-go/v3/marshal"
-	"github.com/hangxie/parquet-go/v3/schema"
-	"github.com/hangxie/parquet-go/v3/source"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
-	"github.com/hangxie/parquet-go/v3/types"
+	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/writerfile"
+	"github.com/parquet-tools/parquet/types"
 )
 
 // CSVWriter writes CSV-style data to parquet files.

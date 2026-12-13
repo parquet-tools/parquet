@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/hangxie/parquet-go/v3/internal/layout"
-	"github.com/hangxie/parquet-go/v3/marshal"
-	"github.com/hangxie/parquet-go/v3/schema"
-	"github.com/hangxie/parquet-go/v3/source"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
+	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 // JSONWriter writes JSON-schema-defined data to parquet files.

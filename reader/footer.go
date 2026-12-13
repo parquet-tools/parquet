@@ -9,9 +9,9 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/source"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/source"
 )
 
 // RowGroupSortingColumns returns a copy of the sorting-column metadata for a

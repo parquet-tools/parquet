@@ -41,7 +41,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-REPO = "hangxie/parquet-go"
+REPO = "parquet-tools/parquet"
 
 # ---------------------------------------------------------------------------
 # Coverage collection
@@ -156,9 +156,22 @@ def run_coverage(root, build_dir):
 
     # Same exclusion as the `test` Makefile target: the generated Thrift
     # bindings under parquet/ are not hand-written code and skew the total.
+    # Anchor to the module path when go.mod exists so a module ending in
+    # "/parquet" does not exclude every package.
+    mod_prefix = None
+    gomod = root / "go.mod"
+    if gomod.exists():
+        for line in gomod.read_text().splitlines():
+            if line.startswith("module "):
+                mod_prefix = line.split()[1].strip() + "/parquet/"
+                break
+
     with open(tmp) as f, open(out, "w") as g:
         for line in f:
-            if "/parquet/" not in line:
+            if mod_prefix is not None:
+                if not line.startswith(mod_prefix):
+                    g.write(line)
+            elif "/parquet/" not in line:
                 g.write(line)
 
     result = subprocess.run(

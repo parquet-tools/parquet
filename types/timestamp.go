@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
+	"github.com/parquet-tools/parquet/parquet"
 )
 
 // timestampTime preserves the wall-clock fields of an unadjusted timestamp in UTC.

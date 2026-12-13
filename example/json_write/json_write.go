@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/hangxie/parquet-go/v3/source/local"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/source/local"
+	"github.com/parquet-tools/parquet/writer"
 )
 
 func main() {

@@ -3,8 +3,8 @@ package layout
 import (
 	"fmt"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/schema"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 // extractV2LevelBuffers splits a V2 data page into length-prefixed levels and decompressed values.

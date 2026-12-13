@@ -9,14 +9,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/hangxie/parquet-go/v3/common"
-	"github.com/hangxie/parquet-go/v3/internal/bloomfilter"
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/source"
-	"github.com/hangxie/parquet-go/v3/source/buffer"
-	phttp "github.com/hangxie/parquet-go/v3/source/http"
-	"github.com/hangxie/parquet-go/v3/source/writerfile"
-	"github.com/hangxie/parquet-go/v3/writer"
+	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/bloomfilter"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/buffer"
+	phttp "github.com/parquet-tools/parquet/source/http"
+	"github.com/parquet-tools/parquet/source/writerfile"
+	"github.com/parquet-tools/parquet/writer"
 )
 
 func TestBloomFilterCheck(t *testing.T) {

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hangxie/parquet-go/v3/parquet"
-	"github.com/hangxie/parquet-go/v3/types"
+	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/types"
 )
 
 // DefaultMaxDictionarySize is the default encoded dictionary value-byte limit.
