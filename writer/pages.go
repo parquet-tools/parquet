@@ -4,20 +4,20 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
-func (pw *ParquetWriter) tableCompressionCodec(table *layout.Table) parquet.CompressionCodec {
+func (pw *ParquetWriter) tableCompressionCodec(table *layout.Table) format.CompressionCodec {
 	if table.Info != nil && table.Info.CompressionCodec != nil {
 		return *table.Info.CompressionCodec
 	}
 	return pw.compressionType
 }
 
-func (pw *ParquetWriter) tableToPlainPages(name string, table *layout.Table, compressionType parquet.CompressionCodec, compressor *compress.Compressor) ([]*layout.Page, error) {
+func (pw *ParquetWriter) tableToPlainPages(name string, table *layout.Table, compressionType format.CompressionCodec, compressor *compress.Compressor) ([]*layout.Page, error) {
 	pages, _, err := layout.TableToDataPagesWithOption(table, layout.PageWriteOption{
 		Context:         pw.context(),
 		PageSize:        int32(pw.pageSize),

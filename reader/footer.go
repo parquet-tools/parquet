@@ -10,13 +10,13 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/source"
 )
 
 // RowGroupSortingColumns returns a copy of the sorting-column metadata for a
 // row group. ColumnIdx is the zero-based leaf-column ordinal in that row group.
-func (pr *ParquetReader) RowGroupSortingColumns(rowGroupIndex int) ([]*parquet.SortingColumn, error) {
+func (pr *ParquetReader) RowGroupSortingColumns(rowGroupIndex int) ([]*format.SortingColumn, error) {
 	if pr == nil || pr.Footer == nil {
 		return nil, fmt.Errorf("reader footer is unavailable")
 	}
@@ -30,7 +30,7 @@ func (pr *ParquetReader) RowGroupSortingColumns(rowGroupIndex int) ([]*parquet.S
 	if rowGroup.SortingColumns == nil {
 		return nil, nil
 	}
-	columns := make([]*parquet.SortingColumn, len(rowGroup.SortingColumns))
+	columns := make([]*format.SortingColumn, len(rowGroup.SortingColumns))
 	for i, column := range rowGroup.SortingColumns {
 		if column == nil {
 			continue
@@ -150,7 +150,7 @@ func (pr *ParquetReader) ReadFooterWithContext(ctx context.Context) error {
 	return nil
 }
 
-func validateRowCounts(footer *parquet.FileMetaData) error {
+func validateRowCounts(footer *format.FileMetaData) error {
 	if footer.NumRows < 0 {
 		return fmt.Errorf("file num_rows %d is negative", footer.NumRows)
 	}
@@ -166,7 +166,7 @@ func (pr *ParquetReader) readPlainFooter(size uint32) error {
 	if _, err := source.SeekWithContext(pr.context(), pr.PFile, -(8 + int64(size)), io.SeekEnd); err != nil {
 		return fmt.Errorf("seek to footer: %w", err)
 	}
-	pr.Footer = parquet.NewFileMetaData()
+	pr.Footer = format.NewFileMetaData()
 	pf := thrift.NewTCompactProtocolFactoryConf(&thrift.TConfiguration{})
 	thriftReader := thrift.NewStreamTransportR(source.ReaderWithContext{Ctx: pr.context(), Reader: pr.PFile})
 	bufferReader := thrift.NewTBufferedTransport(thriftReader, int(size))

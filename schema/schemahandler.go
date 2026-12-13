@@ -5,8 +5,8 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 /*
@@ -45,7 +45,7 @@ func (pmt *PathMapType) Add(path []string) {
 
 // SchemaHandler stores the schema data
 type SchemaHandler struct {
-	SchemaElements []*parquet.SchemaElement
+	SchemaElements []*format.SchemaElement
 	MapIndex       map[string]int32
 	IndexMap       map[int32]string
 	PathMap        *PathMapType
@@ -149,7 +149,7 @@ func (sh *SchemaHandler) GetVariantSchemaInfo(path string) *VariantSchemaInfo {
 }
 
 // GetRepetitionType returns the repetition type of a column by it's schema path
-func (sh *SchemaHandler) GetRepetitionType(path []string) (parquet.FieldRepetitionType, error) {
+func (sh *SchemaHandler) GetRepetitionType(path []string) (format.FieldRepetitionType, error) {
 	pathStr := common.PathToStr(path)
 	if index, ok := sh.MapIndex[pathStr]; ok {
 		if sh.SchemaElements[index] == nil {
@@ -169,7 +169,7 @@ func (sh *SchemaHandler) MaxDefinitionLevel(path []string) (int32, error) {
 		if err != nil {
 			return 0, fmt.Errorf("get repetition type for %v: %w", columnpath.FromInternal(sh.InPathToExPath, common.PathToStr(path[:i])), err)
 		}
-		if rt != parquet.FieldRepetitionType_REQUIRED {
+		if rt != format.FieldRepetitionType_REQUIRED {
 			res++
 		}
 	}
@@ -185,7 +185,7 @@ func (sh *SchemaHandler) GetRepetitionLevelIndex(path []string, rl int32) (int32
 		if err != nil {
 			return 0, fmt.Errorf("get repetition type for %v: %w", columnpath.FromInternal(sh.InPathToExPath, common.PathToStr(path[:i])), err)
 		}
-		if rt == parquet.FieldRepetitionType_REPEATED {
+		if rt == format.FieldRepetitionType_REPEATED {
 			res++
 		}
 
@@ -205,7 +205,7 @@ func (sh *SchemaHandler) MaxRepetitionLevel(path []string) (int32, error) {
 		if err != nil {
 			return 0, fmt.Errorf("get repetition type for %v: %w", columnpath.FromInternal(sh.InPathToExPath, common.PathToStr(path[:i])), err)
 		}
-		if rt == parquet.FieldRepetitionType_REPEATED {
+		if rt == format.FieldRepetitionType_REPEATED {
 			res++
 		}
 	}

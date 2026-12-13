@@ -12,20 +12,20 @@ import (
 	"github.com/pierrec/lz4/v4"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestLz4CompressionLevel(t *testing.T) {
 	t.Run("valid level round-trip", func(t *testing.T) {
-		c, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_LZ4, 4))
+		c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4, 4))
 		require.NoError(t, err)
 
 		input := []byte("test data for lz4 framed level testing, needs enough data to compress")
-		compressed, err := c.Compress(input, parquet.CompressionCodec_LZ4)
+		compressed, err := c.Compress(input, format.CompressionCodec_LZ4)
 		require.NoError(t, err)
 		require.NotNil(t, compressed)
 
-		output, err := c.Uncompress(compressed, parquet.CompressionCodec_LZ4)
+		output, err := c.Uncompress(compressed, format.CompressionCodec_LZ4)
 		require.NoError(t, err)
 		require.Equal(t, input, output)
 	})
@@ -49,7 +49,7 @@ func TestLz4CompressionLevel(t *testing.T) {
 			{10, false},
 		} {
 			t.Run(strconv.Itoa(tt.level), func(t *testing.T) {
-				c, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_LZ4, tt.level))
+				c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4, tt.level))
 				if !tt.want {
 					require.Error(t, err)
 					require.Contains(t, err.Error(), "invalid lz4 compression level")
@@ -57,9 +57,9 @@ func TestLz4CompressionLevel(t *testing.T) {
 				}
 				require.NoError(t, err)
 
-				compressed, err := c.Compress(input, parquet.CompressionCodec_LZ4)
+				compressed, err := c.Compress(input, format.CompressionCodec_LZ4)
 				require.NoError(t, err)
-				got, err := c.Uncompress(compressed, parquet.CompressionCodec_LZ4)
+				got, err := c.Uncompress(compressed, format.CompressionCodec_LZ4)
 				require.NoError(t, err)
 				require.Equal(t, input, got)
 			})
@@ -67,7 +67,7 @@ func TestLz4CompressionLevel(t *testing.T) {
 	})
 
 	t.Run("a leveled compressor is reusable", func(t *testing.T) {
-		c, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_LZ4, 4))
+		c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4, 4))
 		require.NoError(t, err)
 
 		input := []byte("repeating data for pool exercise repeating data for pool exercise")
@@ -75,11 +75,11 @@ func TestLz4CompressionLevel(t *testing.T) {
 		// Compressors are pooled, so a second call can be handed one that already
 		// compressed a block.
 		for range 5 {
-			compressed, err := c.Compress(input, parquet.CompressionCodec_LZ4)
+			compressed, err := c.Compress(input, format.CompressionCodec_LZ4)
 			require.NoError(t, err)
 			require.NotNil(t, compressed)
 
-			output, err := c.Uncompress(compressed, parquet.CompressionCodec_LZ4)
+			output, err := c.Uncompress(compressed, format.CompressionCodec_LZ4)
 			require.NoError(t, err)
 			require.Equal(t, input, output)
 		}
@@ -136,19 +136,19 @@ func TestCodec_LZ4(t *testing.T) {
 	// What this library wrote for the same input before the move to Hadoop framing.
 	framed := []byte{0x4, 0x22, 0x4d, 0x18, 0x64, 0x70, 0xb9, 0x3, 0x0, 0x0, 0x80, 0x1, 0x2, 0x3, 0x0, 0x0, 0x0, 0x0, 0xc4, 0x78, 0x9c, 0xf5}
 
-	actual, err := c.Compress(raw, parquet.CompressionCodec_LZ4)
+	actual, err := c.Compress(raw, format.CompressionCodec_LZ4)
 	require.NoError(t, err)
 	require.Equal(t, hadoop, actual)
 
 	for name, compressed := range map[string][]byte{"hadoop": hadoop, "framed": framed} {
 		t.Run(name, func(t *testing.T) {
-			uncompressed, err := c.Uncompress(compressed, parquet.CompressionCodec_LZ4)
+			uncompressed, err := c.Uncompress(compressed, format.CompressionCodec_LZ4)
 			require.NoError(t, err)
 			require.Equal(t, raw, uncompressed)
 		})
 	}
 
-	_, err = c.Uncompress([]byte{0}, parquet.CompressionCodec_LZ4)
+	_, err = c.Uncompress([]byte{0}, format.CompressionCodec_LZ4)
 	require.Contains(t, err.Error(), "unexpected EOF")
 }
 
@@ -186,7 +186,7 @@ func TestCodec_LZ4_HadoopFraming(t *testing.T) {
 	both := append(append([]byte(nil), first...), second...)
 
 	t.Run("single chunk block", func(t *testing.T) {
-		got, err := c.Uncompress(hadoopLZ4Block(t, first), parquet.CompressionCodec_LZ4)
+		got, err := c.Uncompress(hadoopLZ4Block(t, first), format.CompressionCodec_LZ4)
 		require.NoError(t, err)
 		require.Equal(t, first, got)
 	})
@@ -194,7 +194,7 @@ func TestCodec_LZ4_HadoopFraming(t *testing.T) {
 	t.Run("multiple chunks in one block", func(t *testing.T) {
 		// What Hadoop emits past its codec buffer: one block length covering
 		// chunks that each carry only their own compressed length.
-		got, err := c.Uncompress(hadoopLZ4Block(t, first, second), parquet.CompressionCodec_LZ4)
+		got, err := c.Uncompress(hadoopLZ4Block(t, first, second), format.CompressionCodec_LZ4)
 		require.NoError(t, err)
 		require.Equal(t, both, got)
 	})
@@ -202,34 +202,34 @@ func TestCodec_LZ4_HadoopFraming(t *testing.T) {
 	t.Run("multiple blocks concatenate", func(t *testing.T) {
 		buf := append(hadoopLZ4Block(t, first), hadoopLZ4Block(t, second)...)
 
-		got, err := c.Uncompress(buf, parquet.CompressionCodec_LZ4)
+		got, err := c.Uncompress(buf, format.CompressionCodec_LZ4)
 		require.NoError(t, err)
 		require.Equal(t, both, got)
 	})
 
 	t.Run("empty block marker", func(t *testing.T) {
 		// finish() writes a bare zero length when the compressor buffered nothing.
-		got, err := c.Uncompress([]byte{0, 0, 0, 0}, parquet.CompressionCodec_LZ4)
+		got, err := c.Uncompress([]byte{0, 0, 0, 0}, format.CompressionCodec_LZ4)
 		require.NoError(t, err)
 		require.Empty(t, got)
 
 		// BlockDecompressorStream reads a zero length as EOF, so blocks behind one
 		// are bytes Hadoop would never return. Decoding them would disagree.
 		buf := append([]byte{0, 0, 0, 0}, hadoopLZ4Block(t, first)...)
-		_, err = c.Uncompress(buf, parquet.CompressionCodec_LZ4)
+		_, err = c.Uncompress(buf, format.CompressionCodec_LZ4)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "after the zero block length")
 	})
 
 	t.Run("zero block terminates a stream that carried data", func(t *testing.T) {
 		buf := append(hadoopLZ4Block(t, first), 0, 0, 0, 0)
-		got, err := c.Uncompress(buf, parquet.CompressionCodec_LZ4)
+		got, err := c.Uncompress(buf, format.CompressionCodec_LZ4)
 		require.NoError(t, err)
 		require.Equal(t, first, got)
 	})
 
 	t.Run("frame framing still reads", func(t *testing.T) {
-		got, err := c.Uncompress(lz4Frame(t, first), parquet.CompressionCodec_LZ4)
+		got, err := c.Uncompress(lz4Frame(t, first), format.CompressionCodec_LZ4)
 		require.NoError(t, err)
 		require.Equal(t, first, got)
 	})
@@ -255,7 +255,7 @@ func TestCodec_LZ4_HadoopFraming(t *testing.T) {
 				limited, err := NewCompressor(WithMaxDecompressedSize(1 << 20))
 				require.NoError(t, err)
 
-				got, err := limited.Uncompress(lz4Frame(t, tc.data), parquet.CompressionCodec_LZ4)
+				got, err := limited.Uncompress(lz4Frame(t, tc.data), format.CompressionCodec_LZ4)
 				require.NoError(t, err)
 				require.Equal(t, tc.data, got)
 			})
@@ -268,7 +268,7 @@ func TestCodec_LZ4_HadoopFraming(t *testing.T) {
 		buf := hadoopLZ4Block(t, first)
 		binary.BigEndian.PutUint32(buf[0:4], uint32(len(first)+1))
 
-		_, err := c.Uncompress(buf, parquet.CompressionCodec_LZ4)
+		_, err := c.Uncompress(buf, format.CompressionCodec_LZ4)
 		require.Error(t, err)
 	})
 
@@ -276,7 +276,7 @@ func TestCodec_LZ4_HadoopFraming(t *testing.T) {
 		buf := hadoopLZ4Block(t, first)
 		binary.BigEndian.PutUint32(buf[0:4], uint32(len(first)-1))
 
-		_, err := c.Uncompress(buf, parquet.CompressionCodec_LZ4)
+		_, err := c.Uncompress(buf, format.CompressionCodec_LZ4)
 		require.ErrorIs(t, err, errNotHadoopLZ4)
 	})
 
@@ -284,7 +284,7 @@ func TestCodec_LZ4_HadoopFraming(t *testing.T) {
 		// The frame error alone would name the framing this page was never in.
 		buf := hadoopLZ4Block(t, first)
 
-		_, err := c.Uncompress(buf[:len(buf)-4], parquet.CompressionCodec_LZ4)
+		_, err := c.Uncompress(buf[:len(buf)-4], format.CompressionCodec_LZ4)
 		require.ErrorIs(t, err, errNotHadoopLZ4)
 		require.Contains(t, err.Error(), "bad magic number", "frame error should still lead")
 	})
@@ -295,7 +295,7 @@ func TestCodec_LZ4_HadoopFraming(t *testing.T) {
 		_, err := hadoopLZ4Uncompress(nil, 1<<20)
 		require.ErrorIs(t, err, errNotHadoopLZ4)
 
-		got, err := DefaultCompressor().Uncompress(nil, parquet.CompressionCodec_LZ4)
+		got, err := DefaultCompressor().Uncompress(nil, format.CompressionCodec_LZ4)
 		require.NoError(t, err)
 		require.Empty(t, got)
 	})
@@ -304,7 +304,7 @@ func TestCodec_LZ4_HadoopFraming(t *testing.T) {
 		limited, err := NewCompressor(WithMaxDecompressedSize(int64(len(first)) - 1))
 		require.NoError(t, err)
 
-		_, err = limited.Uncompress(hadoopLZ4Block(t, first), parquet.CompressionCodec_LZ4)
+		_, err = limited.Uncompress(hadoopLZ4Block(t, first), format.CompressionCodec_LZ4)
 		require.ErrorIs(t, err, ErrDecompressedSizeExceeded)
 	})
 }
@@ -318,7 +318,7 @@ func TestHadoopLZ4Uncompress_ParquetMRFixture(t *testing.T) {
 	payload, err := hex.DecodeString(fixture)
 	require.NoError(t, err)
 
-	got, err := DefaultCompressor().Uncompress(payload, parquet.CompressionCodec_LZ4)
+	got, err := DefaultCompressor().Uncompress(payload, format.CompressionCodec_LZ4)
 	require.NoError(t, err)
 	require.Equal(t, []byte("hadoop framed lz4 payload from parquet-mr"), got)
 }
@@ -480,7 +480,7 @@ func arrowLZ4Decode(t *testing.T, buf []byte) []byte {
 }
 
 func TestCodec_LZ4_WritesHadoopFraming(t *testing.T) {
-	leveled, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_LZ4, 9))
+	leveled, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4, 9))
 	require.NoError(t, err)
 
 	compressors := map[string]*Compressor{"default": DefaultCompressor(), "level 9": leveled}
@@ -503,7 +503,7 @@ func TestCodec_LZ4_WritesHadoopFraming(t *testing.T) {
 				{"past one codec buffer", large, []int{261100, 261100, 77821}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					compressed, err := c.Compress(tc.data, parquet.CompressionCodec_LZ4)
+					compressed, err := c.Compress(tc.data, format.CompressionCodec_LZ4)
 					require.NoError(t, err)
 					require.Equal(t, uint32(tc.wantChunks[0]), binary.BigEndian.Uint32(compressed),
 						"payload must open with the first block's uncompressed length")
@@ -514,7 +514,7 @@ func TestCodec_LZ4_WritesHadoopFraming(t *testing.T) {
 
 					require.Equal(t, tc.data, arrowLZ4Decode(t, compressed))
 
-					got, err = c.Uncompress(compressed, parquet.CompressionCodec_LZ4)
+					got, err = c.Uncompress(compressed, format.CompressionCodec_LZ4)
 					require.NoError(t, err)
 					require.Equal(t, tc.data, got)
 				})
@@ -523,11 +523,11 @@ func TestCodec_LZ4_WritesHadoopFraming(t *testing.T) {
 			t.Run("empty page", func(t *testing.T) {
 				// Hadoop leaves a bare zero block length here, which reads back as
 				// empty everywhere but Arrow, so nothing is written instead.
-				compressed, err := c.Compress(nil, parquet.CompressionCodec_LZ4)
+				compressed, err := c.Compress(nil, format.CompressionCodec_LZ4)
 				require.NoError(t, err)
 				require.Empty(t, compressed)
 
-				got, err := c.Uncompress(compressed, parquet.CompressionCodec_LZ4)
+				got, err := c.Uncompress(compressed, format.CompressionCodec_LZ4)
 				require.NoError(t, err)
 				require.Empty(t, got)
 			})

@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestValueModeString(t *testing.T) {
@@ -41,7 +41,7 @@ func TestNewValueConfig(t *testing.T) {
 // TestValueModeUnsupported pins that a mode outside the two defined ones is reported
 // rather than quietly taking the interpreted grammar.
 func TestValueModeUnsupported(t *testing.T) {
-	byteArray := parquet.Type_BYTE_ARRAY
+	byteArray := format.Type_BYTE_ARRAY
 	bogus := WithValueMode(ValueMode(7))
 
 	_, err := StrToParquetTypeWithLogical("aGk=", &byteArray, nil, nil, 0, 0, bogus)

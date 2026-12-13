@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestReadBitPacked(t *testing.T) {
@@ -397,7 +397,7 @@ func TestReadRLEBitPackedHybrid(t *testing.T) {
 		}
 		for _, data := range testData {
 			maxVal := uint64(data[len(data)-1].(int64))
-			buf, err := WriteRLEBitPackedHybrid(data, int32(bits.Len64(maxVal)), parquet.Type_INT64)
+			buf, err := WriteRLEBitPackedHybrid(data, int32(bits.Len64(maxVal)), format.Type_INT64)
 			require.NoError(t, err)
 			res, err := ReadRLEBitPackedHybrid(bytes.NewReader(buf), uint64(bits.Len64(maxVal)), 0, uint64(len(data)))
 			require.NoError(t, err)

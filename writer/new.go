@@ -9,10 +9,10 @@ import (
 	"slices"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/marshal"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/writerfile"
@@ -20,7 +20,7 @@ import (
 
 // columnCompressorKey uniquely identifies a (codec, level) combination for sharing compressor instances.
 type columnCompressorKey struct {
-	codec parquet.CompressionCodec
+	codec format.CompressionCodec
 	level int
 }
 
@@ -54,7 +54,7 @@ func (pw *ParquetWriter) initBase(ctx context.Context, pFile source.ParquetFileW
 	pw.maxDictionarySize = DefaultMaxDictionarySize
 	pw.binaryMinMaxTruncateLength = 0
 	pw.binaryMinMaxTruncateLengthSet = false
-	pw.compressionType = parquet.CompressionCodec_SNAPPY
+	pw.compressionType = format.CompressionCodec_SNAPPY
 	pw.compressionLevels = nil
 	pw.compressor = nil
 	pw.dataPageVersion = 1 // default to DATA_PAGE (V1)
@@ -66,10 +66,10 @@ func (pw *ParquetWriter) initBase(ctx context.Context, pFile source.ParquetFileW
 	pw.PFile = pFile
 	pw.pagesMapBuf = make(map[string][]*layout.Page)
 	// DictRecs sync.Map zero value is ready to use
-	pw.Footer = parquet.NewFileMetaData()
+	pw.Footer = format.NewFileMetaData()
 	pw.Footer.Version = 1
-	pw.columnIndexes = make([]*parquet.ColumnIndex, 0)
-	pw.offsetIndexes = make([]*parquet.OffsetIndex, 0)
+	pw.columnIndexes = make([]*format.ColumnIndex, 0)
+	pw.offsetIndexes = make([]*format.OffsetIndex, 0)
 	// include the createdBy to avoid
 	// WARN  CorruptStatistics:118 - Ignoring statistics because created_by is null or empty! See PARQUET-251 and PARQUET-297
 	pw.Footer.CreatedBy = common.ToPtr("github.com/parquet-tools/parquet")
@@ -213,7 +213,7 @@ func NewParquetWriterWithContext(ctx context.Context, pFile source.ParquetFileWr
 		}
 	case *schema.SchemaHandler:
 		res.SchemaHandler, err = schema.NewSchemaHandlerFromSchemaHandlerWithError(v)
-	case []*parquet.SchemaElement:
+	case []*format.SchemaElement:
 		res.SchemaHandler, err = schema.NewSchemaHandlerFromSchemaListWithError(v)
 	default:
 		res.SchemaHandler, err = schema.NewSchemaHandlerFromStruct(obj)

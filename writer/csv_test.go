@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -45,7 +45,7 @@ func TestCSVWriter(t *testing.T) {
 					require.Equal(t, cw.np, int64(4))
 					require.Equal(t, cw.pageSize, int64(8*1024))
 					require.Equal(t, cw.rowGroupSize, int64(128*1024*1024))
-					require.Equal(t, cw.compressionType, parquet.CompressionCodec_SNAPPY)
+					require.Equal(t, cw.compressionType, format.CompressionCodec_SNAPPY)
 				} else {
 					require.Error(t, err)
 					require.Contains(t, err.Error(), tc.errMsg)
@@ -66,7 +66,7 @@ func TestCSVWriter(t *testing.T) {
 		require.Equal(t, cw.np, int64(4))
 		require.Equal(t, cw.pageSize, int64(8*1024))
 		require.Equal(t, cw.rowGroupSize, int64(128*1024*1024))
-		require.Equal(t, cw.compressionType, parquet.CompressionCodec_SNAPPY)
+		require.Equal(t, cw.compressionType, format.CompressionCodec_SNAPPY)
 	})
 
 	t.Run("new_csv_writer_with_options", func(t *testing.T) {
@@ -79,12 +79,12 @@ func TestCSVWriter(t *testing.T) {
 			schema, bw,
 			WithNP(2),
 			WithPageSize(4096),
-			WithCompressionCodec(parquet.CompressionCodec_GZIP),
+			WithCompressionCodec(format.CompressionCodec_GZIP),
 		)
 		require.NoError(t, err)
 		require.Equal(t, int64(2), cw.np)
 		require.Equal(t, int64(4096), cw.pageSize)
-		require.Equal(t, parquet.CompressionCodec_GZIP, cw.compressionType)
+		require.Equal(t, format.CompressionCodec_GZIP, cw.compressionType)
 	})
 
 	t.Run("new_csv_writer_invalid_option", func(t *testing.T) {
@@ -707,7 +707,7 @@ func TestCSVJSONEquivalence(t *testing.T) {
 
 // columnSchemaElement returns the schema element a one-column tag builds, which is what the
 // read path needs to render the column's values.
-func columnSchemaElement(tag string) (*parquet.SchemaElement, error) {
+func columnSchemaElement(tag string) (*format.SchemaElement, error) {
 	sh, err := schema.NewSchemaHandlerFromMetadata([]string{tag})
 	if err != nil {
 		return nil, err
@@ -730,7 +730,7 @@ func rawCell(val any, isText bool) string {
 
 // textAnnotated reports whether a column's annotation guarantees it holds text, which
 // raw mode carries verbatim rather than as base64.
-func textAnnotated(se *parquet.SchemaElement) bool {
+func textAnnotated(se *format.SchemaElement) bool {
 	if lT := se.LogicalType; lT != nil && (lT.IsSetSTRING() || lT.IsSetENUM() || lT.IsSetJSON()) {
 		return true
 	}
@@ -738,7 +738,7 @@ func textAnnotated(se *parquet.SchemaElement) bool {
 		return false
 	}
 	switch *se.ConvertedType {
-	case parquet.ConvertedType_UTF8, parquet.ConvertedType_ENUM, parquet.ConvertedType_JSON:
+	case format.ConvertedType_UTF8, format.ConvertedType_ENUM, format.ConvertedType_JSON:
 		return true
 	}
 	return false

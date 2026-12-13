@@ -14,7 +14,7 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -176,8 +176,8 @@ func TestParquetWriterWithContext(t *testing.T) {
 	}
 }
 
-func readColumnIndex(pf source.ParquetFileReader, offset int64) (*parquet.ColumnIndex, error) {
-	colIdx := parquet.NewColumnIndex()
+func readColumnIndex(pf source.ParquetFileReader, offset int64) (*format.ColumnIndex, error) {
+	colIdx := format.NewColumnIndex()
 	tpf := thrift.NewTCompactProtocolFactoryConf(nil)
 	triftReader, err := source.ConvertToThriftReaderWithContext(context.Background(), pf, offset)
 	if err != nil {
@@ -427,7 +427,7 @@ func TestSetSchemaHandlerFromJSONLeavesWriterOnError(t *testing.T) {
 			var buf bytes.Buffer
 			pw, err := NewJSONWriterFromWriter(kept, &buf, WithNP(1))
 			require.NoError(t, err)
-			handler, footerSchema, filters := pw.SchemaHandler, append([]*parquet.SchemaElement(nil), pw.Footer.Schema...), pw.bloomFilters
+			handler, footerSchema, filters := pw.SchemaHandler, append([]*format.SchemaElement(nil), pw.Footer.Schema...), pw.bloomFilters
 			// A caller may hold the footer schema, so a rejected schema must not be written into its array.
 			held := pw.Footer.Schema
 
@@ -443,7 +443,7 @@ func TestSetSchemaHandlerFromJSONLeavesWriterOnError(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStopWithContext(t.Context())) }()
 			require.Equal(t, "x", pr.Footer.Schema[1].Name)
-			require.Equal(t, parquet.Type_INT64, pr.Footer.Schema[1].GetType())
+			require.Equal(t, format.Type_INT64, pr.Footer.Schema[1].GetType())
 			require.NotNil(t, pr.Footer.RowGroups[0].Columns[0].MetaData.BloomFilterOffset)
 			rows, err := pr.ReadByNumberWithContext(t.Context(), 1)
 			require.NoError(t, err)
@@ -461,7 +461,7 @@ func TestSetSchemaHandlerFromJSONLeavesWriterOnError(t *testing.T) {
 		pr, err := reader.NewParquetReaderWithContext(t.Context(), buffer.NewBufferReaderFromBytes(buf.Bytes()), nil, reader.WithNP(1))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStopWithContext(t.Context())) }()
-		require.Equal(t, parquet.Type_INT64, pr.Footer.Schema[1].GetType())
+		require.Equal(t, format.Type_INT64, pr.Footer.Schema[1].GetType())
 		require.Equal(t, int64(1), pr.GetNumRows())
 	})
 }
@@ -495,10 +495,10 @@ func TestOptionValidation(t *testing.T) {
 		"data_page_version_3":  {[]WriterOption{WithDataPageVersion(3)}, "WithDataPageVersion: value must be 1 or 2"},
 		"data_page_version_-1": {[]WriterOption{WithDataPageVersion(-1)}, "WithDataPageVersion: value must be 1 or 2"},
 		"compression_level_unsupported": {[]WriterOption{
-			WithCompressionLevel(parquet.CompressionCodec_SNAPPY, 5),
+			WithCompressionLevel(format.CompressionCodec_SNAPPY, 5),
 		}, "WithCompressionLevel: codec SNAPPY does not support compression levels"},
 		"compression_level_invalid": {[]WriterOption{
-			WithCompressionLevel(parquet.CompressionCodec_GZIP, 100),
+			WithCompressionLevel(format.CompressionCodec_GZIP, 100),
 		}, "WithCompressionLevel: set compression level for GZIP"},
 		"valid_defaults": {nil, ""},
 		"valid_custom": {
@@ -506,8 +506,8 @@ func TestOptionValidation(t *testing.T) {
 			"",
 		},
 		"valid_compression_level": {[]WriterOption{
-			WithCompressionCodec(parquet.CompressionCodec_GZIP),
-			WithCompressionLevel(parquet.CompressionCodec_GZIP, 1),
+			WithCompressionCodec(format.CompressionCodec_GZIP),
+			WithCompressionLevel(format.CompressionCodec_GZIP, 1),
 		}, ""},
 	}
 
@@ -579,8 +579,8 @@ func TestWriterCompressionLevel(t *testing.T) {
 	pw, buf, err := createTestParquetWriter(
 		new(Entry),
 		WithNP(1),
-		WithCompressionCodec(parquet.CompressionCodec_GZIP),
-		WithCompressionLevel(parquet.CompressionCodec_GZIP, 1),
+		WithCompressionCodec(format.CompressionCodec_GZIP),
+		WithCompressionLevel(format.CompressionCodec_GZIP, 1),
 	)
 	require.NoError(t, err)
 	require.NotNil(t, pw.compressor)
@@ -606,7 +606,7 @@ func TestWriterCompressionLevel(t *testing.T) {
 	//nolint:staticcheck
 	require.NoError(t, pr.Read(&got))
 	require.Equal(t, want, got)
-	require.Equal(t, parquet.CompressionCodec_GZIP, pr.Footer.RowGroups[0].Columns[0].MetaData.GetCodec())
+	require.Equal(t, format.CompressionCodec_GZIP, pr.Footer.RowGroups[0].Columns[0].MetaData.GetCodec())
 }
 
 func TestParquetWriter_PerColumnCompressionLevel(t *testing.T) {
@@ -638,8 +638,8 @@ func TestParquetWriter_PerColumnCompressionLevel(t *testing.T) {
 	defer func() { require.NoError(t, pf.Close()) }()
 
 	// Verify correct codecs are recorded in the footer
-	require.Equal(t, parquet.CompressionCodec_GZIP, pr.Footer.RowGroups[0].Columns[0].MetaData.GetCodec())
-	require.Equal(t, parquet.CompressionCodec_ZSTD, pr.Footer.RowGroups[0].Columns[1].MetaData.GetCodec())
+	require.Equal(t, format.CompressionCodec_GZIP, pr.Footer.RowGroups[0].Columns[0].MetaData.GetCodec())
+	require.Equal(t, format.CompressionCodec_ZSTD, pr.Footer.RowGroups[0].Columns[1].MetaData.GetCodec())
 
 	// Round-trip validation
 	got := make([]Row, len(want))
@@ -680,7 +680,7 @@ func TestParquetWriter_UnknownLogicalType(t *testing.T) {
 
 	// The footer schema must preserve the UNKNOWN logical type annotation.
 	// Reader footers expose the external Parquet field name.
-	var unknownElem *parquet.SchemaElement
+	var unknownElem *format.SchemaElement
 	for _, se := range pr.Footer.Schema {
 		if se.Name == "null_col" {
 			unknownElem = se
@@ -730,7 +730,7 @@ func TestDeprecatedMinMaxBySortOrder(t *testing.T) {
 	require.Len(t, pr.Footer.RowGroups, 1)
 	columns := pr.Footer.RowGroups[0].Columns
 
-	byName := func(name string) *parquet.Statistics {
+	byName := func(name string) *format.Statistics {
 		for _, c := range columns {
 			if c.MetaData != nil && len(c.MetaData.PathInSchema) > 0 &&
 				c.MetaData.PathInSchema[len(c.MetaData.PathInSchema)-1] == name {
@@ -1104,7 +1104,7 @@ func BenchmarkPlainByteArrayWriter(b *testing.B) {
 		for i := range rows {
 			rows[i].Value = fmt.Sprintf("%0*d", size, i)
 		}
-		for _, codec := range []parquet.CompressionCodec{parquet.CompressionCodec_UNCOMPRESSED, parquet.CompressionCodec_SNAPPY} {
+		for _, codec := range []format.CompressionCodec{format.CompressionCodec_UNCOMPRESSED, format.CompressionCodec_SNAPPY} {
 			b.Run(fmt.Sprintf("text-%d/%s", size, codec), func(b *testing.B) {
 				b.ReportAllocs()
 				for range b.N {
@@ -1115,7 +1115,7 @@ func BenchmarkPlainByteArrayWriter(b *testing.B) {
 	}
 }
 
-func benchmarkWriteRows[T any](b *testing.B, schema any, rows []T, codec parquet.CompressionCodec) {
+func benchmarkWriteRows[T any](b *testing.B, schema any, rows []T, codec format.CompressionCodec) {
 	var out bytes.Buffer
 	pw, err := NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), schema,
 		WithNP(1), WithPageSize(64<<10), WithRowGroupSize(1<<30), WithDataPageVersion(2), WithCompressionCodec(codec))

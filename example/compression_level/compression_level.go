@@ -6,7 +6,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -32,9 +32,9 @@ func main() {
 	// 3. ZSTD compression level set to 10 (will be used by 'Content' column)
 	pw, err := writer.NewParquetWriterFromWriter(
 		f, new(Data),
-		writer.WithCompressionCodec(parquet.CompressionCodec_SNAPPY),
-		writer.WithCompressionLevel(parquet.CompressionCodec_GZIP, 9),
-		writer.WithCompressionLevel(parquet.CompressionCodec_ZSTD, 10),
+		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		writer.WithCompressionLevel(format.CompressionCodec_GZIP, 9),
+		writer.WithCompressionLevel(format.CompressionCodec_ZSTD, 10),
 	)
 	if err != nil {
 		log.Fatal(err)

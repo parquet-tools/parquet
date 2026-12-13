@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestCreateVariantSchema_StructBacked(t *testing.T) {
@@ -38,7 +38,7 @@ func TestCreateVariantSchema_StructBacked(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 4, len(sh.SchemaElements))
 		// Value field (index 3) must be OPTIONAL because it's a pointer
-		require.Equal(t, parquet.FieldRepetitionType_OPTIONAL, sh.Infos[3].RepetitionType)
+		require.Equal(t, format.FieldRepetitionType_OPTIONAL, sh.Infos[3].RepetitionType)
 	})
 
 	t.Run("invalid_tag_in_variant_struct_returns_error", func(t *testing.T) {

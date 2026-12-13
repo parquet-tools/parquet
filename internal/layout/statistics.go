@@ -5,11 +5,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // signedZeroBound widens a floating-point zero to cover either sign under TYPE_ORDER.
-func signedZeroBound(bound any, logical *parquet.LogicalType, minimum bool) any {
+func signedZeroBound(bound any, logical *format.LogicalType, minimum bool) any {
 	zero := 0.0
 	fromHalf, toHalf := "\x00\x80", "\x00\x00"
 	if minimum {
@@ -134,20 +134,20 @@ const (
 	binaryTruncationUTF8
 )
 
-func binaryStatisticsTruncationMode(schema *parquet.SchemaElement) binaryTruncationMode {
+func binaryStatisticsTruncationMode(schema *format.SchemaElement) binaryTruncationMode {
 	if schema == nil || schema.Type == nil ||
-		(*schema.Type != parquet.Type_BYTE_ARRAY && *schema.Type != parquet.Type_FIXED_LEN_BYTE_ARRAY) {
+		(*schema.Type != format.Type_BYTE_ARRAY && *schema.Type != format.Type_FIXED_LEN_BYTE_ARRAY) {
 		return binaryTruncationDisabled
 	}
 	if schema.LogicalType != nil {
-		if *schema.Type == parquet.Type_BYTE_ARRAY && schema.LogicalType.STRING != nil &&
-			(schema.ConvertedType == nil || *schema.ConvertedType == parquet.ConvertedType_UTF8) {
+		if *schema.Type == format.Type_BYTE_ARRAY && schema.LogicalType.STRING != nil &&
+			(schema.ConvertedType == nil || *schema.ConvertedType == format.ConvertedType_UTF8) {
 			return binaryTruncationUTF8
 		}
 		return binaryTruncationDisabled
 	}
 	if schema.ConvertedType != nil {
-		if *schema.Type == parquet.Type_BYTE_ARRAY && *schema.ConvertedType == parquet.ConvertedType_UTF8 {
+		if *schema.Type == format.Type_BYTE_ARRAY && *schema.ConvertedType == format.ConvertedType_UTF8 {
 			return binaryTruncationUTF8
 		}
 		return binaryTruncationDisabled
@@ -158,7 +158,7 @@ func binaryStatisticsTruncationMode(schema *parquet.SchemaElement) binaryTruncat
 // TruncateBinaryStatistics shortens eligible binary min/max values while
 // preserving safe lower and upper bounds. Unsupported logical values and
 // bounds without a valid shortened representation are left intact.
-func TruncateBinaryStatistics(stats *parquet.Statistics, schema *parquet.SchemaElement, length int) {
+func TruncateBinaryStatistics(stats *format.Statistics, schema *format.SchemaElement, length int) {
 	if stats == nil {
 		return
 	}
@@ -199,7 +199,7 @@ func TruncateBinaryStatistics(stats *parquet.Statistics, schema *parquet.SchemaE
 
 // TruncateBinaryBounds shortens eligible binary bounds for a column. Bounds
 // that cannot be safely shortened are returned unchanged.
-func TruncateBinaryBounds(schema *parquet.SchemaElement, minValue, maxValue []byte, length int) (min, max []byte) {
+func TruncateBinaryBounds(schema *format.SchemaElement, minValue, maxValue []byte, length int) (min, max []byte) {
 	switch binaryStatisticsTruncationMode(schema) {
 	case binaryTruncationRaw:
 		min, max, _, _ = truncateRawBinaryBounds(minValue, maxValue, length)
@@ -213,7 +213,7 @@ func TruncateBinaryBounds(schema *parquet.SchemaElement, minValue, maxValue []by
 }
 
 // dictionaryDistinctCount returns the distinct non-null value count of a dictionary chunk, nil when inexact.
-func dictionaryDistinctCount(pages []*Page, pT *parquet.Type, cT *parquet.ConvertedType, logT *parquet.LogicalType) *int64 {
+func dictionaryDistinctCount(pages []*Page, pT *format.Type, cT *format.ConvertedType, logT *format.LogicalType) *int64 {
 	if len(pages) == 0 || pages[0] == nil || pages[0].Header == nil || pages[0].Header.DictionaryPageHeader == nil {
 		return nil
 	}
@@ -225,18 +225,18 @@ func dictionaryDistinctCount(pages []*Page, pT *parquet.Type, cT *parquet.Conver
 		}
 		switch {
 		case page.Header.DataPageHeader != nil:
-			if page.Header.DataPageHeader.Encoding != parquet.Encoding_RLE_DICTIONARY {
+			if page.Header.DataPageHeader.Encoding != format.Encoding_RLE_DICTIONARY {
 				return nil
 			}
 		case page.Header.DataPageHeaderV2 != nil:
-			if page.Header.DataPageHeaderV2.Encoding != parquet.Encoding_RLE_DICTIONARY {
+			if page.Header.DataPageHeaderV2.Encoding != format.Encoding_RLE_DICTIONARY {
 				return nil
 			}
 		default:
 			return nil
 		}
 	}
-	if pT != nil && (*pT == parquet.Type_FLOAT || *pT == parquet.Type_DOUBLE) {
+	if pT != nil && (*pT == format.Type_FLOAT || *pT == format.Type_DOUBLE) {
 		return floatDictionaryDistinctCount(pages[0])
 	}
 	if !dictKeyEqualsLogicalValue(pT, cT, logT) {
@@ -246,20 +246,20 @@ func dictionaryDistinctCount(pages []*Page, pT *parquet.Type, cT *parquet.Conver
 }
 
 // dictKeyEqualsLogicalValue reports whether dictionary key equality matches logical value equality.
-func dictKeyEqualsLogicalValue(pT *parquet.Type, cT *parquet.ConvertedType, logT *parquet.LogicalType) bool {
+func dictKeyEqualsLogicalValue(pT *format.Type, cT *format.ConvertedType, logT *format.LogicalType) bool {
 	if pT == nil {
 		return true
 	}
-	isDecimal := (cT != nil && *cT == parquet.ConvertedType_DECIMAL) || (logT != nil && logT.IsSetDECIMAL())
+	isDecimal := (cT != nil && *cT == format.ConvertedType_DECIMAL) || (logT != nil && logT.IsSetDECIMAL())
 	switch *pT {
-	case parquet.Type_BYTE_ARRAY:
+	case format.Type_BYTE_ARRAY:
 		// A variable width leaves a binary DECIMAL several encodings: 0x01 and 0x0001 both mean 1.
 		if isDecimal {
 			return false
 		}
 		// WKB carries a byte-order flag, so one geometry encodes two ways.
 		return logT == nil || (!logT.IsSetGEOMETRY() && !logT.IsSetGEOGRAPHY())
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		// FLOAT16 keys are raw halves: -0.0 and +0.0 differ as bytes but compare equal.
 		return logT == nil || !logT.IsSetFLOAT16()
 	default:

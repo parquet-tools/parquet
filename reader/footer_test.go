@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -44,10 +44,10 @@ func TestNewParquetReaderFooterPathInSchemaPreservesExternalNames(t *testing.T) 
 }
 
 func TestParquetReaderRowGroupSortingColumns(t *testing.T) {
-	first := &parquet.SortingColumn{ColumnIdx: 1, Descending: true, NullsFirst: true}
-	footer := &parquet.FileMetaData{
-		RowGroups: []*parquet.RowGroup{
-			{SortingColumns: []*parquet.SortingColumn{first}},
+	first := &format.SortingColumn{ColumnIdx: 1, Descending: true, NullsFirst: true}
+	footer := &format.FileMetaData{
+		RowGroups: []*format.RowGroup{
+			{SortingColumns: []*format.SortingColumn{first}},
 			{},
 		},
 	}
@@ -55,7 +55,7 @@ func TestParquetReaderRowGroupSortingColumns(t *testing.T) {
 
 	columns, err := pr.RowGroupSortingColumns(0)
 	require.NoError(t, err)
-	require.Equal(t, []*parquet.SortingColumn{first}, columns)
+	require.Equal(t, []*format.SortingColumn{first}, columns)
 	require.NotSame(t, first, columns[0])
 
 	columns[0].ColumnIdx = 0
@@ -66,7 +66,7 @@ func TestParquetReaderRowGroupSortingColumns(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, columns)
 
-	nilRowGroupFooter := &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{nil}}
+	nilRowGroupFooter := &format.FileMetaData{RowGroups: []*format.RowGroup{nil}}
 	nilRowGroupReader := &ParquetReader{Footer: nilRowGroupFooter}
 
 	tests := []struct {
@@ -163,14 +163,14 @@ func TestParquetReader_GetFooterSize(t *testing.T) {
 	}
 }
 
-func rewriteFooter(t *testing.T, data []byte, mutate func(*parquet.FileMetaData)) []byte {
+func rewriteFooter(t *testing.T, data []byte, mutate func(*format.FileMetaData)) []byte {
 	t.Helper()
 
 	size := int(binary.LittleEndian.Uint32(data[len(data)-8:]))
 	start := len(data) - 8 - size
 	deserializer := thrift.NewTDeserializer()
 	deserializer.Protocol = thrift.NewTCompactProtocolFactoryConf(&thrift.TConfiguration{}).GetProtocol(deserializer.Transport)
-	footer := parquet.NewFileMetaData()
+	footer := format.NewFileMetaData()
 	require.NoError(t, deserializer.Read(context.Background(), footer, data[start:len(data)-8]))
 	mutate(footer)
 
@@ -193,11 +193,11 @@ func TestReadFooterRejectsMalformedTail(t *testing.T) {
 			errMsg: `invalid footer magic "BAD!"`,
 		},
 		"negative-file-rows": {
-			data:   rewriteFooter(t, valid, func(f *parquet.FileMetaData) { f.NumRows = -1 }),
+			data:   rewriteFooter(t, valid, func(f *format.FileMetaData) { f.NumRows = -1 }),
 			errMsg: "file num_rows -1 is negative",
 		},
 		"negative-row-group-rows": {
-			data:   rewriteFooter(t, valid, func(f *parquet.FileMetaData) { f.RowGroups[0].NumRows = -1 }),
+			data:   rewriteFooter(t, valid, func(f *format.FileMetaData) { f.RowGroups[0].NumRows = -1 }),
 			errMsg: "row group 0 num_rows -1 is negative",
 		},
 	}
@@ -238,8 +238,8 @@ func TestReadFooterTypedGroups(t *testing.T) {
 		index int
 	}{{"root", 0}, {"inner", 2}} {
 		t.Run(tc.name, func(t *testing.T) {
-			data := rewriteFooter(t, buf.Bytes(), func(footer *parquet.FileMetaData) {
-				footer.Schema[tc.index].Type = common.ToPtr(parquet.Type_INT32)
+			data := rewriteFooter(t, buf.Bytes(), func(footer *format.FileMetaData) {
+				footer.Schema[tc.index].Type = common.ToPtr(format.Type_INT32)
 			})
 			for _, mode := range []struct {
 				name string
@@ -268,7 +268,7 @@ func TestReadFooterChecksLengthAgainstFileSize(t *testing.T) {
 	intoHeaderMagic := append([]byte(nil), valid...)
 	binary.LittleEndian.PutUint32(intoHeaderMagic[len(intoHeaderMagic)-8:], uint32(len(valid)-11))
 
-	empty := rewriteFooter(t, valid, func(f *parquet.FileMetaData) {
+	empty := rewriteFooter(t, valid, func(f *format.FileMetaData) {
 		f.NumRows = 0
 		f.RowGroups = nil
 	})
@@ -333,28 +333,28 @@ func TestReadFooterMalformedSchema(t *testing.T) {
 	valid := writeFooterRenamedColumnParquet(t)
 	tests := []struct {
 		name   string
-		mutate func(*parquet.FileMetaData)
+		mutate func(*format.FileMetaData)
 		errMsg string
 	}{
-		{"trailing-leaf", func(f *parquet.FileMetaData) {
-			f.Schema = append(f.Schema, &parquet.SchemaElement{Name: "extra", Type: common.ToPtr(parquet.Type_INT32)})
+		{"trailing-leaf", func(f *format.FileMetaData) {
+			f.Schema = append(f.Schema, &format.SchemaElement{Name: "extra", Type: common.ToPtr(format.Type_INT32)})
 		}, "outside the root subtree"},
-		{"trailing-group", func(f *parquet.FileMetaData) {
-			f.Schema = append(f.Schema, &parquet.SchemaElement{Name: "extra", NumChildren: common.ToPtr(int32(0))})
+		{"trailing-group", func(f *format.FileMetaData) {
+			f.Schema = append(f.Schema, &format.SchemaElement{Name: "extra", NumChildren: common.ToPtr(int32(0))})
 		}, "outside the root subtree"},
-		{"root-too-few", func(f *parquet.FileMetaData) {
+		{"root-too-few", func(f *format.FileMetaData) {
 			f.Schema[0].NumChildren = common.ToPtr(int32(0))
 		}, "outside the root subtree"},
-		{"root-too-many", func(f *parquet.FileMetaData) {
+		{"root-too-many", func(f *format.FileMetaData) {
 			f.Schema[0].NumChildren = common.ToPtr(int32(2))
 		}, "unfulfilled child"},
-		{"nested-too-many", func(f *parquet.FileMetaData) {
+		{"nested-too-many", func(f *format.FileMetaData) {
 			f.Schema[1].NumChildren = common.ToPtr(int32(1))
 		}, "unfulfilled child"},
-		{"negative-count", func(f *parquet.FileMetaData) {
+		{"negative-count", func(f *format.FileMetaData) {
 			f.Schema[0].NumChildren = common.ToPtr(int32(-1))
 		}, "negative num_children"},
-		{"empty-schema", func(f *parquet.FileMetaData) { f.Schema = []*parquet.SchemaElement{} }, "empty schema"},
+		{"empty-schema", func(f *format.FileMetaData) { f.Schema = []*format.SchemaElement{} }, "empty schema"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -377,7 +377,7 @@ func TestReadFooterMalformedSchema(t *testing.T) {
 						case "json":
 							obj = `{"Tag":"name=root", "Fields":[{"Tag":"name=col_l1, type=BYTE_ARRAY"}]}`
 						case "list":
-							obj = []*parquet.SchemaElement{{Name: "root"}}
+							obj = []*format.SchemaElement{{Name: "root"}}
 						}
 						_, err = NewParquetReaderWithContext(context.Background(), file, obj)
 					}
@@ -412,8 +412,8 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 
 	// A plaintext file whose footer claims encryption and carries a junk
 	// signature; only the footer signature can tell it apart from a real one.
-	forged := rewriteFooter(t, plain, func(f *parquet.FileMetaData) {
-		f.EncryptionAlgorithm = &parquet.EncryptionAlgorithm{AES_GCM_V1: &parquet.AesGcmV1{}}
+	forged := rewriteFooter(t, plain, func(f *format.FileMetaData) {
+		f.EncryptionAlgorithm = &format.EncryptionAlgorithm{AES_GCM_V1: &format.AesGcmV1{}}
 	})
 	forgedSize := binary.LittleEndian.Uint32(forged[len(forged)-8:])
 	forged = append(forged[:len(forged)-8], make([]byte, 28)...)

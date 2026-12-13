@@ -7,16 +7,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 func TestNewDataPage(t *testing.T) {
 	page := NewDataPage()
 	require.NotNil(t, page)
 	require.NotNil(t, page.Header)
-	require.Equal(t, parquet.PageType_DATA_PAGE, page.Header.Type)
+	require.Equal(t, format.PageType_DATA_PAGE, page.Header.Type)
 	require.NotNil(t, page.Info)
 }
 

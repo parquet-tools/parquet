@@ -4,25 +4,25 @@ import (
 	"bytes"
 	"fmt"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
-func readDictionaryValues(reader *bytes.Reader, dataType parquet.Type, count int32, width uint64) ([]any, error) {
+func readDictionaryValues(reader *bytes.Reader, dataType format.Type, count int32, width uint64) ([]any, error) {
 	if count < 0 {
 		return nil, fmt.Errorf("negative dictionary value count %d", count)
 	}
 	var minimum uint64
 	switch dataType {
-	case parquet.Type_BOOLEAN:
+	case format.Type_BOOLEAN:
 		minimum = (uint64(count) + 7) / 8
-	case parquet.Type_INT32, parquet.Type_FLOAT, parquet.Type_BYTE_ARRAY:
+	case format.Type_INT32, format.Type_FLOAT, format.Type_BYTE_ARRAY:
 		minimum = uint64(count) * 4
-	case parquet.Type_INT64, parquet.Type_DOUBLE:
+	case format.Type_INT64, format.Type_DOUBLE:
 		minimum = uint64(count) * 8
-	case parquet.Type_INT96:
+	case format.Type_INT96:
 		minimum = uint64(count) * 12
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		if width == 0 && count > 0 {
 			return nil, fmt.Errorf("dictionary fixed length must be positive")
 		}

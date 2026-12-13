@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // Helper function to compare any slices
@@ -48,7 +48,7 @@ func TestNewTableFromTable(t *testing.T) {
 
 	// Test with valid table
 	src := &Table{
-		Schema: &parquet.SchemaElement{Name: "test"},
+		Schema: &format.SchemaElement{Name: "test"},
 		Path:   []string{"root", "test"},
 		Info:   &common.Tag{},
 	}

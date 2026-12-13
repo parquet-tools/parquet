@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
@@ -24,7 +24,7 @@ func makeBloomPW(size int32) *ParquetWriter {
 	info.SetBloomFilter(true, size)
 	return &ParquetWriter{
 		SchemaHandler: &schema.SchemaHandler{
-			SchemaElements: []*parquet.SchemaElement{{}, {}},
+			SchemaElements: []*format.SchemaElement{{}, {}},
 			IndexMap:       map[int32]string{0: "root", 1: "root.col"},
 			Infos:          []*common.Tag{nil, info},
 		},
@@ -62,7 +62,7 @@ func TestInitBloomFilters(t *testing.T) {
 		info.SetBloomFilter(false, 0)
 		pw := &ParquetWriter{
 			SchemaHandler: &schema.SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{{}, {}},
+				SchemaElements: []*format.SchemaElement{{}, {}},
 				IndexMap:       map[int32]string{0: "root", 1: "root.col"},
 				Infos:          []*common.Tag{nil, info},
 			},
@@ -115,7 +115,7 @@ func TestSerializeBloomFilters(t *testing.T) {
 
 	t.Run("happy_path", func(t *testing.T) {
 		numChildren := int32(0)
-		leafType := parquet.Type_INT64
+		leafType := format.Type_INT64
 
 		// Use BloomFilter=false so initBloomFilters (called at the end of
 		// serializeBloomFilters) does not re-add an entry; that lets us
@@ -124,7 +124,7 @@ func TestSerializeBloomFilters(t *testing.T) {
 		info.SetBloomFilter(false, 0)
 
 		bf := bloomfilter.New(bloomfilter.DefaultNumBytes)
-		h, err := bloomfilter.HashValue(int64(42), parquet.Type_INT64)
+		h, err := bloomfilter.HashValue(int64(42), format.Type_INT64)
 		require.NoError(t, err)
 		bf.Insert(h)
 
@@ -134,7 +134,7 @@ func TestSerializeBloomFilters(t *testing.T) {
 
 		pw := &ParquetWriter{
 			SchemaHandler: &schema.SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{NumChildren: &numChildren, Type: &leafType},
 				},
 				IndexMap: map[int32]string{
@@ -145,11 +145,11 @@ func TestSerializeBloomFilters(t *testing.T) {
 			bloomFilters: map[string]*bloomfilter.Filter{
 				internalPath: bf,
 			},
-			Footer: &parquet.FileMetaData{
-				RowGroups: []*parquet.RowGroup{
+			Footer: &format.FileMetaData{
+				RowGroups: []*format.RowGroup{
 					{
-						Columns: []*parquet.ColumnChunk{
-							{MetaData: &parquet.ColumnMetaData{PathInSchema: pathInSchema}},
+						Columns: []*format.ColumnChunk{
+							{MetaData: &format.ColumnMetaData{PathInSchema: pathInSchema}},
 						},
 					},
 				},
@@ -172,9 +172,9 @@ func TestInsertBloomValues(t *testing.T) {
 		pw := &ParquetWriter{
 			bloomFilters: map[string]*bloomfilter.Filter{},
 		}
-		typ := parquet.Type_INT64
+		typ := format.Type_INT64
 		table := &layout.Table{
-			Schema: &parquet.SchemaElement{Type: &typ},
+			Schema: &format.SchemaElement{Type: &typ},
 			Values: []any{int64(1), int64(2)},
 		}
 		var mu sync.Mutex
@@ -190,14 +190,14 @@ func TestInsertBloomValues(t *testing.T) {
 			},
 		}
 		table := &layout.Table{
-			Schema: &parquet.SchemaElement{Type: nil},
+			Schema: &format.SchemaElement{Type: nil},
 			Values: []any{int64(1)},
 		}
 		var mu sync.Mutex
 		// Should not panic or insert anything
 		pw.insertBloomValues("root.col", table, &mu)
 		// The filter should still be empty (no inserts)
-		h, err := bloomfilter.HashValue(int64(1), parquet.Type_INT64)
+		h, err := bloomfilter.HashValue(int64(1), format.Type_INT64)
 		require.NoError(t, err)
 		require.False(t, bf.Check(h))
 	})
@@ -209,16 +209,16 @@ func TestInsertBloomValues(t *testing.T) {
 				"root.col": bf,
 			},
 		}
-		typ := parquet.Type_INT64
+		typ := format.Type_INT64
 		table := &layout.Table{
-			Schema: &parquet.SchemaElement{Type: &typ},
+			Schema: &format.SchemaElement{Type: &typ},
 			Values: []any{int64(10), int64(20), int64(30)},
 		}
 		var mu sync.Mutex
 		pw.insertBloomValues("root.col", table, &mu)
 
 		for _, v := range []int64{10, 20, 30} {
-			h, err := bloomfilter.HashValue(v, parquet.Type_INT64)
+			h, err := bloomfilter.HashValue(v, format.Type_INT64)
 			require.NoError(t, err)
 			require.True(t, bf.Check(h), "expected %d to be in bloom filter", v)
 		}
@@ -231,9 +231,9 @@ func TestInsertBloomValues(t *testing.T) {
 				"root.col": bf,
 			},
 		}
-		typ := parquet.Type_INT64
+		typ := format.Type_INT64
 		table := &layout.Table{
-			Schema: &parquet.SchemaElement{Type: &typ},
+			Schema: &format.SchemaElement{Type: &typ},
 			Values: []any{int64(99), nil, int64(88)},
 		}
 		var mu sync.Mutex
@@ -241,7 +241,7 @@ func TestInsertBloomValues(t *testing.T) {
 
 		// Non-nil values should be found
 		for _, v := range []int64{99, 88} {
-			h, err := bloomfilter.HashValue(v, parquet.Type_INT64)
+			h, err := bloomfilter.HashValue(v, format.Type_INT64)
 			require.NoError(t, err)
 			require.True(t, bf.Check(h))
 		}
@@ -249,8 +249,8 @@ func TestInsertBloomValues(t *testing.T) {
 }
 
 // readBloomFilter reads a bloom filter at the given offset and returns the header and bitset.
-func readBloomFilter(pf source.ParquetFileReader, offset int64) (*parquet.BloomFilterHeader, []byte, error) {
-	header := parquet.NewBloomFilterHeader()
+func readBloomFilter(pf source.ParquetFileReader, offset int64) (*format.BloomFilterHeader, []byte, error) {
+	header := format.NewBloomFilterHeader()
 	tpf := thrift.NewTCompactProtocolFactoryConf(nil)
 	triftReader, err := source.ConvertToThriftReaderWithContext(context.Background(), pf, offset)
 	if err != nil {
@@ -351,7 +351,7 @@ func TestBloomFilter(t *testing.T) {
 
 		// Values that were written should be found
 		for i := range 50 {
-			h, err := bloomfilter.HashValue(int64(i*100), parquet.Type_INT64)
+			h, err := bloomfilter.HashValue(int64(i*100), format.Type_INT64)
 			require.NoError(t, err)
 			require.True(t, f.Check(h))
 		}
@@ -390,7 +390,7 @@ func TestBloomFilter(t *testing.T) {
 
 		// Written values should be found
 		for _, name := range []string{"alice", "bob", "charlie"} {
-			h, err := bloomfilter.HashValue(name, parquet.Type_BYTE_ARRAY)
+			h, err := bloomfilter.HashValue(name, format.Type_BYTE_ARRAY)
 			require.NoError(t, err)
 			require.True(t, f.Check(h))
 		}
@@ -456,11 +456,11 @@ func TestBloomFilter(t *testing.T) {
 		require.NoError(t, err)
 
 		// Non-null values should be found
-		h1, err := bloomfilter.HashValue(int64(100), parquet.Type_INT64)
+		h1, err := bloomfilter.HashValue(int64(100), format.Type_INT64)
 		require.NoError(t, err)
 		require.True(t, f.Check(h1))
 
-		h2, err := bloomfilter.HashValue(int64(200), parquet.Type_INT64)
+		h2, err := bloomfilter.HashValue(int64(200), format.Type_INT64)
 		require.NoError(t, err)
 		require.True(t, f.Check(h2))
 

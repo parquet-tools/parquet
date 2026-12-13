@@ -12,13 +12,13 @@ import (
 
 	"github.com/pierrec/lz4/v4"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func init() {
-	codecFactories[parquet.CompressionCodec_LZ4] = newLZ4Compressor
+	codecFactories[format.CompressionCodec_LZ4] = newLZ4Compressor
 
-	defaultCodecs[parquet.CompressionCodec_LZ4] = &codec{
+	defaultCodecs[format.CompressionCodec_LZ4] = &codec{
 		compress:   hadoopLZ4Compress(pooledLZ4Block(func() any { return new(lz4.Compressor) })),
 		uncompress: lz4Uncompress,
 	}

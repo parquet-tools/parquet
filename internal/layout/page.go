@@ -7,9 +7,9 @@ import (
 	"math"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // DefaultMaxPageSize is the default maximum size for page data (256 MB).
@@ -72,15 +72,15 @@ func resolveCompressor(c *compress.Compressor) *compress.Compressor {
 // Page is used to store the page data
 type Page struct {
 	// Header of a page
-	Header *parquet.PageHeader
+	Header *format.PageHeader
 	// Table to store values
 	DataTable *Table
 	// Compressed data of the page, which is written in parquet file
 	RawData []byte
 	// Compress type: gzip/snappy/zstd/none
-	CompressType parquet.CompressionCodec
+	CompressType format.CompressionCodec
 	// Schema
-	Schema *parquet.SchemaElement
+	Schema *format.SchemaElement
 	// Path in schema(include the root)
 	Path []string
 	// Maximum of the values
@@ -95,7 +95,7 @@ type Page struct {
 	PageSize int32
 
 	// Geospatial statistics for GEOMETRY/GEOGRAPHY columns
-	GeospatialBBox  *parquet.BoundingBox
+	GeospatialBBox  *format.BoundingBox
 	GeospatialTypes []int32
 	// GeospatialBoundsUnknown marks a page holding a value whose coordinates could not be
 	// read, which is why it has no bounding box. A page with nothing to measure has none
@@ -143,7 +143,7 @@ type Page struct {
 func NewPage() *Page {
 	page := new(Page)
 	page.DataTable = nil
-	page.Header = parquet.NewPageHeader()
+	page.Header = format.NewPageHeader()
 	page.Info = &common.Tag{}
 	page.PageSize = common.DefaultPageSize
 	return page
@@ -152,7 +152,7 @@ func NewPage() *Page {
 // Create a new dict page
 func NewDictPage() *Page {
 	page := NewPage()
-	page.Header.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+	page.Header.DictionaryPageHeader = format.NewDictionaryPageHeader()
 	page.PageSize = common.DefaultPageSize
 	return page
 }
@@ -160,7 +160,7 @@ func NewDictPage() *Page {
 // Create a new data page
 func NewDataPage() *Page {
 	page := NewPage()
-	page.Header.DataPageHeader = parquet.NewDataPageHeader()
+	page.Header.DataPageHeader = format.NewDataPageHeader()
 	page.PageSize = common.DefaultPageSize
 	return page
 }

@@ -9,9 +9,9 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 )
@@ -20,13 +20,13 @@ type ColumnBufferType struct {
 	PFile        source.ParquetFileReader
 	ThriftReader *thrift.TBufferedTransport
 
-	Footer        *parquet.FileMetaData
+	Footer        *format.FileMetaData
 	SchemaHandler *schema.SchemaHandler
 
 	PathStr       string
 	RowGroupIndex int64
 	ColumnOrdinal int16
-	ChunkHeader   *parquet.ColumnChunk
+	ChunkHeader   *format.ColumnChunk
 
 	ChunkReadValues int64
 
@@ -41,7 +41,7 @@ type ColumnBufferType struct {
 	Reader          *ParquetReader
 
 	caseInsensitive   bool
-	chunkReadMetaData *parquet.ColumnMetaData
+	chunkReadMetaData *format.ColumnMetaData
 	fileSchema        func() *schema.SchemaHandler // footer schema lookup
 	leafOrdinal       int                          // position of the file leaf read, and of its chunk in each row group
 
@@ -61,7 +61,7 @@ type ColumnBufferType struct {
 }
 
 // NewColumnBuffer opens the column at pathStr, built with common.PathToStr, and checks it against the file schema when the file has row groups.
-func NewColumnBuffer(pFile source.ParquetFileReader, footer *parquet.FileMetaData, schemaHandler *schema.SchemaHandler, pathStr string, opts *layout.PageReadOptions) (*ColumnBufferType, error) {
+func NewColumnBuffer(pFile source.ParquetFileReader, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, pathStr string, opts *layout.PageReadOptions) (*ColumnBufferType, error) {
 	fileSchema := sync.OnceValue(func() *schema.SchemaHandler {
 		// A missing file schema leaves column lookup to the supplied handler.
 		sh, _ := newFileSchemaHandler(footer)
@@ -70,7 +70,7 @@ func NewColumnBuffer(pFile source.ParquetFileReader, footer *parquet.FileMetaDat
 	return newColumnBuffer(pFile, footer, schemaHandler, fileSchema, nil, pathStr, opts, false)
 }
 
-func newColumnBuffer(pFile source.ParquetFileReader, footer *parquet.FileMetaData, schemaHandler *schema.SchemaHandler, fileSchema func() *schema.SchemaHandler, mapping *columnSchemaMapping, pathStr string, opts *layout.PageReadOptions, caseInsensitive bool) (*ColumnBufferType, error) {
+func newColumnBuffer(pFile source.ParquetFileReader, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, fileSchema func() *schema.SchemaHandler, mapping *columnSchemaMapping, pathStr string, opts *layout.PageReadOptions, caseInsensitive bool) (*ColumnBufferType, error) {
 	if pFile == nil {
 		return nil, fmt.Errorf("pFile is nil")
 	}
@@ -249,7 +249,7 @@ func (cbt *ColumnBufferType) context() context.Context {
 	return cbt.PageReadOptions.Context
 }
 
-func (cbt *ColumnBufferType) readMetaData() *parquet.ColumnMetaData {
+func (cbt *ColumnBufferType) readMetaData() *format.ColumnMetaData {
 	if cbt.chunkReadMetaData != nil {
 		return cbt.chunkReadMetaData
 	}

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // jsonNumberType is what encoding/json decodes numbers into under UseNumber.
@@ -23,13 +23,13 @@ func isJSONString(val reflect.Value) bool {
 // carriesTextVerbatim reports whether the column's text is taken at face value: base64
 // for a byte-backed column with nothing to interpret, the string itself for a text one.
 // Rendering a number into that text reads "true" as base64, storing three bytes.
-func carriesTextVerbatim(pT parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, mode ValueMode) bool {
+func carriesTextVerbatim(pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, mode ValueMode) bool {
 	if isTextAnnotated(cT, lT) {
 		return true
 	}
 	switch pT {
-	case parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY:
-	case parquet.Type_INT96:
+	case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_INT96:
 		// Interpreted mode reads INT96 as a timestamp or a bare 96-bit integer, so a
 		// number there is a value the column holds.
 		return mode == ValueModeRaw
@@ -41,7 +41,7 @@ func carriesTextVerbatim(pT parquet.Type, cT *parquet.ConvertedType, lT *parquet
 }
 
 // geospatialAnnotation names the geospatial annotation on the column, or "".
-func geospatialAnnotation(lT *parquet.LogicalType) string {
+func geospatialAnnotation(lT *format.LogicalType) string {
 	switch {
 	case lT != nil && lT.IsSetGEOMETRY():
 		return "GEOMETRY"
@@ -66,13 +66,13 @@ func base64ToBytes(s, typeName string, length int) (string, error) {
 }
 
 // physicalStrToParquetType scans a value with no logical type applied.
-func physicalStrToParquetType(s string, pT parquet.Type, length int) (any, error) {
+func physicalStrToParquetType(s string, pT format.Type, length int) (any, error) {
 	switch pT {
-	case parquet.Type_INT96:
+	case format.Type_INT96:
 		return base64ToBytes(s, "INT96", int96ByteLength)
-	case parquet.Type_BYTE_ARRAY:
+	case format.Type_BYTE_ARRAY:
 		return base64ToBytes(s, "BYTE_ARRAY", 0)
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		return base64ToBytes(s, "FIXED_LEN_BYTE_ARRAY", length)
 	default:
 		return scalarStrToParquetType(s, pT)
@@ -80,23 +80,23 @@ func physicalStrToParquetType(s string, pT parquet.Type, length int) (any, error
 }
 
 // scalarStrToParquetType scans a boolean or numeric physical value over the whole field.
-func scalarStrToParquetType(s string, pT parquet.Type) (any, error) {
+func scalarStrToParquetType(s string, pT format.Type) (any, error) {
 	// Whitespace is ordinary in a CSV field; anything else must fail.
 	text := strings.TrimSpace(s)
 	switch pT {
-	case parquet.Type_BOOLEAN:
+	case format.Type_BOOLEAN:
 		v, err := strconv.ParseBool(text)
 		return v, wrapScanErr("BOOLEAN", s, err)
-	case parquet.Type_INT32:
+	case format.Type_INT32:
 		v, err := strconv.ParseInt(text, 10, 32)
 		return int32(v), wrapScanErr("INT32", s, err)
-	case parquet.Type_INT64:
+	case format.Type_INT64:
 		v, err := strconv.ParseInt(text, 10, 64)
 		return v, wrapScanErr("INT64", s, err)
-	case parquet.Type_FLOAT:
+	case format.Type_FLOAT:
 		v, err := strconv.ParseFloat(text, 32)
 		return float32(v), wrapScanErr("FLOAT", s, err)
-	case parquet.Type_DOUBLE:
+	case format.Type_DOUBLE:
 		v, err := strconv.ParseFloat(text, 64)
 		return v, wrapScanErr("DOUBLE", s, err)
 	default:
@@ -105,7 +105,7 @@ func scalarStrToParquetType(s string, pT parquet.Type) (any, error) {
 }
 
 // rawStrToParquetType scans the raw form: text columns verbatim, the rest as physical.
-func rawStrToParquetType(s string, pT *parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, length int) (any, error) {
+func rawStrToParquetType(s string, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length int) (any, error) {
 	if isTextAnnotated(cT, lT) {
 		return s, nil
 	}
@@ -123,7 +123,7 @@ func rawStrToParquetType(s string, pT *parquet.Type, cT *parquet.ConvertedType, 
 
 // checkJSONStringColumn requires a JSON string where the column's text is face value,
 // and for BSON, whose Extended JSON arrives as one but is parsed rather than stored.
-func checkJSONStringColumn(val reflect.Value, pT parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, mode ValueMode) error {
+func checkJSONStringColumn(val reflect.Value, pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, mode ValueMode) error {
 	isBSON := isBSONAnnotated(cT, lT)
 	if !carriesTextVerbatim(pT, cT, lT, mode) && !isBSON {
 		return nil
@@ -148,9 +148,9 @@ func jsonValueKind(val reflect.Value) string {
 }
 
 // jsonColumnTakesNumber reports whether the column's interpreted JSON form is a number.
-func jsonColumnTakesNumber(pT parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType) bool {
+func jsonColumnTakesNumber(pT format.Type, cT *format.ConvertedType, lT *format.LogicalType) bool {
 	switch pT {
-	case parquet.Type_INT32, parquet.Type_INT64, parquet.Type_FLOAT, parquet.Type_DOUBLE:
+	case format.Type_INT32, format.Type_INT64, format.Type_FLOAT, format.Type_DOUBLE:
 	default:
 		// BOOLEAN, INT96 and the byte-backed types each have a grammar of their own.
 		return false
@@ -178,10 +178,10 @@ func isJSONNumberKey(key string) bool {
 }
 
 // JSONMapKeyValue restores the JSON scalar type of a MAP property name for its key column.
-func JSONMapKeyValue(key string, se *parquet.SchemaElement) (any, error) {
+func JSONMapKeyValue(key string, se *format.SchemaElement) (any, error) {
 	if se.Type != nil {
 		if jsonColumnTakesNumber(*se.Type, se.ConvertedType, se.LogicalType) {
-			if (*se.Type == parquet.Type_FLOAT || *se.Type == parquet.Type_DOUBLE) &&
+			if (*se.Type == format.Type_FLOAT || *se.Type == format.Type_DOUBLE) &&
 				(key == "NaN" || key == "Infinity" || key == "-Infinity") {
 				return key, nil
 			}
@@ -190,7 +190,7 @@ func JSONMapKeyValue(key string, se *parquet.SchemaElement) (any, error) {
 			}
 			return json.Number(key), nil
 		}
-		if *se.Type == parquet.Type_BOOLEAN {
+		if *se.Type == format.Type_BOOLEAN {
 			switch key {
 			case "true":
 				return true, nil
@@ -203,8 +203,8 @@ func JSONMapKeyValue(key string, se *parquet.SchemaElement) (any, error) {
 }
 
 // checkJSONScalarColumn requires the JSON form the column is written in.
-func checkJSONScalarColumn(val reflect.Value, pT parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType) error {
-	if pT == parquet.Type_BOOLEAN {
+func checkJSONScalarColumn(val reflect.Value, pT format.Type, cT *format.ConvertedType, lT *format.LogicalType) error {
+	if pT == format.Type_BOOLEAN {
 		if val.Kind() == reflect.Bool {
 			return nil
 		}
@@ -218,7 +218,7 @@ func checkJSONScalarColumn(val reflect.Value, pT parquet.Type, cT *parquet.Conve
 		return nil
 	}
 	// FLOAT and DOUBLE also take the non-finite values JSON has no number for.
-	if pT == parquet.Type_FLOAT || pT == parquet.Type_DOUBLE {
+	if pT == format.Type_FLOAT || pT == format.Type_DOUBLE {
 		if f, err := strconv.ParseFloat(strings.TrimSpace(val.String()), 64); err == nil && (math.IsNaN(f) || math.IsInf(f, 0)) {
 			return nil
 		}
@@ -251,7 +251,7 @@ func jsonValueText(val reflect.Value) string {
 
 // jsonRawValueToParquetType converts a decoded JSON value holding its column's raw form.
 // The caller has already established that the column has a physical type.
-func jsonRawValueToParquetType(val reflect.Value, pT *parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, length int) (any, error) {
+func jsonRawValueToParquetType(val reflect.Value, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length int) (any, error) {
 	if isTextAnnotated(cT, lT) {
 		return val.String(), nil
 	}
@@ -274,21 +274,21 @@ func jsonRawValueToParquetType(val reflect.Value, pT *parquet.Type, cT *parquet.
 // jsonPhysicalTypeDirect converts a JSON boolean or number to the column's physical type,
 // checking it against the column rather than casting through it. Byte-backed columns are
 // absent: their JSON form is base64 text, which the string path decodes.
-func jsonPhysicalTypeDirect(val reflect.Value, pT parquet.Type) (any, bool, error) {
+func jsonPhysicalTypeDirect(val reflect.Value, pT format.Type) (any, bool, error) {
 	switch pT {
-	case parquet.Type_BOOLEAN:
+	case format.Type_BOOLEAN:
 		if val.Kind() == reflect.Bool {
 			return val.Bool(), true, nil
 		}
-	case parquet.Type_INT32:
+	case format.Type_INT32:
 		v, ok, err := jsonIntegerValue(val, "INT32", 32)
 		return int32(v), ok, err
-	case parquet.Type_INT64:
+	case format.Type_INT64:
 		return jsonIntegerValue(val, "INT64", 64)
-	case parquet.Type_FLOAT:
+	case format.Type_FLOAT:
 		v, ok, err := jsonFloatValue(val, "FLOAT", 32)
 		return float32(v), ok, err
-	case parquet.Type_DOUBLE:
+	case format.Type_DOUBLE:
 		return jsonFloatValue(val, "DOUBLE", 64)
 	}
 	return nil, false, nil

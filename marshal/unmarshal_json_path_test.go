@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -169,21 +169,21 @@ func TestLookupSchemaElement_NegativeIndex(t *testing.T) {
 // TestIsListAnnotated covers the three spellings that make a value a list of its own, which
 // is what tells a batch of rows from one list handed over directly.
 func TestIsListAnnotated(t *testing.T) {
-	repeated := parquet.FieldRepetitionType_REPEATED
-	optional := parquet.FieldRepetitionType_OPTIONAL
-	logical := parquet.NewLogicalType()
-	logical.LIST = parquet.NewListType()
+	repeated := format.FieldRepetitionType_REPEATED
+	optional := format.FieldRepetitionType_OPTIONAL
+	logical := format.NewLogicalType()
+	logical.LIST = format.NewListType()
 
 	testCases := []struct {
 		name    string
-		element *parquet.SchemaElement
+		element *format.SchemaElement
 		want    bool
 	}{
 		{"nil", nil, false},
-		{"legacy repeated", &parquet.SchemaElement{RepetitionType: &repeated}, true},
-		{"logical LIST", &parquet.SchemaElement{RepetitionType: &optional, LogicalType: logical}, true},
-		{"converted LIST", &parquet.SchemaElement{RepetitionType: &optional, ConvertedType: parquet.ConvertedTypePtr(parquet.ConvertedType_LIST)}, true},
-		{"plain group", &parquet.SchemaElement{RepetitionType: &optional}, false},
+		{"legacy repeated", &format.SchemaElement{RepetitionType: &repeated}, true},
+		{"logical LIST", &format.SchemaElement{RepetitionType: &optional, LogicalType: logical}, true},
+		{"converted LIST", &format.SchemaElement{RepetitionType: &optional, ConvertedType: format.ConvertedTypePtr(format.ConvertedType_LIST)}, true},
+		{"plain group", &format.SchemaElement{RepetitionType: &optional}, false},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {

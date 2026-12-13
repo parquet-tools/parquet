@@ -8,57 +8,57 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestConvertTimestampValue_Nil(t *testing.T) {
-	result := ConvertTimestampValue(nil, parquet.ConvertedType_TIMESTAMP_MILLIS)
+	result := ConvertTimestampValue(nil, format.ConvertedType_TIMESTAMP_MILLIS)
 	require.Nil(t, result)
 }
 
 func TestConvertTimestampValue_MillisNonInt64(t *testing.T) {
 	// non-int64 value should be returned as-is
-	result := ConvertTimestampValue("not-an-int", parquet.ConvertedType_TIMESTAMP_MILLIS)
+	result := ConvertTimestampValue("not-an-int", format.ConvertedType_TIMESTAMP_MILLIS)
 	require.Equal(t, "not-an-int", result)
 }
 
 func TestConvertTimestampValue_Millis(t *testing.T) {
 	// Epoch in millis = 0 → 1970-01-01T00:00:00Z
-	result := ConvertTimestampValue(int64(0), parquet.ConvertedType_TIMESTAMP_MILLIS)
+	result := ConvertTimestampValue(int64(0), format.ConvertedType_TIMESTAMP_MILLIS)
 	require.IsType(t, "", result)
 	require.Contains(t, result.(string), "1970-01-01")
 }
 
 func TestConvertTimestampValue_Micros(t *testing.T) {
-	result := ConvertTimestampValue(int64(0), parquet.ConvertedType_TIMESTAMP_MICROS)
+	result := ConvertTimestampValue(int64(0), format.ConvertedType_TIMESTAMP_MICROS)
 	require.IsType(t, "", result)
 	require.Contains(t, result.(string), "1970-01-01")
 }
 
 func TestConvertTimestampValue_NamedInt64(t *testing.T) {
 	type ticks int64
-	require.Equal(t, "2023-11-14T22:13:20.123Z", ConvertTimestampValue(ticks(1700000000123), parquet.ConvertedType_TIMESTAMP_MILLIS))
-	require.Equal(t, "2023-11-14T22:13:20.123456Z", ConvertTimestampValue(ticks(1700000000123456), parquet.ConvertedType_TIMESTAMP_MICROS))
+	require.Equal(t, "2023-11-14T22:13:20.123Z", ConvertTimestampValue(ticks(1700000000123), format.ConvertedType_TIMESTAMP_MILLIS))
+	require.Equal(t, "2023-11-14T22:13:20.123456Z", ConvertTimestampValue(ticks(1700000000123456), format.ConvertedType_TIMESTAMP_MICROS))
 	type narrow int32
-	require.Equal(t, narrow(0), ConvertTimestampValue(narrow(0), parquet.ConvertedType_TIMESTAMP_MILLIS))
+	require.Equal(t, narrow(0), ConvertTimestampValue(narrow(0), format.ConvertedType_TIMESTAMP_MILLIS))
 }
 
 func TestConvertTimestampValue_UnknownConvertedType(t *testing.T) {
 	// For an unsupported ConvertedType, return value unchanged
-	result := ConvertTimestampValue(int64(12345), parquet.ConvertedType_INT_8)
+	result := ConvertTimestampValue(int64(12345), format.ConvertedType_INT_8)
 	require.Equal(t, int64(12345), result)
 }
 
 func TestTimestampWritersRejectWideYears(t *testing.T) {
-	physical := parquet.TypePtr(parquet.Type_INT64)
+	physical := format.TypePtr(format.Type_INT64)
 	for _, column := range []struct {
 		name      string
-		converted *parquet.ConvertedType
-		logical   *parquet.LogicalType
+		converted *format.ConvertedType
+		logical   *format.LogicalType
 		suffix    string
 	}{
 		{"local millis", nil, createTimestampLogicalType(true, false, false, false), ".000"},
-		{"UTC micros", parquet.ConvertedTypePtr(parquet.ConvertedType_TIMESTAMP_MICROS), nil, ".000000Z"},
+		{"UTC micros", format.ConvertedTypePtr(format.ConvertedType_TIMESTAMP_MICROS), nil, ".000000Z"},
 	} {
 		for _, year := range []string{"10000", "-0001", "-1199"} {
 			t.Run(column.name+"/"+year, func(t *testing.T) {
@@ -156,7 +156,7 @@ func TestTimeToTIMESTAMP_NANOSRange(t *testing.T) {
 	require.True(t, wallClock.After(last))
 	require.Equal(t, pastEast.UnixNano(), TimeToTIMESTAMP_NANOS(pastEast, true))
 
-	int64T := parquet.Type_INT64
+	int64T := format.Type_INT64
 	got, err := StrToParquetTypeWithLogical("2262-04-12T00:00:00+01:00", &int64T, nil, createTimestampLogicalType(false, false, true, true), 0, 0)
 	require.NoError(t, err)
 	require.Equal(t, pastEast.UnixNano(), got)
@@ -167,20 +167,20 @@ func TestTimeToTIMESTAMP_NANOSRange(t *testing.T) {
 // TestTimestampSpellingsAgree covers the two ways a TIMESTAMP can be annotated. The logical
 // one kept fmt.Sscanf, so it stored "123abc" as 123 where the converted one rejected it.
 func TestTimestampSpellingsAgree(t *testing.T) {
-	int64T := parquet.Type_INT64
+	int64T := format.Type_INT64
 
 	units := []struct {
 		name  string
-		cT    parquet.ConvertedType
-		logic *parquet.LogicalType
+		cT    format.ConvertedType
+		logic *format.LogicalType
 	}{
-		{"MILLIS", parquet.ConvertedType_TIMESTAMP_MILLIS, createTimestampLogicalType(true, false, false, true)},
-		{"MICROS", parquet.ConvertedType_TIMESTAMP_MICROS, createTimestampLogicalType(false, true, false, true)},
+		{"MILLIS", format.ConvertedType_TIMESTAMP_MILLIS, createTimestampLogicalType(true, false, false, true)},
+		{"MICROS", format.ConvertedType_TIMESTAMP_MICROS, createTimestampLogicalType(false, true, false, true)},
 	}
 
 	for _, unit := range units {
 		t.Run(unit.name, func(t *testing.T) {
-			cT := parquet.ConvertedTypePtr(unit.cT)
+			cT := format.ConvertedTypePtr(unit.cT)
 
 			for _, text := range []string{"123abc", "1.5", "NaN", ""} {
 				_, logicalErr := StrToParquetTypeWithLogical(text, &int64T, nil, unit.logic, 0, 0)
@@ -209,14 +209,14 @@ func TestTimestampSpellingsAgree(t *testing.T) {
 // TestTimestampUnsetUnit covers a TIMESTAMP whose unit union carries no field, as a file
 // naming an unknown unit decodes. It says as little as a missing unit, so both behave alike.
 func TestTimestampUnsetUnit(t *testing.T) {
-	int64T := parquet.Type_INT64
+	int64T := format.Type_INT64
 
-	unsetUnion := parquet.NewLogicalType()
-	unsetUnion.TIMESTAMP = &parquet.TimestampType{IsAdjustedToUTC: true, Unit: parquet.NewTimeUnit()}
-	nilUnit := parquet.NewLogicalType()
-	nilUnit.TIMESTAMP = &parquet.TimestampType{IsAdjustedToUTC: true}
+	unsetUnion := format.NewLogicalType()
+	unsetUnion.TIMESTAMP = &format.TimestampType{IsAdjustedToUTC: true, Unit: format.NewTimeUnit()}
+	nilUnit := format.NewLogicalType()
+	nilUnit.TIMESTAMP = &format.TimestampType{IsAdjustedToUTC: true}
 
-	for name, lT := range map[string]*parquet.LogicalType{"unset union": unsetUnion, "nil unit": nilUnit} {
+	for name, lT := range map[string]*format.LogicalType{"unset union": unsetUnion, "nil unit": nilUnit} {
 		t.Run(name, func(t *testing.T) {
 			// The bare tick count the column stores is read as the column's own INT64.
 			got, err := StrToParquetTypeWithLogical("12345", &int64T, nil, lT, 0, 0)
@@ -235,21 +235,21 @@ func TestTimestampUnsetUnit(t *testing.T) {
 // roughly 1678 to 2262. Scaling every unit from UnixNano wrapped there, storing
 // "2300-01-01T00:00:00Z" in a MILLIS column as a count reading back as 1715.
 func TestTimestampRangeBeyondNanoseconds(t *testing.T) {
-	int64T := parquet.Type_INT64
+	int64T := format.Type_INT64
 
 	units := []struct {
 		name string
-		cT   parquet.ConvertedType
-		lT   *parquet.LogicalType
+		cT   format.ConvertedType
+		lT   *format.LogicalType
 		want func(time.Time) int64
 	}{
-		{"MILLIS", parquet.ConvertedType_TIMESTAMP_MILLIS, createTimestampLogicalType(true, false, false, true), time.Time.UnixMilli},
-		{"MICROS", parquet.ConvertedType_TIMESTAMP_MICROS, createTimestampLogicalType(false, true, false, true), time.Time.UnixMicro},
+		{"MILLIS", format.ConvertedType_TIMESTAMP_MILLIS, createTimestampLogicalType(true, false, false, true), time.Time.UnixMilli},
+		{"MICROS", format.ConvertedType_TIMESTAMP_MICROS, createTimestampLogicalType(false, true, false, true), time.Time.UnixMicro},
 	}
 
 	for _, unit := range units {
 		t.Run(unit.name, func(t *testing.T) {
-			cT := parquet.ConvertedTypePtr(unit.cT)
+			cT := format.ConvertedTypePtr(unit.cT)
 			for _, text := range []string{
 				"2300-01-01T00:00:00Z",      // past the nanosecond ceiling
 				"1600-01-01T00:00:00Z",      // before its floor

@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestINT96(t *testing.T) {
@@ -190,15 +190,15 @@ func TestINT96PhysicalRoundTrip(t *testing.T) {
 		},
 	}
 
-	se := parquet.NewSchemaElement()
-	se.Type = parquet.TypePtr(parquet.Type_INT96)
+	se := format.NewSchemaElement()
+	se.Type = format.TypePtr(format.Type_INT96)
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			rendered := ConvertToJSONType(tc.value, se)
 			require.Equal(t, tc.rendered, rendered)
 
-			back, err := StrToParquetType(tc.rendered, parquet.TypePtr(parquet.Type_INT96), nil, 0, 0)
+			back, err := StrToParquetType(tc.rendered, format.TypePtr(format.Type_INT96), nil, 0, 0)
 			require.NoError(t, err)
 			require.Equal(t, tc.value, back)
 		})
@@ -278,7 +278,7 @@ func TestStrToINT96(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			res, err := StrToParquetType(tc.input, parquet.TypePtr(parquet.Type_INT96), nil, 0, 0)
+			res, err := StrToParquetType(tc.input, format.TypePtr(format.Type_INT96), nil, 0, 0)
 			if tc.errMsg != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tc.errMsg)

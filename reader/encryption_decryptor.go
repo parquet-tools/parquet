@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 type footerAADResolver func() ([]byte, []byte, error)
 
-func (pr *ParquetReader) cachedFooterAADParts(algorithm *parquet.EncryptionAlgorithm) footerAADResolver {
+func (pr *ParquetReader) cachedFooterAADParts(algorithm *format.EncryptionAlgorithm) footerAADResolver {
 	var once sync.Once
 	var aadPrefix []byte
 	var aadFileUnique []byte
@@ -24,15 +24,15 @@ func (pr *ParquetReader) cachedFooterAADParts(algorithm *parquet.EncryptionAlgor
 	}
 }
 
-func (pr *ParquetReader) configurePageDecryptor(cbt *ColumnBufferType, rowGroup *parquet.RowGroup, columnOrdinal int16) error {
+func (pr *ParquetReader) configurePageDecryptor(cbt *ColumnBufferType, rowGroup *format.RowGroup, columnOrdinal int16) error {
 	return pr.configurePageDecryptorWithKeyRequirement(cbt, rowGroup, columnOrdinal, true)
 }
 
-func (pr *ParquetReader) configureOptionalPageDecryptor(cbt *ColumnBufferType, rowGroup *parquet.RowGroup, columnOrdinal int16) error {
+func (pr *ParquetReader) configureOptionalPageDecryptor(cbt *ColumnBufferType, rowGroup *format.RowGroup, columnOrdinal int16) error {
 	return pr.configurePageDecryptorWithKeyRequirement(cbt, rowGroup, columnOrdinal, false)
 }
 
-func (pr *ParquetReader) configurePageDecryptorWithKeyRequirement(cbt *ColumnBufferType, rowGroup *parquet.RowGroup, columnOrdinal int16, requireKey bool) error {
+func (pr *ParquetReader) configurePageDecryptorWithKeyRequirement(cbt *ColumnBufferType, rowGroup *format.RowGroup, columnOrdinal int16, requireKey bool) error {
 	if cbt == nil {
 		return nil
 	}
@@ -112,7 +112,7 @@ func (pr *ParquetReader) reconfigureOptionalDecryptorForBuffer(cbt *ColumnBuffer
 	return pr.configureOptionalPageDecryptor(cbt, pr.Footer.RowGroups[rgIdx], cbt.ColumnOrdinal)
 }
 
-func (pr *ParquetReader) footerAADParts(algorithm *parquet.EncryptionAlgorithm) ([]byte, []byte, error) {
+func (pr *ParquetReader) footerAADParts(algorithm *format.EncryptionAlgorithm) ([]byte, []byte, error) {
 	if algorithm == nil {
 		return nil, nil, fmt.Errorf("missing encryption algorithm")
 	}

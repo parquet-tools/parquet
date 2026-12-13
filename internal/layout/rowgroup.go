@@ -4,19 +4,19 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // RowGroup stores the RowGroup in parquet file
 type RowGroup struct {
 	Chunks         []*Chunk
-	RowGroupHeader *parquet.RowGroup
+	RowGroupHeader *format.RowGroup
 }
 
 // Create a RowGroup
 func NewRowGroup() *RowGroup {
 	rowGroup := new(RowGroup)
-	rowGroup.RowGroupHeader = parquet.NewRowGroup()
+	rowGroup.RowGroupHeader = format.NewRowGroup()
 	return rowGroup
 }
 

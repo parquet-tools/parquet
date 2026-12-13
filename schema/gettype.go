@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/types"
 )
 
@@ -35,21 +35,21 @@ type VariantSchemaInfo struct {
 //	├── metadata (BYTE_ARRAY, REQUIRED)
 //	├── value (BYTE_ARRAY, OPTIONAL)        ← OPTIONAL when shredded
 //	└── typed_value (various types, OPTIONAL)
-func isVariantMetadataChild(child *parquet.SchemaElement) bool {
-	return child.Type != nil && *child.Type == parquet.Type_BYTE_ARRAY &&
-		child.RepetitionType != nil && *child.RepetitionType == parquet.FieldRepetitionType_REQUIRED
+func isVariantMetadataChild(child *format.SchemaElement) bool {
+	return child.Type != nil && *child.Type == format.Type_BYTE_ARRAY &&
+		child.RepetitionType != nil && *child.RepetitionType == format.FieldRepetitionType_REQUIRED
 }
 
-func isVariantValueChild(child *parquet.SchemaElement) bool {
-	if child.Type == nil || *child.Type != parquet.Type_BYTE_ARRAY || child.RepetitionType == nil {
+func isVariantValueChild(child *format.SchemaElement) bool {
+	if child.Type == nil || *child.Type != format.Type_BYTE_ARRAY || child.RepetitionType == nil {
 		return false
 	}
 	rt := *child.RepetitionType
-	return rt == parquet.FieldRepetitionType_REQUIRED || rt == parquet.FieldRepetitionType_OPTIONAL
+	return rt == format.FieldRepetitionType_REQUIRED || rt == format.FieldRepetitionType_OPTIONAL
 }
 
-func isOptionalChild(child *parquet.SchemaElement) bool {
-	return child.RepetitionType != nil && *child.RepetitionType == parquet.FieldRepetitionType_OPTIONAL
+func isOptionalChild(child *format.SchemaElement) bool {
+	return child.RepetitionType != nil && *child.RepetitionType == format.FieldRepetitionType_OPTIONAL
 }
 
 func (sh *SchemaHandler) isValidVariantSchema(idx int32, children []int32) bool {
@@ -109,17 +109,17 @@ func (sh *SchemaHandler) getVariantSchemaInfo(idx int32, children []int32) *Vari
 			info.MetadataIdx = childIdx
 		} else if strings.EqualFold(childName, "Value") {
 			info.ValueIdx = childIdx
-			if child.RepetitionType != nil && *child.RepetitionType == parquet.FieldRepetitionType_OPTIONAL {
+			if child.RepetitionType != nil && *child.RepetitionType == format.FieldRepetitionType_OPTIONAL {
 				info.IsShredded = true
 			}
 		} else if strings.EqualFold(childName, "Typed_value") {
-			if child.RepetitionType != nil && *child.RepetitionType == parquet.FieldRepetitionType_OPTIONAL {
+			if child.RepetitionType != nil && *child.RepetitionType == format.FieldRepetitionType_OPTIONAL {
 				info.TypedValueIdxs = append(info.TypedValueIdxs, childIdx)
 				info.IsShredded = true
 			}
 		} else {
 			// Any other optional field is a shredded field
-			if child.RepetitionType != nil && *child.RepetitionType == parquet.FieldRepetitionType_OPTIONAL {
+			if child.RepetitionType != nil && *child.RepetitionType == format.FieldRepetitionType_OPTIONAL {
 				info.TypedValueIdxs = append(info.TypedValueIdxs, childIdx)
 				info.IsShredded = true
 			}
@@ -168,21 +168,21 @@ func typeOrAny(t reflect.Type) reflect.Type {
 	return t
 }
 
-func applyRepetition(t reflect.Type, rT *parquet.FieldRepetitionType) reflect.Type {
-	if rT != nil && *rT == parquet.FieldRepetitionType_OPTIONAL {
+func applyRepetition(t reflect.Type, rT *format.FieldRepetitionType) reflect.Type {
+	if rT != nil && *rT == format.FieldRepetitionType_OPTIONAL {
 		return reflect.PointerTo(t)
 	}
 	return t
 }
 
-func resolveLeafType(pT *parquet.Type, rT *parquet.FieldRepetitionType) reflect.Type {
+func resolveLeafType(pT *format.Type, rT *format.FieldRepetitionType) reflect.Type {
 	if rT == nil {
 		return typeOrAny(types.ParquetTypeToGoReflectType(pT, nil))
 	}
 	switch *rT {
-	case parquet.FieldRepetitionType_REPEATED:
+	case format.FieldRepetitionType_REPEATED:
 		return reflect.SliceOf(typeOrAny(types.ParquetTypeToGoReflectType(pT, nil)))
-	case parquet.FieldRepetitionType_OPTIONAL:
+	case format.FieldRepetitionType_OPTIONAL:
 		et := types.ParquetTypeToGoReflectType(pT, rT)
 		if et == nil {
 			return reflect.PointerTo(anyType)
@@ -194,9 +194,9 @@ func resolveLeafType(pT *parquet.Type, rT *parquet.FieldRepetitionType) reflect.
 }
 
 // isListAnnotated reports whether elem carries the LIST annotation in either spelling.
-func isListAnnotated(elem *parquet.SchemaElement) bool {
+func isListAnnotated(elem *format.SchemaElement) bool {
 	// converted_type is optional, so a writer may set only the logical type.
-	return elem.GetConvertedType() == parquet.ConvertedType_LIST || (elem.LogicalType != nil && elem.LogicalType.IsSetLIST())
+	return elem.GetConvertedType() == format.ConvertedType_LIST || (elem.LogicalType != nil && elem.LogicalType.IsSetLIST())
 }
 
 func (sh *SchemaHandler) isListSchema(idx int32, elements [][]int32) bool {
@@ -207,8 +207,8 @@ func (sh *SchemaHandler) isListSchema(idx int32, elements [][]int32) bool {
 }
 
 // isMapAnnotated reports whether elem carries the MAP annotation in either spelling.
-func isMapAnnotated(elem *parquet.SchemaElement) bool {
-	return elem.GetConvertedType() == parquet.ConvertedType_MAP || (elem.LogicalType != nil && elem.LogicalType.IsSetMAP())
+func isMapAnnotated(elem *format.SchemaElement) bool {
+	return elem.GetConvertedType() == format.ConvertedType_MAP || (elem.LogicalType != nil && elem.LogicalType.IsSetMAP())
 }
 
 func (sh *SchemaHandler) isMapSchema(idx int32, elements [][]int32) bool {
@@ -220,7 +220,7 @@ func (sh *SchemaHandler) isMapSchema(idx int32, elements [][]int32) bool {
 		sh.GetInName(int(elements[elements[idx][0]][1])) == "Value"
 }
 
-func (sh *SchemaHandler) resolveStructType(idx int32, elements [][]int32, elementTypes []reflect.Type, rT *parquet.FieldRepetitionType) reflect.Type {
+func (sh *SchemaHandler) resolveStructType(idx int32, elements [][]int32, elementTypes []reflect.Type, rT *format.FieldRepetitionType) reflect.Type {
 	fields := make([]reflect.StructField, 0, len(elements[idx]))
 	for _, ci := range elements[idx] {
 		if sh.Infos[ci].InName == "" {
@@ -235,16 +235,16 @@ func (sh *SchemaHandler) resolveStructType(idx int32, elements [][]int32, elemen
 		})
 	}
 	structType := reflect.StructOf(fields)
-	if rT == nil || *rT == parquet.FieldRepetitionType_REQUIRED {
+	if rT == nil || *rT == format.FieldRepetitionType_REQUIRED {
 		return structType
 	}
-	if *rT == parquet.FieldRepetitionType_OPTIONAL {
+	if *rT == format.FieldRepetitionType_OPTIONAL {
 		return reflect.New(structType).Type()
 	}
 	return reflect.SliceOf(structType)
 }
 
-func (sh *SchemaHandler) resolveGroupType(idx int32, elements [][]int32, elementTypes []reflect.Type, rT *parquet.FieldRepetitionType) reflect.Type {
+func (sh *SchemaHandler) resolveGroupType(idx int32, elements [][]int32, elementTypes []reflect.Type, rT *format.FieldRepetitionType) reflect.Type {
 	switch {
 	case sh.isListSchema(idx, elements):
 		cidx := elements[elements[idx][0]][0]
@@ -340,10 +340,10 @@ func (sh *SchemaHandler) GetType(prefixPath string) (reflect.Type, error) {
 			elem := sh.SchemaElements[cur]
 			path := sh.IndexMap[cur]
 			if elem.LogicalType != nil && elem.LogicalType.UNKNOWN != nil {
-				if elem.Type == nil || *elem.Type != parquet.Type_INT32 {
+				if elem.Type == nil || *elem.Type != format.Type_INT32 {
 					return nil, fmt.Errorf("UNKNOWN column at %s must have INT32 physical type", columnpath.FromInternal(sh.InPathToExPath, path))
 				}
-				if elem.RepetitionType == nil || *elem.RepetitionType != parquet.FieldRepetitionType_OPTIONAL {
+				if elem.RepetitionType == nil || *elem.RepetitionType != format.FieldRepetitionType_OPTIONAL {
 					return nil, fmt.Errorf("UNKNOWN column at %s must have OPTIONAL repetition type", columnpath.FromInternal(sh.InPathToExPath, path))
 				}
 			}

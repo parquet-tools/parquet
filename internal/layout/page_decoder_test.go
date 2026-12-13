@@ -7,36 +7,36 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 func TestPageDecoderHugeLevels(t *testing.T) {
 	const count = int32(1<<31 - 1)
 	for _, tt := range []struct {
-		repetition parquet.FieldRepetitionType
+		repetition format.FieldRepetitionType
 		null       bool
 	}{
-		{parquet.FieldRepetitionType_REQUIRED, false},
-		{parquet.FieldRepetitionType_OPTIONAL, false},
-		{parquet.FieldRepetitionType_OPTIONAL, true},
-		{parquet.FieldRepetitionType_REPEATED, false},
-		{parquet.FieldRepetitionType_REPEATED, true},
+		{format.FieldRepetitionType_REQUIRED, false},
+		{format.FieldRepetitionType_OPTIONAL, false},
+		{format.FieldRepetitionType_OPTIONAL, true},
+		{format.FieldRepetitionType_REPEATED, false},
+		{format.FieldRepetitionType_REPEATED, true},
 	} {
 		repetition, null := tt.repetition, tt.null
 		t.Run(fmt.Sprintf("%s/null=%t", repetition, null), func(t *testing.T) {
 			sh := testSchemaHandler(t)
-			sh.SchemaElements[1].Type = common.ToPtr(parquet.Type_BOOLEAN)
+			sh.SchemaElements[1].Type = common.ToPtr(format.Type_BOOLEAN)
 			sh.SchemaElements[1].RepetitionType = common.ToPtr(repetition)
 			var data []byte
 			level := func(v byte) []byte {
 				run := append(encoding.WriteUnsignedVarInt(uint64(count)<<1), v)
 				return append([]byte{byte(len(run)), 0, 0, 0}, run...)
 			}
-			if repetition == parquet.FieldRepetitionType_REPEATED {
+			if repetition == format.FieldRepetitionType_REPEATED {
 				data = append(data, level(0)...)
 			}
-			if repetition != parquet.FieldRepetitionType_REQUIRED {
+			if repetition != format.FieldRepetitionType_REQUIRED {
 				v := byte(1)
 				if null {
 					v = 0
@@ -48,9 +48,9 @@ func TestPageDecoderHugeLevels(t *testing.T) {
 			}
 			p := NewDataPage()
 			p.Path = common.StrToPath(sh.IndexMap[1])
-			p.Header.Type = parquet.PageType_DATA_PAGE
+			p.Header.Type = format.PageType_DATA_PAGE
 			p.Header.DataPageHeader.NumValues = count
-			p.Header.DataPageHeader.Encoding = parquet.Encoding_RLE
+			p.Header.DataPageHeader.Encoding = format.Encoding_RLE
 			require.NoError(t, p.initDecoder(data, nil, sh, int64(count)))
 			n, rows, err := p.ReadBatch(false)
 			require.NoError(t, err)
@@ -77,16 +77,16 @@ func TestPageDecoderErrors(t *testing.T) {
 	sh := testSchemaHandler(t)
 	p := NewDataPage()
 	p.Path = common.StrToPath(sh.IndexMap[1])
-	p.Header.Type = parquet.PageType_DATA_PAGE
+	p.Header.Type = format.PageType_DATA_PAGE
 	p.Header.DataPageHeader.NumValues = -1
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "negative")
 	p.Header.DataPageHeader.NumValues = 2
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 1), "exceeds column chunk")
 	p.Header.DataPageHeader = nil
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "missing")
-	p.Header.Type = parquet.PageType_DATA_PAGE_V2
+	p.Header.Type = format.PageType_DATA_PAGE_V2
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "missing")
-	p.Header.Type = parquet.PageType_INDEX_PAGE
+	p.Header.Type = format.PageType_INDEX_PAGE
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "unsupported")
 	_, _, err := p.ReadBatch(true)
 	require.Error(t, err)
@@ -95,12 +95,12 @@ func TestPageDecoderErrors(t *testing.T) {
 
 func TestPageDecoderSkipFlatRows(t *testing.T) {
 	sh := testSchemaHandler(t)
-	sh.SchemaElements[1].Type = common.ToPtr(parquet.Type_BOOLEAN)
+	sh.SchemaElements[1].Type = common.ToPtr(format.Type_BOOLEAN)
 	p := NewDataPage()
 	p.Path = common.StrToPath(sh.IndexMap[1])
-	p.Header.Type = parquet.PageType_DATA_PAGE
+	p.Header.Type = format.PageType_DATA_PAGE
 	p.Header.DataPageHeader.NumValues = 1<<31 - 1
-	p.Header.DataPageHeader.Encoding = parquet.Encoding_RLE
+	p.Header.DataPageHeader.Encoding = format.Encoding_RLE
 	body := append(encoding.WriteUnsignedVarInt(uint64(1<<31-1)<<1), byte(1))
 	data := append([]byte{byte(len(body)), 0, 0, 0}, body...)
 	require.NoError(t, p.initDecoder(data, nil, sh, 0))
@@ -127,25 +127,25 @@ func TestPageDecoderSkipFlatRows(t *testing.T) {
 func TestPageDecoderMalformedLevelsAndValues(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
-		repetition parquet.FieldRepetitionType
+		repetition format.FieldRepetitionType
 		data       []byte
-		method     parquet.Encoding
+		method     format.Encoding
 		want       string
 	}{
-		{"truncated repetition section", parquet.FieldRepetitionType_REPEATED, nil, parquet.Encoding_PLAIN, "read repetition levels"},
-		{"truncated definition section", parquet.FieldRepetitionType_OPTIONAL, nil, parquet.Encoding_PLAIN, "read definition levels"},
-		{"truncated definition run", parquet.FieldRepetitionType_OPTIONAL, []byte{1, 0, 0, 0, 2}, parquet.Encoding_PLAIN, "read definition levels"},
-		{"truncated repetition run", parquet.FieldRepetitionType_REPEATED, []byte{1, 0, 0, 0, 2, 2, 0, 0, 0, 2, 1}, parquet.Encoding_PLAIN, "read repetition levels"},
-		{"repetition level out of range", parquet.FieldRepetitionType_REPEATED, []byte{2, 0, 0, 0, 2, 2, 2, 0, 0, 0, 2, 1}, parquet.Encoding_PLAIN, "page level out of range"},
-		{"unknown encoding", parquet.FieldRepetitionType_REQUIRED, nil, parquet.Encoding(-1), "unknown Encoding"},
-		{"missing value", parquet.FieldRepetitionType_REQUIRED, nil, parquet.Encoding_PLAIN, "read data page values"},
+		{"truncated repetition section", format.FieldRepetitionType_REPEATED, nil, format.Encoding_PLAIN, "read repetition levels"},
+		{"truncated definition section", format.FieldRepetitionType_OPTIONAL, nil, format.Encoding_PLAIN, "read definition levels"},
+		{"truncated definition run", format.FieldRepetitionType_OPTIONAL, []byte{1, 0, 0, 0, 2}, format.Encoding_PLAIN, "read definition levels"},
+		{"truncated repetition run", format.FieldRepetitionType_REPEATED, []byte{1, 0, 0, 0, 2, 2, 0, 0, 0, 2, 1}, format.Encoding_PLAIN, "read repetition levels"},
+		{"repetition level out of range", format.FieldRepetitionType_REPEATED, []byte{2, 0, 0, 0, 2, 2, 2, 0, 0, 0, 2, 1}, format.Encoding_PLAIN, "page level out of range"},
+		{"unknown encoding", format.FieldRepetitionType_REQUIRED, nil, format.Encoding(-1), "unknown Encoding"},
+		{"missing value", format.FieldRepetitionType_REQUIRED, nil, format.Encoding_PLAIN, "read data page values"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			sh := testSchemaHandler(t)
 			sh.SchemaElements[1].RepetitionType = common.ToPtr(tt.repetition)
 			p := NewDataPage()
 			p.Path = common.StrToPath(sh.IndexMap[1])
-			p.Header.Type = parquet.PageType_DATA_PAGE
+			p.Header.Type = format.PageType_DATA_PAGE
 			p.Header.DataPageHeader.NumValues = 1
 			p.Header.DataPageHeader.Encoding = tt.method
 			err := p.initDecoder(tt.data, nil, sh, 0)
@@ -169,12 +169,12 @@ func TestDropRowContinuation(t *testing.T) {
 
 func TestPageDecoderSkippedMalformedValues(t *testing.T) {
 	sh := testSchemaHandler(t)
-	sh.SchemaElements[1].Type = common.ToPtr(parquet.Type_BOOLEAN)
+	sh.SchemaElements[1].Type = common.ToPtr(format.Type_BOOLEAN)
 	p := NewDataPage()
 	p.Path = common.StrToPath(sh.IndexMap[1])
-	p.Header.Type = parquet.PageType_DATA_PAGE
+	p.Header.Type = format.PageType_DATA_PAGE
 	p.Header.DataPageHeader.NumValues = PageBatchSize + 1
-	p.Header.DataPageHeader.Encoding = parquet.Encoding_RLE
+	p.Header.DataPageHeader.Encoding = format.Encoding_RLE
 	require.NoError(t, p.initDecoder([]byte{1, 0, 0, 0, 2}, nil, sh, 0))
 	_, _, err := p.ReadBatch(false)
 	require.NoError(t, err)
@@ -193,9 +193,9 @@ func TestPageDecoderImplicitLevelsAcrossBatches(t *testing.T) {
 	require.NoError(t, err)
 	p := NewDataPage()
 	p.Path = common.StrToPath(sh.IndexMap[1])
-	p.Header.Type = parquet.PageType_DATA_PAGE
+	p.Header.Type = format.PageType_DATA_PAGE
 	p.Header.DataPageHeader.NumValues = int32(len(values))
-	p.Header.DataPageHeader.Encoding = parquet.Encoding_PLAIN
+	p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
 	require.NoError(t, p.initDecoder(data, nil, sh, int64(len(values))))
 	n, rows, err := p.ReadBatch(true)
 	require.NoError(t, err)
@@ -218,7 +218,7 @@ func TestPageDecoderImplicitLevelsAcrossBatches(t *testing.T) {
 func TestPageDecoderByteBudgetPerBatch(t *testing.T) {
 	const valueLen = 1024
 	sh := testSchemaHandler(t)
-	sh.SchemaElements[1].Type = common.ToPtr(parquet.Type_BYTE_ARRAY)
+	sh.SchemaElements[1].Type = common.ToPtr(format.Type_BYTE_ARRAY)
 	// Large shared prefixes make every value after the first depend on prefix state carried from its predecessor.
 	values := make([]any, 2*PageBatchSize)
 	for i := range values {
@@ -231,9 +231,9 @@ func TestPageDecoderByteBudgetPerBatch(t *testing.T) {
 	open := func(t *testing.T) *Page {
 		p := NewDataPage()
 		p.Path = common.StrToPath(sh.IndexMap[1])
-		p.Header.Type = parquet.PageType_DATA_PAGE
+		p.Header.Type = format.PageType_DATA_PAGE
 		p.Header.DataPageHeader.NumValues = int32(len(values))
-		p.Header.DataPageHeader.Encoding = parquet.Encoding_DELTA_BYTE_ARRAY
+		p.Header.DataPageHeader.Encoding = format.Encoding_DELTA_BYTE_ARRAY
 		p.maxDecodedBatchBytes = limit
 		require.NoError(t, p.initDecoder(data, nil, sh, int64(len(values))))
 		return p

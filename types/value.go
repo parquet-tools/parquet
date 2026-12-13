@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"unicode/utf8"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // ErrInvalidSchemaElement reports a schema element that says nothing about how to render or
@@ -101,8 +101,8 @@ func namedInteger[T int32 | int64](val any) (T, bool) {
 }
 
 // fixedLenByteArrayWidthError reports a FIXED_LEN_BYTE_ARRAY value that is not as wide as its column.
-func fixedLenByteArrayWidthError(val any, pT *parquet.Type, length int) error {
-	if pT == nil || *pT != parquet.Type_FIXED_LEN_BYTE_ARRAY || length <= 0 {
+func fixedLenByteArrayWidthError(val any, pT *format.Type, length int) error {
+	if pT == nil || *pT != format.Type_FIXED_LEN_BYTE_ARRAY || length <= 0 {
 		return nil
 	}
 	if b, ok := valueBytes(val); ok && len(b) != length {
@@ -113,7 +113,7 @@ func fixedLenByteArrayWidthError(val any, pT *parquet.Type, length int) error {
 
 // isTextAnnotated reports whether either annotation guarantees the column holds text,
 // which is verbatim in both modes; base64-decoding it is the corruption in #420.
-func isTextAnnotated(cT *parquet.ConvertedType, lT *parquet.LogicalType) bool {
+func isTextAnnotated(cT *format.ConvertedType, lT *format.LogicalType) bool {
 	if lT != nil && (lT.IsSetSTRING() || lT.IsSetENUM() || lT.IsSetJSON()) {
 		return true
 	}
@@ -121,7 +121,7 @@ func isTextAnnotated(cT *parquet.ConvertedType, lT *parquet.LogicalType) bool {
 		return false
 	}
 	switch *cT {
-	case parquet.ConvertedType_UTF8, parquet.ConvertedType_ENUM, parquet.ConvertedType_JSON:
+	case format.ConvertedType_UTF8, format.ConvertedType_ENUM, format.ConvertedType_JSON:
 		return true
 	}
 	return false
@@ -154,12 +154,12 @@ func textValueString(val any) any {
 // out of the file: base64 for a byte-backed column, the value itself otherwise.
 // rawStrToParquetType reads back exactly what this writes. The caller has already
 // returned for a nil value.
-func rawRenderValue(val any, pT parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, length int) (any, error) {
+func rawRenderValue(val any, pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, length int) (any, error) {
 	if isTextAnnotated(cT, lT) {
 		return textValueString(val), nil
 	}
 	switch pT {
-	case parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY, parquet.Type_INT96:
+	case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY, format.Type_INT96:
 		b, ok := valueBytes(val)
 		if !ok {
 			return val, errUnrenderable(pT.String(), "value is %T, not bytes", val)
@@ -169,9 +169,9 @@ func rawRenderValue(val any, pT parquet.Type, cT *parquet.ConvertedType, lT *par
 		// all the same, so a caller that logs and carries on reads one shape.
 		encoded := base64.StdEncoding.EncodeToString(b)
 		switch {
-		case pT == parquet.Type_INT96 && len(b) != int96ByteLength:
+		case pT == format.Type_INT96 && len(b) != int96ByteLength:
 			return encoded, errUnrenderable("INT96", "is %d bytes, must be %d", len(b), int96ByteLength)
-		case pT == parquet.Type_FIXED_LEN_BYTE_ARRAY && length > 0 && len(b) != length:
+		case pT == format.Type_FIXED_LEN_BYTE_ARRAY && length > 0 && len(b) != length:
 			return encoded, errUnrenderable(pT.String(), "is %d bytes, must be %d", len(b), length)
 		}
 		return encoded, nil
@@ -189,7 +189,7 @@ func rawRenderValue(val any, pT parquet.Type, cT *parquet.ConvertedType, lT *par
 }
 
 // validateTextUTF8 checks text-annotated values when UTF-8 enforcement is enabled.
-func (c ValueConfig) validateTextUTF8(val any, cT *parquet.ConvertedType, lT *parquet.LogicalType) error {
+func (c ValueConfig) validateTextUTF8(val any, cT *format.ConvertedType, lT *format.LogicalType) error {
 	if !c.EnforceUTF8 || !isTextAnnotated(cT, lT) {
 		return nil
 	}

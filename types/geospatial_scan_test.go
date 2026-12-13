@@ -10,17 +10,17 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // geoSE builds a schema element for a geospatial column under the given annotation.
-func geoSE(t *testing.T, typeName string) (*parquet.SchemaElement, *parquet.LogicalType) {
+func geoSE(t *testing.T, typeName string) (*format.SchemaElement, *format.LogicalType) {
 	t.Helper()
 	lT := createGeometryLogicalType("OGC:CRS84")
 	if typeName == "GEOGRAPHY" {
-		lT = createGeographyLogicalType("OGC:CRS84", parquet.EdgeInterpolationAlgorithm_SPHERICAL)
+		lT = createGeographyLogicalType("OGC:CRS84", format.EdgeInterpolationAlgorithm_SPHERICAL)
 	}
-	return readSE(parquet.Type_BYTE_ARRAY, nil, lT, 0), lT
+	return readSE(format.Type_BYTE_ARRAY, nil, lT, 0), lT
 }
 
 // geoWriteBack renders a value under cfg and scans the rendering back through both write
@@ -33,7 +33,7 @@ func geoWriteBack(t *testing.T, typeName string, wkb []byte, cfg *GeospatialConf
 	rendered, err := ConvertValue(string(wkb), se, opt)
 	require.NoError(t, err)
 	fromNative, err := JSONTypeToParquetTypeWithLogical(reflect.ValueOf(rendered),
-		parquet.TypePtr(parquet.Type_BYTE_ARRAY), nil, lT, 0, 0, opt)
+		format.TypePtr(format.Type_BYTE_ARRAY), nil, lT, 0, 0, opt)
 	require.NoError(t, err)
 	text, err := json.Marshal(rendered)
 	require.NoError(t, err)
@@ -42,10 +42,10 @@ func geoWriteBack(t *testing.T, typeName string, wkb []byte, cfg *GeospatialConf
 	var decoded any
 	require.NoError(t, json.Unmarshal(text, &decoded))
 	fromJSON, err := JSONTypeToParquetTypeWithLogical(reflect.ValueOf(decoded),
-		parquet.TypePtr(parquet.Type_BYTE_ARRAY), nil, lT, 0, 0, opt)
+		format.TypePtr(format.Type_BYTE_ARRAY), nil, lT, 0, 0, opt)
 	require.NoError(t, err)
 	fromCSV, err := StrToParquetTypeWithLogical(string(text),
-		parquet.TypePtr(parquet.Type_BYTE_ARRAY), nil, lT, 0, 0, opt)
+		format.TypePtr(format.Type_BYTE_ARRAY), nil, lT, 0, 0, opt)
 	require.NoError(t, err)
 	require.Equal(t, fromJSON, fromNative)
 	return fromJSON.(string), fromCSV.(string)
@@ -372,7 +372,7 @@ func TestGeospatialGeoJSONFallback(t *testing.T) {
 	text, err := json.Marshal(rendered)
 	require.NoError(t, err)
 	back, err := StrToParquetTypeWithLogical(string(text),
-		parquet.TypePtr(parquet.Type_BYTE_ARRAY), nil, lT, 0, 0, opt)
+		format.TypePtr(format.Type_BYTE_ARRAY), nil, lT, 0, 0, opt)
 	require.NoError(t, err)
 	require.Equal(t, string(wkb), back)
 }
@@ -396,7 +396,7 @@ func TestGeospatialHybridBase64(t *testing.T) {
 // conversion helpers directly, as the matching BSON case is.
 func TestGeospatialColumnMustBeByteArray(t *testing.T) {
 	lT := createGeometryLogicalType("OGC:CRS84")
-	i32 := parquet.TypePtr(parquet.Type_INT32)
+	i32 := format.TypePtr(format.Type_INT32)
 	value := `{"wkb_hex":"0101000000000000000000f03f0000000000000040"}`
 
 	_, err := StrToParquetTypeWithLogical(value, i32, nil, lT, 0, 0)
@@ -561,7 +561,7 @@ func TestGeospatialHelpers(t *testing.T) {
 func BenchmarkGeospatial(b *testing.B) {
 	wkb := string(createSimpleWKBPoint(1.23456789, 2, true))
 	lT := createGeometryLogicalType("OGC:CRS84")
-	se := readSE(parquet.Type_BYTE_ARRAY, nil, lT, 0)
+	se := readSE(format.Type_BYTE_ARRAY, nil, lT, 0)
 
 	cases := []struct {
 		name string
@@ -591,7 +591,7 @@ func BenchmarkGeospatial(b *testing.B) {
 		require.NoError(b, err)
 		text, err := json.Marshal(rendered)
 		require.NoError(b, err)
-		pT := parquet.TypePtr(parquet.Type_BYTE_ARRAY)
+		pT := format.TypePtr(format.Type_BYTE_ARRAY)
 		b.Run("write/"+c.name, func(b *testing.B) {
 			for b.Loop() {
 				if _, err := StrToParquetTypeWithLogical(string(text), pT, nil, lT, 0, 0, c.opts...); err != nil {

@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestLz4RawCompress(t *testing.T) {
@@ -22,7 +22,7 @@ func TestLz4RawCompress(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			output, err := c.Compress(input, parquet.CompressionCodec_LZ4_RAW)
+			output, err := c.Compress(input, format.CompressionCodec_LZ4_RAW)
 			require.NoError(t, err)
 			require.Equal(t, compressed, output)
 		}()
@@ -30,7 +30,7 @@ func TestLz4RawCompress(t *testing.T) {
 	wg.Wait()
 
 	// uncompression
-	output, err := c.Uncompress(compressed, parquet.CompressionCodec_LZ4_RAW)
+	output, err := c.Uncompress(compressed, format.CompressionCodec_LZ4_RAW)
 	require.NoError(t, err)
 	require.Equal(t, input, output)
 }
@@ -44,11 +44,11 @@ func TestLz4RawUncompressLargeData(t *testing.T) {
 		largeInput[i] = byte(i % 256)
 	}
 
-	compressed, err := c.Compress(largeInput, parquet.CompressionCodec_LZ4_RAW)
+	compressed, err := c.Compress(largeInput, format.CompressionCodec_LZ4_RAW)
 	require.NoError(t, err)
 	require.NotNil(t, compressed)
 
-	output, err := c.Uncompress(compressed, parquet.CompressionCodec_LZ4_RAW)
+	output, err := c.Uncompress(compressed, format.CompressionCodec_LZ4_RAW)
 	require.NoError(t, err)
 	require.Equal(t, largeInput, output)
 }
@@ -62,7 +62,7 @@ func TestLz4RawUncompressSizeLimit(t *testing.T) {
 		input[i] = byte(i % 10) // Repeating pattern
 	}
 
-	compressed, err := c.Compress(input, parquet.CompressionCodec_LZ4_RAW)
+	compressed, err := c.Compress(input, format.CompressionCodec_LZ4_RAW)
 	require.NoError(t, err)
 	require.NotNil(t, compressed)
 
@@ -70,22 +70,22 @@ func TestLz4RawUncompressSizeLimit(t *testing.T) {
 	smallLimit, err := NewCompressor(WithMaxDecompressedSize(100))
 	require.NoError(t, err)
 
-	_, err = smallLimit.Uncompress(compressed, parquet.CompressionCodec_LZ4_RAW)
+	_, err = smallLimit.Uncompress(compressed, format.CompressionCodec_LZ4_RAW)
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrDecompressedSizeExceeded)
 }
 
 func TestLz4RawCompressionLevel(t *testing.T) {
 	t.Run("level 0 round-trip", func(t *testing.T) {
-		c, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_LZ4_RAW, 0))
+		c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4_RAW, 0))
 		require.NoError(t, err)
 
 		input := []byte("test data for lz4 raw level 0 testing")
-		compressed, err := c.Compress(input, parquet.CompressionCodec_LZ4_RAW)
+		compressed, err := c.Compress(input, format.CompressionCodec_LZ4_RAW)
 		require.NoError(t, err)
 		require.NotNil(t, compressed)
 
-		output, err := c.Uncompress(compressed, parquet.CompressionCodec_LZ4_RAW)
+		output, err := c.Uncompress(compressed, format.CompressionCodec_LZ4_RAW)
 		require.NoError(t, err)
 		require.Equal(t, input, output)
 	})
@@ -117,21 +117,21 @@ func TestLz4RawCompressionLevel(t *testing.T) {
 	})
 
 	t.Run("valid level round-trip", func(t *testing.T) {
-		c, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_LZ4_RAW, 4))
+		c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4_RAW, 4))
 		require.NoError(t, err)
 
 		input := []byte("test data for lz4 raw level testing, needs enough data to compress")
-		compressed, err := c.Compress(input, parquet.CompressionCodec_LZ4_RAW)
+		compressed, err := c.Compress(input, format.CompressionCodec_LZ4_RAW)
 		require.NoError(t, err)
 		require.NotNil(t, compressed)
 
-		output, err := c.Uncompress(compressed, parquet.CompressionCodec_LZ4_RAW)
+		output, err := c.Uncompress(compressed, format.CompressionCodec_LZ4_RAW)
 		require.NoError(t, err)
 		require.Equal(t, input, output)
 	})
 
 	t.Run("concurrent compression with custom level", func(t *testing.T) {
-		c, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_LZ4_RAW, 4))
+		c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4_RAW, 4))
 		require.NoError(t, err)
 
 		input := []byte("Peter Parker")
@@ -140,7 +140,7 @@ func TestLz4RawCompressionLevel(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				compressed, compErr := c.Compress(input, parquet.CompressionCodec_LZ4_RAW)
+				compressed, compErr := c.Compress(input, format.CompressionCodec_LZ4_RAW)
 				require.NoError(t, compErr)
 				require.NotNil(t, compressed)
 			}()
@@ -154,16 +154,16 @@ func TestLz4RawUncompressInvalidData(t *testing.T) {
 
 	// Test with invalid/corrupt data
 	invalidData := []byte{0xFF, 0xFF, 0xFF, 0xFF}
-	_, err := c.Uncompress(invalidData, parquet.CompressionCodec_LZ4_RAW)
+	_, err := c.Uncompress(invalidData, format.CompressionCodec_LZ4_RAW)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "lz4 decompression")
 }
 
 func TestLz4RawTruncatedDeclaredPage(t *testing.T) {
 	c := DefaultCompressor()
-	buf, err := c.Compress([]byte("some text"), parquet.CompressionCodec_LZ4_RAW)
+	buf, err := c.Compress([]byte("some text"), format.CompressionCodec_LZ4_RAW)
 	require.NoError(t, err)
-	_, err = c.UncompressWithExpectedSize(buf[:len(buf)-1], parquet.CompressionCodec_LZ4_RAW, 9)
+	_, err = c.UncompressWithExpectedSize(buf[:len(buf)-1], format.CompressionCodec_LZ4_RAW, 9)
 	require.ErrorContains(t, err, "invalid")
 	require.NotErrorIs(t, err, ErrDecompressedSizeExceeded)
 	require.NotContains(t, err.Error(), "WithMaxDecompressedSize")

@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestCappedCap(t *testing.T) {
@@ -291,9 +291,9 @@ func TestWkbZAndMSurviveByteModes(t *testing.T) {
 		return map[string]any{"wkb_hex": hexEncode(wkb), "crs": "OGC:CRS84"}
 	}
 
-	se := &parquet.SchemaElement{
-		Type:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-		LogicalType: &parquet.LogicalType{GEOMETRY: parquet.NewGeometryType()},
+	se := &format.SchemaElement{
+		Type:        format.TypePtr(format.Type_BYTE_ARRAY),
+		LogicalType: &format.LogicalType{GEOMETRY: format.NewGeometryType()},
 	}
 
 	for name, wkb := range values {

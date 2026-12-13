@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -184,7 +184,7 @@ func listElementInPath(sh *schema.SchemaHandler, inPath string) (string, bool) {
 		return "", false
 	}
 	// converted_type is optional, so a LIST may carry only the logical annotation.
-	if elem := sh.SchemaElements[idx]; elem.GetConvertedType() != parquet.ConvertedType_LIST && (elem.LogicalType == nil || !elem.LogicalType.IsSetLIST()) {
+	if elem := sh.SchemaElements[idx]; elem.GetConvertedType() != format.ConvertedType_LIST && (elem.LogicalType == nil || !elem.LogicalType.IsSetLIST()) {
 		return "", false
 	}
 	elementPath := common.PathToStr([]string{inPath, "List", "Element"})
@@ -195,7 +195,7 @@ func listElementInPath(sh *schema.SchemaHandler, inPath string) (string, bool) {
 }
 
 // columnMetaDataForRead returns a copy of meta whose path is inPath without its root, as pages decode by that path.
-func columnMetaDataForRead(meta *parquet.ColumnMetaData, inPath string) *parquet.ColumnMetaData {
+func columnMetaDataForRead(meta *format.ColumnMetaData, inPath string) *format.ColumnMetaData {
 	if meta == nil {
 		return nil
 	}

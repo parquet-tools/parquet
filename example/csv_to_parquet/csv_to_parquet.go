@@ -10,7 +10,7 @@ import (
 	"os"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -33,7 +33,7 @@ func main() {
 		fw, new(Shoe),
 		writer.WithNP(2),
 		writer.WithRowGroupSize(common.DefaultRowGroupSize),
-		writer.WithCompressionCodec(parquet.CompressionCodec_SNAPPY),
+		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)

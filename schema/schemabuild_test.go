@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // TestNewSchemaHandlerFromSchemaList_MalformedChildren guards the index-out-of-range
@@ -16,9 +16,9 @@ import (
 // elements must not over-index the element slice during DFS traversal.
 func TestNewSchemaHandlerFromSchemaList_MalformedChildren(t *testing.T) {
 	// Root claims 5 children but only one more element follows.
-	schemas := []*parquet.SchemaElement{
-		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(5)), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
-		{Name: "col", Type: common.ToPtr(parquet.Type_INT32), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
+	schemas := []*format.SchemaElement{
+		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(5)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+		{Name: "col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	}
 
 	require.NotPanics(t, func() {
@@ -32,14 +32,14 @@ func TestNewSchemaHandlerFromSchemaList_MalformedChildren(t *testing.T) {
 
 func TestNewSchemaHandlerFromSchemaList(t *testing.T) {
 	// Create a simple schema element list directly
-	requiredRep := parquet.FieldRepetitionType_REQUIRED
-	optionalRep := parquet.FieldRepetitionType_OPTIONAL
-	int32Type := parquet.Type_INT32
-	byteArrayType := parquet.Type_BYTE_ARRAY
-	utf8Conv := parquet.ConvertedType_UTF8
+	requiredRep := format.FieldRepetitionType_REQUIRED
+	optionalRep := format.FieldRepetitionType_OPTIONAL
+	int32Type := format.Type_INT32
+	byteArrayType := format.Type_BYTE_ARRAY
+	utf8Conv := format.ConvertedType_UTF8
 	numChildren := int32(2)
 
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{Name: common.ParGoRootInName, RepetitionType: &requiredRep, NumChildren: &numChildren},
 		{Name: "Field1", Type: &int32Type, RepetitionType: &requiredRep},
 		{Name: "Field2", Type: &byteArrayType, ConvertedType: &utf8Conv, RepetitionType: &optionalRep},
@@ -350,15 +350,15 @@ func TestNewSchemaHandlerFromStruct(t *testing.T) {
 
 				// Verify Metadata child has encoding and compression
 				require.Equal(t, "Metadata", schema.SchemaElements[2].Name)
-				require.Equal(t, parquet.Encoding_PLAIN, schema.Infos[2].Encoding)
+				require.Equal(t, format.Encoding_PLAIN, schema.Infos[2].Encoding)
 				require.NotNil(t, schema.Infos[2].CompressionCodec)
-				require.Equal(t, parquet.CompressionCodec_GZIP, *schema.Infos[2].CompressionCodec)
+				require.Equal(t, format.CompressionCodec_GZIP, *schema.Infos[2].CompressionCodec)
 
 				// Verify Value child has encoding and compression
 				require.Equal(t, "Value", schema.SchemaElements[3].Name)
-				require.Equal(t, parquet.Encoding_PLAIN, schema.Infos[3].Encoding)
+				require.Equal(t, format.Encoding_PLAIN, schema.Infos[3].Encoding)
 				require.NotNil(t, schema.Infos[3].CompressionCodec)
-				require.Equal(t, parquet.CompressionCodec_GZIP, *schema.Infos[3].CompressionCodec)
+				require.Equal(t, format.CompressionCodec_GZIP, *schema.Infos[3].CompressionCodec)
 			},
 		},
 	}
@@ -407,16 +407,16 @@ func TestNewSchemaHandlerFromStruct_VariantInfo(t *testing.T) {
 	// Check metadata field (index 2)
 	require.Equal(t, "Metadata", sh.SchemaElements[2].GetName())
 	require.Equal(t, "metadata", sh.Infos[2].ExName)
-	require.Equal(t, parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY, sh.Infos[2].Encoding)
+	require.Equal(t, format.Encoding_DELTA_LENGTH_BYTE_ARRAY, sh.Infos[2].Encoding)
 	require.NotNil(t, sh.Infos[2].CompressionCodec)
-	require.Equal(t, parquet.CompressionCodec_ZSTD, *sh.Infos[2].CompressionCodec)
+	require.Equal(t, format.CompressionCodec_ZSTD, *sh.Infos[2].CompressionCodec)
 
 	// Check value field (index 3)
 	require.Equal(t, "Value", sh.SchemaElements[3].GetName())
 	require.Equal(t, "value", sh.Infos[3].ExName)
-	require.Equal(t, parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY, sh.Infos[3].Encoding)
+	require.Equal(t, format.Encoding_DELTA_LENGTH_BYTE_ARRAY, sh.Infos[3].Encoding)
 	require.NotNil(t, sh.Infos[3].CompressionCodec)
-	require.Equal(t, parquet.CompressionCodec_SNAPPY, *sh.Infos[3].CompressionCodec)
+	require.Equal(t, format.CompressionCodec_SNAPPY, *sh.Infos[3].CompressionCodec)
 }
 
 func TestNewSchemaHandlerFromStruct_VariantCompressionLevel(t *testing.T) {
@@ -432,12 +432,12 @@ func TestNewSchemaHandlerFromStruct_VariantCompressionLevel(t *testing.T) {
 
 	// Both children should inherit codec and level from the VARIANT field tag
 	require.NotNil(t, sh.Infos[2].CompressionCodec)
-	require.Equal(t, parquet.CompressionCodec_ZSTD, *sh.Infos[2].CompressionCodec)
+	require.Equal(t, format.CompressionCodec_ZSTD, *sh.Infos[2].CompressionCodec)
 	require.NotNil(t, sh.Infos[2].CompressionLevel)
 	require.Equal(t, 3, *sh.Infos[2].CompressionLevel)
 
 	require.NotNil(t, sh.Infos[3].CompressionCodec)
-	require.Equal(t, parquet.CompressionCodec_ZSTD, *sh.Infos[3].CompressionCodec)
+	require.Equal(t, format.CompressionCodec_ZSTD, *sh.Infos[3].CompressionCodec)
 	require.NotNil(t, sh.Infos[3].CompressionLevel)
 	require.Equal(t, 3, *sh.Infos[3].CompressionLevel)
 }
@@ -671,7 +671,7 @@ func TestNewSchemaHandlerFromStruct_ByteArraySlice(t *testing.T) {
 	//   Data (1)
 	require.Equal(t, 2, len(sh.SchemaElements))
 	require.Equal(t, int32(0), sh.SchemaElements[1].GetNumChildren())
-	require.Equal(t, parquet.Type_BYTE_ARRAY, *sh.SchemaElements[1].Type)
+	require.Equal(t, format.Type_BYTE_ARRAY, *sh.SchemaElements[1].Type)
 }
 
 func TestNewSchemaHandlerFromStruct_Int96ByteSlice(t *testing.T) {
@@ -679,23 +679,23 @@ func TestNewSchemaHandlerFromStruct_Int96ByteSlice(t *testing.T) {
 		name string
 		obj  any
 		path []string
-		rt   parquet.FieldRepetitionType
+		rt   format.FieldRepetitionType
 	}{
 		{"required", new(struct {
 			V []byte `parquet:"name=v, type=INT96"`
-		}), []string{"V"}, parquet.FieldRepetitionType_REQUIRED},
+		}), []string{"V"}, format.FieldRepetitionType_REQUIRED},
 		{"optional", new(struct {
 			V *[]byte `parquet:"name=v, type=INT96, repetitiontype=OPTIONAL"`
-		}), []string{"V"}, parquet.FieldRepetitionType_OPTIONAL},
+		}), []string{"V"}, format.FieldRepetitionType_OPTIONAL},
 		{"repeated", new(struct {
 			V [][]byte `parquet:"name=v, type=INT96, repetitiontype=REPEATED"`
-		}), []string{"V"}, parquet.FieldRepetitionType_REPEATED},
+		}), []string{"V"}, format.FieldRepetitionType_REPEATED},
 		{"list element", new(struct {
 			V [][]byte `parquet:"name=v, type=LIST, valuetype=INT96"`
-		}), []string{"V", "List", "Element"}, parquet.FieldRepetitionType_REQUIRED},
+		}), []string{"V", "List", "Element"}, format.FieldRepetitionType_REQUIRED},
 		{"map value", new(struct {
 			V map[string][]byte `parquet:"name=v, type=MAP, keytype=BYTE_ARRAY, valuetype=INT96"`
-		}), []string{"V", "Key_value", "Value"}, parquet.FieldRepetitionType_REQUIRED},
+		}), []string{"V", "Key_value", "Value"}, format.FieldRepetitionType_REQUIRED},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -706,7 +706,7 @@ func TestNewSchemaHandlerFromStruct_Int96ByteSlice(t *testing.T) {
 			idx, ok := sh.MapIndex[path]
 			require.True(t, ok, "missing %s", path)
 			elem := sh.SchemaElements[idx]
-			require.Equal(t, parquet.Type_INT96, elem.GetType())
+			require.Equal(t, format.Type_INT96, elem.GetType())
 			require.Equal(t, int32(0), elem.GetNumChildren())
 			require.Equal(t, tt.rt, elem.GetRepetitionType())
 		})
@@ -714,29 +714,29 @@ func TestNewSchemaHandlerFromStruct_Int96ByteSlice(t *testing.T) {
 }
 
 func TestNewSchemaHandlerFromSchemaListListWrapperNames(t *testing.T) {
-	required := parquet.FieldRepetitionType_REQUIRED
-	repeated := parquet.FieldRepetitionType_REPEATED
-	int32Type := parquet.Type_INT32
-	listType := parquet.ConvertedType_LIST
+	required := format.FieldRepetitionType_REQUIRED
+	repeated := format.FieldRepetitionType_REPEATED
+	int32Type := format.Type_INT32
+	listType := format.ConvertedType_LIST
 	one, two := int32(1), int32(2)
-	listSchema := func(wrapper string, wrapperChildren int32, leaves ...string) []*parquet.SchemaElement {
-		elements := []*parquet.SchemaElement{
+	listSchema := func(wrapper string, wrapperChildren int32, leaves ...string) []*format.SchemaElement {
+		elements := []*format.SchemaElement{
 			{Name: "root", NumChildren: &one},
 			{Name: "v", RepetitionType: &required, ConvertedType: &listType, NumChildren: &one},
 			{Name: wrapper, RepetitionType: &repeated, NumChildren: &wrapperChildren},
 		}
 		if wrapperChildren == 0 {
-			elements[2] = &parquet.SchemaElement{Name: wrapper, RepetitionType: &repeated, Type: &int32Type}
+			elements[2] = &format.SchemaElement{Name: wrapper, RepetitionType: &repeated, Type: &int32Type}
 		}
 		for _, leaf := range leaves {
-			elements = append(elements, &parquet.SchemaElement{Name: leaf, RepetitionType: &required, Type: &int32Type})
+			elements = append(elements, &format.SchemaElement{Name: leaf, RepetitionType: &required, Type: &int32Type})
 		}
 		return elements
 	}
 
 	tests := []struct {
 		name        string
-		schema      []*parquet.SchemaElement
+		schema      []*format.SchemaElement
 		wantType    reflect.Type
 		wantWrapper bool
 		inPath      []string
@@ -760,10 +760,10 @@ func TestNewSchemaHandlerFromSchemaListListWrapperNames(t *testing.T) {
 		},
 		{
 			name: "logical_type_only",
-			schema: func() []*parquet.SchemaElement {
+			schema: func() []*format.SchemaElement {
 				elements := listSchema("bag", 1, "array_element")
 				elements[1].ConvertedType = nil
-				elements[1].LogicalType = &parquet.LogicalType{LIST: parquet.NewListType()}
+				elements[1].LogicalType = &format.LogicalType{LIST: format.NewListType()}
 				return elements
 			}(),
 			wantWrapper: true,
@@ -793,7 +793,7 @@ func TestNewSchemaHandlerFromSchemaListListWrapperNames(t *testing.T) {
 		{
 			// A repeated group whose only child is repeated is the element itself.
 			name: "repeated_child",
-			schema: func() []*parquet.SchemaElement {
+			schema: func() []*format.SchemaElement {
 				elements := listSchema("bag", 1, "x")
 				elements[3].RepetitionType = &repeated
 				return elements
@@ -826,22 +826,22 @@ func TestNewSchemaHandlerFromSchemaListListWrapperNames(t *testing.T) {
 }
 
 func TestIsListWrapper(t *testing.T) {
-	sh := NewSchemaHandlerFromSchemaList([]*parquet.SchemaElement{{Name: "root"}})
+	sh := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{{Name: "root"}})
 	for _, idx := range []int32{-1, 0, 1} {
 		require.False(t, sh.IsListWrapper(idx))
 	}
 
 	// An element missing from IndexMap has no parent to check.
-	unindexed := &SchemaHandler{SchemaElements: []*parquet.SchemaElement{{}, {}}}
+	unindexed := &SchemaHandler{SchemaElements: []*format.SchemaElement{{}, {}}}
 	require.False(t, unindexed.IsListWrapper(1))
 
 	// A hand-built handler has no cached children map to read.
 	one := int32(1)
-	listType := parquet.ConvertedType_LIST
-	repeated := parquet.FieldRepetitionType_REPEATED
+	listType := format.ConvertedType_LIST
+	repeated := format.FieldRepetitionType_REPEATED
 	paths := []string{"R", common.PathToStr([]string{"R", "V"}), common.PathToStr([]string{"R", "V", "L"}), common.PathToStr([]string{"R", "V", "L", "E"})}
 	manual := &SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{
+		SchemaElements: []*format.SchemaElement{
 			{NumChildren: &one},
 			{ConvertedType: &listType, NumChildren: &one},
 			{RepetitionType: &repeated, NumChildren: &one},
@@ -855,35 +855,35 @@ func TestIsListWrapper(t *testing.T) {
 }
 
 func TestNewSchemaHandlerFromSchemaListWithError(t *testing.T) {
-	root := func(n int32) *parquet.SchemaElement {
-		return &parquet.SchemaElement{Name: "root", NumChildren: common.ToPtr(n)}
+	root := func(n int32) *format.SchemaElement {
+		return &format.SchemaElement{Name: "root", NumChildren: common.ToPtr(n)}
 	}
-	leaf := func(name string) *parquet.SchemaElement {
-		return &parquet.SchemaElement{Name: name, Type: common.ToPtr(parquet.Type_INT32)}
+	leaf := func(name string) *format.SchemaElement {
+		return &format.SchemaElement{Name: name, Type: common.ToPtr(format.Type_INT32)}
 	}
 	tests := []struct {
 		name     string
-		elements []*parquet.SchemaElement
+		elements []*format.SchemaElement
 		errMsg   string
 	}{
 		{name: "nil", errMsg: "empty schema"},
-		{name: "empty", elements: []*parquet.SchemaElement{}, errMsg: "empty schema"},
-		{name: "nil-root", elements: []*parquet.SchemaElement{nil}, errMsg: "element 0 is nil"},
-		{name: "nil-child", elements: []*parquet.SchemaElement{root(1), nil}, errMsg: "element 1 is nil"},
-		{name: "negative-root", elements: []*parquet.SchemaElement{root(-1)}, errMsg: "negative num_children"},
-		{name: "negative-child", elements: []*parquet.SchemaElement{root(1), {Name: "group", NumChildren: common.ToPtr(int32(-1))}}, errMsg: "negative num_children"},
-		{name: "typed-root", elements: []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1)), Type: common.ToPtr(parquet.Type_INT32)}, leaf("a")}},
-		{name: "typed-group", elements: []*parquet.SchemaElement{root(1), {Name: "group", NumChildren: common.ToPtr(int32(1)), Type: common.ToPtr(parquet.Type_BOOLEAN)}, leaf("a")}},
-		{name: "explicit-zero-leaf", elements: []*parquet.SchemaElement{root(1), {Name: "a", NumChildren: common.ToPtr(int32(0)), Type: common.ToPtr(parquet.Type_INT32)}}},
-		{name: "missing-root-children", elements: []*parquet.SchemaElement{root(2), leaf("a")}, errMsg: "1 unfulfilled child"},
-		{name: "missing-nested-children", elements: []*parquet.SchemaElement{root(1), {Name: "group", NumChildren: common.ToPtr(int32(2))}, leaf("a")}, errMsg: "1 unfulfilled child"},
-		{name: "trailing-leaf", elements: []*parquet.SchemaElement{root(1), leaf("a"), leaf("extra")}, errMsg: `element 2 ("extra") is outside the root subtree`},
-		{name: "trailing-group", elements: []*parquet.SchemaElement{root(0), {Name: "extra", NumChildren: common.ToPtr(int32(0))}}, errMsg: "outside the root subtree"},
-		{name: "large-count", elements: []*parquet.SchemaElement{root(2147483647), {Name: "group", NumChildren: common.ToPtr(int32(2147483647))}}, errMsg: "4294967293 unfulfilled child"},
-		{name: "empty-root", elements: []*parquet.SchemaElement{root(0)}},
-		{name: "implicit-empty-root", elements: []*parquet.SchemaElement{{Name: "root"}}},
-		{name: "flat", elements: []*parquet.SchemaElement{root(2), leaf("a"), leaf("b")}},
-		{name: "nested", elements: []*parquet.SchemaElement{root(2), {Name: "group", NumChildren: common.ToPtr(int32(1))}, leaf("a"), leaf("b")}},
+		{name: "empty", elements: []*format.SchemaElement{}, errMsg: "empty schema"},
+		{name: "nil-root", elements: []*format.SchemaElement{nil}, errMsg: "element 0 is nil"},
+		{name: "nil-child", elements: []*format.SchemaElement{root(1), nil}, errMsg: "element 1 is nil"},
+		{name: "negative-root", elements: []*format.SchemaElement{root(-1)}, errMsg: "negative num_children"},
+		{name: "negative-child", elements: []*format.SchemaElement{root(1), {Name: "group", NumChildren: common.ToPtr(int32(-1))}}, errMsg: "negative num_children"},
+		{name: "typed-root", elements: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1)), Type: common.ToPtr(format.Type_INT32)}, leaf("a")}},
+		{name: "typed-group", elements: []*format.SchemaElement{root(1), {Name: "group", NumChildren: common.ToPtr(int32(1)), Type: common.ToPtr(format.Type_BOOLEAN)}, leaf("a")}},
+		{name: "explicit-zero-leaf", elements: []*format.SchemaElement{root(1), {Name: "a", NumChildren: common.ToPtr(int32(0)), Type: common.ToPtr(format.Type_INT32)}}},
+		{name: "missing-root-children", elements: []*format.SchemaElement{root(2), leaf("a")}, errMsg: "1 unfulfilled child"},
+		{name: "missing-nested-children", elements: []*format.SchemaElement{root(1), {Name: "group", NumChildren: common.ToPtr(int32(2))}, leaf("a")}, errMsg: "1 unfulfilled child"},
+		{name: "trailing-leaf", elements: []*format.SchemaElement{root(1), leaf("a"), leaf("extra")}, errMsg: `element 2 ("extra") is outside the root subtree`},
+		{name: "trailing-group", elements: []*format.SchemaElement{root(0), {Name: "extra", NumChildren: common.ToPtr(int32(0))}}, errMsg: "outside the root subtree"},
+		{name: "large-count", elements: []*format.SchemaElement{root(2147483647), {Name: "group", NumChildren: common.ToPtr(int32(2147483647))}}, errMsg: "4294967293 unfulfilled child"},
+		{name: "empty-root", elements: []*format.SchemaElement{root(0)}},
+		{name: "implicit-empty-root", elements: []*format.SchemaElement{{Name: "root"}}},
+		{name: "flat", elements: []*format.SchemaElement{root(2), leaf("a"), leaf("b")}},
+		{name: "nested", elements: []*format.SchemaElement{root(2), {Name: "group", NumChildren: common.ToPtr(int32(1))}, leaf("a"), leaf("b")}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -901,9 +901,9 @@ func TestNewSchemaHandlerFromSchemaListWithError(t *testing.T) {
 }
 
 func TestNewSchemaHandlerFromSchemaListTrailingElementsCompatibility(t *testing.T) {
-	elements := []*parquet.SchemaElement{
+	elements := []*format.SchemaElement{
 		{Name: "root", NumChildren: common.ToPtr(int32(0))},
-		{Name: "extra", Type: common.ToPtr(parquet.Type_INT32)},
+		{Name: "extra", Type: common.ToPtr(format.Type_INT32)},
 	}
 	sh := NewSchemaHandlerFromSchemaList(elements)
 	require.Equal(t, []string{"Extra"}, sh.ValueColumns)
@@ -922,9 +922,9 @@ func TestInferredSiblingNames(t *testing.T) {
 		{"encoded punctuation", []string{"a-b", "a45b"}, []string{"A45b", "A45b_1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			elements := []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(len(tc.columns)))}}
+			elements := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(len(tc.columns)))}}
 			for _, name := range tc.columns {
-				elements = append(elements, &parquet.SchemaElement{Name: name, Type: common.ToPtr(parquet.Type_INT32)})
+				elements = append(elements, &format.SchemaElement{Name: name, Type: common.ToPtr(format.Type_INT32)})
 			}
 			sh, err := NewSchemaHandlerFromSchemaListWithError(elements)
 			require.NoError(t, err)
@@ -938,8 +938,8 @@ func TestInferredSiblingNames(t *testing.T) {
 
 func TestInferredNestedSiblingPaths(t *testing.T) {
 	two := common.ToPtr(int32(2))
-	leaf := common.ToPtr(parquet.Type_INT32)
-	sh, err := NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
+	leaf := common.ToPtr(format.Type_INT32)
+	sh, err := NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
 		{Name: "root", NumChildren: two},
 		{Name: "g", NumChildren: two},
 		{Name: "foo", Type: leaf},

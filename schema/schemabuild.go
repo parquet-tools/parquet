@@ -7,8 +7,8 @@ import (
 	"strconv"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/schematree"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 type Item struct {
@@ -26,7 +26,7 @@ func expandsGoType(item *Item) bool {
 		return true
 	case reflect.Slice:
 		binary := item.Info.Type == "BYTE_ARRAY" || item.Info.Type == "FIXED_LEN_BYTE_ARRAY" || item.Info.Type == "INT96"
-		return item.Info.RepetitionType == parquet.FieldRepetitionType_REPEATED || !binary
+		return item.Info.RepetitionType == format.FieldRepetitionType_REPEATED || !binary
 	}
 	return false
 }
@@ -59,7 +59,7 @@ func enterItem(path []reflect.Type, item *Item) ([]reflect.Type, error) {
 }
 
 // expandItem adds item's schema elements and pushes the items it contains onto stack.
-func expandItem(item *Item, stack *[]*Item, schemaElements *[]*parquet.SchemaElement, infos *[]*common.Tag) error {
+func expandItem(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) error {
 	switch {
 	case item.Info.Type == "VARIANT":
 		if err := createVariantSchema(item, stack, schemaElements, infos); err != nil {
@@ -73,7 +73,7 @@ func expandItem(item *Item, stack *[]*Item, schemaElements *[]*parquet.SchemaEle
 		}
 	case item.GoType.Kind() == reflect.Map:
 		createMapSchema(item, stack, schemaElements, infos)
-	case item.Info.RepetitionType == parquet.FieldRepetitionType_REPEATED:
+	case item.Info.RepetitionType == format.FieldRepetitionType_REPEATED:
 		newItem := NewItem()
 		newItem.Info = item.Info
 		newItem.GoType = item.GoType.Elem()
@@ -89,11 +89,11 @@ func newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, error) {
 	item.GoType = ot
 	item.Info.InName = common.ParGoRootInName
 	item.Info.ExName = common.ParGoRootExName
-	item.Info.RepetitionType = parquet.FieldRepetitionType_REQUIRED
+	item.Info.RepetitionType = format.FieldRepetitionType_REQUIRED
 
 	stack := make([]*Item, 1)
 	stack[0] = item
-	schemaElements := make([]*parquet.SchemaElement, 0)
+	schemaElements := make([]*format.SchemaElement, 0)
 	infos := make([]*common.Tag, 0)
 	// enclosing[i] holds the types expanded around stack[i], so a type that contains itself is caught.
 	enclosing := make([][]reflect.Type, 1)
@@ -160,7 +160,7 @@ func newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, error) {
 }
 
 // createLeafSchema adds a primitive column, refusing a pointer type that points to itself.
-func createLeafSchema(item *Item, schemaElements *[]*parquet.SchemaElement, infos *[]*common.Tag) error {
+func createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) error {
 	// A repeated field's elements reach here still behind their pointer, and type P *P never stops being one.
 	leaf := item.GoType
 	for seen := map[reflect.Type]bool{}; leaf.Kind() == reflect.Pointer; leaf = leaf.Elem() {
@@ -183,19 +183,19 @@ func createLeafSchema(item *Item, schemaElements *[]*parquet.SchemaElement, info
 // NewSchemaHandlerFromSchemaList creates a schema handler without validating the schema tree.
 //
 // Deprecated: use NewSchemaHandlerFromSchemaListWithError.
-func NewSchemaHandlerFromSchemaList(schemas []*parquet.SchemaElement) *SchemaHandler {
+func NewSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHandler {
 	return newSchemaHandlerFromSchemaList(schemas)
 }
 
 // NewSchemaHandlerFromSchemaListWithError checks tree completeness and builds a handler; physical/group compatibility is not checked.
-func NewSchemaHandlerFromSchemaListWithError(schemas []*parquet.SchemaElement) (*SchemaHandler, error) {
+func NewSchemaHandlerFromSchemaListWithError(schemas []*format.SchemaElement) (*SchemaHandler, error) {
 	if err := schematree.Validate(schemas); err != nil {
 		return nil, err
 	}
 	return newSchemaHandlerFromSchemaList(schemas), nil
 }
 
-func newSchemaHandlerFromSchemaList(schemas []*parquet.SchemaElement) *SchemaHandler {
+func newSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHandler {
 	schemaHandler := new(SchemaHandler)
 	schemaHandler.MapIndex = make(map[string]int32)
 	schemaHandler.IndexMap = make(map[int32]string)
@@ -323,12 +323,12 @@ func (sh *SchemaHandler) listWrapperIndex(idx int32, children [][]int32) (int32,
 	}
 	wrapperIdx := children[idx][0]
 	wrapper := sh.SchemaElements[wrapperIdx]
-	if wrapper.GetRepetitionType() != parquet.FieldRepetitionType_REPEATED || len(children[wrapperIdx]) != 1 {
+	if wrapper.GetRepetitionType() != format.FieldRepetitionType_REPEATED || len(children[wrapperIdx]) != 1 {
 		return 0, false
 	}
 	// The spec's backward-compatibility rules make the repeated group the element
 	// itself when its only field is repeated or when it is named array or <list>_tuple.
-	if sh.SchemaElements[children[wrapperIdx][0]].GetRepetitionType() == parquet.FieldRepetitionType_REPEATED ||
+	if sh.SchemaElements[children[wrapperIdx][0]].GetRepetitionType() == format.FieldRepetitionType_REPEATED ||
 		wrapper.GetName() == "array" || wrapper.GetName() == elem.GetName()+"_tuple" {
 		return 0, false
 	}

@@ -12,8 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/local"
 )
@@ -107,21 +107,21 @@ func TestReadAllPageHeaders(t *testing.T) {
 func TestExtractPageHeaderInfo(t *testing.T) {
 	t.Run("DATA_PAGE", func(t *testing.T) {
 		// Create DATA_PAGE header
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DATA_PAGE
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DATA_PAGE
 		pageHeader.CompressedPageSize = 1024
 		pageHeader.UncompressedPageSize = 2048
 		crc := int32(12345)
 		pageHeader.Crc = &crc
 
-		pageHeader.DataPageHeader = parquet.NewDataPageHeader()
+		pageHeader.DataPageHeader = format.NewDataPageHeader()
 		pageHeader.DataPageHeader.NumValues = 100
-		pageHeader.DataPageHeader.Encoding = parquet.Encoding_PLAIN
-		pageHeader.DataPageHeader.DefinitionLevelEncoding = parquet.Encoding_RLE
-		pageHeader.DataPageHeader.RepetitionLevelEncoding = parquet.Encoding_RLE
+		pageHeader.DataPageHeader.Encoding = format.Encoding_PLAIN
+		pageHeader.DataPageHeader.DefinitionLevelEncoding = format.Encoding_RLE
+		pageHeader.DataPageHeader.RepetitionLevelEncoding = format.Encoding_RLE
 
 		// Add statistics
-		pageHeader.DataPageHeader.Statistics = parquet.NewStatistics()
+		pageHeader.DataPageHeader.Statistics = format.NewStatistics()
 		pageHeader.DataPageHeader.Statistics.Max = []byte{0xFF}
 		pageHeader.DataPageHeader.Statistics.Min = []byte{0x00}
 
@@ -131,7 +131,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 		// Verify basic fields
 		require.Equal(t, 3, info.Index)
 		require.Equal(t, int64(5000), info.Offset)
-		require.Equal(t, parquet.PageType_DATA_PAGE, info.PageType)
+		require.Equal(t, format.PageType_DATA_PAGE, info.PageType)
 		require.Equal(t, int32(1024), info.CompressedSize)
 		require.Equal(t, int32(2048), info.UncompressedSize)
 		require.True(t, info.HasCRC)
@@ -139,9 +139,9 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 
 		// Verify DATA_PAGE specific fields
 		require.Equal(t, int32(100), info.NumValues)
-		require.Equal(t, parquet.Encoding_PLAIN, info.Encoding)
-		require.Equal(t, parquet.Encoding_RLE, info.DefLevelEncoding)
-		require.Equal(t, parquet.Encoding_RLE, info.RepLevelEncoding)
+		require.Equal(t, format.Encoding_PLAIN, info.Encoding)
+		require.Equal(t, format.Encoding_RLE, info.DefLevelEncoding)
+		require.Equal(t, format.Encoding_RLE, info.RepLevelEncoding)
 		require.True(t, info.HasStatistics)
 		require.NotNil(t, info.Statistics)
 		require.Equal(t, []byte{0xFF}, info.Statistics.Max)
@@ -150,22 +150,22 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 
 	t.Run("DATA_PAGE_V2", func(t *testing.T) {
 		// Create DATA_PAGE_V2 header
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DATA_PAGE_V2
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DATA_PAGE_V2
 		pageHeader.CompressedPageSize = 512
 		pageHeader.UncompressedPageSize = 1024
 
-		pageHeader.DataPageHeaderV2 = parquet.NewDataPageHeaderV2()
+		pageHeader.DataPageHeaderV2 = format.NewDataPageHeaderV2()
 		pageHeader.DataPageHeaderV2.NumValues = 200
 		pageHeader.DataPageHeaderV2.NumNulls = 10
 		pageHeader.DataPageHeaderV2.NumRows = 50
-		pageHeader.DataPageHeaderV2.Encoding = parquet.Encoding_DELTA_BINARY_PACKED
+		pageHeader.DataPageHeaderV2.Encoding = format.Encoding_DELTA_BINARY_PACKED
 		pageHeader.DataPageHeaderV2.DefinitionLevelsByteLength = 20
 		pageHeader.DataPageHeaderV2.RepetitionLevelsByteLength = 15
 		pageHeader.DataPageHeaderV2.IsCompressed = true
 
 		// Add statistics
-		pageHeader.DataPageHeaderV2.Statistics = parquet.NewStatistics()
+		pageHeader.DataPageHeaderV2.Statistics = format.NewStatistics()
 		pageHeader.DataPageHeaderV2.Statistics.Max = []byte{0xAA}
 		pageHeader.DataPageHeaderV2.Statistics.Min = []byte{0x11}
 
@@ -175,7 +175,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 		// Verify basic fields
 		require.Equal(t, 5, info.Index)
 		require.Equal(t, int64(10000), info.Offset)
-		require.Equal(t, parquet.PageType_DATA_PAGE_V2, info.PageType)
+		require.Equal(t, format.PageType_DATA_PAGE_V2, info.PageType)
 		require.Equal(t, int32(512), info.CompressedSize)
 		require.Equal(t, int32(1024), info.UncompressedSize)
 		require.False(t, info.HasCRC)
@@ -184,7 +184,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 		require.Equal(t, int32(200), info.NumValues)
 		require.Equal(t, int32(10), info.NumNulls)
 		require.Equal(t, int32(50), info.NumRows)
-		require.Equal(t, parquet.Encoding_DELTA_BINARY_PACKED, info.Encoding)
+		require.Equal(t, format.Encoding_DELTA_BINARY_PACKED, info.Encoding)
 		require.Equal(t, int32(20), info.DefLevelBytes)
 		require.Equal(t, int32(15), info.RepLevelBytes)
 		require.NotNil(t, info.IsCompressed)
@@ -196,16 +196,16 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 	})
 
 	t.Run("DATA_PAGE_V2 without statistics", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DATA_PAGE_V2
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DATA_PAGE_V2
 		pageHeader.CompressedPageSize = 256
 		pageHeader.UncompressedPageSize = 512
 
-		pageHeader.DataPageHeaderV2 = parquet.NewDataPageHeaderV2()
+		pageHeader.DataPageHeaderV2 = format.NewDataPageHeaderV2()
 		pageHeader.DataPageHeaderV2.NumValues = 75
 		pageHeader.DataPageHeaderV2.NumNulls = 5
 		pageHeader.DataPageHeaderV2.NumRows = 25
-		pageHeader.DataPageHeaderV2.Encoding = parquet.Encoding_PLAIN
+		pageHeader.DataPageHeaderV2.Encoding = format.Encoding_PLAIN
 		pageHeader.DataPageHeaderV2.DefinitionLevelsByteLength = 10
 		pageHeader.DataPageHeaderV2.RepetitionLevelsByteLength = 8
 		pageHeader.DataPageHeaderV2.IsCompressed = false
@@ -216,7 +216,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 		require.Equal(t, int32(75), info.NumValues)
 		require.Equal(t, int32(5), info.NumNulls)
 		require.Equal(t, int32(25), info.NumRows)
-		require.Equal(t, parquet.Encoding_PLAIN, info.Encoding)
+		require.Equal(t, format.Encoding_PLAIN, info.Encoding)
 		require.Equal(t, int32(10), info.DefLevelBytes)
 		require.Equal(t, int32(8), info.RepLevelBytes)
 		require.NotNil(t, info.IsCompressed)
@@ -226,47 +226,47 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 	})
 
 	t.Run("DICTIONARY_PAGE", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DICTIONARY_PAGE
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DICTIONARY_PAGE
 		pageHeader.CompressedPageSize = 128
 		pageHeader.UncompressedPageSize = 256
 
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = 50
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
 		isSorted := true
 		pageHeader.DictionaryPageHeader.IsSorted = &isSorted
 
 		info := ExtractPageHeaderInfo(pageHeader, 1000, 0)
 
-		require.Equal(t, parquet.PageType_DICTIONARY_PAGE, info.PageType)
+		require.Equal(t, format.PageType_DICTIONARY_PAGE, info.PageType)
 		require.Equal(t, int32(50), info.NumValues)
-		require.Equal(t, parquet.Encoding_PLAIN, info.Encoding)
+		require.Equal(t, format.Encoding_PLAIN, info.Encoding)
 		require.NotNil(t, info.IsSorted)
 		require.True(t, *info.IsSorted)
 	})
 
 	t.Run("INDEX_PAGE", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_INDEX_PAGE
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_INDEX_PAGE
 		pageHeader.CompressedPageSize = 64
 		pageHeader.UncompressedPageSize = 128
 
 		info := ExtractPageHeaderInfo(pageHeader, 500, 2)
 
-		require.Equal(t, parquet.PageType_INDEX_PAGE, info.PageType)
+		require.Equal(t, format.PageType_INDEX_PAGE, info.PageType)
 		require.Equal(t, int32(0), info.NumValues) // Index pages have no values
 	})
 
 	t.Run("with CRC", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DATA_PAGE
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DATA_PAGE
 		pageHeader.CompressedPageSize = 100
 		pageHeader.UncompressedPageSize = 200
 		crc := int32(98765)
 		pageHeader.Crc = &crc
 
-		pageHeader.DataPageHeader = parquet.NewDataPageHeader()
+		pageHeader.DataPageHeader = format.NewDataPageHeader()
 
 		info := ExtractPageHeaderInfo(pageHeader, 0, 0)
 
@@ -275,11 +275,11 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 	})
 
 	t.Run("without CRC", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DATA_PAGE
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DATA_PAGE
 		pageHeader.CompressedPageSize = 100
 		pageHeader.UncompressedPageSize = 200
-		pageHeader.DataPageHeader = parquet.NewDataPageHeader()
+		pageHeader.DataPageHeader = format.NewDataPageHeader()
 
 		info := ExtractPageHeaderInfo(pageHeader, 0, 0)
 
@@ -289,24 +289,24 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 
 	t.Run("DATA_PAGE_V2 with all fields", func(t *testing.T) {
 		// Comprehensive test for DATA_PAGE_V2 with all possible fields set
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DATA_PAGE_V2
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DATA_PAGE_V2
 		pageHeader.CompressedPageSize = 4096
 		pageHeader.UncompressedPageSize = 8192
 		crc := int32(55555)
 		pageHeader.Crc = &crc
 
-		pageHeader.DataPageHeaderV2 = parquet.NewDataPageHeaderV2()
+		pageHeader.DataPageHeaderV2 = format.NewDataPageHeaderV2()
 		pageHeader.DataPageHeaderV2.NumValues = 1000
 		pageHeader.DataPageHeaderV2.NumNulls = 50
 		pageHeader.DataPageHeaderV2.NumRows = 250
-		pageHeader.DataPageHeaderV2.Encoding = parquet.Encoding_RLE_DICTIONARY
+		pageHeader.DataPageHeaderV2.Encoding = format.Encoding_RLE_DICTIONARY
 		pageHeader.DataPageHeaderV2.DefinitionLevelsByteLength = 100
 		pageHeader.DataPageHeaderV2.RepetitionLevelsByteLength = 80
 		pageHeader.DataPageHeaderV2.IsCompressed = true
 
 		// Full statistics
-		pageHeader.DataPageHeaderV2.Statistics = parquet.NewStatistics()
+		pageHeader.DataPageHeaderV2.Statistics = format.NewStatistics()
 		pageHeader.DataPageHeaderV2.Statistics.Max = []byte{0xFF, 0xFF}
 		pageHeader.DataPageHeaderV2.Statistics.Min = []byte{0x00, 0x00}
 		pageHeader.DataPageHeaderV2.Statistics.NullCount = new(int64)
@@ -319,7 +319,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 		// Verify all fields are correctly extracted
 		require.Equal(t, 10, info.Index)
 		require.Equal(t, int64(20000), info.Offset)
-		require.Equal(t, parquet.PageType_DATA_PAGE_V2, info.PageType)
+		require.Equal(t, format.PageType_DATA_PAGE_V2, info.PageType)
 		require.Equal(t, int32(4096), info.CompressedSize)
 		require.Equal(t, int32(8192), info.UncompressedSize)
 		require.True(t, info.HasCRC)
@@ -327,7 +327,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 		require.Equal(t, int32(1000), info.NumValues)
 		require.Equal(t, int32(50), info.NumNulls)
 		require.Equal(t, int32(250), info.NumRows)
-		require.Equal(t, parquet.Encoding_RLE_DICTIONARY, info.Encoding)
+		require.Equal(t, format.Encoding_RLE_DICTIONARY, info.Encoding)
 		require.Equal(t, int32(100), info.DefLevelBytes)
 		require.Equal(t, int32(80), info.RepLevelBytes)
 		require.NotNil(t, info.IsCompressed)
@@ -423,7 +423,7 @@ func TestReadAllPageHeaders_NilMetadata(t *testing.T) {
 	buf := buffer.NewBufferReaderFromBytesNoAlloc(bytes.Repeat([]byte{0}, 100))
 
 	// Create a column chunk with nil metadata
-	cc := &parquet.ColumnChunk{
+	cc := &format.ColumnChunk{
 		MetaData: nil,
 	}
 
@@ -437,8 +437,8 @@ func TestReadAllPageHeaders_NilMetadata(t *testing.T) {
 // page size made the offset step non-positive, re-reading the same header
 // forever. pageBodyDiskSize must reject it instead.
 func TestPageBodyDiskSize_NegativeCompressedSize(t *testing.T) {
-	pageHeader := &parquet.PageHeader{
-		Type:               parquet.PageType_DATA_PAGE,
+	pageHeader := &format.PageHeader{
+		Type:               format.PageType_DATA_PAGE,
 		CompressedPageSize: -1,
 	}
 	_, err := pageBodyDiskSize(bytes.NewReader(nil), pageHeader, nil, layout.DefaultMaxPageSize)

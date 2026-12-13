@@ -9,8 +9,8 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -34,14 +34,14 @@ func (page *Page) Decode(dictPage *Page) error {
 	}
 
 	if page.Header.DataPageHeader != nil &&
-		(page.Header.DataPageHeader.Encoding != parquet.Encoding_RLE_DICTIONARY &&
-			page.Header.DataPageHeader.Encoding != parquet.Encoding_PLAIN_DICTIONARY) {
+		(page.Header.DataPageHeader.Encoding != format.Encoding_RLE_DICTIONARY &&
+			page.Header.DataPageHeader.Encoding != format.Encoding_PLAIN_DICTIONARY) {
 		return nil
 	}
 
 	if page.Header.DataPageHeaderV2 != nil &&
-		(page.Header.DataPageHeaderV2.Encoding != parquet.Encoding_RLE_DICTIONARY &&
-			page.Header.DataPageHeaderV2.Encoding != parquet.Encoding_PLAIN_DICTIONARY) {
+		(page.Header.DataPageHeaderV2.Encoding != format.Encoding_RLE_DICTIONARY &&
+			page.Header.DataPageHeaderV2.Encoding != format.Encoding_PLAIN_DICTIONARY) {
 		return nil
 	}
 
@@ -70,7 +70,7 @@ func (page *Page) Decode(dictPage *Page) error {
 }
 
 // Read page RawData
-func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.SchemaHandler, colMetaData *parquet.ColumnMetaData, opts *PageReadOptions) (*Page, error) {
+func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData, opts *PageReadOptions) (*Page, error) {
 	if err := opts.Validate(); err != nil {
 		return nil, err
 	}
@@ -87,9 +87,9 @@ func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *sch
 	}
 
 	var page *Page
-	if pageHeader.GetType() == parquet.PageType_DATA_PAGE || pageHeader.GetType() == parquet.PageType_DATA_PAGE_V2 {
+	if pageHeader.GetType() == format.PageType_DATA_PAGE || pageHeader.GetType() == format.PageType_DATA_PAGE_V2 {
 		page = NewDataPage()
-	} else if pageHeader.GetType() == parquet.PageType_DICTIONARY_PAGE {
+	} else if pageHeader.GetType() == format.PageType_DICTIONARY_PAGE {
 		page = NewDictPage()
 	} else {
 		return page, fmt.Errorf("unsupported page type: %v", pageHeader.GetType())
@@ -128,7 +128,7 @@ func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *sch
 	pathIndex := schemaHandler.MapIndex[common.PathToStr(page.Path)]
 	schema := schemaHandler.SchemaElements[pathIndex]
 	page.Schema = schema
-	if opt.Decryptor != nil && (pageHeader.GetType() == parquet.PageType_DATA_PAGE || pageHeader.GetType() == parquet.PageType_DATA_PAGE_V2) {
+	if opt.Decryptor != nil && (pageHeader.GetType() == format.PageType_DATA_PAGE || pageHeader.GetType() == format.PageType_DATA_PAGE_V2) {
 		opt.Decryptor.PageOrdinal++
 	}
 	return page, nil
@@ -137,9 +137,9 @@ func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *sch
 // Get values from raw data
 func (p *Page) GetValueFromRawData() error {
 	switch p.Header.GetType() {
-	case parquet.PageType_DICTIONARY_PAGE:
+	case format.PageType_DICTIONARY_PAGE:
 		return p.processDictionaryPage()
-	case parquet.PageType_DATA_PAGE, parquet.PageType_DATA_PAGE_V2:
+	case format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2:
 		return p.decodeBatchValues()
 	default:
 		return fmt.Errorf("unsupported page type")
@@ -176,21 +176,21 @@ func (p *Page) processDictionaryPage() error {
 // Read page header
 //
 // Deprecated: use ReadPageHeaderWithContext.
-func ReadPageHeader(thriftReader *thrift.TBufferedTransport) (*parquet.PageHeader, error) {
+func ReadPageHeader(thriftReader *thrift.TBufferedTransport) (*format.PageHeader, error) {
 	return ReadPageHeaderWithContext(context.Background(), thriftReader)
 }
 
 // ReadPageHeaderWithContext reads a page header using ctx.
-func ReadPageHeaderWithContext(ctx context.Context, thriftReader *thrift.TBufferedTransport) (*parquet.PageHeader, error) {
+func ReadPageHeaderWithContext(ctx context.Context, thriftReader *thrift.TBufferedTransport) (*format.PageHeader, error) {
 	protocol := thrift.NewTCompactProtocolConf(thriftReader, &thrift.TConfiguration{})
-	pageHeader := parquet.NewPageHeader()
+	pageHeader := format.NewPageHeader()
 	if err := pageHeader.Read(ctx, protocol); err != nil {
 		return pageHeader, fmt.Errorf("decode page header: %w", err)
 	}
 	return pageHeader, nil
 }
 
-func readPageHeader(thriftReader *thrift.TBufferedTransport, opt PageReadOptions) (*parquet.PageHeader, error) {
+func readPageHeader(thriftReader *thrift.TBufferedTransport, opt PageReadOptions) (*format.PageHeader, error) {
 	if opt.Decryptor == nil {
 		return ReadPageHeaderWithContext(pageContext(opt), thriftReader)
 	}
@@ -213,7 +213,7 @@ func pageContext(opt PageReadOptions) context.Context {
 }
 
 // Read page from parquet file
-func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.SchemaHandler, colMetaData *parquet.ColumnMetaData, opts *PageReadOptions) (*Page, int64, int64, error) {
+func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData, opts *PageReadOptions) (*Page, int64, int64, error) {
 	if err := opts.Validate(); err != nil {
 		return nil, 0, 0, err
 	}
@@ -239,7 +239,7 @@ func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.Sch
 	name := common.PathToStr(path)
 
 	var buf, values []byte
-	if pageHeader.GetType() == parquet.PageType_DATA_PAGE_V2 {
+	if pageHeader.GetType() == format.PageType_DATA_PAGE_V2 {
 		maxDefinitionLevel, _ := schemaHandler.MaxDefinitionLevel(path)
 		maxRepetitionLevel, _ := schemaHandler.MaxRepetitionLevel(path)
 		buf, values, err = readPageV2Data(thriftReader, pageHeader, colMetaData, opt.Compressor, opt, maxRepetitionLevel, maxDefinitionLevel)
@@ -251,13 +251,13 @@ func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.Sch
 	}
 
 	switch pageHeader.GetType() {
-	case parquet.PageType_DICTIONARY_PAGE:
+	case format.PageType_DICTIONARY_PAGE:
 		page, err := readDictionaryPageBody(pageHeader, buf, path, name, schemaHandler, colMetaData)
 		if err != nil {
 			return nil, 0, 0, fmt.Errorf("read dictionary page body: %w", err)
 		}
 		return page, 0, 0, nil
-	case parquet.PageType_DATA_PAGE, parquet.PageType_DATA_PAGE_V2:
+	case format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2:
 		page, numValues, numRows, err := readDataPageBody(pageHeader, buf, values, path, name, schemaHandler, colMetaData, opt.MaxDecodedBatchBytes)
 		if err == nil && opt.Decryptor != nil {
 			opt.Decryptor.PageOrdinal++
@@ -266,7 +266,7 @@ func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.Sch
 			return page, numValues, numRows, fmt.Errorf("read data page body: %w", err)
 		}
 		return page, numValues, numRows, nil
-	case parquet.PageType_INDEX_PAGE:
+	case format.PageType_INDEX_PAGE:
 		return nil, 0, 0, fmt.Errorf("unsupported page type: INDEX_PAGE")
 	default:
 		return nil, 0, 0, fmt.Errorf("error page type %v", pageHeader.GetType())

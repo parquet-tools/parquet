@@ -8,7 +8,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestCodec_ZSTD(t *testing.T) {
@@ -16,45 +16,45 @@ func TestCodec_ZSTD(t *testing.T) {
 	raw := []byte{1, 2, 3}
 	compressed := []byte{0x28, 0xb5, 0x2f, 0xfd, 0x4, 0x0, 0x19, 0x0, 0x0, 0x1, 0x2, 0x3, 0xa5, 0xe5, 0x4e, 0xc}
 
-	actual, err := c.Compress(raw, parquet.CompressionCodec_ZSTD)
+	actual, err := c.Compress(raw, format.CompressionCodec_ZSTD)
 	require.NoError(t, err)
 	require.Equal(t, compressed, actual)
 
-	uncompressed, err := c.Uncompress(compressed, parquet.CompressionCodec_ZSTD)
+	uncompressed, err := c.Uncompress(compressed, format.CompressionCodec_ZSTD)
 	require.NoError(t, err)
 	require.Equal(t, raw, uncompressed)
 
 	for _, limit := range []int64{DefaultMaxDecompressedSize, NoSizeLimit} {
-		_, err = c.WithMaxDecompressedSize(limit).Uncompress([]byte{0}, parquet.CompressionCodec_ZSTD)
+		_, err = c.WithMaxDecompressedSize(limit).Uncompress([]byte{0}, format.CompressionCodec_ZSTD)
 		require.ErrorContains(t, err, "zstd decode: unexpected EOF")
 	}
 }
 
 func TestZstdCompressionLevel(t *testing.T) {
 	t.Run("valid level round-trip", func(t *testing.T) {
-		c, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_ZSTD, 10))
+		c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_ZSTD, 10))
 		require.NoError(t, err)
 
 		input := []byte("test data for zstd level testing, needs enough data to compress")
-		compressed, err := c.Compress(input, parquet.CompressionCodec_ZSTD)
+		compressed, err := c.Compress(input, format.CompressionCodec_ZSTD)
 		require.NoError(t, err)
 		require.NotNil(t, compressed)
 
-		output, err := c.Uncompress(compressed, parquet.CompressionCodec_ZSTD)
+		output, err := c.Uncompress(compressed, format.CompressionCodec_ZSTD)
 		require.NoError(t, err)
 		require.Equal(t, input, output)
 	})
 
 	t.Run("different levels produce valid output", func(t *testing.T) {
 		for _, level := range []int{1, 5, 15, 22} {
-			c, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_ZSTD, level))
+			c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_ZSTD, level))
 			require.NoError(t, err)
 
 			input := []byte("test data for zstd level testing, needs enough data to compress")
-			compressed, err := c.Compress(input, parquet.CompressionCodec_ZSTD)
+			compressed, err := c.Compress(input, format.CompressionCodec_ZSTD)
 			require.NoError(t, err)
 
-			output, err := c.Uncompress(compressed, parquet.CompressionCodec_ZSTD)
+			output, err := c.Uncompress(compressed, format.CompressionCodec_ZSTD)
 			require.NoError(t, err)
 			require.Equal(t, input, output)
 		}
@@ -68,7 +68,7 @@ func TestZstdSizeLimitBeforeDecode(t *testing.T) {
 		input[i] = byte(i % 10)
 	}
 
-	compressed, err := DefaultCompressor().Compress(input, parquet.CompressionCodec_ZSTD)
+	compressed, err := DefaultCompressor().Compress(input, format.CompressionCodec_ZSTD)
 	require.NoError(t, err)
 
 	// Zstd frame header declares frame content size — the check should
@@ -76,22 +76,22 @@ func TestZstdSizeLimitBeforeDecode(t *testing.T) {
 	smallLimit, err := NewCompressor(WithMaxDecompressedSize(100))
 	require.NoError(t, err)
 
-	_, err = smallLimit.Uncompress(compressed, parquet.CompressionCodec_ZSTD)
+	_, err = smallLimit.Uncompress(compressed, format.CompressionCodec_ZSTD)
 	require.ErrorIs(t, err, ErrDecompressedSizeExceeded)
 	require.Contains(t, err.Error(), "zstd frame content size")
 }
 
 func TestZstdConcatenatedFramesStopAtLimit(t *testing.T) {
 	c := DefaultCompressor()
-	frame, err := c.Compress([]byte("page"), parquet.CompressionCodec_ZSTD)
+	frame, err := c.Compress([]byte("page"), format.CompressionCodec_ZSTD)
 	require.NoError(t, err)
 	// The second frame exceeds the declaration before the invalid trailing frame.
 	buf := append(append([]byte{}, frame...), frame...)
-	got, err := c.UncompressWithExpectedSize(buf, parquet.CompressionCodec_ZSTD, 8)
+	got, err := c.UncompressWithExpectedSize(buf, format.CompressionCodec_ZSTD, 8)
 	require.NoError(t, err)
 	require.Equal(t, []byte("pagepage"), got)
 	buf = append(buf, 0xff)
-	_, err = c.UncompressWithExpectedSize(buf, parquet.CompressionCodec_ZSTD, 4)
+	_, err = c.UncompressWithExpectedSize(buf, format.CompressionCodec_ZSTD, 4)
 	require.ErrorContains(t, err, "exceeds declared page size")
 }
 
@@ -113,7 +113,7 @@ func zstdStream(tb testing.TB, data []byte) []byte {
 func BenchmarkZstdDeclaredPage(b *testing.B) {
 	c := DefaultCompressor()
 	page := bytes.Repeat([]byte("page"), 1<<18)
-	withSize, err := c.Compress(page, parquet.CompressionCodec_ZSTD)
+	withSize, err := c.Compress(page, format.CompressionCodec_ZSTD)
 	require.NoError(b, err)
 	for _, tc := range []struct {
 		name string
@@ -126,7 +126,7 @@ func BenchmarkZstdDeclaredPage(b *testing.B) {
 			b.SetBytes(int64(len(page)))
 			b.ReportAllocs()
 			for b.Loop() {
-				_, err := c.UncompressWithExpectedSize(tc.buf, parquet.CompressionCodec_ZSTD, int64(len(page)))
+				_, err := c.UncompressWithExpectedSize(tc.buf, format.CompressionCodec_ZSTD, int64(len(page)))
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -149,17 +149,17 @@ func TestZstdStreamWithoutContentSize(t *testing.T) {
 	for _, size := range []int{128 << 10, 200 << 10, len(data)} {
 		page := data[:size]
 		buf := zstdStream(t, page)
-		got, err := c.UncompressWithExpectedSize(buf, parquet.CompressionCodec_ZSTD, int64(size))
+		got, err := c.UncompressWithExpectedSize(buf, format.CompressionCodec_ZSTD, int64(size))
 		require.NoError(t, err)
 		require.Equal(t, page, got)
 		unlimited := c.WithMaxDecompressedSize(NoSizeLimit)
-		got, err = unlimited.Uncompress(buf, parquet.CompressionCodec_ZSTD)
+		got, err = unlimited.Uncompress(buf, format.CompressionCodec_ZSTD)
 		require.NoError(t, err)
 		require.Equal(t, page, got)
 		// A short destination inside a compressed block can produce a distinct decoder error.
-		_, err = c.UncompressWithExpectedSize(buf, parquet.CompressionCodec_ZSTD, 1000)
+		_, err = c.UncompressWithExpectedSize(buf, format.CompressionCodec_ZSTD, 1000)
 		require.ErrorContains(t, err, "exceeds declared page size 1000")
-		_, err = c.UncompressWithExpectedSize(buf, parquet.CompressionCodec_ZSTD, int64(size)-1)
+		_, err = c.UncompressWithExpectedSize(buf, format.CompressionCodec_ZSTD, int64(size)-1)
 		require.ErrorContains(t, err, "exceeds declared page size")
 	}
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/afero"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/writer"
 
@@ -55,7 +55,7 @@ func main() {
 	pw, err := writer.NewParquetWriter(
 		fw, new(Student),
 		writer.WithRowGroupSize(common.DefaultRowGroupSize),
-		writer.WithCompressionCodec(parquet.CompressionCodec_SNAPPY),
+		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)

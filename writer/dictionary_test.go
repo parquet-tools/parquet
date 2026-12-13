@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 )
 
@@ -22,7 +22,7 @@ func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(
 			new(Entry),
 			WithNP(4),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -34,7 +34,7 @@ func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {
 
 		column := pw.Footer.RowGroups[0].Columns[0]
 		header, headerLen := rawPageHeaderAt(t, buf.Bytes(), column.MetaData.DataPageOffset)
-		require.Equal(t, parquet.Encoding_RLE_DICTIONARY, header.DataPageHeader.Encoding)
+		require.Equal(t, format.Encoding_RLE_DICTIONARY, header.DataPageHeader.Encoding)
 		bodyOffset := column.MetaData.DataPageOffset + int64(headerLen)
 		require.Equal(t, byte(bits.Len(uint(5-1))), buf.Bytes()[bodyOffset])
 	})
@@ -46,7 +46,7 @@ func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {
 			WithPageSize(5),
 			WithMaxDictionarySize(10),
 			WithDataPageVersion(2),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -57,8 +57,8 @@ func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {
 		require.NoError(t, pw.WriteStop())
 
 		column := pw.Footer.RowGroups[0].Columns[0]
-		require.Contains(t, column.MetaData.Encodings, parquet.Encoding_RLE_DICTIONARY)
-		require.Contains(t, column.MetaData.Encodings, parquet.Encoding_PLAIN)
+		require.Contains(t, column.MetaData.Encodings, format.Encoding_RLE_DICTIONARY)
+		require.Contains(t, column.MetaData.Encodings, format.Encoding_PLAIN)
 
 		dictHeader, _ := rawPageHeaderAt(t, buf.Bytes(), *column.MetaData.DictionaryPageOffset)
 		require.Equal(t, int32(1), dictHeader.DictionaryPageHeader.NumValues)
@@ -67,7 +67,7 @@ func TestDictionaryEncodingBitWidthAndFallback(t *testing.T) {
 		chunkEnd := *column.MetaData.DictionaryPageOffset + column.MetaData.TotalCompressedSize
 		for offset < chunkEnd {
 			header, headerLen := rawPageHeaderAt(t, buf.Bytes(), offset)
-			require.Equal(t, parquet.PageType_DATA_PAGE_V2, header.Type)
+			require.Equal(t, format.PageType_DATA_PAGE_V2, header.Type)
 			offset += int64(headerLen) + int64(header.CompressedPageSize)
 		}
 
@@ -100,7 +100,7 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 		pw, buf, err := createTestParquetWriter(
 			new(Entry),
 			WithNP(1),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -128,7 +128,7 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 		pw, _, err := createTestParquetWriter(
 			new(OptionalEntry),
 			WithNP(1),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -150,7 +150,7 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 			WithNP(1),
 			WithPageSize(5),
 			WithMaxDictionarySize(10),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -160,7 +160,7 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 		require.NoError(t, pw.WriteStop())
 
 		column := pw.Footer.RowGroups[0].Columns[0]
-		require.Contains(t, column.MetaData.Encodings, parquet.Encoding_PLAIN)
+		require.Contains(t, column.MetaData.Encodings, format.Encoding_PLAIN)
 		require.Nil(t, column.MetaData.Statistics.DistinctCount)
 	})
 
@@ -168,7 +168,7 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 		pw, _, err := createTestParquetWriter(
 			new(PlainEntry),
 			WithNP(1),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -184,7 +184,7 @@ func TestDictionaryDistinctCountStatistics(t *testing.T) {
 		pw, _, err := createTestParquetWriter(
 			new(OmitStatsEntry),
 			WithNP(1),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -206,12 +206,12 @@ func TestDictionaryDistinctCountFloatNaN(t *testing.T) {
 		Value float64 `parquet:"name=value, type=DOUBLE, encoding=RLE_DICTIONARY"`
 	}
 
-	write := func(t *testing.T, values []float64) *parquet.Statistics {
+	write := func(t *testing.T, values []float64) *format.Statistics {
 		t.Helper()
 		pw, _, err := createTestParquetWriter(
 			new(Entry),
 			WithNP(1),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 		for _, value := range values {
@@ -241,7 +241,7 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 		pw, _, err := createTestParquetWriter(
 			new(Entry),
 			WithNP(1),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -252,7 +252,7 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 		require.NoError(t, pw.WriteStop())
 
 		column := pw.Footer.RowGroups[0].Columns[0]
-		require.Contains(t, column.MetaData.Encodings, parquet.Encoding_RLE_DICTIONARY)
+		require.Contains(t, column.MetaData.Encodings, format.Encoding_RLE_DICTIONARY)
 		require.Nil(t, column.MetaData.Statistics.DistinctCount)
 	})
 
@@ -263,7 +263,7 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 		pw, _, err := createTestParquetWriter(
 			new(Entry),
 			WithNP(1),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -285,7 +285,7 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 		pw, _, err := createTestParquetWriter(
 			new(Entry),
 			WithNP(1),
-			WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		)
 		require.NoError(t, err)
 
@@ -341,7 +341,7 @@ func TestDictionaryDistinctCountGeospatial(t *testing.T) {
 			pw, _, err := createTestParquetWriter(
 				tt.obj,
 				WithNP(1),
-				WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+				WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 			)
 			require.NoError(t, err)
 
@@ -351,7 +351,7 @@ func TestDictionaryDistinctCountGeospatial(t *testing.T) {
 			require.NoError(t, pw.WriteStop())
 
 			column := pw.Footer.RowGroups[0].Columns[0]
-			require.Contains(t, column.MetaData.Encodings, parquet.Encoding_RLE_DICTIONARY)
+			require.Contains(t, column.MetaData.Encodings, format.Encoding_RLE_DICTIONARY)
 			require.Nil(t, column.MetaData.Statistics.DistinctCount)
 		})
 	}
@@ -365,7 +365,7 @@ func TestDictionaryDistinctCountAcrossRowGroups(t *testing.T) {
 	pw, _, err := createTestParquetWriter(
 		new(Entry),
 		WithNP(1),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	)
 	require.NoError(t, err)
 

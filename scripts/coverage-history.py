@@ -155,23 +155,24 @@ def run_coverage(root, build_dir):
         raise RuntimeError("go test produced no coverage profile (build error?)")
 
     # Same exclusion as the `test` Makefile target: the generated Thrift
-    # bindings under parquet/ are not hand-written code and skew the total.
-    # Anchor to the module path when go.mod exists so a module ending in
-    # "/parquet" does not exclude every package.
-    mod_prefix = None
+    # bindings under format/ (formerly parquet/) are not hand-written code
+    # and skew the total. Anchor to the module path when go.mod exists so a
+    # module ending in "/parquet" does not exclude every package.
+    mod_prefixes = None
     gomod = root / "go.mod"
     if gomod.exists():
         for line in gomod.read_text().splitlines():
             if line.startswith("module "):
-                mod_prefix = line.split()[1].strip() + "/parquet/"
+                mod = line.split()[1].strip()
+                mod_prefixes = (mod + "/format/", mod + "/parquet/")
                 break
 
     with open(tmp) as f, open(out, "w") as g:
         for line in f:
-            if mod_prefix is not None:
-                if not line.startswith(mod_prefix):
+            if mod_prefixes is not None:
+                if not line.startswith(mod_prefixes):
                     g.write(line)
-            elif "/parquet/" not in line:
+            elif "/parquet/" not in line and "/format/" not in line:
                 g.write(line)
 
     result = subprocess.run(

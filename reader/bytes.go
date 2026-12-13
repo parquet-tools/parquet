@@ -3,7 +3,7 @@ package reader
 import (
 	"reflect"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -55,7 +55,7 @@ func (pr *ParquetReader) inspectionValues(values []any) []any {
 }
 
 // DecodeStatisticsMinMax decodes bounds using the reader's byte-slice option.
-func (pr *ParquetReader) DecodeStatisticsMinMax(se *parquet.SchemaElement, stats *parquet.Statistics) (min, max any, err error) {
+func (pr *ParquetReader) DecodeStatisticsMinMax(se *format.SchemaElement, stats *format.Statistics) (min, max any, err error) {
 	min, max, err = schema.DecodeStatisticsMinMax(se, stats)
 	return pr.inspectionValue(min), pr.inspectionValue(max), err
 }

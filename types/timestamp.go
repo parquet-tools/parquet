@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // timestampTime preserves the wall-clock fields of an unadjusted timestamp in UTC.
@@ -71,17 +71,17 @@ func TIMESTAMP_NANOSToISO8601(nanos int64, adjustedToUTC bool) string {
 }
 
 // ConvertTimestampValue handles timestamp conversion to ISO8601 format.
-func ConvertTimestampValue(val any, convertedType parquet.ConvertedType) any {
+func ConvertTimestampValue(val any, convertedType format.ConvertedType) any {
 	if val == nil {
 		return nil
 	}
 
 	switch convertedType {
-	case parquet.ConvertedType_TIMESTAMP_MILLIS:
+	case format.ConvertedType_TIMESTAMP_MILLIS:
 		if v, ok := valueInt64(val); ok {
 			return TIMESTAMP_MILLISToISO8601(v, true)
 		}
-	case parquet.ConvertedType_TIMESTAMP_MICROS:
+	case format.ConvertedType_TIMESTAMP_MICROS:
 		if v, ok := valueInt64(val); ok {
 			return TIMESTAMP_MICROSToISO8601(v, true)
 		}
@@ -90,7 +90,7 @@ func ConvertTimestampValue(val any, convertedType parquet.ConvertedType) any {
 	return val
 }
 
-func convertTimestampLogicalValue(val any, timestamp *parquet.TimestampType) any {
+func convertTimestampLogicalValue(val any, timestamp *format.TimestampType) any {
 	if val == nil || timestamp == nil {
 		return nil
 	}
@@ -129,13 +129,13 @@ var (
 
 // hasTimestampUnit reports whether the annotation names a unit this package can read. A
 // thrift union naming an unknown member decodes with no field set, saying as little as nil.
-func hasTimestampUnit(ts *parquet.TimestampType) bool {
+func hasTimestampUnit(ts *format.TimestampType) bool {
 	return ts != nil && ts.Unit != nil &&
 		(ts.Unit.IsSetMILLIS() || ts.Unit.IsSetMICROS() || ts.Unit.IsSetNANOS())
 }
 
 // timestampLabel names a TIMESTAMP by its unit, so both spellings report alike.
-func timestampLabel(ts *parquet.TimestampType) string {
+func timestampLabel(ts *format.TimestampType) string {
 	switch {
 	case ts.Unit.IsSetNANOS():
 		return "TIMESTAMP_NANOS"
@@ -147,7 +147,7 @@ func timestampLabel(ts *parquet.TimestampType) string {
 	return "TIMESTAMP"
 }
 
-func strToTimestampLogical(s string, ts *parquet.TimestampType) (any, error) {
+func strToTimestampLogical(s string, ts *format.TimestampType) (any, error) {
 	if hasTimestampUnit(ts) {
 		t, err := time.Parse(time.RFC3339Nano, s)
 		if err != nil {

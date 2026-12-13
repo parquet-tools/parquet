@@ -8,8 +8,8 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // maxHeaderModuleBytes is the ceiling for an encrypted header module. Its plaintext is already
@@ -121,7 +121,7 @@ func ReadEncryptedBloomFilter(r io.ReadSeeker, offset int64, opt ReadOptions) (*
 }
 
 // readHeaderAt reads and validates the plaintext header stored at offset.
-func readHeaderAt(ctx context.Context, r io.ReadSeeker, offset int64) (*parquet.BloomFilterHeader, error) {
+func readHeaderAt(ctx context.Context, r io.ReadSeeker, offset int64) (*format.BloomFilterHeader, error) {
 	if _, err := r.Seek(offset, io.SeekStart); err != nil {
 		return nil, fmt.Errorf("seek to bloom filter offset %d: %w", offset, err)
 	}
@@ -137,7 +137,7 @@ func readHeaderAt(ctx context.Context, r io.ReadSeeker, offset int64) (*parquet.
 
 // readEncryptedHeaderAt decrypts and validates the header module stored at offset,
 // leaving the reader positioned at the bitset module.
-func readEncryptedHeaderAt(r io.ReadSeeker, offset int64, opt ReadOptions) (*parquet.BloomFilterHeader, error) {
+func readEncryptedHeaderAt(r io.ReadSeeker, offset int64, opt ReadOptions) (*format.BloomFilterHeader, error) {
 	ctx := opt.Context
 	if ctx == nil {
 		ctx = context.Background()
@@ -189,8 +189,8 @@ func limitToAvailable(r io.ReadSeeker, limit int64) int64 {
 	return limit
 }
 
-func readBloomFilterHeader(ctx context.Context, r io.Reader) (*parquet.BloomFilterHeader, error) {
-	header := parquet.NewBloomFilterHeader()
+func readBloomFilterHeader(ctx context.Context, r io.Reader) (*format.BloomFilterHeader, error) {
+	header := format.NewBloomFilterHeader()
 	tpf := thrift.NewTCompactProtocolFactoryConf(nil)
 	thriftReader := thrift.NewStreamTransportR(r)
 	bufferReader := thrift.NewTBufferedTransport(thriftReader, 1024)

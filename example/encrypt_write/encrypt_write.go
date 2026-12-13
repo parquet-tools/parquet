@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
@@ -229,7 +229,7 @@ func writeEncrypted(path string, rows []student, opts []writer.WriterOption) err
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),
 		writer.WithPageSize(32),
-		writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	}, opts...)
 	pw, err := writer.NewParquetWriter(fw, new(student), writerOpts...)
 	if err != nil {

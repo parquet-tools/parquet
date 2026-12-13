@@ -2,7 +2,7 @@ package layout
 
 import (
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func NewTableFromTable(src *Table) *Table {
@@ -27,9 +27,9 @@ func NewEmptyTable() *Table {
 // Table is the core data structure used to store the values
 type Table struct {
 	// Repetition type of the values: REQUIRED/OPTIONAL/REPEATED
-	RepetitionType parquet.FieldRepetitionType
+	RepetitionType format.FieldRepetitionType
 	// Schema
-	Schema *parquet.SchemaElement
+	Schema *format.SchemaElement
 	// Path of this column
 	Path []string
 	// Maximum of definition levels

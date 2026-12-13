@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // MaxInt32Length is the largest length or count a 32-bit Parquet field holds; tests lower it.
@@ -19,11 +19,11 @@ func Int32Length(n int, what string) (int32, error) {
 	return int32(n), nil
 }
 
-func WriteRLE(vals []any, bitWidth int32, pt parquet.Type) ([]byte, error) {
+func WriteRLE(vals []any, bitWidth int32, pt format.Type) ([]byte, error) {
 	intVals := make([]int64, len(vals))
 	for i, val := range vals {
 		switch pt {
-		case parquet.Type_BOOLEAN:
+		case format.Type_BOOLEAN:
 			boolVal, ok := val.(bool)
 			if !ok {
 				return nil, fmt.Errorf("WriteRLE: value %d has type %T, expected bool", i, val)
@@ -31,13 +31,13 @@ func WriteRLE(vals []any, bitWidth int32, pt parquet.Type) ([]byte, error) {
 			if boolVal {
 				intVals[i] = 1
 			}
-		case parquet.Type_INT32:
+		case format.Type_INT32:
 			intVal, ok := val.(int32)
 			if !ok {
 				return nil, fmt.Errorf("WriteRLE: value %d has type %T, expected int32", i, val)
 			}
 			intVals[i] = int64(intVal)
-		case parquet.Type_INT64:
+		case format.Type_INT64:
 			intVal, ok := val.(int64)
 			if !ok {
 				return nil, fmt.Errorf("WriteRLE: value %d has type %T, expected int64", i, val)
@@ -50,7 +50,7 @@ func WriteRLE(vals []any, bitWidth int32, pt parquet.Type) ([]byte, error) {
 	return writeRLEInt64(intVals, bitWidth), nil
 }
 
-func WriteRLEBitPackedHybrid(vals []any, bitWidths int32, pt parquet.Type) ([]byte, error) {
+func WriteRLEBitPackedHybrid(vals []any, bitWidths int32, pt format.Type) ([]byte, error) {
 	rleBuf, err := WriteRLE(vals, bitWidths, pt)
 	if err != nil {
 		return nil, err

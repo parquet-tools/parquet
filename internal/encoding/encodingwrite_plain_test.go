@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestToInt64(t *testing.T) {
@@ -36,80 +36,80 @@ func TestWritePlain(t *testing.T) {
 		testCases := []struct {
 			name      string
 			src       []any
-			dataType  parquet.Type
+			dataType  format.Type
 			expectErr bool
 		}{
 			{
 				name:     "empty_data",
 				src:      []any{},
-				dataType: parquet.Type_INT32,
+				dataType: format.Type_INT32,
 			},
 			{
 				name:     "boolean_type",
 				src:      []any{true, false, true},
-				dataType: parquet.Type_BOOLEAN,
+				dataType: format.Type_BOOLEAN,
 			},
 			{
 				name:     "int32_type",
 				src:      []any{int32(1), int32(2), int32(3)},
-				dataType: parquet.Type_INT32,
+				dataType: format.Type_INT32,
 			},
 			{
 				name:     "int64_type",
 				src:      []any{int64(100), int64(200), int64(300)},
-				dataType: parquet.Type_INT64,
+				dataType: format.Type_INT64,
 			},
 			{
 				name:     "int96_type",
 				src:      []any{"helloworldab", "abcdefghijkl"},
-				dataType: parquet.Type_INT96,
+				dataType: format.Type_INT96,
 			},
 			{
 				name:     "float_type",
 				src:      []any{float32(1.1), float32(2.2), float32(3.3)},
-				dataType: parquet.Type_FLOAT,
+				dataType: format.Type_FLOAT,
 			},
 			{
 				name:     "double_type",
 				src:      []any{float64(1.1), float64(2.2), float64(3.3)},
-				dataType: parquet.Type_DOUBLE,
+				dataType: format.Type_DOUBLE,
 			},
 			{
 				name:     "byte_array_type",
 				src:      []any{"hello", "world"},
-				dataType: parquet.Type_BYTE_ARRAY,
+				dataType: format.Type_BYTE_ARRAY,
 			},
 			{
 				name:     "byte_array_bytes_type",
 				src:      []any{[]byte("hello"), []byte("world")},
-				dataType: parquet.Type_BYTE_ARRAY,
+				dataType: format.Type_BYTE_ARRAY,
 			},
 			{
 				name:     "fixed_len_byte_array_type",
 				src:      []any{"hello", "world"},
-				dataType: parquet.Type_FIXED_LEN_BYTE_ARRAY,
+				dataType: format.Type_FIXED_LEN_BYTE_ARRAY,
 			},
 			{
 				name:     "fixed_len_byte_array_bytes_type",
 				src:      []any{[]byte("hello"), []byte("world")},
-				dataType: parquet.Type_FIXED_LEN_BYTE_ARRAY,
+				dataType: format.Type_FIXED_LEN_BYTE_ARRAY,
 			},
 			{
 				name:      "unknown_type",
 				src:       []any{1, 2, 3},
-				dataType:  parquet.Type(-1),
+				dataType:  format.Type(-1),
 				expectErr: true,
 			},
 			{
 				name:      "unknown_type_empty_src",
 				src:       []any{},
-				dataType:  parquet.Type(-1),
+				dataType:  format.Type(-1),
 				expectErr: true,
 			},
 			{
 				name:      "unknown_type_nil_src",
 				src:       nil,
-				dataType:  parquet.Type(-1),
+				dataType:  format.Type(-1),
 				expectErr: true,
 			},
 		}

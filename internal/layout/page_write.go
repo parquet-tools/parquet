@@ -8,9 +8,9 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/types"
 )
 
@@ -19,7 +19,7 @@ import (
 type PageWriteOption struct {
 	Context         context.Context
 	PageSize        int32
-	CompressType    parquet.CompressionCodec
+	CompressType    format.CompressionCodec
 	DataPageVersion int32
 	WriteCRC        bool
 	Compressor      *compress.Compressor
@@ -131,14 +131,14 @@ type pageStats struct {
 }
 
 // setPageStats sets the statistics fields on a page from what its builder measured.
-func setPageStats(page *Page, stats pageStats, omitStats bool, cT *parquet.ConvertedType, logT *parquet.LogicalType) {
+func setPageStats(page *Page, stats pageStats, omitStats bool, cT *format.ConvertedType, logT *format.LogicalType) {
 	if omitStats {
 		return
 	}
 	// Neither annotation has a sort order min/max could describe: the specification leaves
 	// INTERVAL's undefined, and a geometry's bounds are GeospatialStatistics' job.
 	isGeospatial := logT != nil && (logT.IsSetGEOMETRY() || logT.IsSetGEOGRAPHY())
-	isInterval := cT != nil && *cT == parquet.ConvertedType_INTERVAL
+	isInterval := cT != nil && *cT == format.ConvertedType_INTERVAL
 	if !isGeospatial && !isInterval {
 		page.MaxVal = signedZeroBound(stats.maxVal, logT, false)
 		page.MinVal = signedZeroBound(stats.minVal, logT, true)
@@ -194,7 +194,7 @@ func TableToDataPagesWithOption(table *Table, opt PageWriteOption) ([]*Page, int
 		page := NewDataPage()
 		page.PageSize = opt.PageSize
 		page.Header.DataPageHeader.NumValues = scan.numValues
-		page.Header.Type = parquet.PageType_DATA_PAGE
+		page.Header.Type = format.PageType_DATA_PAGE
 
 		page.DataTable = new(Table)
 		page.DataTable.RepetitionType = table.RepetitionType
@@ -237,7 +237,7 @@ func TableToDataPagesWithOption(table *Table, opt PageWriteOption) ([]*Page, int
 // Either half can be unknown on its own: a Z or M geometry has a readable type and
 // coordinates this library cannot place, while bytes that are not WKB have neither.
 type pageGeospatialStats struct {
-	BBox  *parquet.BoundingBox
+	BBox  *format.BoundingBox
 	Types []int32
 	// BoundsUnknown marks a value whose coordinates could not be read, and TypesUnknown
 	// one whose geometry type could not. Bounds around the rest would be smaller than the
@@ -313,7 +313,7 @@ func computePageGeospatialStatistics(values []any, definitionLevels []int32, max
 	// A page that holds a value it could not read reports no box of its own, rather than one
 	// its own BoundsUnknown contradicts. The chunk withholds it either way.
 	if minX, minY, maxX, maxY, ok := calc.GetBounds(); ok && !stats.BoundsUnknown {
-		stats.BBox = &parquet.BoundingBox{Xmin: minX, Xmax: maxX, Ymin: minY, Ymax: maxY}
+		stats.BBox = &format.BoundingBox{Xmin: minX, Xmax: maxX, Ymin: minY, Ymax: maxY}
 	}
 	return stats
 }

@@ -8,16 +8,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 	tests := []struct {
 		name        string
 		value       any
-		pT          *parquet.Type
-		cT          *parquet.ConvertedType
-		lT          *parquet.LogicalType
+		pT          *format.Type
+		cT          *format.ConvertedType
+		lT          *format.LogicalType
 		length      int
 		scale       int
 		expected    any
@@ -27,14 +27,14 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		{
 			name:        "nil_interface_value",
 			value:       (*interface{})(nil),
-			pT:          parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:          format.TypePtr(format.Type_BYTE_ARRAY),
 			expectError: true,
 		},
 		// Decimal with LogicalType.DECIMAL - scale from lT overrides scale param
 		{
 			name:     "decimal_logical_float64_scale_override",
 			value:    float64(123.45),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
+			pT:       format.TypePtr(format.Type_INT32),
 			lT:       createDecimalLogicalType(9, 2),
 			scale:    0, // lT scale=2 should override this
 			expected: int32(12345),
@@ -43,7 +43,7 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		{
 			name:     "decimal_logical_int64_input",
 			value:    int64(123),
-			pT:       parquet.TypePtr(parquet.Type_INT64),
+			pT:       format.TypePtr(format.Type_INT64),
 			lT:       createDecimalLogicalType(18, 3),
 			expected: int64(123000),
 		},
@@ -51,7 +51,7 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		{
 			name:     "decimal_logical_string_input",
 			value:    "456.78",
-			pT:       parquet.TypePtr(parquet.Type_INT32),
+			pT:       format.TypePtr(format.Type_INT32),
 			lT:       createDecimalLogicalType(9, 2),
 			expected: int32(45678),
 		},
@@ -59,54 +59,54 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		{
 			name:     "non_decimal_bool_boolean_type",
 			value:    true,
-			pT:       parquet.TypePtr(parquet.Type_BOOLEAN),
+			pT:       format.TypePtr(format.Type_BOOLEAN),
 			expected: true,
 		},
 		// Non-decimal float64 → DOUBLE direct conversion
 		{
 			name:     "non_decimal_float64_double_type",
 			value:    float64(3.14),
-			pT:       parquet.TypePtr(parquet.Type_DOUBLE),
+			pT:       format.TypePtr(format.Type_DOUBLE),
 			expected: float64(3.14),
 		},
 		// Non-decimal string → BYTE_ARRAY (UTF8) direct conversion
 		{
 			name:     "non_decimal_string_utf8",
 			value:    "hello world",
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_UTF8),
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_UTF8),
 			expected: "hello world",
 		},
 		// DATE converted type forces fallback to string-based conversion
 		{
 			name:     "date_ct_string_fallback",
 			value:    "2024-01-15",
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DATE),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DATE),
 			expected: int32(19737),
 		},
 		// TIME_MILLIS converted type forces fallback to string-based conversion
 		{
 			name:     "time_millis_ct_string_fallback",
 			value:    "10:30:00.123",
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MILLIS),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_TIME_MILLIS),
 			expected: int32(37800123),
 		},
 		// TIMESTAMP_MILLIS converted type forces fallback to string-based conversion
 		{
 			name:     "timestamp_millis_ct_string_fallback",
 			value:    "2024-01-15T10:30:00Z",
-			pT:       parquet.TypePtr(parquet.Type_INT64),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_TIMESTAMP_MILLIS),
+			pT:       format.TypePtr(format.Type_INT64),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_TIMESTAMP_MILLIS),
 			expected: int64(1705314600000),
 		},
 		// Decimal with ConvertedType (no LogicalType) - float64 path
 		{
 			name:     "decimal_converted_float64",
 			value:    float64(99.99),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    2,
 			expected: int32(9999),
 		},
@@ -114,8 +114,8 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		{
 			name:     "decimal_converted_uint32",
 			value:    uint32(500),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    1,
 			expected: int32(5000),
 		},
@@ -123,8 +123,8 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		{
 			name:     "decimal_converted_int64",
 			value:    int64(42),
-			pT:       parquet.TypePtr(parquet.Type_INT64),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT64),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    2,
 			expected: int64(4200),
 		},
@@ -135,7 +135,7 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 			// rather than storing the text of \"map[key:val]\".
 			name:        "map_fallback_to_string_based",
 			value:       map[string]any{"key": "val"},
-			pT:          parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:          format.TypePtr(format.Type_BYTE_ARRAY),
 			expectError: true,
 		},
 		// FLOAT16 logical type with string input must use ParseFloat16String, not the raw
@@ -144,16 +144,16 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		{
 			name:     "float16_logical_string_input",
 			value:    "9.5",
-			pT:       parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
-			lT:       &parquet.LogicalType{FLOAT16: &parquet.Float16Type{}},
+			pT:       format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
+			lT:       &format.LogicalType{FLOAT16: &format.Float16Type{}},
 			length:   2,
 			expected: Float32ToFloat16(9.5),
 		},
 		{
 			name:     "float16_logical_nan_string_input",
 			value:    "NaN",
-			pT:       parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
-			lT:       &parquet.LogicalType{FLOAT16: &parquet.Float16Type{}},
+			pT:       format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
+			lT:       &format.LogicalType{FLOAT16: &format.Float16Type{}},
 			length:   2,
 			expected: Float32ToFloat16(float32(math.NaN())),
 		},
@@ -162,8 +162,8 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		{
 			name:   "uuid_logical_string_input",
 			value:  "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
-			pT:     parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
-			lT:     &parquet.LogicalType{UUID: &parquet.UUIDType{}},
+			pT:     format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
+			lT:     &format.LogicalType{UUID: &format.UUIDType{}},
 			length: 16,
 			expected: string([]byte{
 				0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1,
@@ -175,22 +175,22 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		{
 			name:     "string_logical_base64_looking",
 			value:    "TEST",
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			lT:       &parquet.LogicalType{STRING: parquet.NewStringType()},
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
+			lT:       &format.LogicalType{STRING: format.NewStringType()},
 			expected: "TEST",
 		},
 		{
 			name:     "enum_logical_base64_looking",
 			value:    "TEST",
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			lT:       &parquet.LogicalType{ENUM: parquet.NewEnumType()},
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
+			lT:       &format.LogicalType{ENUM: format.NewEnumType()},
 			expected: "TEST",
 		},
 		{
 			name:     "json_logical_base64_looking",
 			value:    "null",
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			lT:       &parquet.LogicalType{JSON: parquet.NewJsonType()},
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
+			lT:       &format.LogicalType{JSON: format.NewJsonType()},
 			expected: "null",
 		},
 	}
@@ -222,8 +222,8 @@ func TestJSONTypeToParquetType(t *testing.T) {
 	tests := []struct {
 		name        string
 		value       any
-		pT          *parquet.Type
-		cT          *parquet.ConvertedType
+		pT          *format.Type
+		cT          *format.ConvertedType
 		length      int
 		scale       int
 		expected    any
@@ -232,42 +232,42 @@ func TestJSONTypeToParquetType(t *testing.T) {
 		{
 			name:   "json_boolean_true",
 			value:  true,
-			pT:     parquet.TypePtr(parquet.Type_BOOLEAN),
+			pT:     format.TypePtr(format.Type_BOOLEAN),
 			length: 0,
 			scale:  0,
 		},
 		{
 			name:   "json_number_int32",
 			value:  float64(42), // JSON numbers are float64
-			pT:     parquet.TypePtr(parquet.Type_INT32),
+			pT:     format.TypePtr(format.Type_INT32),
 			length: 0,
 			scale:  0,
 		},
 		{
 			name:   "json_number_int64",
 			value:  float64(42),
-			pT:     parquet.TypePtr(parquet.Type_INT64),
+			pT:     format.TypePtr(format.Type_INT64),
 			length: 0,
 			scale:  0,
 		},
 		{
 			name:   "json_number_float",
 			value:  float64(3.14),
-			pT:     parquet.TypePtr(parquet.Type_FLOAT),
+			pT:     format.TypePtr(format.Type_FLOAT),
 			length: 0,
 			scale:  0,
 		},
 		{
 			name:   "json_number_double",
 			value:  float64(3.14),
-			pT:     parquet.TypePtr(parquet.Type_DOUBLE),
+			pT:     format.TypePtr(format.Type_DOUBLE),
 			length: 0,
 			scale:  0,
 		},
 		{
 			name:     "json_string",
 			value:    "aGVsbG8=",
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
 			length:   0,
 			scale:    0,
 			expected: "hello",
@@ -275,130 +275,130 @@ func TestJSONTypeToParquetType(t *testing.T) {
 		{
 			name:        "invalid_json_type",
 			value:       make(map[string]any), // Unsupported type
-			pT:          parquet.TypePtr(parquet.Type_BOOLEAN),
+			pT:          format.TypePtr(format.Type_BOOLEAN),
 			expectError: true,
 		},
 		// Comprehensive decimal tests with all numeric types
 		{
 			name:        "nil_interface_value",
 			value:       (*interface{})(nil),
-			pT:          parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:          format.TypePtr(format.Type_BYTE_ARRAY),
 			expectError: true,
 		},
 		{
 			name:     "decimal_float32",
 			value:    float32(123.45),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    2,
 			expected: int32(12345),
 		},
 		{
 			name:     "decimal_float64",
 			value:    123.456,
-			pT:       parquet.TypePtr(parquet.Type_INT64),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT64),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    3,
 			expected: int64(123456),
 		},
 		{
 			name:     "decimal_int",
 			value:    int(12345),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    2,
 			expected: int32(1234500),
 		},
 		{
 			name:     "decimal_int8",
 			value:    int8(123),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    1,
 			expected: int32(1230),
 		},
 		{
 			name:     "decimal_int16",
 			value:    int16(1234),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    1,
 			expected: int32(12340),
 		},
 		{
 			name:     "decimal_int32",
 			value:    int32(12345),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    2,
 			expected: int32(1234500),
 		},
 		{
 			name:     "decimal_int64",
 			value:    int64(123456789),
-			pT:       parquet.TypePtr(parquet.Type_INT64),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT64),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    3,
 			expected: int64(123456789000),
 		},
 		{
 			name:     "decimal_uint",
 			value:    uint(12345),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    2,
 			expected: int32(1234500),
 		},
 		{
 			name:     "decimal_uint8",
 			value:    uint8(123),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    1,
 			expected: int32(1230),
 		},
 		{
 			name:     "decimal_uint16",
 			value:    uint16(1234),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    1,
 			expected: int32(12340),
 		},
 		{
 			name:     "decimal_uint32",
 			value:    uint32(12345),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    2,
 			expected: int32(1234500),
 		},
 		{
 			name:     "decimal_uint64",
 			value:    uint64(123456789),
-			pT:       parquet.TypePtr(parquet.Type_INT64),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT64),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    3,
 			expected: int64(123456789000),
 		},
 		{
 			name:     "decimal_string",
 			value:    "123.45",
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:    2,
 			expected: int32(12345),
 		},
 		{
 			name:     "non_decimal_string",
 			value:    "aGVsbG8gd29ybGQ=",
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
 			expected: "hello world",
 		},
 		{
 			name:     "non_decimal_boolean",
 			value:    true,
-			pT:       parquet.TypePtr(parquet.Type_BOOLEAN),
+			pT:       format.TypePtr(format.Type_BOOLEAN),
 			expected: true,
 		},
 	}
@@ -428,8 +428,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 	tests := []struct {
 		name       string
 		value      any
-		pT         *parquet.Type
-		cT         *parquet.ConvertedType
+		pT         *format.Type
+		cT         *format.ConvertedType
 		expected   any
 		usesDirect bool // whether direct conversion should be used
 	}{
@@ -437,14 +437,14 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "bool_true",
 			value:      true,
-			pT:         parquet.TypePtr(parquet.Type_BOOLEAN),
+			pT:         format.TypePtr(format.Type_BOOLEAN),
 			expected:   true,
 			usesDirect: true,
 		},
 		{
 			name:       "bool_false",
 			value:      false,
-			pT:         parquet.TypePtr(parquet.Type_BOOLEAN),
+			pT:         format.TypePtr(format.Type_BOOLEAN),
 			expected:   false,
 			usesDirect: true,
 		},
@@ -452,14 +452,14 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "int32_from_float64",
 			value:      float64(42),
-			pT:         parquet.TypePtr(parquet.Type_INT32),
+			pT:         format.TypePtr(format.Type_INT32),
 			expected:   int32(42),
 			usesDirect: true,
 		},
 		{
 			name:       "int32_from_int",
 			value:      int(100),
-			pT:         parquet.TypePtr(parquet.Type_INT32),
+			pT:         format.TypePtr(format.Type_INT32),
 			expected:   int32(100),
 			usesDirect: true,
 		},
@@ -467,7 +467,7 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "int64_from_float64",
 			value:      float64(9999999999),
-			pT:         parquet.TypePtr(parquet.Type_INT64),
+			pT:         format.TypePtr(format.Type_INT64),
 			expected:   int64(9999999999),
 			usesDirect: true,
 		},
@@ -475,7 +475,7 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "float_from_float64",
 			value:      float64(3.14),
-			pT:         parquet.TypePtr(parquet.Type_FLOAT),
+			pT:         format.TypePtr(format.Type_FLOAT),
 			expected:   float32(3.14),
 			usesDirect: true,
 		},
@@ -483,7 +483,7 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "double_from_float64",
 			value:      float64(3.14159265359),
-			pT:         parquet.TypePtr(parquet.Type_DOUBLE),
+			pT:         format.TypePtr(format.Type_DOUBLE),
 			expected:   float64(3.14159265359),
 			usesDirect: true,
 		},
@@ -493,7 +493,7 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 			// base64, which the string path decodes.
 			name:       "string_direct",
 			value:      "aGVsbG8gd29ybGQ=",
-			pT:         parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:         format.TypePtr(format.Type_BYTE_ARRAY),
 			expected:   "hello world",
 			usesDirect: false,
 		},
@@ -501,8 +501,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "utf8_string",
 			value:      "unicode: 你好",
-			pT:         parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			cT:         parquet.ConvertedTypePtr(parquet.ConvertedType_UTF8),
+			pT:         format.TypePtr(format.Type_BYTE_ARRAY),
+			cT:         format.ConvertedTypePtr(format.ConvertedType_UTF8),
 			expected:   "unicode: 你好",
 			usesDirect: true,
 		},
@@ -510,8 +510,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "int8_converted",
 			value:      float64(127),
-			pT:         parquet.TypePtr(parquet.Type_INT32),
-			cT:         parquet.ConvertedTypePtr(parquet.ConvertedType_INT_8),
+			pT:         format.TypePtr(format.Type_INT32),
+			cT:         format.ConvertedTypePtr(format.ConvertedType_INT_8),
 			expected:   int32(127),
 			usesDirect: true,
 		},
@@ -519,8 +519,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "uint32_converted",
 			value:      float64(4294967295),
-			pT:         parquet.TypePtr(parquet.Type_INT32),
-			cT:         parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_32),
+			pT:         format.TypePtr(format.Type_INT32),
+			cT:         format.ConvertedTypePtr(format.ConvertedType_UINT_32),
 			expected:   int32(-1), // uint32 max wraps to -1 in int32
 			usesDirect: true,
 		},
@@ -528,8 +528,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "int16_converted",
 			value:      float64(32767),
-			pT:         parquet.TypePtr(parquet.Type_INT32),
-			cT:         parquet.ConvertedTypePtr(parquet.ConvertedType_INT_16),
+			pT:         format.TypePtr(format.Type_INT32),
+			cT:         format.ConvertedTypePtr(format.ConvertedType_INT_16),
 			expected:   int32(32767),
 			usesDirect: true,
 		},
@@ -537,8 +537,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "int32_converted_type",
 			value:      float64(2147483647),
-			pT:         parquet.TypePtr(parquet.Type_INT32),
-			cT:         parquet.ConvertedTypePtr(parquet.ConvertedType_INT_32),
+			pT:         format.TypePtr(format.Type_INT32),
+			cT:         format.ConvertedTypePtr(format.ConvertedType_INT_32),
 			expected:   int32(2147483647),
 			usesDirect: true,
 		},
@@ -546,8 +546,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "int64_converted_type",
 			value:      float64(999999999999),
-			pT:         parquet.TypePtr(parquet.Type_INT64),
-			cT:         parquet.ConvertedTypePtr(parquet.ConvertedType_INT_64),
+			pT:         format.TypePtr(format.Type_INT64),
+			cT:         format.ConvertedTypePtr(format.ConvertedType_INT_64),
 			expected:   int64(999999999999),
 			usesDirect: true,
 		},
@@ -555,8 +555,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "uint8_converted",
 			value:      float64(255),
-			pT:         parquet.TypePtr(parquet.Type_INT32),
-			cT:         parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_8),
+			pT:         format.TypePtr(format.Type_INT32),
+			cT:         format.ConvertedTypePtr(format.ConvertedType_UINT_8),
 			expected:   int32(255),
 			usesDirect: true,
 		},
@@ -564,8 +564,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "uint16_converted",
 			value:      float64(65535),
-			pT:         parquet.TypePtr(parquet.Type_INT32),
-			cT:         parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_16),
+			pT:         format.TypePtr(format.Type_INT32),
+			cT:         format.ConvertedTypePtr(format.ConvertedType_UINT_16),
 			expected:   int32(65535),
 			usesDirect: true,
 		},
@@ -573,8 +573,8 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "uint64_converted",
 			value:      uint64(18446744073709551615),
-			pT:         parquet.TypePtr(parquet.Type_INT64),
-			cT:         parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_64),
+			pT:         format.TypePtr(format.Type_INT64),
+			cT:         format.ConvertedTypePtr(format.ConvertedType_UINT_64),
 			expected:   int64(-1), // uint64 max wraps to -1 in int64
 			usesDirect: true,
 		},
@@ -582,7 +582,7 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "int32_from_uint",
 			value:      uint(200),
-			pT:         parquet.TypePtr(parquet.Type_INT32),
+			pT:         format.TypePtr(format.Type_INT32),
 			expected:   int32(200),
 			usesDirect: true,
 		},
@@ -590,7 +590,7 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "float_from_int",
 			value:      int(42),
-			pT:         parquet.TypePtr(parquet.Type_FLOAT),
+			pT:         format.TypePtr(format.Type_FLOAT),
 			expected:   float32(42),
 			usesDirect: true,
 		},
@@ -598,7 +598,7 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 		{
 			name:       "double_from_uint",
 			value:      uint64(12345),
-			pT:         parquet.TypePtr(parquet.Type_DOUBLE),
+			pT:         format.TypePtr(format.Type_DOUBLE),
 			expected:   float64(12345),
 			usesDirect: true,
 		},
@@ -615,7 +615,7 @@ func TestJSONValueToParquetDirect(t *testing.T) {
 }
 
 func BenchmarkJSONTypeToParquetType_DirectConversion(b *testing.B) {
-	pT := parquet.TypePtr(parquet.Type_INT32)
+	pT := format.TypePtr(format.Type_INT32)
 	val := reflect.ValueOf(float64(42))
 
 	b.ResetTimer()
@@ -625,7 +625,7 @@ func BenchmarkJSONTypeToParquetType_DirectConversion(b *testing.B) {
 }
 
 func BenchmarkJSONTypeToParquetType_Boolean(b *testing.B) {
-	pT := parquet.TypePtr(parquet.Type_BOOLEAN)
+	pT := format.TypePtr(format.Type_BOOLEAN)
 	val := reflect.ValueOf(true)
 
 	b.ResetTimer()
@@ -635,7 +635,7 @@ func BenchmarkJSONTypeToParquetType_Boolean(b *testing.B) {
 }
 
 func BenchmarkJSONTypeToParquetType_String(b *testing.B) {
-	pT := parquet.TypePtr(parquet.Type_BYTE_ARRAY)
+	pT := format.TypePtr(format.Type_BYTE_ARRAY)
 	val := reflect.ValueOf("aGVsbG8gd29ybGQ=") // base64, the form a byte-backed column takes
 
 	b.ResetTimer()
@@ -648,8 +648,8 @@ func TestJSONValueToParquetDirect_EdgeCases(t *testing.T) {
 	tests := []struct {
 		name        string
 		value       any
-		pT          *parquet.Type
-		cT          *parquet.ConvertedType
+		pT          *format.Type
+		cT          *format.ConvertedType
 		expected    any
 		expectError bool
 	}{
@@ -659,14 +659,14 @@ func TestJSONValueToParquetDirect_EdgeCases(t *testing.T) {
 			name:        "nil_pT_with_utf8",
 			value:       "hello",
 			pT:          nil,
-			cT:          parquet.ConvertedTypePtr(parquet.ConvertedType_UTF8),
+			cT:          format.ConvertedTypePtr(format.ConvertedType_UTF8),
 			expectError: true,
 		},
 		// BYTE_ARRAY with valid base64 string: jsonPhysicalTypeDirect decodes it.
 		{
 			name:     "byte_array_base64_direct",
 			value:    "SGVsbG8=", // base64(\"Hello\")
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
 			expected: "Hello",
 		},
 		// A BSON column takes Extended JSON, so text that is not a document is refused
@@ -674,8 +674,8 @@ func TestJSONValueToParquetDirect_EdgeCases(t *testing.T) {
 		{
 			name:        "bson_ct_not_extended_json",
 			value:       "somedata",
-			pT:          parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			cT:          parquet.ConvertedTypePtr(parquet.ConvertedType_BSON),
+			pT:          format.TypePtr(format.Type_BYTE_ARRAY),
+			cT:          format.ConvertedTypePtr(format.ConvertedType_BSON),
 			expectError: true,
 		},
 		// A BSON annotation on a column that cannot hold a document. Unreachable
@@ -683,15 +683,15 @@ func TestJSONValueToParquetDirect_EdgeCases(t *testing.T) {
 		{
 			name:        "bson_ct_on_a_non_byte_array_column",
 			value:       `{"i":1}`,
-			pT:          parquet.TypePtr(parquet.Type_INT32),
-			cT:          parquet.ConvertedTypePtr(parquet.ConvertedType_BSON),
+			pT:          format.TypePtr(format.Type_INT32),
+			cT:          format.ConvertedTypePtr(format.ConvertedType_BSON),
 			expectError: true,
 		},
 		{
 			name:     "bson_ct_relaxed_extended_json",
 			value:    `{"i":1}`,
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_BSON),
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_BSON),
 			expected: string([]byte{0x0c, 0x00, 0x00, 0x00, 0x10, 'i', 0x00, 0x01, 0x00, 0x00, 0x00, 0x00}),
 		},
 		// bool value for FLOAT type: getNumericValue returns (0,false),
@@ -699,15 +699,15 @@ func TestJSONValueToParquetDirect_EdgeCases(t *testing.T) {
 		{
 			name:        "bool_for_float_type",
 			value:       true,
-			pT:          parquet.TypePtr(parquet.Type_FLOAT),
+			pT:          format.TypePtr(format.Type_FLOAT),
 			expectError: true,
 		},
 		// DATE cT: jsonValueToParquetDirect returns (nil,false), falls back to StrToParquetType.
 		{
 			name:     "date_ct_numeric_fallback",
 			value:    int64(1000),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DATE),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DATE),
 			expected: int32(1000),
 		},
 		// INTERVAL cT: jsonValueToParquetDirect returns (nil,false) so the interval string is
@@ -715,15 +715,15 @@ func TestJSONValueToParquetDirect_EdgeCases(t *testing.T) {
 		{
 			name:     "interval_ct_string_parsed",
 			value:    "2 mon 3 day 4.500 sec",
-			pT:       parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_INTERVAL),
+			pT:       format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_INTERVAL),
 			expected: string([]byte{2, 0, 0, 0, 3, 0, 0, 0, 0x94, 0x11, 0, 0}),
 		},
 		{
 			name:     "interval_ct_digits_fallback",
 			value:    "12345",
-			pT:       parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_INTERVAL),
+			pT:       format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_INTERVAL),
 			expected: StrIntToBinary("12345", "LittleEndian", common.IntervalByteLen, false),
 		},
 		// ENUM and JSON are text on the wire: a value that happens to be valid base64 must
@@ -731,15 +731,15 @@ func TestJSONValueToParquetDirect_EdgeCases(t *testing.T) {
 		{
 			name:     "enum_ct_base64_looking_string",
 			value:    "TEST",
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_ENUM),
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_ENUM),
 			expected: "TEST",
 		},
 		{
 			name:     "json_ct_base64_looking_string",
 			value:    "null",
-			pT:       parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_JSON),
+			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_JSON),
 			expected: "null",
 		},
 	}
@@ -764,9 +764,9 @@ func TestJSONTypeToParquetType_TimeNumber(t *testing.T) {
 	tests := []struct {
 		name        string
 		value       any
-		pT          *parquet.Type
-		cT          *parquet.ConvertedType
-		lT          *parquet.LogicalType
+		pT          *format.Type
+		cT          *format.ConvertedType
+		lT          *format.LogicalType
 		expected    any
 		expectError bool
 		errMsg      string
@@ -774,49 +774,49 @@ func TestJSONTypeToParquetType_TimeNumber(t *testing.T) {
 		{
 			name:     "millis_in_range",
 			value:    float64(45296789),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
+			pT:       format.TypePtr(format.Type_INT32),
 			lT:       createTimeLogicalType(true, false, false),
 			expected: int32(45296789),
 		},
 		{
 			name:     "micros_in_range",
 			value:    int64(86399999999),
-			pT:       parquet.TypePtr(parquet.Type_INT64),
+			pT:       format.TypePtr(format.Type_INT64),
 			lT:       createTimeLogicalType(false, true, false),
 			expected: int64(86399999999),
 		},
 		{
 			name:     "nanos_in_range",
 			value:    int64(45296789012345),
-			pT:       parquet.TypePtr(parquet.Type_INT64),
+			pT:       format.TypePtr(format.Type_INT64),
 			lT:       createTimeLogicalType(false, false, true),
 			expected: int64(45296789012345),
 		},
 		{
 			name:        "millis_negative",
 			value:       float64(-1000),
-			pT:          parquet.TypePtr(parquet.Type_INT32),
+			pT:          format.TypePtr(format.Type_INT32),
 			lT:          createTimeLogicalType(true, false, false),
 			expectError: true,
 		},
 		{
 			name:        "millis_past_midnight",
 			value:       float64(90000000),
-			pT:          parquet.TypePtr(parquet.Type_INT32),
+			pT:          format.TypePtr(format.Type_INT32),
 			lT:          createTimeLogicalType(true, false, false),
 			expectError: true,
 		},
 		{
 			name:        "micros_full_day",
 			value:       int64(86400000000),
-			pT:          parquet.TypePtr(parquet.Type_INT64),
+			pT:          format.TypePtr(format.Type_INT64),
 			lT:          createTimeLogicalType(false, true, false),
 			expectError: true,
 		},
 		{
 			name:        "millis_fractional",
 			value:       1.9,
-			pT:          parquet.TypePtr(parquet.Type_INT32),
+			pT:          format.TypePtr(format.Type_INT32),
 			lT:          createTimeLogicalType(true, false, false),
 			expectError: true,
 			errMsg:      "not a whole number of ticks",
@@ -825,7 +825,7 @@ func TestJSONTypeToParquetType_TimeNumber(t *testing.T) {
 			// Truncating to int64 first made this a legal 0 instead of a negative TIME.
 			name:        "millis_negative_fraction",
 			value:       -0.5,
-			pT:          parquet.TypePtr(parquet.Type_INT32),
+			pT:          format.TypePtr(format.Type_INT32),
 			lT:          createTimeLogicalType(true, false, false),
 			expectError: true,
 			errMsg:      "not a whole number of ticks",
@@ -833,7 +833,7 @@ func TestJSONTypeToParquetType_TimeNumber(t *testing.T) {
 		{
 			name:        "millis_nan",
 			value:       math.NaN(),
-			pT:          parquet.TypePtr(parquet.Type_INT32),
+			pT:          format.TypePtr(format.Type_INT32),
 			lT:          createTimeLogicalType(true, false, false),
 			expectError: true,
 			errMsg:      "not a whole number of ticks",
@@ -841,7 +841,7 @@ func TestJSONTypeToParquetType_TimeNumber(t *testing.T) {
 		{
 			name:        "millis_inf",
 			value:       math.Inf(1),
-			pT:          parquet.TypePtr(parquet.Type_INT32),
+			pT:          format.TypePtr(format.Type_INT32),
 			lT:          createTimeLogicalType(true, false, false),
 			expectError: true,
 			errMsg:      "not a whole number of ticks",
@@ -850,14 +850,14 @@ func TestJSONTypeToParquetType_TimeNumber(t *testing.T) {
 			// Past what int64 can hold, where the conversion itself is undefined in Go.
 			name:        "millis_astronomical",
 			value:       1e30,
-			pT:          parquet.TypePtr(parquet.Type_INT32),
+			pT:          format.TypePtr(format.Type_INT32),
 			lT:          createTimeLogicalType(true, false, false),
 			expectError: true,
 		},
 		{
 			name:        "millis_negative_whole_float",
 			value:       -1.0,
-			pT:          parquet.TypePtr(parquet.Type_INT32),
+			pT:          format.TypePtr(format.Type_INT32),
 			lT:          createTimeLogicalType(true, false, false),
 			expectError: true,
 		},
@@ -865,21 +865,21 @@ func TestJSONTypeToParquetType_TimeNumber(t *testing.T) {
 			// Not a number at all: the clock string goes through the string parser.
 			name:     "millis_clock_string",
 			value:    "12:34:56.789",
-			pT:       parquet.TypePtr(parquet.Type_INT32),
+			pT:       format.TypePtr(format.Type_INT32),
 			lT:       createTimeLogicalType(true, false, false),
 			expected: int32(45296789),
 		},
 		{
 			name:     "millis_integral_float",
 			value:    float64(45296789),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
+			pT:       format.TypePtr(format.Type_INT32),
 			lT:       createTimeLogicalType(true, false, false),
 			expected: int32(45296789),
 		},
 		{
 			name:     "micros_unsigned",
 			value:    uint64(45296789012),
-			pT:       parquet.TypePtr(parquet.Type_INT64),
+			pT:       format.TypePtr(format.Type_INT64),
 			lT:       createTimeLogicalType(false, true, false),
 			expected: int64(45296789012),
 		},
@@ -887,7 +887,7 @@ func TestJSONTypeToParquetType_TimeNumber(t *testing.T) {
 			// A uint64 this large is not representable as int64 at all.
 			name:        "micros_unsigned_astronomical",
 			value:       uint64(math.MaxUint64),
-			pT:          parquet.TypePtr(parquet.Type_INT64),
+			pT:          format.TypePtr(format.Type_INT64),
 			lT:          createTimeLogicalType(false, true, false),
 			expectError: true,
 		},
@@ -896,54 +896,54 @@ func TestJSONTypeToParquetType_TimeNumber(t *testing.T) {
 			// every real MILLIS column reaches here.
 			name:     "millis_with_converted_type",
 			value:    float64(45296789),
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MILLIS),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_TIME_MILLIS),
 			lT:       createTimeLogicalType(true, false, false),
 			expected: int32(45296789),
 		},
 		{
 			name:        "millis_with_converted_type_out_of_range",
 			value:       float64(90000000),
-			pT:          parquet.TypePtr(parquet.Type_INT32),
-			cT:          parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MILLIS),
+			pT:          format.TypePtr(format.Type_INT32),
+			cT:          format.ConvertedTypePtr(format.ConvertedType_TIME_MILLIS),
 			lT:          createTimeLogicalType(true, false, false),
 			expectError: true,
 		},
 		{
 			name:     "micros_converted_type_only",
 			value:    float64(45296789012),
-			pT:       parquet.TypePtr(parquet.Type_INT64),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MICROS),
+			pT:       format.TypePtr(format.Type_INT64),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_TIME_MICROS),
 			expected: int64(45296789012),
 		},
 		{
 			name:        "millis_converted_type_only_fractional",
 			value:       1.9,
-			pT:          parquet.TypePtr(parquet.Type_INT32),
-			cT:          parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MILLIS),
+			pT:          format.TypePtr(format.Type_INT32),
+			cT:          format.ConvertedTypePtr(format.ConvertedType_TIME_MILLIS),
 			expectError: true,
 			errMsg:      "not a whole number of ticks",
 		},
 		{
 			name:     "millis_converted_type_only_clock_string",
 			value:    "12:34:56.789",
-			pT:       parquet.TypePtr(parquet.Type_INT32),
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MILLIS),
+			pT:       format.TypePtr(format.Type_INT32),
+			cT:       format.ConvertedTypePtr(format.ConvertedType_TIME_MILLIS),
 			expected: int32(45296789),
 		},
 		{
 			name:        "empty_unit_rejected",
 			value:       int64(123456789),
-			pT:          parquet.TypePtr(parquet.Type_INT64),
-			lT:          &parquet.LogicalType{TIME: &parquet.TimeType{Unit: parquet.NewTimeUnit()}},
+			pT:          format.TypePtr(format.Type_INT64),
+			lT:          &format.LogicalType{TIME: &format.TimeType{Unit: format.NewTimeUnit()}},
 			expectError: true,
 			errMsg:      "time unit not set",
 		},
 		{
 			name:        "nil_unit_rejected",
 			value:       int64(123456789),
-			pT:          parquet.TypePtr(parquet.Type_INT64),
-			lT:          &parquet.LogicalType{TIME: &parquet.TimeType{}},
+			pT:          format.TypePtr(format.Type_INT64),
+			lT:          &format.LogicalType{TIME: &format.TimeType{}},
 			expectError: true,
 			errMsg:      "time unit not set",
 		},
@@ -990,7 +990,7 @@ func TestJSONTypeToParquetType_FixedLenByteArrayWidth(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			res, err := JSONTypeToParquetTypeWithLogical(
 				reflect.ValueOf(tc.value),
-				parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+				format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				nil,
 				nil,
 				tc.length,
@@ -1008,8 +1008,8 @@ func TestJSONTypeToParquetType_FixedLenByteArrayWidth(t *testing.T) {
 }
 
 func TestJSONTypeToParquetTypeTextAllocations(t *testing.T) {
-	pT := parquet.Type_BYTE_ARRAY
-	cT := parquet.ConvertedType_UTF8
+	pT := format.Type_BYTE_ARRAY
+	cT := format.ConvertedType_UTF8
 	value := reflect.ValueOf("text")
 	for _, tc := range []struct {
 		name string

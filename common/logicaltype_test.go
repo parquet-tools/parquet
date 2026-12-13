@@ -5,128 +5,128 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestNewLogicalTypeFromConvertedType(t *testing.T) {
 	testCases := map[string]struct {
-		schema   parquet.SchemaElement
+		schema   format.SchemaElement
 		tag      Tag
-		expected *parquet.LogicalType
+		expected *format.LogicalType
 	}{
-		"nil-schema": {parquet.SchemaElement{}, Tag{}, nil},
+		"nil-schema": {format.SchemaElement{}, Tag{}, nil},
 		"int8": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT32), ConvertedType: ToPtr(parquet.ConvertedType_INT_8)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT32), ConvertedType: ToPtr(format.ConvertedType_INT_8)},
 			Tag{fieldAttr: fieldAttr{Type: "INT32"}},
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 8, IsSigned: true}},
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 8, IsSigned: true}},
 		},
 		"int16": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT32), ConvertedType: ToPtr(parquet.ConvertedType_INT_16)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT32), ConvertedType: ToPtr(format.ConvertedType_INT_16)},
 			Tag{fieldAttr: fieldAttr{Type: "INT32"}},
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 16, IsSigned: true}},
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 16, IsSigned: true}},
 		},
 		"int32": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT32), ConvertedType: ToPtr(parquet.ConvertedType_INT_32)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT32), ConvertedType: ToPtr(format.ConvertedType_INT_32)},
 			Tag{fieldAttr: fieldAttr{Type: "INT32"}},
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 32, IsSigned: true}},
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 32, IsSigned: true}},
 		},
 		"int64": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT64), ConvertedType: ToPtr(parquet.ConvertedType_INT_64)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT64), ConvertedType: ToPtr(format.ConvertedType_INT_64)},
 			Tag{fieldAttr: fieldAttr{Type: "INT64"}},
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 64, IsSigned: true}},
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 64, IsSigned: true}},
 		},
 		"uint8": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT32), ConvertedType: ToPtr(parquet.ConvertedType_UINT_8)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT32), ConvertedType: ToPtr(format.ConvertedType_UINT_8)},
 			Tag{fieldAttr: fieldAttr{Type: "INT32"}},
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 8, IsSigned: false}},
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 8, IsSigned: false}},
 		},
 		"uint16": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT32), ConvertedType: ToPtr(parquet.ConvertedType_UINT_16)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT32), ConvertedType: ToPtr(format.ConvertedType_UINT_16)},
 			Tag{fieldAttr: fieldAttr{Type: "INT32"}},
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 16, IsSigned: false}},
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 16, IsSigned: false}},
 		},
 		"uint32": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT32), ConvertedType: ToPtr(parquet.ConvertedType_UINT_32)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT32), ConvertedType: ToPtr(format.ConvertedType_UINT_32)},
 			Tag{fieldAttr: fieldAttr{Type: "INT32"}},
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 32, IsSigned: false}},
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 32, IsSigned: false}},
 		},
 		"uint64": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT64), ConvertedType: ToPtr(parquet.ConvertedType_UINT_64)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT64), ConvertedType: ToPtr(format.ConvertedType_UINT_64)},
 			Tag{fieldAttr: fieldAttr{Type: "INT64"}},
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 64, IsSigned: false}},
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 64, IsSigned: false}},
 		},
 		"decimal": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT32), ConvertedType: ToPtr(parquet.ConvertedType_DECIMAL)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT32), ConvertedType: ToPtr(format.ConvertedType_DECIMAL)},
 			Tag{fieldAttr: fieldAttr{Type: "INT32", Precision: 10, Scale: 9}},
-			&parquet.LogicalType{DECIMAL: &parquet.DecimalType{Precision: 10, Scale: 9}},
+			&format.LogicalType{DECIMAL: &format.DecimalType{Precision: 10, Scale: 9}},
 		},
 		"date": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT32), ConvertedType: ToPtr(parquet.ConvertedType_DATE)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT32), ConvertedType: ToPtr(format.ConvertedType_DATE)},
 			Tag{fieldAttr: fieldAttr{Type: "INT32"}},
-			&parquet.LogicalType{DATE: &parquet.DateType{}},
+			&format.LogicalType{DATE: &format.DateType{}},
 		},
 		"time-millis": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT64), ConvertedType: ToPtr(parquet.ConvertedType_TIME_MILLIS)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT64), ConvertedType: ToPtr(format.ConvertedType_TIME_MILLIS)},
 			Tag{fieldAttr: fieldAttr{Type: "INT64", isAdjustedToUTC: true}},
-			&parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}},
+			&format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}},
 		},
 		"time-micros-defaults-to-utc": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT64), ConvertedType: ToPtr(parquet.ConvertedType_TIME_MICROS)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT64), ConvertedType: ToPtr(format.ConvertedType_TIME_MICROS)},
 			Tag{fieldAttr: fieldAttr{Type: "INT64"}},
-			&parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}},
+			&format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}},
 		},
 		"time-micros-explicitly-local": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT64), ConvertedType: ToPtr(parquet.ConvertedType_TIME_MICROS)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT64), ConvertedType: ToPtr(format.ConvertedType_TIME_MICROS)},
 			Tag{fieldAttr: fieldAttr{Type: "INT64", isAdjustedToUTC: false, isAdjustedToUTCSet: true}},
-			&parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: false, Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}},
+			&format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: false, Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}},
 		},
 		"timestamp-millis": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT64), ConvertedType: ToPtr(parquet.ConvertedType_TIMESTAMP_MILLIS)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT64), ConvertedType: ToPtr(format.ConvertedType_TIMESTAMP_MILLIS)},
 			Tag{fieldAttr: fieldAttr{Type: "INT64", isAdjustedToUTC: true}},
-			&parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}},
+			&format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}},
 		},
 		"timestamp-micros-defaults-to-utc": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT64), ConvertedType: ToPtr(parquet.ConvertedType_TIMESTAMP_MICROS)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT64), ConvertedType: ToPtr(format.ConvertedType_TIMESTAMP_MICROS)},
 			Tag{fieldAttr: fieldAttr{Type: "INT64"}},
-			&parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}},
+			&format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}},
 		},
 		"timestamp-micros-explicitly-local": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT64), ConvertedType: ToPtr(parquet.ConvertedType_TIMESTAMP_MICROS)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT64), ConvertedType: ToPtr(format.ConvertedType_TIMESTAMP_MICROS)},
 			Tag{fieldAttr: fieldAttr{Type: "INT64", isAdjustedToUTC: false, isAdjustedToUTCSet: true}},
-			&parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: false, Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}},
+			&format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: false, Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}},
 		},
 		"bson": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_BYTE_ARRAY), ConvertedType: ToPtr(parquet.ConvertedType_BSON)},
+			format.SchemaElement{Type: ToPtr(format.Type_BYTE_ARRAY), ConvertedType: ToPtr(format.ConvertedType_BSON)},
 			Tag{fieldAttr: fieldAttr{Type: "BYTE_ARRAY"}},
-			&parquet.LogicalType{BSON: &parquet.BsonType{}},
+			&format.LogicalType{BSON: &format.BsonType{}},
 		},
 		"enum": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_INT32), ConvertedType: ToPtr(parquet.ConvertedType_ENUM)},
+			format.SchemaElement{Type: ToPtr(format.Type_INT32), ConvertedType: ToPtr(format.ConvertedType_ENUM)},
 			Tag{fieldAttr: fieldAttr{Type: "INT32"}},
-			&parquet.LogicalType{ENUM: &parquet.EnumType{}},
+			&format.LogicalType{ENUM: &format.EnumType{}},
 		},
 		"json": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_BYTE_ARRAY), ConvertedType: ToPtr(parquet.ConvertedType_JSON)},
+			format.SchemaElement{Type: ToPtr(format.Type_BYTE_ARRAY), ConvertedType: ToPtr(format.ConvertedType_JSON)},
 			Tag{fieldAttr: fieldAttr{Type: "BYTE_ARRAY"}},
-			&parquet.LogicalType{JSON: &parquet.JsonType{}},
+			&format.LogicalType{JSON: &format.JsonType{}},
 		},
 		"list": {
-			parquet.SchemaElement{Type: nil, ConvertedType: ToPtr(parquet.ConvertedType_LIST)},
+			format.SchemaElement{Type: nil, ConvertedType: ToPtr(format.ConvertedType_LIST)},
 			Tag{fieldAttr: fieldAttr{Type: "BYTE_ARRAY"}},
-			&parquet.LogicalType{LIST: &parquet.ListType{}},
+			&format.LogicalType{LIST: &format.ListType{}},
 		},
 		"map": {
-			parquet.SchemaElement{Type: nil, ConvertedType: ToPtr(parquet.ConvertedType_MAP)},
+			format.SchemaElement{Type: nil, ConvertedType: ToPtr(format.ConvertedType_MAP)},
 			Tag{fieldAttr: fieldAttr{Type: "BYTE_ARRAY"}},
-			&parquet.LogicalType{MAP: &parquet.MapType{}},
+			&format.LogicalType{MAP: &format.MapType{}},
 		},
 		"utf8": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_BYTE_ARRAY), ConvertedType: ToPtr(parquet.ConvertedType_UTF8)},
+			format.SchemaElement{Type: ToPtr(format.Type_BYTE_ARRAY), ConvertedType: ToPtr(format.ConvertedType_UTF8)},
 			Tag{fieldAttr: fieldAttr{Type: "BYTE_ARRAY"}},
-			&parquet.LogicalType{STRING: &parquet.StringType{}},
+			&format.LogicalType{STRING: &format.StringType{}},
 		},
 		"interval": {
-			parquet.SchemaElement{Type: nil, ConvertedType: ToPtr(parquet.ConvertedType_INTERVAL)},
+			format.SchemaElement{Type: nil, ConvertedType: ToPtr(format.ConvertedType_INTERVAL)},
 			Tag{fieldAttr: fieldAttr{}},
 			nil,
 		},
@@ -142,136 +142,136 @@ func TestNewLogicalTypeFromConvertedType(t *testing.T) {
 
 func TestConvertedTypeFromLogicalType(t *testing.T) {
 	testCases := map[string]struct {
-		logicalType *parquet.LogicalType
-		expected    *parquet.ConvertedType
+		logicalType *format.LogicalType
+		expected    *format.ConvertedType
 	}{
 		"nil": {nil, nil},
 		"string": {
-			&parquet.LogicalType{STRING: &parquet.StringType{}},
-			ToPtr(parquet.ConvertedType_UTF8),
+			&format.LogicalType{STRING: &format.StringType{}},
+			ToPtr(format.ConvertedType_UTF8),
 		},
 		"map": {
-			&parquet.LogicalType{MAP: &parquet.MapType{}},
-			ToPtr(parquet.ConvertedType_MAP),
+			&format.LogicalType{MAP: &format.MapType{}},
+			ToPtr(format.ConvertedType_MAP),
 		},
 		"list": {
-			&parquet.LogicalType{LIST: &parquet.ListType{}},
-			ToPtr(parquet.ConvertedType_LIST),
+			&format.LogicalType{LIST: &format.ListType{}},
+			ToPtr(format.ConvertedType_LIST),
 		},
 		"enum": {
-			&parquet.LogicalType{ENUM: &parquet.EnumType{}},
-			ToPtr(parquet.ConvertedType_ENUM),
+			&format.LogicalType{ENUM: &format.EnumType{}},
+			ToPtr(format.ConvertedType_ENUM),
 		},
 		"decimal": {
-			&parquet.LogicalType{DECIMAL: &parquet.DecimalType{Precision: 10, Scale: 2}},
-			ToPtr(parquet.ConvertedType_DECIMAL),
+			&format.LogicalType{DECIMAL: &format.DecimalType{Precision: 10, Scale: 2}},
+			ToPtr(format.ConvertedType_DECIMAL),
 		},
 		"date": {
-			&parquet.LogicalType{DATE: &parquet.DateType{}},
-			ToPtr(parquet.ConvertedType_DATE),
+			&format.LogicalType{DATE: &format.DateType{}},
+			ToPtr(format.ConvertedType_DATE),
 		},
 		"time-millis": {
-			&parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}},
-			ToPtr(parquet.ConvertedType_TIME_MILLIS),
+			&format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}},
+			ToPtr(format.ConvertedType_TIME_MILLIS),
 		},
 		"time-micros": {
-			&parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}},
-			ToPtr(parquet.ConvertedType_TIME_MICROS),
+			&format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}},
+			ToPtr(format.ConvertedType_TIME_MICROS),
 		},
 		"time-nanos": {
-			&parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{NANOS: parquet.NewNanoSeconds()}}},
+			&format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{NANOS: format.NewNanoSeconds()}}},
 			nil, // NANOS has no corresponding ConvertedType
 		},
 		"time-nil-unit": {
-			&parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: true}},
+			&format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: true}},
 			nil,
 		},
 		"timestamp-millis": {
-			&parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}},
-			ToPtr(parquet.ConvertedType_TIMESTAMP_MILLIS),
+			&format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}},
+			ToPtr(format.ConvertedType_TIMESTAMP_MILLIS),
 		},
 		"timestamp-micros": {
-			&parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}},
-			ToPtr(parquet.ConvertedType_TIMESTAMP_MICROS),
+			&format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}},
+			ToPtr(format.ConvertedType_TIMESTAMP_MICROS),
 		},
 		"timestamp-nanos": {
-			&parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{NANOS: parquet.NewNanoSeconds()}}},
+			&format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{NANOS: format.NewNanoSeconds()}}},
 			nil, // NANOS has no corresponding ConvertedType
 		},
 		"timestamp-nil-unit": {
-			&parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: true}},
+			&format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: true}},
 			nil,
 		},
 		"timestamp-millis-local": {
-			&parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: false, Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}},
-			ToPtr(parquet.ConvertedType_TIMESTAMP_MILLIS), // the spec requires the legacy annotation on local timestamps too
+			&format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: false, Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}},
+			ToPtr(format.ConvertedType_TIMESTAMP_MILLIS), // the spec requires the legacy annotation on local timestamps too
 		},
 		"time-micros-local": {
-			&parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: false, Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}},
-			ToPtr(parquet.ConvertedType_TIME_MICROS), // the spec requires the legacy annotation on local times too
+			&format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: false, Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}},
+			ToPtr(format.ConvertedType_TIME_MICROS), // the spec requires the legacy annotation on local times too
 		},
 		"int8": {
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 8, IsSigned: true}},
-			ToPtr(parquet.ConvertedType_INT_8),
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 8, IsSigned: true}},
+			ToPtr(format.ConvertedType_INT_8),
 		},
 		"int16": {
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 16, IsSigned: true}},
-			ToPtr(parquet.ConvertedType_INT_16),
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 16, IsSigned: true}},
+			ToPtr(format.ConvertedType_INT_16),
 		},
 		"int32": {
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 32, IsSigned: true}},
-			ToPtr(parquet.ConvertedType_INT_32),
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 32, IsSigned: true}},
+			ToPtr(format.ConvertedType_INT_32),
 		},
 		"int64": {
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 64, IsSigned: true}},
-			ToPtr(parquet.ConvertedType_INT_64),
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 64, IsSigned: true}},
+			ToPtr(format.ConvertedType_INT_64),
 		},
 		"uint8": {
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 8, IsSigned: false}},
-			ToPtr(parquet.ConvertedType_UINT_8),
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 8, IsSigned: false}},
+			ToPtr(format.ConvertedType_UINT_8),
 		},
 		"uint16": {
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 16, IsSigned: false}},
-			ToPtr(parquet.ConvertedType_UINT_16),
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 16, IsSigned: false}},
+			ToPtr(format.ConvertedType_UINT_16),
 		},
 		"uint32": {
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 32, IsSigned: false}},
-			ToPtr(parquet.ConvertedType_UINT_32),
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 32, IsSigned: false}},
+			ToPtr(format.ConvertedType_UINT_32),
 		},
 		"uint64": {
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 64, IsSigned: false}},
-			ToPtr(parquet.ConvertedType_UINT_64),
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 64, IsSigned: false}},
+			ToPtr(format.ConvertedType_UINT_64),
 		},
 		"integer-invalid-bitwidth": {
-			&parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 4, IsSigned: true}},
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 4, IsSigned: true}},
 			nil,
 		},
 		"json": {
-			&parquet.LogicalType{JSON: &parquet.JsonType{}},
-			ToPtr(parquet.ConvertedType_JSON),
+			&format.LogicalType{JSON: &format.JsonType{}},
+			ToPtr(format.ConvertedType_JSON),
 		},
 		"bson": {
-			&parquet.LogicalType{BSON: &parquet.BsonType{}},
-			ToPtr(parquet.ConvertedType_BSON),
+			&format.LogicalType{BSON: &format.BsonType{}},
+			ToPtr(format.ConvertedType_BSON),
 		},
 		"uuid": {
-			&parquet.LogicalType{UUID: &parquet.UUIDType{}},
+			&format.LogicalType{UUID: &format.UUIDType{}},
 			nil, // UUID has no corresponding ConvertedType
 		},
 		"float16": {
-			&parquet.LogicalType{FLOAT16: &parquet.Float16Type{}},
+			&format.LogicalType{FLOAT16: &format.Float16Type{}},
 			nil, // FLOAT16 has no corresponding ConvertedType
 		},
 		"variant": {
-			&parquet.LogicalType{VARIANT: &parquet.VariantType{}},
+			&format.LogicalType{VARIANT: &format.VariantType{}},
 			nil, // VARIANT has no corresponding ConvertedType
 		},
 		"geometry": {
-			&parquet.LogicalType{GEOMETRY: &parquet.GeometryType{}},
+			&format.LogicalType{GEOMETRY: &format.GeometryType{}},
 			nil, // GEOMETRY has no corresponding ConvertedType
 		},
 		"geography": {
-			&parquet.LogicalType{GEOGRAPHY: &parquet.GeographyType{}},
+			&format.LogicalType{GEOGRAPHY: &format.GeographyType{}},
 			nil, // GEOGRAPHY has no corresponding ConvertedType
 		},
 	}
@@ -289,7 +289,7 @@ func TestGetLogicalTypeFromTag(t *testing.T) {
 		name     string
 		tag      *Tag
 		hasType  bool
-		validate func(t *testing.T, lt *parquet.LogicalType)
+		validate func(t *testing.T, lt *format.LogicalType)
 	}{
 		{
 			name:    "nil_logicaltype_fields",
@@ -315,7 +315,7 @@ func TestGetLogicalTypeFromTag(t *testing.T) {
 				},
 			},
 			hasType: true,
-			validate: func(t *testing.T, lt *parquet.LogicalType) {
+			validate: func(t *testing.T, lt *format.LogicalType) {
 				require.True(t, lt.IsSetVARIANT())
 			},
 		},
@@ -330,7 +330,7 @@ func TestGetLogicalTypeFromTag(t *testing.T) {
 				},
 			},
 			hasType: true,
-			validate: func(t *testing.T, lt *parquet.LogicalType) {
+			validate: func(t *testing.T, lt *format.LogicalType) {
 				require.True(t, lt.IsSetVARIANT())
 				require.Equal(t, int8(1), lt.GetVARIANT().GetSpecificationVersion())
 			},
@@ -345,7 +345,7 @@ func TestGetLogicalTypeFromTag(t *testing.T) {
 				},
 			},
 			hasType: true,
-			validate: func(t *testing.T, lt *parquet.LogicalType) {
+			validate: func(t *testing.T, lt *format.LogicalType) {
 				require.True(t, lt.IsSetSTRING())
 			},
 		},

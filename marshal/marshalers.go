@@ -5,8 +5,8 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -88,7 +88,7 @@ func (p *ParquetMapStruct) Marshal(node *Node, nodeBuf *NodeBufType, stack []*No
 					int(index) < len(p.schemaHandler.SchemaElements) {
 					// HandleVariant sets the present level after distinguishing a collection from its elements.
 					if elem := p.schemaHandler.SchemaElements[index]; elem != nil && (elem.LogicalType == nil || !elem.LogicalType.IsSetVARIANT()) &&
-						elem.RepetitionType != nil && *elem.RepetitionType != parquet.FieldRepetitionType_REQUIRED {
+						elem.RepetitionType != nil && *elem.RepetitionType != format.FieldRepetitionType_REQUIRED {
 						newNode.DL++
 					}
 				}
@@ -123,7 +123,7 @@ func (p *ParquetSlice) Marshal(node *Node, nodeBuf *NodeBufType, stack []*Node) 
 	path := node.PathMap.Path
 	if p.schemaHandler != nil && p.schemaHandler.SchemaElements != nil && p.schemaHandler.MapIndex != nil {
 		if index, exists := p.schemaHandler.MapIndex[node.PathMap.Path]; exists && int(index) < len(p.schemaHandler.SchemaElements) {
-			if elem := p.schemaHandler.SchemaElements[index]; elem != nil && elem.RepetitionType != nil && *elem.RepetitionType != parquet.FieldRepetitionType_REPEATED {
+			if elem := p.schemaHandler.SchemaElements[index]; elem != nil && elem.RepetitionType != nil && *elem.RepetitionType != format.FieldRepetitionType_REPEATED {
 				if pmList, ok := pathMap.Children["List"]; ok {
 					if pmElement, ok := pmList.Children["Element"]; ok {
 						pathMap = pmElement

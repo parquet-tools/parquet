@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestSchemaHandler_GetRepetitionLevelIndex(t *testing.T) {
@@ -72,12 +72,12 @@ func TestSchemaHandler_GetRootName(t *testing.T) {
 		Infos: []*common.Tag{{InName: "Custom_root", ExName: "custom_root"}},
 	}
 	elementsOnly := &SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{{Name: "custom_root"}},
+		SchemaElements: []*format.SchemaElement{{Name: "custom_root"}},
 	}
 	// SchemaElements is populated so the nil tag is reached rather than
 	// short-circuited by an emptiness check on the wrong slice.
 	nilInfo := &SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{{Name: "custom_root"}},
+		SchemaElements: []*format.SchemaElement{{Name: "custom_root"}},
 		Infos:          []*common.Tag{nil},
 	}
 
@@ -208,7 +208,7 @@ func TestSchemaHandler_SetValueColumns_BoundsChecking(t *testing.T) {
 		{
 			name: "index_not_in_index_map",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "root", NumChildren: &[]int32{1}[0]},
 					{Name: "leaf", NumChildren: &[]int32{0}[0]},
 				},
@@ -223,7 +223,7 @@ func TestSchemaHandler_SetValueColumns_BoundsChecking(t *testing.T) {
 		{
 			name: "nil_schema_element",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "root", NumChildren: &[]int32{1}[0]},
 					nil, // Nil schema element should be skipped
 				},
@@ -237,7 +237,7 @@ func TestSchemaHandler_SetValueColumns_BoundsChecking(t *testing.T) {
 		{
 			name: "valid_leaf_nodes",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "root", NumChildren: &[]int32{2}[0]},
 					{Name: "leaf1", NumChildren: &[]int32{0}[0]},
 					{Name: "leaf2", NumChildren: &[]int32{0}[0]},
@@ -253,7 +253,7 @@ func TestSchemaHandler_SetValueColumns_BoundsChecking(t *testing.T) {
 		{
 			name: "mixed_valid_invalid_scenarios",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "root", NumChildren: &[]int32{3}[0]},
 					nil, // Nil element - should be skipped
 					{Name: "leaf1", NumChildren: &[]int32{0}[0]},
@@ -272,7 +272,7 @@ func TestSchemaHandler_SetValueColumns_BoundsChecking(t *testing.T) {
 		{
 			name: "empty_schema_elements",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{},
+				SchemaElements: []*format.SchemaElement{},
 				IndexMap:       map[int32]string{},
 			},
 			expected: []string{},
@@ -280,7 +280,7 @@ func TestSchemaHandler_SetValueColumns_BoundsChecking(t *testing.T) {
 		{
 			name: "root_without_children",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "root", NumChildren: &[]int32{0}[0]},
 				},
 				IndexMap: map[int32]string{0: "root"},
@@ -290,7 +290,7 @@ func TestSchemaHandler_SetValueColumns_BoundsChecking(t *testing.T) {
 		{
 			name: "nil_index_map",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "root", NumChildren: &[]int32{1}[0]},
 					{Name: "leaf", NumChildren: &[]int32{0}[0]},
 				},
@@ -321,7 +321,7 @@ func TestSchemaHandler_BoundsEdgeCases(t *testing.T) {
 		{
 			name: "large_index_values",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "leaf", NumChildren: &[]int32{0}[0]},
 				},
 				IndexMap: map[int32]string{
@@ -333,7 +333,7 @@ func TestSchemaHandler_BoundsEdgeCases(t *testing.T) {
 		{
 			name: "negative_index_values",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "leaf", NumChildren: &[]int32{0}[0]},
 				},
 				IndexMap: map[int32]string{
@@ -345,7 +345,7 @@ func TestSchemaHandler_BoundsEdgeCases(t *testing.T) {
 		{
 			name: "index_boundary_conditions",
 			handler: &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "leaf1", NumChildren: &[]int32{0}[0]},
 					{Name: "leaf2", NumChildren: &[]int32{0}[0]},
 				},
@@ -377,11 +377,11 @@ func TestGetRepetitionType(t *testing.T) {
 
 		rt, err := sh.GetRepetitionType([]string{common.ParGoRootInName, "Field1"})
 		require.NoError(t, err)
-		require.Equal(t, parquet.FieldRepetitionType_REQUIRED, rt)
+		require.Equal(t, format.FieldRepetitionType_REQUIRED, rt)
 
 		rt, err = sh.GetRepetitionType([]string{common.ParGoRootInName, "Field2"})
 		require.NoError(t, err)
-		require.Equal(t, parquet.FieldRepetitionType_OPTIONAL, rt)
+		require.Equal(t, format.FieldRepetitionType_OPTIONAL, rt)
 	})
 
 	t.Run("invalid path", func(t *testing.T) {
@@ -400,7 +400,7 @@ func TestGetRepetitionType(t *testing.T) {
 		// Use the correct path delimiter (common.ParGoPathDelimiter = "\x01")
 		pathKey := common.PathToStr([]string{"test", "path"})
 		sh := &SchemaHandler{
-			SchemaElements: []*parquet.SchemaElement{nil},
+			SchemaElements: []*format.SchemaElement{nil},
 			MapIndex: map[string]int32{
 				pathKey: 0,
 			},

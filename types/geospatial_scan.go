@@ -6,14 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // checkGeospatialColumn reports a geospatial annotation on a column that cannot hold WKB.
 // Unreachable through either writer, which validate the schema first, but the conversion
 // helpers are exported and take the annotation as given.
-func checkGeospatialColumn(typeName string, pT parquet.Type) error {
-	if pT != parquet.Type_BYTE_ARRAY {
+func checkGeospatialColumn(typeName string, pT format.Type) error {
+	if pT != format.Type_BYTE_ARRAY {
 		return fmt.Errorf("%s requires a BYTE_ARRAY column, not %v", typeName, pT)
 	}
 	return nil
@@ -259,7 +259,7 @@ func geospatialFromValue(val any, typeName string, cfg *GeospatialConfig) (strin
 
 // strToGeospatial scans the JSON text of a rendered geospatial value, which is the only
 // way CSVWriter can carry one: every mode renders an object, not a scalar.
-func strToGeospatial(s, typeName string, pT parquet.Type, cfg *GeospatialConfig) (any, error) {
+func strToGeospatial(s, typeName string, pT format.Type, cfg *GeospatialConfig) (any, error) {
 	if err := checkGeospatialColumn(typeName, pT); err != nil {
 		return nil, err
 	}

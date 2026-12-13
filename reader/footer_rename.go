@@ -10,13 +10,13 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
 // InternalFooter returns a copy of Footer in internal Go names, or an error if those names would be ambiguous.
-func (pr *ParquetReader) InternalFooter() (*parquet.FileMetaData, error) {
+func (pr *ParquetReader) InternalFooter() (*format.FileMetaData, error) {
 	if pr == nil || pr.Footer == nil {
 		return nil, nil
 	}
@@ -40,7 +40,7 @@ func (pr *ParquetReader) RenameSchema() {
 	_ = renameFooterSchema(pr.SchemaHandler, pr.fileSchemaHandler, pr.Footer, pr.caseInsensitive)
 }
 
-func cloneFileMetaData(footer *parquet.FileMetaData) (*parquet.FileMetaData, error) {
+func cloneFileMetaData(footer *format.FileMetaData) (*format.FileMetaData, error) {
 	if footer == nil {
 		return nil, nil
 	}
@@ -54,7 +54,7 @@ func cloneFileMetaData(footer *parquet.FileMetaData) (*parquet.FileMetaData, err
 }
 
 // renameFooterSchema converts footer names to the internal names of sh, leaving footer unchanged on error.
-func renameFooterSchema(sh *schema.SchemaHandler, fileSchema func() *schema.SchemaHandler, footer *parquet.FileMetaData, caseInsensitive bool) error {
+func renameFooterSchema(sh *schema.SchemaHandler, fileSchema func() *schema.SchemaHandler, footer *format.FileMetaData, caseInsensitive bool) error {
 	if sh == nil || len(sh.Infos) == 0 || sh.Infos[0] == nil || footer == nil || len(footer.Schema) == 0 {
 		return nil
 	}
@@ -147,7 +147,7 @@ func internalSchemaNames(sh, fileSH *schema.SchemaHandler, caseInsensitive bool)
 }
 
 // schemaParents returns the index of each schema element's parent, with -1 for the root.
-func schemaParents(elements []*parquet.SchemaElement) ([]int, error) {
+func schemaParents(elements []*format.SchemaElement) ([]int, error) {
 	type group struct {
 		index     int
 		remaining int32

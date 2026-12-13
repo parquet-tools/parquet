@@ -8,8 +8,8 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 )
@@ -18,13 +18,13 @@ import (
 // when the column chunk does not have a valid column index.
 //
 // Deprecated: use ReadColumnIndexWithContext.
-func (pr *ParquetReader) ReadColumnIndex(rowGroupIndex, columnIndex int) (*parquet.ColumnIndex, error) {
+func (pr *ParquetReader) ReadColumnIndex(rowGroupIndex, columnIndex int) (*format.ColumnIndex, error) {
 	return pr.ReadColumnIndexWithContext(pr.defaultContext(), rowGroupIndex, columnIndex)
 }
 
 // ReadColumnIndexWithContext reads a column index using ctx. It returns nil when
 // the column chunk does not have an index or any non-null page has invalid bounds.
-func (pr *ParquetReader) ReadColumnIndexWithContext(ctx context.Context, rowGroupIndex, columnIndex int) (*parquet.ColumnIndex, error) {
+func (pr *ParquetReader) ReadColumnIndexWithContext(ctx context.Context, rowGroupIndex, columnIndex int) (*format.ColumnIndex, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func (pr *ParquetReader) ReadColumnIndexWithContext(ctx context.Context, rowGrou
 	if err != nil {
 		return nil, fmt.Errorf("read column index module: %w", err)
 	}
-	index := parquet.NewColumnIndex()
+	index := format.NewColumnIndex()
 	if err := readCompactThrift(ctx, buf, index); err != nil {
 		return nil, fmt.Errorf("read column index: %w", err)
 	}
@@ -51,11 +51,11 @@ func (pr *ParquetReader) ReadColumnIndexWithContext(ctx context.Context, rowGrou
 	return index, nil
 }
 
-func validColumnIndexBounds(schemaElement *parquet.SchemaElement, index *parquet.ColumnIndex) bool {
+func validColumnIndexBounds(schemaElement *format.SchemaElement, index *format.ColumnIndex) bool {
 	if index == nil || len(index.NullPages) != len(index.MinValues) || len(index.NullPages) != len(index.MaxValues) {
 		return false
 	}
-	stats := parquet.Statistics{}
+	stats := format.Statistics{}
 	for i, nullPage := range index.NullPages {
 		if nullPage {
 			continue
@@ -74,12 +74,12 @@ func validColumnIndexBounds(schemaElement *parquet.SchemaElement, index *parquet
 // when the column chunk does not have an offset index.
 //
 // Deprecated: use ReadOffsetIndexWithContext.
-func (pr *ParquetReader) ReadOffsetIndex(rowGroupIndex, columnIndex int) (*parquet.OffsetIndex, error) {
+func (pr *ParquetReader) ReadOffsetIndex(rowGroupIndex, columnIndex int) (*format.OffsetIndex, error) {
 	return pr.ReadOffsetIndexWithContext(pr.defaultContext(), rowGroupIndex, columnIndex)
 }
 
 // ReadOffsetIndexWithContext reads an offset index using ctx.
-func (pr *ParquetReader) ReadOffsetIndexWithContext(ctx context.Context, rowGroupIndex, columnIndex int) (*parquet.OffsetIndex, error) {
+func (pr *ParquetReader) ReadOffsetIndexWithContext(ctx context.Context, rowGroupIndex, columnIndex int) (*format.OffsetIndex, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (pr *ParquetReader) ReadOffsetIndexWithContext(ctx context.Context, rowGrou
 
 // readOffsetIndexWithContext avoids mutating reader-wide context while column
 // buffers perform the same SkipRows operation in parallel.
-func (pr *ParquetReader) readOffsetIndexWithContext(ctx context.Context, rowGroupIndex, columnIndex int) (*parquet.OffsetIndex, error) {
+func (pr *ParquetReader) readOffsetIndexWithContext(ctx context.Context, rowGroupIndex, columnIndex int) (*format.OffsetIndex, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context is nil")
 	}
@@ -107,14 +107,14 @@ func (pr *ParquetReader) readOffsetIndexWithContext(ctx context.Context, rowGrou
 	if err != nil {
 		return nil, fmt.Errorf("read offset index module: %w", err)
 	}
-	index := parquet.NewOffsetIndex()
+	index := format.NewOffsetIndex()
 	if err := readCompactThrift(ctx, buf, index); err != nil {
 		return nil, fmt.Errorf("read offset index: %w", err)
 	}
 	return index, nil
 }
 
-func (pr *ParquetReader) indexColumn(rowGroupIndex, columnIndex int) (*parquet.ColumnChunk, int16, int16, error) {
+func (pr *ParquetReader) indexColumn(rowGroupIndex, columnIndex int) (*format.ColumnChunk, int16, int16, error) {
 	if pr == nil || pr.Footer == nil {
 		return nil, 0, 0, fmt.Errorf("reader footer is nil")
 	}
@@ -136,7 +136,7 @@ func (pr *ParquetReader) indexColumn(rowGroupIndex, columnIndex int) (*parquet.C
 	return rowGroup.Columns[columnIndex], rowGroupOrdinal, int16(columnIndex), nil
 }
 
-func (pr *ParquetReader) readIndexModule(ctx context.Context, column *parquet.ColumnChunk, rowGroupOrdinal, columnOrdinal int16, offset int64, length int32, moduleType encryption.ModuleType) ([]byte, error) {
+func (pr *ParquetReader) readIndexModule(ctx context.Context, column *format.ColumnChunk, rowGroupOrdinal, columnOrdinal int16, offset int64, length int32, moduleType encryption.ModuleType) ([]byte, error) {
 	if pr.PFile == nil {
 		return nil, fmt.Errorf("file reader is nil")
 	}

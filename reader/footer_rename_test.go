@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/writer"
@@ -55,7 +55,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 					SchemaHandler: &schema.SchemaHandler{
 						Infos: []*common.Tag{{}},
 					},
-					Footer: &parquet.FileMetaData{
+					Footer: &format.FileMetaData{
 						Schema: nil,
 					},
 				}
@@ -68,8 +68,8 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 					SchemaHandler: &schema.SchemaHandler{
 						Infos: []*common.Tag{nil, {InName: "test"}},
 					},
-					Footer: &parquet.FileMetaData{
-						Schema: []*parquet.SchemaElement{nil, {Name: "old_name"}},
+					Footer: &format.FileMetaData{
+						Schema: []*format.SchemaElement{nil, {Name: "old_name"}},
 					},
 				}
 			},
@@ -81,10 +81,10 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 					SchemaHandler: &schema.SchemaHandler{
 						Infos:          []*common.Tag{{InName: "test"}},
 						ExPathToInPath: map[string]string{"test": "test"},
-						SchemaElements: []*parquet.SchemaElement{{Name: "test"}},
+						SchemaElements: []*format.SchemaElement{{Name: "test"}},
 					},
-					Footer: &parquet.FileMetaData{
-						Schema:    []*parquet.SchemaElement{{Name: "old_name"}},
+					Footer: &format.FileMetaData{
+						Schema:    []*format.SchemaElement{{Name: "old_name"}},
 						RowGroups: nil,
 					},
 				}
@@ -98,9 +98,9 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 						Infos:          []*common.Tag{{InName: "test"}},
 						ExPathToInPath: map[string]string{"test": "test"},
 					},
-					Footer: &parquet.FileMetaData{
-						Schema:    []*parquet.SchemaElement{{Name: "old_name"}},
-						RowGroups: []*parquet.RowGroup{nil},
+					Footer: &format.FileMetaData{
+						Schema:    []*format.SchemaElement{{Name: "old_name"}},
+						RowGroups: []*format.RowGroup{nil},
 					},
 				}
 			},
@@ -113,9 +113,9 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 						Infos:          []*common.Tag{{InName: "test"}},
 						ExPathToInPath: map[string]string{"test": "test"},
 					},
-					Footer: &parquet.FileMetaData{
-						Schema: []*parquet.SchemaElement{{Name: "old_name"}},
-						RowGroups: []*parquet.RowGroup{
+					Footer: &format.FileMetaData{
+						Schema: []*format.SchemaElement{{Name: "old_name"}},
+						RowGroups: []*format.RowGroup{
 							{Columns: nil},
 						},
 					},
@@ -127,7 +127,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{Infos: []*common.Tag{}},
-					Footer:        &parquet.FileMetaData{Schema: []*parquet.SchemaElement{{Name: "old_name"}}},
+					Footer:        &format.FileMetaData{Schema: []*format.SchemaElement{{Name: "old_name"}}},
 				}
 			},
 		},
@@ -139,11 +139,11 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 						Infos:          []*common.Tag{{InName: "test"}},
 						ExPathToInPath: map[string]string{"test": "test"},
 					},
-					Footer: &parquet.FileMetaData{
-						Schema: []*parquet.SchemaElement{{Name: "old_name"}},
-						RowGroups: []*parquet.RowGroup{
+					Footer: &format.FileMetaData{
+						Schema: []*format.SchemaElement{{Name: "old_name"}},
+						RowGroups: []*format.RowGroup{
 							{
-								Columns: []*parquet.ColumnChunk{
+								Columns: []*format.ColumnChunk{
 									{MetaData: nil},
 								},
 							},
@@ -199,7 +199,7 @@ func TestFooterConversionListWrapperAliases(t *testing.T) {
 	data := writeListWrapperParquet(t, rows, renameListWrappers)
 	wantPaths := [][]string{{"V", "List", "Element"}, {"N", "List", "Element", "X", "List", "Element"}}
 
-	requireInternalPaths := func(t *testing.T, sh *schema.SchemaHandler, footer *parquet.FileMetaData) {
+	requireInternalPaths := func(t *testing.T, sh *schema.SchemaHandler, footer *format.FileMetaData) {
 		t.Helper()
 		require.Len(t, footer.RowGroups, len(rows))
 		for _, rowGroup := range footer.RowGroups {
@@ -584,19 +584,19 @@ func TestParquetReaderInternalFooterErrors(t *testing.T) {
 	one := int32(1)
 	tests := []struct {
 		name    string
-		footer  *parquet.FileMetaData
+		footer  *format.FileMetaData
 		wantErr string
 	}{
 		{
 			name:    "malformed_schema",
-			footer:  &parquet.FileMetaData{Schema: []*parquet.SchemaElement{{Name: "root", NumChildren: &one}}},
+			footer:  &format.FileMetaData{Schema: []*format.SchemaElement{{Name: "root", NumChildren: &one}}},
 			wantErr: "footer schema is malformed",
 		},
 		{
 			name: "chunk_count_mismatch",
-			footer: &parquet.FileMetaData{
-				Schema:    []*parquet.SchemaElement{{Name: "root"}},
-				RowGroups: []*parquet.RowGroup{{Columns: []*parquet.ColumnChunk{{}}}},
+			footer: &format.FileMetaData{
+				Schema:    []*format.SchemaElement{{Name: "root"}},
+				RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}},
 			},
 			wantErr: "row group 0 has 1 column chunks for 0 leaf columns",
 		},
@@ -612,7 +612,7 @@ func TestParquetReaderInternalFooterErrors(t *testing.T) {
 
 func TestInternalSchemaNamesElementOutsideRoot(t *testing.T) {
 	sh := &schema.SchemaHandler{Infos: []*common.Tag{{InName: "Root"}}}
-	fileSH := &schema.SchemaHandler{SchemaElements: []*parquet.SchemaElement{{Name: "root"}, {Name: "a"}}}
+	fileSH := &schema.SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}, {Name: "a"}}}
 	_, _, err := internalSchemaNames(sh, fileSH, false)
 	require.ErrorContains(t, err, "schema element 1 is outside the root")
 }

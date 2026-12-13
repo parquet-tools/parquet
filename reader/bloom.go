@@ -5,9 +5,9 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source"
 )
 
@@ -89,7 +89,7 @@ func (pr *ParquetReader) BloomFilterSize(ctx context.Context, columnPath string,
 }
 
 // locateColumnChunk resolves a rootless external column path to its chunk in one row group.
-func (pr *ParquetReader) locateColumnChunk(columnPath string, rowGroupIndex int) (*parquet.RowGroup, *parquet.ColumnChunk, int, error) {
+func (pr *ParquetReader) locateColumnChunk(columnPath string, rowGroupIndex int) (*format.RowGroup, *format.ColumnChunk, int, error) {
 	if rowGroupIndex < 0 || rowGroupIndex >= len(pr.Footer.RowGroups) {
 		return nil, nil, 0, fmt.Errorf("row group index %d out of range [0, %d)", rowGroupIndex, len(pr.Footer.RowGroups))
 	}
@@ -117,12 +117,12 @@ func (pr *ParquetReader) locateColumnChunk(columnPath string, rowGroupIndex int)
 }
 
 // checkFixedWidth rejects a byte value that is not as wide as its FIXED_LEN_BYTE_ARRAY or INT96 column.
-func (pr *ParquetReader) checkFixedWidth(columnPath string, columnOrdinal int, pT parquet.Type, value any) error {
+func (pr *ParquetReader) checkFixedWidth(columnPath string, columnOrdinal int, pT format.Type, value any) error {
 	var width int
 	switch pT {
-	case parquet.Type_INT96:
+	case format.Type_INT96:
 		width = 12
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		// The chunk ordinal identifies the leaf even when the reader reorders columns.
 		leaf := fileLeaf(pr.Footer, columnOrdinal)
 		if leaf == nil || leaf.GetType() != pT {
@@ -149,7 +149,7 @@ func (pr *ParquetReader) checkFixedWidth(columnPath string, columnOrdinal int, p
 }
 
 // fileLeaf returns the footer schema's leaf for a column chunk ordinal, nil when there is none.
-func fileLeaf(footer *parquet.FileMetaData, columnOrdinal int) *parquet.SchemaElement {
+func fileLeaf(footer *format.FileMetaData, columnOrdinal int) *format.SchemaElement {
 	// chunks follow the file schema's leaves in order, whatever names the reader renamed them to
 	leaf := 0
 	for i, element := range footer.GetSchema() {
@@ -164,7 +164,7 @@ func fileLeaf(footer *parquet.FileMetaData, columnOrdinal int) *parquet.SchemaEl
 	return nil
 }
 
-func (pr *ParquetReader) readBloomFilterForColumn(pf source.ParquetFileReader, rowGroupIndex, columnOrdinal int, rowGroup *parquet.RowGroup, columnChunk *parquet.ColumnChunk) (*bloomfilter.Filter, error) {
+func (pr *ParquetReader) readBloomFilterForColumn(pf source.ParquetFileReader, rowGroupIndex, columnOrdinal int, rowGroup *format.RowGroup, columnChunk *format.ColumnChunk) (*bloomfilter.Filter, error) {
 	offset, opt, err := pr.bloomFilterLocation(rowGroupIndex, columnOrdinal, rowGroup, columnChunk)
 	if err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func (pr *ParquetReader) readBloomFilterForColumn(pf source.ParquetFileReader, r
 	return bloomfilter.ReadEncryptedBloomFilter(rs, offset, *opt)
 }
 
-func (pr *ParquetReader) readBloomFilterSizeForColumn(pf source.ParquetFileReader, rowGroupIndex, columnOrdinal int, rowGroup *parquet.RowGroup, columnChunk *parquet.ColumnChunk) (int32, error) {
+func (pr *ParquetReader) readBloomFilterSizeForColumn(pf source.ParquetFileReader, rowGroupIndex, columnOrdinal int, rowGroup *format.RowGroup, columnChunk *format.ColumnChunk) (int32, error) {
 	offset, opt, err := pr.bloomFilterLocation(rowGroupIndex, columnOrdinal, rowGroup, columnChunk)
 	if err != nil {
 		return 0, err
@@ -189,7 +189,7 @@ func (pr *ParquetReader) readBloomFilterSizeForColumn(pf source.ParquetFileReade
 }
 
 // bloomFilterLocation returns a column's bloom filter offset, and its decryption options when encrypted.
-func (pr *ParquetReader) bloomFilterLocation(rowGroupIndex, columnOrdinal int, rowGroup *parquet.RowGroup, columnChunk *parquet.ColumnChunk) (int64, *bloomfilter.ReadOptions, error) {
+func (pr *ParquetReader) bloomFilterLocation(rowGroupIndex, columnOrdinal int, rowGroup *format.RowGroup, columnChunk *format.ColumnChunk) (int64, *bloomfilter.ReadOptions, error) {
 	if columnChunk == nil || columnChunk.MetaData == nil {
 		return 0, nil, fmt.Errorf("column metadata is nil")
 	}

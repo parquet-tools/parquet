@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -133,7 +133,7 @@ func buildTableContext(path []string, sh *schema.SchemaHandler) (tableContext, e
 	if n := len(path); n > 0 {
 		leaf := sh.SchemaElements[tc.schemaIndexs[n-1]]
 		tc.unsignedBits = storesUnsignedBits(leaf)
-		tc.repeatedLeaf = leaf.GetRepetitionType() == parquet.FieldRepetitionType_REPEATED
+		tc.repeatedLeaf = leaf.GetRepetitionType() == format.FieldRepetitionType_REPEATED
 	}
 	return tc, nil
 }

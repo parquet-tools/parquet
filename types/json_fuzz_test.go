@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // jsonFuzzCase builds one (value, schema element) pair from the fuzz input. The selector picks a
@@ -15,74 +15,74 @@ import (
 // last result reports whether the converted value is required to be JSON encodable: BSON and
 // GeoJSON decode into nested structures, and nonFiniteFloatToJSONString only rewrites a top-level
 // float, so a NaN inside a BSON document or a GeoJSON coordinate still reaches encoding/json.
-func jsonFuzzCase(sel uint8, b []byte, n int64) (any, *parquet.SchemaElement, bool) {
-	se := parquet.NewSchemaElement()
+func jsonFuzzCase(sel uint8, b []byte, n int64) (any, *format.SchemaElement, bool) {
+	se := format.NewSchemaElement()
 	// unsigned, so the value never drives a negative modulus into a size or bit width
 	u := uint64(n)
 	switch sel % 16 {
 	case 0:
-		se.Type = parquet.TypePtr(parquet.Type_FLOAT)
+		se.Type = format.TypePtr(format.Type_FLOAT)
 		return math.Float32frombits(uint32(n)), se, true
 	case 1:
-		se.Type = parquet.TypePtr(parquet.Type_DOUBLE)
+		se.Type = format.TypePtr(format.Type_DOUBLE)
 		return math.Float64frombits(uint64(n)), se, true
 	case 2:
-		se.Type = parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY)
-		se.LogicalType = parquet.NewLogicalType()
-		se.LogicalType.FLOAT16 = parquet.NewFloat16Type()
+		se.Type = format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY)
+		se.LogicalType = format.NewLogicalType()
+		se.LogicalType.FLOAT16 = format.NewFloat16Type()
 		return string(b), se, true
 	case 3:
-		se.Type = parquet.TypePtr(parquet.Type_BYTE_ARRAY)
+		se.Type = format.TypePtr(format.Type_BYTE_ARRAY)
 		se.LogicalType = createDecimalLogicalType(int32(u%40), int32(u%10))
 		return string(b), se, true
 	case 4:
-		se.Type = parquet.TypePtr(parquet.Type_INT32)
-		se.ConvertedType = parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL)
+		se.Type = format.TypePtr(format.Type_INT32)
+		se.ConvertedType = format.ConvertedTypePtr(format.ConvertedType_DECIMAL)
 		precision, scale := int32(u%18), int32(u%6)
 		se.Precision, se.Scale = &precision, &scale
 		return int32(n), se, true
 	case 5:
-		se.Type = parquet.TypePtr(parquet.Type_INT96)
+		se.Type = format.TypePtr(format.Type_INT96)
 		return string(b), se, true
 	case 6:
-		se.Type = parquet.TypePtr(parquet.Type_BYTE_ARRAY)
+		se.Type = format.TypePtr(format.Type_BYTE_ARRAY)
 		return string(b), se, true
 	case 7:
-		se.Type = parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY)
-		se.LogicalType = parquet.NewLogicalType()
-		se.LogicalType.UUID = parquet.NewUUIDType()
+		se.Type = format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY)
+		se.LogicalType = format.NewLogicalType()
+		se.LogicalType.UUID = format.NewUUIDType()
 		return string(b), se, true
 	case 8:
-		se.Type = parquet.TypePtr(parquet.Type_BYTE_ARRAY)
+		se.Type = format.TypePtr(format.Type_BYTE_ARRAY)
 		se.LogicalType = createGeometryLogicalType("OGC:CRS84")
 		return string(b), se, true
 	case 9:
-		se.Type = parquet.TypePtr(parquet.Type_BYTE_ARRAY)
-		se.LogicalType = createGeographyLogicalType("OGC:CRS84", parquet.EdgeInterpolationAlgorithm_SPHERICAL)
+		se.Type = format.TypePtr(format.Type_BYTE_ARRAY)
+		se.LogicalType = createGeographyLogicalType("OGC:CRS84", format.EdgeInterpolationAlgorithm_SPHERICAL)
 		return string(b), se, false
 	case 10:
-		se.Type = parquet.TypePtr(parquet.Type_BYTE_ARRAY)
-		se.LogicalType = parquet.NewLogicalType()
-		se.LogicalType.BSON = parquet.NewBsonType()
+		se.Type = format.TypePtr(format.Type_BYTE_ARRAY)
+		se.LogicalType = format.NewLogicalType()
+		se.LogicalType.BSON = format.NewBsonType()
 		return string(b), se, false
 	case 11:
-		se.Type = parquet.TypePtr(parquet.Type_INT64)
+		se.Type = format.TypePtr(format.Type_INT64)
 		se.LogicalType = createTimestampLogicalType(u%3 == 0, u%3 == 1, u%3 == 2, u%2 == 0)
 		return n, se, true
 	case 12:
-		se.Type = parquet.TypePtr(parquet.Type_INT64)
+		se.Type = format.TypePtr(format.Type_INT64)
 		se.LogicalType = createTimeLogicalType(u%3 == 0, u%3 == 1, u%3 == 2)
 		return n, se, true
 	case 13:
-		se.Type = parquet.TypePtr(parquet.Type_INT32)
-		se.ConvertedType = parquet.ConvertedTypePtr(parquet.ConvertedType_DATE)
+		se.Type = format.TypePtr(format.Type_INT32)
+		se.ConvertedType = format.ConvertedTypePtr(format.ConvertedType_DATE)
 		return int32(n), se, true
 	case 14:
-		se.Type = parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY)
-		se.ConvertedType = parquet.ConvertedTypePtr(parquet.ConvertedType_INTERVAL)
+		se.Type = format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY)
+		se.ConvertedType = format.ConvertedTypePtr(format.ConvertedType_INTERVAL)
 		return string(b), se, true
 	default:
-		se.Type = parquet.TypePtr(parquet.Type_INT32)
+		se.Type = format.TypePtr(format.Type_INT32)
 		se.LogicalType = createIntegerLogicalType(int8(1<<(u%5)), u%2 == 0)
 		return int32(n), se, true
 	}

@@ -8,14 +8,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestDecodeDictChunk(t *testing.T) {
 	// Create a chunk with dictionary and data pages
 	dictPage := NewDictPage()
-	dictPage.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT32),
+	dictPage.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
 	dictPage.Info = &common.Tag{}
@@ -55,8 +55,8 @@ func TestPagesToChunk(t *testing.T) {
 			setupPages: func() []*Page {
 				// Create test pages
 				page1 := NewDataPage()
-				page1.Schema = &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				page1.Schema = &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				}
 				page1.Info = &common.Tag{}
@@ -66,7 +66,7 @@ func TestPagesToChunk(t *testing.T) {
 				page1.NullCount = &nullCount
 
 				// Set up page header for DataPage
-				page1.Header.DataPageHeader = &parquet.DataPageHeader{
+				page1.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues: 5,
 				}
 				page1.Header.UncompressedPageSize = 100
@@ -81,7 +81,7 @@ func TestPagesToChunk(t *testing.T) {
 				nullCount2 := int64(1)
 				page2.NullCount = &nullCount2
 
-				page2.Header.DataPageHeader = &parquet.DataPageHeader{
+				page2.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues: 3,
 				}
 				page2.Header.UncompressedPageSize = 60
@@ -100,8 +100,8 @@ func TestPagesToChunk(t *testing.T) {
 			setupPages: func() []*Page {
 				// Create test page with DataPageV2 header
 				page := NewDataPage()
-				page.Schema = &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				page.Schema = &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				}
 				page.Info = &common.Tag{}
@@ -111,7 +111,7 @@ func TestPagesToChunk(t *testing.T) {
 				page.NullCount = &nullCount
 
 				// Set up page header for DataPageV2
-				page.Header.DataPageHeaderV2 = &parquet.DataPageHeaderV2{
+				page.Header.DataPageHeaderV2 = &format.DataPageHeaderV2{
 					NumValues: 5,
 				}
 				page.Header.UncompressedPageSize = 100
@@ -127,7 +127,7 @@ func TestPagesToChunk(t *testing.T) {
 			setupPages: func() []*Page {
 				// Create page with invalid schema (no type)
 				page := NewDataPage()
-				page.Schema = &parquet.SchemaElement{
+				page.Schema = &format.SchemaElement{
 					Name: "test_col",
 					// No Type set
 				}
@@ -137,7 +137,7 @@ func TestPagesToChunk(t *testing.T) {
 				nullCount := int64(0)
 				page.NullCount = &nullCount
 
-				page.Header.DataPageHeader = &parquet.DataPageHeader{
+				page.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues: 5,
 				}
 
@@ -150,8 +150,8 @@ func TestPagesToChunk(t *testing.T) {
 			setupPages: func() []*Page {
 				// Create page with omit stats enabled
 				page := NewDataPage()
-				page.Schema = &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				page.Schema = &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				}
 				page.Info = &common.Tag{}
@@ -161,7 +161,7 @@ func TestPagesToChunk(t *testing.T) {
 				nullCount := int64(0)
 				page.NullCount = &nullCount
 
-				page.Header.DataPageHeader = &parquet.DataPageHeader{
+				page.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues: 5,
 				}
 				page.Header.UncompressedPageSize = 100
@@ -201,8 +201,8 @@ func TestPagesToChunk(t *testing.T) {
 func TestPagesToDictChunk(t *testing.T) {
 	// Create dictionary page
 	dictPage := NewDictPage()
-	dictPage.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT32),
+	dictPage.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
 	dictPage.Info = &common.Tag{}
@@ -211,7 +211,7 @@ func TestPagesToDictChunk(t *testing.T) {
 	nullCount := int64(0)
 	dictPage.NullCount = &nullCount
 
-	dictPage.Header.DictionaryPageHeader = &parquet.DictionaryPageHeader{
+	dictPage.Header.DictionaryPageHeader = &format.DictionaryPageHeader{
 		NumValues: 3,
 	}
 	dictPage.Header.UncompressedPageSize = 50
@@ -227,7 +227,7 @@ func TestPagesToDictChunk(t *testing.T) {
 	nullCount2 := int64(0)
 	dataPage.NullCount = &nullCount2
 
-	dataPage.Header.DataPageHeader = &parquet.DataPageHeader{
+	dataPage.Header.DataPageHeader = &format.DataPageHeader{
 		NumValues: 5,
 	}
 	dataPage.Header.UncompressedPageSize = 100
@@ -244,14 +244,14 @@ func TestPagesToDictChunk(t *testing.T) {
 func TestPagesToDictChunkWithInvalidSchema(t *testing.T) {
 	// Create dictionary page
 	dictPage := NewDictPage()
-	dictPage.Schema = &parquet.SchemaElement{
+	dictPage.Schema = &format.SchemaElement{
 		Name: "dict_col",
 	}
 	dictPage.Info = &common.Tag{}
 
 	// Create data page with invalid schema (no Type set)
 	dataPage := NewDataPage()
-	dataPage.Schema = &parquet.SchemaElement{
+	dataPage.Schema = &format.SchemaElement{
 		Name: "test_col",
 		// No Type set
 	}
@@ -297,7 +297,7 @@ func TestPagesToChunk_NilChecks(t *testing.T) {
 			name: "first_page_schema_type_nil",
 			pages: []*Page{
 				{
-					Schema: &parquet.SchemaElement{
+					Schema: &format.SchemaElement{
 						Type: nil,
 					},
 				},
@@ -308,8 +308,8 @@ func TestPagesToChunk_NilChecks(t *testing.T) {
 			name: "first_page_info_nil",
 			pages: []*Page{
 				{
-					Schema: &parquet.SchemaElement{
-						Type: &[]parquet.Type{parquet.Type_INT32}[0],
+					Schema: &format.SchemaElement{
+						Type: &[]format.Type{format.Type_INT32}[0],
 					},
 					Info: nil,
 				},
@@ -361,7 +361,7 @@ func TestPagesToDictChunk_NilChecks(t *testing.T) {
 			pages: []*Page{
 				{},
 				{
-					Schema: &parquet.SchemaElement{
+					Schema: &format.SchemaElement{
 						Type: nil,
 					},
 				},
@@ -373,8 +373,8 @@ func TestPagesToDictChunk_NilChecks(t *testing.T) {
 			pages: []*Page{
 				{},
 				{
-					Schema: &parquet.SchemaElement{
-						Type: &[]parquet.Type{parquet.Type_INT32}[0],
+					Schema: &format.SchemaElement{
+						Type: &[]format.Type{format.Type_INT32}[0],
 					},
 					Info: nil,
 				},
@@ -498,7 +498,7 @@ func TestDecodeDictChunk_NilChecks(t *testing.T) {
 
 func TestPagesToChunk_NullCountNilChecks(t *testing.T) {
 	// Test the specific case where NullCount might be nil
-	pageType := parquet.Type_INT32
+	pageType := format.Type_INT32
 	info := &common.Tag{}
 	info.OmitStats = false
 
@@ -510,7 +510,7 @@ func TestPagesToChunk_NullCountNilChecks(t *testing.T) {
 			name: "nil_null_count",
 			pages: []*Page{
 				{
-					Schema: &parquet.SchemaElement{
+					Schema: &format.SchemaElement{
 						Type: &pageType,
 					},
 					Info:      info,
@@ -522,7 +522,7 @@ func TestPagesToChunk_NullCountNilChecks(t *testing.T) {
 			name: "valid_null_count",
 			pages: []*Page{
 				{
-					Schema: &parquet.SchemaElement{
+					Schema: &format.SchemaElement{
 						Type: &pageType,
 					},
 					Info:      info,
@@ -546,14 +546,14 @@ func TestPagesToChunk_NullCountNilChecks(t *testing.T) {
 
 func TestPagesToDictChunk_NullCountNilChecks(t *testing.T) {
 	// Test the specific case where NullCount might be nil in dict chunks
-	pageType := parquet.Type_INT32
+	pageType := format.Type_INT32
 	info := &common.Tag{}
 	info.OmitStats = false
 
 	pages := []*Page{
 		{}, // Dict page
 		{
-			Schema: &parquet.SchemaElement{
+			Schema: &format.SchemaElement{
 				Type: &pageType,
 			},
 			Info:      info,
@@ -577,12 +577,12 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 		pages := []*Page{page1, page2}
 
 		// Set up pages with GEOMETRY logical type
-		geometryLogicalType := &parquet.LogicalType{
-			GEOMETRY: &parquet.GeometryType{},
+		geometryLogicalType := &format.LogicalType{
+			GEOMETRY: &format.GeometryType{},
 		}
 		for _, page := range pages {
-			page.Schema = &parquet.SchemaElement{
-				Type:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			page.Schema = &format.SchemaElement{
+				Type:        format.TypePtr(format.Type_BYTE_ARRAY),
 				LogicalType: geometryLogicalType,
 			}
 			page.Info = &common.Tag{}
@@ -613,11 +613,11 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 		pages := []*Page{page}
 
 		// Set up page with GEOGRAPHY logical type
-		geographyLogicalType := &parquet.LogicalType{
-			GEOGRAPHY: &parquet.GeographyType{},
+		geographyLogicalType := &format.LogicalType{
+			GEOGRAPHY: &format.GeographyType{},
 		}
-		page.Schema = &parquet.SchemaElement{
-			Type:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+		page.Schema = &format.SchemaElement{
+			Type:        format.TypePtr(format.Type_BYTE_ARRAY),
 			LogicalType: geographyLogicalType,
 		}
 		page.Info = &common.Tag{}
@@ -645,11 +645,11 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 		pages := []*Page{page}
 
 		// Set up page with STRING logical type (not geospatial)
-		stringLogicalType := &parquet.LogicalType{
-			STRING: &parquet.StringType{},
+		stringLogicalType := &format.LogicalType{
+			STRING: &format.StringType{},
 		}
-		page.Schema = &parquet.SchemaElement{
-			Type:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+		page.Schema = &format.SchemaElement{
+			Type:        format.TypePtr(format.Type_BYTE_ARRAY),
 			LogicalType: stringLogicalType,
 		}
 		page.Info = &common.Tag{}
@@ -668,8 +668,8 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 		pages := []*Page{page}
 
 		// Set up page with nil logical type
-		page.Schema = &parquet.SchemaElement{
-			Type:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+		page.Schema = &format.SchemaElement{
+			Type:        format.TypePtr(format.Type_BYTE_ARRAY),
 			LogicalType: nil,
 		}
 		page.Info = &common.Tag{}
@@ -685,10 +685,10 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 	t.Run("pages_without_geospatial_bbox", func(t *testing.T) {
 		// Create pages without geospatial statistics
 		page1 := &Page{
-			Schema: &parquet.SchemaElement{
-				Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{
-					GEOMETRY: &parquet.GeometryType{},
+			Schema: &format.SchemaElement{
+				Type: format.TypePtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{
+					GEOMETRY: &format.GeometryType{},
 				},
 			},
 			Info:            &common.Tag{},
@@ -708,10 +708,10 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 	t.Run("mixed_pages_some_with_stats", func(t *testing.T) {
 		// Mix of pages with and without geospatial statistics
 		page1 := &Page{
-			Schema: &parquet.SchemaElement{
-				Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{
-					GEOMETRY: &parquet.GeometryType{},
+			Schema: &format.SchemaElement{
+				Type: format.TypePtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{
+					GEOMETRY: &format.GeometryType{},
 				},
 			},
 			Info:            &common.Tag{},
@@ -719,10 +719,10 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 			GeospatialTypes: nil,
 		}
 		page2 := createTestPage(10, 20, 10, 20, []int32{3})
-		page2.Schema = &parquet.SchemaElement{
-			Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			LogicalType: &parquet.LogicalType{
-				GEOMETRY: &parquet.GeometryType{},
+		page2.Schema = &format.SchemaElement{
+			Type: format.TypePtr(format.Type_BYTE_ARRAY),
+			LogicalType: &format.LogicalType{
+				GEOMETRY: &format.GeometryType{},
 			},
 		}
 		page2.Info = &common.Tag{}
@@ -749,13 +749,13 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 	t.Run("dict_chunk_with_geometry_stats", func(t *testing.T) {
 		// Create dictionary page (first page)
 		dictPage := &Page{
-			Header: &parquet.PageHeader{
-				Type: parquet.PageType_DICTIONARY_PAGE,
+			Header: &format.PageHeader{
+				Type: format.PageType_DICTIONARY_PAGE,
 			},
-			Schema: &parquet.SchemaElement{
-				Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{
-					GEOMETRY: &parquet.GeometryType{},
+			Schema: &format.SchemaElement{
+				Type: format.TypePtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{
+					GEOMETRY: &format.GeometryType{},
 				},
 			},
 			Info: &common.Tag{},
@@ -763,10 +763,10 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 
 		// Create data page with geospatial statistics (second page)
 		dataPage := createTestPage(0, 15, 0, 25, []int32{1, 4})
-		dataPage.Schema = &parquet.SchemaElement{
-			Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			LogicalType: &parquet.LogicalType{
-				GEOMETRY: &parquet.GeometryType{},
+		dataPage.Schema = &format.SchemaElement{
+			Type: format.TypePtr(format.Type_BYTE_ARRAY),
+			LogicalType: &format.LogicalType{
+				GEOMETRY: &format.GeometryType{},
 			},
 		}
 		dataPage.Info = &common.Tag{}
@@ -795,13 +795,13 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 	t.Run("dict_chunk_with_geography_stats", func(t *testing.T) {
 		// Create dictionary page
 		dictPage := &Page{
-			Header: &parquet.PageHeader{
-				Type: parquet.PageType_DICTIONARY_PAGE,
+			Header: &format.PageHeader{
+				Type: format.PageType_DICTIONARY_PAGE,
 			},
-			Schema: &parquet.SchemaElement{
-				Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{
-					GEOGRAPHY: &parquet.GeographyType{},
+			Schema: &format.SchemaElement{
+				Type: format.TypePtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{
+					GEOGRAPHY: &format.GeographyType{},
 				},
 			},
 			Info: &common.Tag{},
@@ -809,10 +809,10 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 
 		// Create data page with geography statistics
 		dataPage := createTestPage(-122.5, -122.0, 37.5, 38.0, []int32{2})
-		dataPage.Schema = &parquet.SchemaElement{
-			Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			LogicalType: &parquet.LogicalType{
-				GEOGRAPHY: &parquet.GeographyType{},
+		dataPage.Schema = &format.SchemaElement{
+			Type: format.TypePtr(format.Type_BYTE_ARRAY),
+			LogicalType: &format.LogicalType{
+				GEOGRAPHY: &format.GeographyType{},
 			},
 		}
 		dataPage.Info = &common.Tag{}
@@ -835,13 +835,13 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 	t.Run("dict_chunk_without_geospatial_logical_type", func(t *testing.T) {
 		// Create dictionary page with non-geospatial logical type
 		dictPage := &Page{
-			Header: &parquet.PageHeader{
-				Type: parquet.PageType_DICTIONARY_PAGE,
+			Header: &format.PageHeader{
+				Type: format.PageType_DICTIONARY_PAGE,
 			},
-			Schema: &parquet.SchemaElement{
-				Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{
-					STRING: &parquet.StringType{},
+			Schema: &format.SchemaElement{
+				Type: format.TypePtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{
+					STRING: &format.StringType{},
 				},
 			},
 			Info: &common.Tag{},
@@ -849,10 +849,10 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 
 		// Create data page (even with geospatial stats, should be ignored)
 		dataPage := createTestPage(0, 10, 0, 10, []int32{1})
-		dataPage.Schema = &parquet.SchemaElement{
-			Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			LogicalType: &parquet.LogicalType{
-				STRING: &parquet.StringType{},
+		dataPage.Schema = &format.SchemaElement{
+			Type: format.TypePtr(format.Type_BYTE_ARRAY),
+			LogicalType: &format.LogicalType{
+				STRING: &format.StringType{},
 			},
 		}
 		dataPage.Info = &common.Tag{}
@@ -899,8 +899,8 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 
 	tests := []struct {
 		name              string
-		logicalType       *parquet.LogicalType
-		convertedType     *parquet.ConvertedType
+		logicalType       *format.LogicalType
+		convertedType     *format.ConvertedType
 		expectMinMaxStats bool
 	}{
 		{
@@ -911,16 +911,16 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 		},
 		{
 			name: "geometry_chunk",
-			logicalType: &parquet.LogicalType{
-				GEOMETRY: &parquet.GeometryType{},
+			logicalType: &format.LogicalType{
+				GEOMETRY: &format.GeometryType{},
 			},
 			convertedType:     nil,
 			expectMinMaxStats: false,
 		},
 		{
 			name: "geography_chunk",
-			logicalType: &parquet.LogicalType{
-				GEOGRAPHY: &parquet.GeographyType{},
+			logicalType: &format.LogicalType{
+				GEOGRAPHY: &format.GeographyType{},
 			},
 			convertedType:     nil,
 			expectMinMaxStats: false,
@@ -928,7 +928,7 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 		{
 			name:              "interval_chunk",
 			logicalType:       nil,
-			convertedType:     common.ToPtr(parquet.ConvertedType_INTERVAL),
+			convertedType:     common.ToPtr(format.ConvertedType_INTERVAL),
 			expectMinMaxStats: false,
 		},
 	}
@@ -938,14 +938,14 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 			t.Run("PagesToChunk", func(t *testing.T) {
 				// Create test pages
 				page1 := &Page{
-					Header: &parquet.PageHeader{
-						Type: parquet.PageType_DATA_PAGE,
-						DataPageHeader: &parquet.DataPageHeader{
+					Header: &format.PageHeader{
+						Type: format.PageType_DATA_PAGE,
+						DataPageHeader: &format.DataPageHeader{
 							NumValues: 1,
 						},
 					},
-					Schema: &parquet.SchemaElement{
-						Type:          parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+					Schema: &format.SchemaElement{
+						Type:          format.TypePtr(format.Type_BYTE_ARRAY),
 						LogicalType:   tt.logicalType,
 						ConvertedType: tt.convertedType,
 					},
@@ -956,7 +956,7 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 
 				// Only set min/max values for types that should have them
 				isGeospatial := tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY())
-				isInterval := tt.convertedType != nil && *tt.convertedType == parquet.ConvertedType_INTERVAL
+				isInterval := tt.convertedType != nil && *tt.convertedType == format.ConvertedType_INTERVAL
 
 				if !isGeospatial && !isInterval {
 					page1.MaxVal = string(wkbPoint)
@@ -964,14 +964,14 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 				}
 
 				page2 := &Page{
-					Header: &parquet.PageHeader{
-						Type: parquet.PageType_DATA_PAGE,
-						DataPageHeader: &parquet.DataPageHeader{
+					Header: &format.PageHeader{
+						Type: format.PageType_DATA_PAGE,
+						DataPageHeader: &format.DataPageHeader{
 							NumValues: 1,
 						},
 					},
-					Schema: &parquet.SchemaElement{
-						Type:          parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+					Schema: &format.SchemaElement{
+						Type:          format.TypePtr(format.Type_BYTE_ARRAY),
 						LogicalType:   tt.logicalType,
 						ConvertedType: tt.convertedType,
 					},
@@ -988,9 +988,9 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 
 				// Add geospatial statistics if it's a geospatial type
 				if isGeospatial {
-					page1.GeospatialBBox = &parquet.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
+					page1.GeospatialBBox = &format.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
 					page1.GeospatialTypes = []int32{1}
-					page2.GeospatialBBox = &parquet.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
+					page2.GeospatialBBox = &format.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
 					page2.GeospatialTypes = []int32{1}
 				}
 
@@ -1033,11 +1033,11 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 			t.Run("PagesToDictChunk", func(t *testing.T) {
 				// Create dictionary page (first page)
 				dictPage := &Page{
-					Header: &parquet.PageHeader{
-						Type: parquet.PageType_DICTIONARY_PAGE,
+					Header: &format.PageHeader{
+						Type: format.PageType_DICTIONARY_PAGE,
 					},
-					Schema: &parquet.SchemaElement{
-						Type:          parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+					Schema: &format.SchemaElement{
+						Type:          format.TypePtr(format.Type_BYTE_ARRAY),
 						LogicalType:   tt.logicalType,
 						ConvertedType: tt.convertedType,
 					},
@@ -1047,14 +1047,14 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 
 				// Create data page with geospatial statistics (second page)
 				dataPage := &Page{
-					Header: &parquet.PageHeader{
-						Type: parquet.PageType_DATA_PAGE,
-						DataPageHeader: &parquet.DataPageHeader{
+					Header: &format.PageHeader{
+						Type: format.PageType_DATA_PAGE,
+						DataPageHeader: &format.DataPageHeader{
 							NumValues: 1,
 						},
 					},
-					Schema: &parquet.SchemaElement{
-						Type:          parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+					Schema: &format.SchemaElement{
+						Type:          format.TypePtr(format.Type_BYTE_ARRAY),
 						LogicalType:   tt.logicalType,
 						ConvertedType: tt.convertedType,
 					},
@@ -1065,7 +1065,7 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 
 				// Only set min/max values for types that should have them
 				isGeospatial := tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY())
-				isInterval := tt.convertedType != nil && *tt.convertedType == parquet.ConvertedType_INTERVAL
+				isInterval := tt.convertedType != nil && *tt.convertedType == format.ConvertedType_INTERVAL
 
 				if !isGeospatial && !isInterval {
 					dataPage.MaxVal = string(wkbPoint)
@@ -1074,7 +1074,7 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 
 				// Add geospatial statistics if it's a geospatial type
 				if isGeospatial {
-					dataPage.GeospatialBBox = &parquet.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
+					dataPage.GeospatialBBox = &format.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
 					dataPage.GeospatialTypes = []int32{1}
 				}
 
@@ -1120,10 +1120,10 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 // Helper function to create a test page with geospatial statistics
 func createTestPage(xmin, xmax, ymin, ymax float64, geoTypes []int32) *Page {
 	return &Page{
-		Header: &parquet.PageHeader{
-			Type: parquet.PageType_DATA_PAGE,
+		Header: &format.PageHeader{
+			Type: format.PageType_DATA_PAGE,
 		},
-		GeospatialBBox: &parquet.BoundingBox{
+		GeospatialBBox: &format.BoundingBox{
 			Xmin: xmin,
 			Xmax: xmax,
 			Ymin: ymin,
@@ -1134,9 +1134,9 @@ func createTestPage(xmin, xmax, ymin, ymax float64, geoTypes []int32) *Page {
 }
 
 func TestPagesToDictChunk_DistinctCount(t *testing.T) {
-	newPages := func(dataPageEncoding parquet.Encoding, omitStats bool) []*Page {
-		schema := &parquet.SchemaElement{
-			Type: common.ToPtr(parquet.Type_INT32),
+	newPages := func(dataPageEncoding format.Encoding, omitStats bool) []*Page {
+		schema := &format.SchemaElement{
+			Type: common.ToPtr(format.Type_INT32),
 			Name: "test_col",
 		}
 		info := &common.Tag{}
@@ -1165,17 +1165,17 @@ func TestPagesToDictChunk_DistinctCount(t *testing.T) {
 	}{
 		{
 			name:     "dictionary-encoded-chunk",
-			pages:    newPages(parquet.Encoding_RLE_DICTIONARY, false),
+			pages:    newPages(format.Encoding_RLE_DICTIONARY, false),
 			expected: common.ToPtr(int64(4)),
 		},
 		{
 			name:     "plain-fallback-chunk",
-			pages:    newPages(parquet.Encoding_PLAIN, false),
+			pages:    newPages(format.Encoding_PLAIN, false),
 			expected: nil,
 		},
 		{
 			name:     "omit-stats",
-			pages:    newPages(parquet.Encoding_RLE_DICTIONARY, true),
+			pages:    newPages(format.Encoding_RLE_DICTIONARY, true),
 			expected: nil,
 		},
 	}
@@ -1198,8 +1198,8 @@ func TestPagesToDictChunk_DistinctCount(t *testing.T) {
 
 func TestPagesToChunk_NoDistinctCount(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
 	page.Info = &common.Tag{}
@@ -1230,10 +1230,10 @@ func TestChunkGeospatialStatisticsUnknownBounds(t *testing.T) {
 
 	geospatialPage := func(values ...string) *Page {
 		table := &Table{
-			Schema: &parquet.SchemaElement{
+			Schema: &format.SchemaElement{
 				Name:        "geom",
-				Type:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{GEOMETRY: parquet.NewGeometryType()},
+				Type:        format.TypePtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{GEOMETRY: format.NewGeometryType()},
 			},
 			Path:             []string{"parquet_go_root", "geom"},
 			Values:           make([]any, 0, len(values)),
@@ -1246,7 +1246,7 @@ func TestChunkGeospatialStatisticsUnknownBounds(t *testing.T) {
 		}
 		pages, _, err := TableToDataPagesWithOption(table, PageWriteOption{
 			PageSize:        1024,
-			CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+			CompressType:    format.CompressionCodec_UNCOMPRESSED,
 			DataPageVersion: 1,
 		})
 		require.NoError(t, err)
@@ -1302,8 +1302,8 @@ func TestAggregateGeospatialTypesAreSorted(t *testing.T) {
 // counts, and the size statistics whose byte-array total is the cost it exists to avoid.
 func TestPagesToChunk_OmitStats(t *testing.T) {
 	newPages := func(omitStats bool) []*Page {
-		schema := &parquet.SchemaElement{
-			Type: common.ToPtr(parquet.Type_BYTE_ARRAY),
+		schema := &format.SchemaElement{
+			Type: common.ToPtr(format.Type_BYTE_ARRAY),
 			Name: "test_col",
 		}
 		info := &common.Tag{}

@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
@@ -41,7 +41,7 @@ func TestReadPageData(t *testing.T) {
 	firstPage := headers[0]
 
 	// For testing, we'll create a minimal page header
-	pageHeader := parquet.NewPageHeader()
+	pageHeader := format.NewPageHeader()
 	pageHeader.Type = firstPage.PageType
 	pageHeader.CompressedPageSize = firstPage.CompressedSize
 	pageHeader.UncompressedPageSize = firstPage.UncompressedSize
@@ -63,7 +63,7 @@ func TestReadPageData_V2(t *testing.T) {
 		context.Background(), &buf, new(Record),
 		writer.WithNP(1),
 		writer.WithDataPageVersion(2),
-		writer.WithCompressionCodec(parquet.CompressionCodec_SNAPPY),
+		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	require.NoError(t, err)
 
@@ -89,19 +89,19 @@ func TestReadPageData_V2(t *testing.T) {
 	// Verify we actually have V2 pages with non-zero level bytes
 	hasV2WithLevels := false
 	for _, h := range headers {
-		if h.PageType == parquet.PageType_DATA_PAGE_V2 && h.DefLevelBytes > 0 {
+		if h.PageType == format.PageType_DATA_PAGE_V2 && h.DefLevelBytes > 0 {
 			hasV2WithLevels = true
 		}
 	}
 	require.True(t, hasV2WithLevels, "test must produce V2 pages with non-zero definition level bytes")
 
 	for _, h := range headers {
-		pageHeader := parquet.NewPageHeader()
+		pageHeader := format.NewPageHeader()
 		pageHeader.Type = h.PageType
 		pageHeader.CompressedPageSize = h.CompressedSize
 		pageHeader.UncompressedPageSize = h.UncompressedSize
-		if h.PageType == parquet.PageType_DATA_PAGE_V2 {
-			pageHeader.DataPageHeaderV2 = &parquet.DataPageHeaderV2{
+		if h.PageType == format.PageType_DATA_PAGE_V2 {
+			pageHeader.DataPageHeaderV2 = &format.DataPageHeaderV2{
 				NumValues:                  h.NumValues,
 				NumNulls:                   h.NumNulls,
 				NumRows:                    h.NumRows,
@@ -118,7 +118,7 @@ func TestReadPageData_V2(t *testing.T) {
 		require.Equal(t, h.UncompressedSize, int32(len(pageData)),
 			"page %d (type %v): uncompressed size mismatch", h.Index, h.PageType)
 
-		if h.PageType == parquet.PageType_DATA_PAGE_V2 && h.DefLevelBytes > 0 {
+		if h.PageType == format.PageType_DATA_PAGE_V2 && h.DefLevelBytes > 0 {
 			// The values fit; the level bytes push the decoded page one byte over.
 			opts := &layout.PageReadOptions{Compressor: compress.DefaultCompressor().WithMaxDecompressedSize(int64(h.UncompressedSize) - 1)}
 			_, err := ReadPageData(pr.PFile, h.Offset, pageHeader, col.MetaData.Codec, opts)
@@ -145,11 +145,11 @@ func TestDecodeDictionaryPage(t *testing.T) {
 		dictPageHeader := headers[0]
 
 		// Create a minimal page header for testing
-		pageHeader := parquet.NewPageHeader()
+		pageHeader := format.NewPageHeader()
 		pageHeader.Type = dictPageHeader.PageType
 		pageHeader.CompressedPageSize = dictPageHeader.CompressedSize
 		pageHeader.UncompressedPageSize = dictPageHeader.UncompressedSize
-		dictHeader := parquet.NewDictionaryPageHeader()
+		dictHeader := format.NewDictionaryPageHeader()
 		dictHeader.NumValues = dictPageHeader.NumValues
 		dictHeader.Encoding = dictPageHeader.Encoding
 		pageHeader.DictionaryPageHeader = dictHeader
@@ -183,14 +183,14 @@ func TestDecodeDictionaryPage(t *testing.T) {
 		}
 
 		// Create page header
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DICTIONARY_PAGE
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DICTIONARY_PAGE
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = int32(len(dictValues))
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
 
 		// Decode
-		values, err := DecodeDictionaryPage(dictData.Bytes(), pageHeader, parquet.Type_BYTE_ARRAY)
+		values, err := DecodeDictionaryPage(dictData.Bytes(), pageHeader, format.Type_BYTE_ARRAY)
 		require.NoError(t, err)
 		require.Len(t, values, 3)
 
@@ -214,14 +214,14 @@ func TestDecodeDictionaryPage(t *testing.T) {
 		}
 
 		// Create page header
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DICTIONARY_PAGE
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DICTIONARY_PAGE
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = int32(len(dictValues))
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
 
 		// Decode
-		values, err := DecodeDictionaryPage(dictData.Bytes(), pageHeader, parquet.Type_INT32)
+		values, err := DecodeDictionaryPage(dictData.Bytes(), pageHeader, format.Type_INT32)
 		require.NoError(t, err)
 		require.Len(t, values, 3)
 
@@ -249,14 +249,14 @@ func TestDecodeDictionaryPage(t *testing.T) {
 		}
 
 		// Create page header
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DICTIONARY_PAGE
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DICTIONARY_PAGE
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = int32(len(dictValues))
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
 
 		// Decode
-		values, err := DecodeDictionaryPage(dictData.Bytes(), pageHeader, parquet.Type_INT64)
+		values, err := DecodeDictionaryPage(dictData.Bytes(), pageHeader, format.Type_INT64)
 		require.NoError(t, err)
 		require.Len(t, values, 3)
 
@@ -267,36 +267,36 @@ func TestDecodeDictionaryPage(t *testing.T) {
 	})
 
 	t.Run("error - missing dictionary page header", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DICTIONARY_PAGE
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DICTIONARY_PAGE
 		// DictionaryPageHeader is nil
 
-		_, err := DecodeDictionaryPage([]byte{}, pageHeader, parquet.Type_BYTE_ARRAY)
+		_, err := DecodeDictionaryPage([]byte{}, pageHeader, format.Type_BYTE_ARRAY)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "missing dictionary page header")
 	})
 
 	t.Run("error - unsupported encoding", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DICTIONARY_PAGE
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DICTIONARY_PAGE
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = 3
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_RLE // Unsupported for dictionary
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_RLE // Unsupported for dictionary
 
-		_, err := DecodeDictionaryPage([]byte{1, 2, 3}, pageHeader, parquet.Type_INT32)
+		_, err := DecodeDictionaryPage([]byte{1, 2, 3}, pageHeader, format.Type_INT32)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "unsupported encoding for dictionary")
 	})
 
 	t.Run("error - invalid data", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DICTIONARY_PAGE
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DICTIONARY_PAGE
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = 10 // Expect 10 values
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
 
 		// Provide insufficient data
-		_, err := DecodeDictionaryPage([]byte{1, 2}, pageHeader, parquet.Type_INT64)
+		_, err := DecodeDictionaryPage([]byte{1, 2}, pageHeader, format.Type_INT64)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "decode dictionary values")
 	})
@@ -314,26 +314,26 @@ func TestDecodeDictionaryPage(t *testing.T) {
 			dictData.WriteByte(byte(val >> 24))
 		}
 
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DICTIONARY_PAGE
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DICTIONARY_PAGE
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = 1
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN_DICTIONARY
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN_DICTIONARY
 
-		values, err := DecodeDictionaryPage(dictData.Bytes(), pageHeader, parquet.Type_INT32)
+		values, err := DecodeDictionaryPage(dictData.Bytes(), pageHeader, format.Type_INT32)
 		require.NoError(t, err)
 		require.Len(t, values, 1)
 		require.Equal(t, int32(42), values[0])
 	})
 
 	t.Run("empty dictionary", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DICTIONARY_PAGE
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DICTIONARY_PAGE
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = 0
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
 
-		values, err := DecodeDictionaryPage([]byte{}, pageHeader, parquet.Type_INT32)
+		values, err := DecodeDictionaryPage([]byte{}, pageHeader, format.Type_INT32)
 		require.NoError(t, err)
 		require.Empty(t, values)
 	})
@@ -344,11 +344,11 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 		data := []byte{0x00}
 		buf := buffer.NewBufferReaderFromBytesNoAlloc(data)
 
-		pageHeader := parquet.NewPageHeader()
+		pageHeader := format.NewPageHeader()
 		pageHeader.CompressedPageSize = 100
 		pageHeader.UncompressedPageSize = 200
 
-		_, err := ReadPageData(buf, 99999, pageHeader, parquet.CompressionCodec_UNCOMPRESSED, nil)
+		_, err := ReadPageData(buf, 99999, pageHeader, format.CompressionCodec_UNCOMPRESSED, nil)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "read page header")
 	})
@@ -373,7 +373,7 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 		firstPage := headers[0]
 
 		// Create a page header with size larger than available data
-		pageHeader := parquet.NewPageHeader()
+		pageHeader := format.NewPageHeader()
 		pageHeader.Type = firstPage.PageType
 		pageHeader.CompressedPageSize = 999
 		pageHeader.UncompressedPageSize = 999
@@ -383,17 +383,17 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 	})
 
 	t.Run("compressed size out of range", func(t *testing.T) {
-		buf := buffer.NewBufferReaderFromBytesNoAlloc(serializeThrift(t, &parquet.PageHeader{Type: parquet.PageType_DATA_PAGE}))
+		buf := buffer.NewBufferReaderFromBytesNoAlloc(serializeThrift(t, &format.PageHeader{Type: format.PageType_DATA_PAGE}))
 		for size, limit := range map[int32]int64{-1: 0, 17: 16} {
-			pageHeader := &parquet.PageHeader{Type: parquet.PageType_DATA_PAGE, CompressedPageSize: size}
-			_, err := ReadPageData(buf, 0, pageHeader, parquet.CompressionCodec_UNCOMPRESSED, &layout.PageReadOptions{MaxPageSize: limit})
+			pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE, CompressedPageSize: size}
+			_, err := ReadPageData(buf, 0, pageHeader, format.CompressionCodec_UNCOMPRESSED, &layout.PageReadOptions{MaxPageSize: limit})
 			require.ErrorContains(t, err, "page size")
 		}
 	})
 
 	t.Run("invalid size limit", func(t *testing.T) {
-		pageHeader := &parquet.PageHeader{Type: parquet.PageType_DATA_PAGE}
-		_, err := ReadPageData(buffer.NewBufferReaderFromBytesNoAlloc(nil), 0, pageHeader, parquet.CompressionCodec_UNCOMPRESSED, &layout.PageReadOptions{MaxPageSize: -2})
+		pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE}
+		_, err := ReadPageData(buffer.NewBufferReaderFromBytesNoAlloc(nil), 0, pageHeader, format.CompressionCodec_UNCOMPRESSED, &layout.PageReadOptions{MaxPageSize: -2})
 		require.ErrorContains(t, err, "MaxPageSize: value must be positive, 0 or -1, got -2")
 	})
 
@@ -415,7 +415,7 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 		firstPage := headers[0]
 
 		// Set a wrong uncompressed page size to trigger size validation
-		pageHeader := parquet.NewPageHeader()
+		pageHeader := format.NewPageHeader()
 		pageHeader.Type = firstPage.PageType
 		pageHeader.CompressedPageSize = firstPage.CompressedSize
 		pageHeader.UncompressedPageSize = firstPage.UncompressedSize + 10
@@ -440,13 +440,13 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 		}
 		buf := buffer.NewBufferReaderFromBytesNoAlloc(mockData)
 
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.Type = parquet.PageType_DATA_PAGE
+		pageHeader := format.NewPageHeader()
+		pageHeader.Type = format.PageType_DATA_PAGE
 		pageHeader.CompressedPageSize = 8
 		pageHeader.UncompressedPageSize = 16384
 
 		// Try to decompress with GZIP (will fail on invalid data)
-		_, err := ReadPageData(buf, 0, pageHeader, parquet.CompressionCodec_GZIP, nil)
+		_, err := ReadPageData(buf, 0, pageHeader, format.CompressionCodec_GZIP, nil)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "Required field")
 		// Should fail during reading header or page data
@@ -457,53 +457,53 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 func TestDecodeDictionaryPage_NegativeCases(t *testing.T) {
 	t.Run("nil page header", func(t *testing.T) {
 		// This would panic in real code, but testing the validation
-		pageHeader := parquet.NewPageHeader()
+		pageHeader := format.NewPageHeader()
 		// DictionaryPageHeader is nil by default
 
-		_, err := DecodeDictionaryPage([]byte{1, 2, 3}, pageHeader, parquet.Type_INT32)
+		_, err := DecodeDictionaryPage([]byte{1, 2, 3}, pageHeader, format.Type_INT32)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "missing dictionary page header")
 	})
 
 	t.Run("unsupported encoding - RLE", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = 5
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_RLE
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_RLE
 
-		_, err := DecodeDictionaryPage([]byte{1, 2, 3}, pageHeader, parquet.Type_INT32)
+		_, err := DecodeDictionaryPage([]byte{1, 2, 3}, pageHeader, format.Type_INT32)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "unsupported encoding for dictionary")
 	})
 
 	t.Run("unsupported encoding - DELTA_BINARY_PACKED", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = 5
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_DELTA_BINARY_PACKED
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_DELTA_BINARY_PACKED
 
-		_, err := DecodeDictionaryPage([]byte{1, 2, 3}, pageHeader, parquet.Type_INT64)
+		_, err := DecodeDictionaryPage([]byte{1, 2, 3}, pageHeader, format.Type_INT64)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "unsupported encoding for dictionary")
 	})
 
 	t.Run("corrupt data - truncated", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = 100 // Expect 100 values
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
 
 		// Provide only 2 bytes of data (not enough for 100 INT32 values)
-		_, err := DecodeDictionaryPage([]byte{1, 2}, pageHeader, parquet.Type_INT32)
+		_, err := DecodeDictionaryPage([]byte{1, 2}, pageHeader, format.Type_INT32)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "decode dictionary values")
 	})
 
 	t.Run("corrupt data - invalid BYTE_ARRAY length", func(t *testing.T) {
-		pageHeader := parquet.NewPageHeader()
-		pageHeader.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+		pageHeader := format.NewPageHeader()
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
 		pageHeader.DictionaryPageHeader.NumValues = 1
-		pageHeader.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
 
 		// Create invalid BYTE_ARRAY data with huge length prefix but no actual data
 		var data bytes.Buffer
@@ -514,7 +514,7 @@ func TestDecodeDictionaryPage_NegativeCases(t *testing.T) {
 		data.WriteByte(byte(length >> 24))
 		// No actual string data follows
 
-		_, err := DecodeDictionaryPage(data.Bytes(), pageHeader, parquet.Type_BYTE_ARRAY)
+		_, err := DecodeDictionaryPage(data.Bytes(), pageHeader, format.Type_BYTE_ARRAY)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "decode dictionary values")
 	})
@@ -583,19 +583,19 @@ func TestCRCValidation_CorruptFile(t *testing.T) {
 }
 
 func TestFixedWidthDictionary(t *testing.T) {
-	header := &parquet.PageHeader{DictionaryPageHeader: &parquet.DictionaryPageHeader{NumValues: 2, Encoding: parquet.Encoding_PLAIN}}
-	values, err := DecodeDictionaryPage([]byte("abcdef"), header, parquet.Type_FIXED_LEN_BYTE_ARRAY)
+	header := &format.PageHeader{DictionaryPageHeader: &format.DictionaryPageHeader{NumValues: 2, Encoding: format.Encoding_PLAIN}}
+	values, err := DecodeDictionaryPage([]byte("abcdef"), header, format.Type_FIXED_LEN_BYTE_ARRAY)
 	require.NoError(t, err)
 	require.Equal(t, []any{"abc", "def"}, values)
-	_, err = decodeDictionaryPage([]byte("abcdef"), header, parquet.Type_FIXED_LEN_BYTE_ARRAY, 2)
+	_, err = decodeDictionaryPage([]byte("abcdef"), header, format.Type_FIXED_LEN_BYTE_ARRAY, 2)
 	require.ErrorContains(t, err, "fixed-width dictionary")
-	_, err = DecodeDictionaryPage([]byte("abcde"), header, parquet.Type_FIXED_LEN_BYTE_ARRAY)
+	_, err = DecodeDictionaryPage([]byte("abcde"), header, format.Type_FIXED_LEN_BYTE_ARRAY)
 	require.ErrorContains(t, err, "fixed-width dictionary")
 
 	header.DictionaryPageHeader.NumValues = 0
-	values, err = DecodeDictionaryPage(nil, header, parquet.Type_FIXED_LEN_BYTE_ARRAY)
+	values, err = DecodeDictionaryPage(nil, header, format.Type_FIXED_LEN_BYTE_ARRAY)
 	require.NoError(t, err)
 	require.Empty(t, values)
-	_, err = DecodeDictionaryPage([]byte("abc"), header, parquet.Type_FIXED_LEN_BYTE_ARRAY)
+	_, err = DecodeDictionaryPage([]byte("abc"), header, format.Type_FIXED_LEN_BYTE_ARRAY)
 	require.ErrorContains(t, err, "fixed-width dictionary")
 }

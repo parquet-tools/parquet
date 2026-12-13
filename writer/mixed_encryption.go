@@ -5,9 +5,9 @@ import (
 	"math"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // columnEncryptionKind identifies how a column is encrypted by the writer.
@@ -77,7 +77,7 @@ func (pw *ParquetWriter) lookupConfiguredColumn(path []string) (EncryptionColumn
 	return EncryptionColumnKey{}, ok
 }
 
-func (pw *ParquetWriter) keyForEncryptedColumn(column *parquet.ColumnChunk) ([]byte, error) {
+func (pw *ParquetWriter) keyForEncryptedColumn(column *format.ColumnChunk) ([]byte, error) {
 	if column.GetCryptoMetadata().IsSetENCRYPTION_WITH_FOOTER_KEY() {
 		return pw.encryptionState.footerKey, nil
 	}
@@ -170,15 +170,15 @@ func (pw *ParquetWriter) fullInternalColumnPath(path []string) string {
 	return pathStr
 }
 
-func (pw *ParquetWriter) columnCryptoMetadata(path []string, classification columnEncryptionClassification) *parquet.ColumnCryptoMetaData {
+func (pw *ParquetWriter) columnCryptoMetadata(path []string, classification columnEncryptionClassification) *format.ColumnCryptoMetaData {
 	switch classification.Kind {
 	case columnEncryptionFooterKey:
-		return &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+		return &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 		}
 	case columnEncryptionColumnKey:
-		return &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{
+		return &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
 				PathInSchema: pw.columnExternalPath(path),
 				KeyMetadata:  append([]byte(nil), classification.KeyMetadata...),
 			},
@@ -202,7 +202,7 @@ func (pw *ParquetWriter) columnExternalPath(path []string) []string {
 	return path
 }
 
-func (pw *ParquetWriter) encryptColumnMetadata(rowGroupOrdinal, columnOrdinal int16, column *parquet.ColumnChunk) error {
+func (pw *ParquetWriter) encryptColumnMetadata(rowGroupOrdinal, columnOrdinal int16, column *format.ColumnChunk) error {
 	if pw.encryptionState == nil || column == nil || column.MetaData == nil {
 		return nil
 	}

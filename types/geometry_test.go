@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestConvertGeometryLogicalValue_Nil(t *testing.T) {
@@ -75,7 +75,7 @@ func TestConvertGeometryLogicalValue_CustomCRS(t *testing.T) {
 	cfg := DefaultGeospatialConfig()
 	cfg.GeometryJSONMode = GeospatialModeHex
 	crsStr := "EPSG:4326"
-	geom := &parquet.GeometryType{CRS: &crsStr}
+	geom := &format.GeometryType{CRS: &crsStr}
 	result := ConvertGeometryLogicalValue([]byte{0x01}, geom, cfg)
 	m, ok := result.(map[string]any)
 	require.True(t, ok)
@@ -108,7 +108,7 @@ func TestConvertGeometryLogicalValue_GeoJSONMode_WithReprojector(t *testing.T) {
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	}
 	crsStr := "EPSG:4326"
-	geom := &parquet.GeometryType{CRS: &crsStr}
+	geom := &format.GeometryType{CRS: &crsStr}
 	reprojected := map[string]any{"type": "Point", "coordinates": []float64{1.0, 2.0}}
 	cfg := DefaultGeospatialConfig()
 	cfg.GeometryJSONMode = GeospatialModeGeoJSON

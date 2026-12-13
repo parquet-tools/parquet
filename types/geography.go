@@ -4,18 +4,18 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // ConvertGeographyLogicalValue converts WKB bytes to a JSON-friendly wrapper with hex, CRS and algorithm.
-func ConvertGeographyLogicalValue(val any, geo *parquet.GeographyType, cfg *GeospatialConfig) any {
+func ConvertGeographyLogicalValue(val any, geo *format.GeographyType, cfg *GeospatialConfig) any {
 	rendered, _ := convertGeographyValue(val, geo, cfg)
 	return rendered
 }
 
 // convertGeographyValue renders a GEOGRAPHY, reporting bytes the requested rendering cannot
 // be produced from. GeoJSON is the default here, so that is the usual path.
-func convertGeographyValue(val any, geo *parquet.GeographyType, cfg *GeospatialConfig) (any, error) {
+func convertGeographyValue(val any, geo *format.GeographyType, cfg *GeospatialConfig) (any, error) {
 	if val == nil {
 		return nil, nil
 	}

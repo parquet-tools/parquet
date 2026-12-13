@@ -8,23 +8,23 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // PageHeaderInfo contains metadata about a page extracted from its header
 type PageHeaderInfo struct {
 	Index            int
 	Offset           int64
-	PageType         parquet.PageType
+	PageType         format.PageType
 	CompressedSize   int32
 	UncompressedSize int32
 	NumValues        int32
-	Encoding         parquet.Encoding
-	DefLevelEncoding parquet.Encoding
-	RepLevelEncoding parquet.Encoding
+	Encoding         format.Encoding
+	DefLevelEncoding format.Encoding
+	RepLevelEncoding format.Encoding
 	HasStatistics    bool
-	Statistics       *parquet.Statistics
+	Statistics       *format.Statistics
 	HasCRC           bool
 	CRC              int32
 	// For dictionary pages
@@ -81,7 +81,7 @@ func (p *positionTracker) Open() error {
 // decrypted in place. The returned headerSize is the number of bytes consumed
 // on disk by the header (including the 4-byte length prefix for encrypted
 // modules).
-func readPageHeader(ctx context.Context, pFile io.ReadSeeker, offset int64, decryptor *layout.PageDecryptor, maxPageSize int64) (*parquet.PageHeader, int64, error) {
+func readPageHeader(ctx context.Context, pFile io.ReadSeeker, offset int64, decryptor *layout.PageDecryptor, maxPageSize int64) (*format.PageHeader, int64, error) {
 	if _, err := pFile.Seek(offset, io.SeekStart); err != nil {
 		return nil, 0, fmt.Errorf("seek to page: %w", err)
 	}
@@ -90,7 +90,7 @@ func readPageHeader(ctx context.Context, pFile io.ReadSeeker, offset int64, decr
 		trackingTransport := &positionTracker{r: pFile, pos: offset}
 		proto := thrift.NewTCompactProtocolConf(trackingTransport, nil)
 
-		pageHeader := parquet.NewPageHeader()
+		pageHeader := format.NewPageHeader()
 		if err := pageHeader.Read(ctx, proto); err != nil {
 			return nil, 0, fmt.Errorf("decode page header: %w", err)
 		}
@@ -115,7 +115,7 @@ func readPageHeader(ctx context.Context, pFile io.ReadSeeker, offset int64, decr
 }
 
 // checkCompressedPageSize rejects a plaintext page body that is negative or over maxPageSize.
-func checkCompressedPageSize(pageHeader *parquet.PageHeader, maxPageSize int64) error {
+func checkCompressedPageSize(pageHeader *format.PageHeader, maxPageSize int64) error {
 	size := int64(pageHeader.CompressedPageSize)
 	if size < 0 {
 		return fmt.Errorf("negative compressed page size %d", size)
@@ -131,7 +131,7 @@ func checkCompressedPageSize(pageHeader *parquet.PageHeader, maxPageSize int64) 
 // encrypted pages the size is the 4-byte length prefix plus the encrypted
 // module body. The reader is positioned at the start of the body and is left
 // positioned immediately after the body when this returns.
-func pageBodyDiskSize(pFile io.ReadSeeker, pageHeader *parquet.PageHeader, decryptor *layout.PageDecryptor, maxPageSize int64) (int64, error) {
+func pageBodyDiskSize(pFile io.ReadSeeker, pageHeader *format.PageHeader, decryptor *layout.PageDecryptor, maxPageSize int64) (int64, error) {
 	if decryptor == nil {
 		// The body is skipped, not read, so only a negative size matters here.
 		if pageHeader.CompressedPageSize < 0 {
@@ -151,7 +151,7 @@ func pageBodyDiskSize(pFile io.ReadSeeker, pageHeader *parquet.PageHeader, decry
 }
 
 // ExtractPageHeaderInfo converts a parquet.PageHeader to PageHeaderInfo
-func ExtractPageHeaderInfo(pageHeader *parquet.PageHeader, offset int64, index int) PageHeaderInfo {
+func ExtractPageHeaderInfo(pageHeader *format.PageHeader, offset int64, index int) PageHeaderInfo {
 	info := PageHeaderInfo{
 		Index:            index,
 		Offset:           offset,
@@ -166,7 +166,7 @@ func ExtractPageHeaderInfo(pageHeader *parquet.PageHeader, offset int64, index i
 	}
 
 	switch pageHeader.Type {
-	case parquet.PageType_DATA_PAGE:
+	case format.PageType_DATA_PAGE:
 		if dph := pageHeader.DataPageHeader; dph != nil {
 			info.NumValues = dph.NumValues
 			info.Encoding = dph.Encoding
@@ -178,7 +178,7 @@ func ExtractPageHeaderInfo(pageHeader *parquet.PageHeader, offset int64, index i
 			}
 		}
 
-	case parquet.PageType_DATA_PAGE_V2:
+	case format.PageType_DATA_PAGE_V2:
 		if dph2 := pageHeader.DataPageHeaderV2; dph2 != nil {
 			info.NumValues = dph2.NumValues
 			info.NumNulls = dph2.NumNulls
@@ -194,14 +194,14 @@ func ExtractPageHeaderInfo(pageHeader *parquet.PageHeader, offset int64, index i
 			}
 		}
 
-	case parquet.PageType_DICTIONARY_PAGE:
+	case format.PageType_DICTIONARY_PAGE:
 		if dictHeader := pageHeader.DictionaryPageHeader; dictHeader != nil {
 			info.NumValues = dictHeader.NumValues
 			info.Encoding = dictHeader.Encoding
 			info.IsSorted = dictHeader.IsSorted
 		}
 
-	case parquet.PageType_INDEX_PAGE:
+	case format.PageType_INDEX_PAGE:
 		info.NumValues = 0 // Index pages don't have values
 	}
 
@@ -212,7 +212,7 @@ func ExtractPageHeaderInfo(pageHeader *parquet.PageHeader, offset int64, index i
 // decryptor is non-nil page headers are decrypted and body lengths are read
 // from the encrypted module prefix. The decryptor's PageOrdinal is advanced
 // after each data page so the next header's AAD matches the file layout.
-func readAllPageHeaders(ctx context.Context, pFile io.ReadSeeker, columnChunk *parquet.ColumnChunk, decryptor *layout.PageDecryptor, maxPageSize int64) ([]PageHeaderInfo, error) {
+func readAllPageHeaders(ctx context.Context, pFile io.ReadSeeker, columnChunk *format.ColumnChunk, decryptor *layout.PageDecryptor, maxPageSize int64) ([]PageHeaderInfo, error) {
 	meta := columnChunk.MetaData
 	if meta == nil {
 		return nil, fmt.Errorf("column chunk metadata is nil")
@@ -241,9 +241,9 @@ func readAllPageHeaders(ctx context.Context, pFile io.ReadSeeker, columnChunk *p
 
 		// Count values for data pages
 		var valuesInPage int64
-		if pageHeader.Type == parquet.PageType_DATA_PAGE && pageHeader.DataPageHeader != nil {
+		if pageHeader.Type == format.PageType_DATA_PAGE && pageHeader.DataPageHeader != nil {
 			valuesInPage = int64(pageHeader.DataPageHeader.NumValues)
-		} else if pageHeader.Type == parquet.PageType_DATA_PAGE_V2 && pageHeader.DataPageHeaderV2 != nil {
+		} else if pageHeader.Type == format.PageType_DATA_PAGE_V2 && pageHeader.DataPageHeaderV2 != nil {
 			valuesInPage = int64(pageHeader.DataPageHeaderV2.NumValues)
 		}
 		totalValuesRead += valuesInPage
@@ -269,7 +269,7 @@ func readAllPageHeaders(ctx context.Context, pFile io.ReadSeeker, columnChunk *p
 // first data page header. When decryptor is non-nil pages are decrypted as
 // they are walked; dictionary headers occupy ordinal 0 so the data-page
 // ordinal does not need to advance before the first data page.
-func readFirstDataPageHeader(ctx context.Context, pFile io.ReadSeeker, columnChunk *parquet.ColumnChunk, decryptor *layout.PageDecryptor, maxPageSize int64) (*PageHeaderInfo, error) {
+func readFirstDataPageHeader(ctx context.Context, pFile io.ReadSeeker, columnChunk *format.ColumnChunk, decryptor *layout.PageDecryptor, maxPageSize int64) (*PageHeaderInfo, error) {
 	meta := columnChunk.MetaData
 	if meta == nil {
 		return nil, fmt.Errorf("column chunk metadata is nil")
@@ -291,7 +291,7 @@ func readFirstDataPageHeader(ctx context.Context, pFile io.ReadSeeker, columnChu
 
 		// Check if this is a data page
 		switch pageHeader.Type {
-		case parquet.PageType_DATA_PAGE, parquet.PageType_DATA_PAGE_V2:
+		case format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2:
 			// Found the first data page; its body must pass the same size check as skipped pages.
 			if _, err := pageBodyDiskSize(pFile, pageHeader, decryptor, maxPageSize); err != nil {
 				return nil, fmt.Errorf("read page body size at offset %d: %w", offset, err)
@@ -316,11 +316,11 @@ func readFirstDataPageHeader(ctx context.Context, pFile io.ReadSeeker, columnChu
 // advancePageOrdinal bumps the decryptor's per-data-page ordinal so the next
 // header's AAD matches the writer's per-page sequence. Dictionary, index, and
 // other non-data pages do not advance the ordinal.
-func advancePageOrdinal(decryptor *layout.PageDecryptor, pageHeader *parquet.PageHeader) {
+func advancePageOrdinal(decryptor *layout.PageDecryptor, pageHeader *format.PageHeader) {
 	if decryptor == nil {
 		return
 	}
-	if pageHeader.GetType() == parquet.PageType_DATA_PAGE || pageHeader.GetType() == parquet.PageType_DATA_PAGE_V2 {
+	if pageHeader.GetType() == format.PageType_DATA_PAGE || pageHeader.GetType() == format.PageType_DATA_PAGE_V2 {
 		decryptor.PageOrdinal++
 	}
 }

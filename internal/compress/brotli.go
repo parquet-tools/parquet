@@ -10,7 +10,7 @@ import (
 
 	"github.com/andybalholm/brotli"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 var brotliWriterPool sync.Pool
@@ -22,8 +22,8 @@ func init() {
 		},
 	}
 
-	codecFactories[parquet.CompressionCodec_BROTLI] = newBrotliCompressor
-	defaultCodecs[parquet.CompressionCodec_BROTLI] = &codec{
+	codecFactories[format.CompressionCodec_BROTLI] = newBrotliCompressor
+	defaultCodecs[format.CompressionCodec_BROTLI] = &codec{
 		compress:   brotliCompress(&brotliWriterPool),
 		uncompress: brotliUncompress,
 	}

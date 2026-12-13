@@ -6,8 +6,8 @@ import (
 	"io"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
@@ -80,7 +80,7 @@ func (cbt *ColumnBufferType) readRawPageForSkip() (*layout.Page, error) {
 		return nil, fmt.Errorf("read repetition/definition levels: %w", err)
 	}
 
-	if page.Header.GetType() == parquet.PageType_DICTIONARY_PAGE {
+	if page.Header.GetType() == format.PageType_DICTIONARY_PAGE {
 		if err := page.GetValueFromRawData(); err != nil {
 			return nil, fmt.Errorf("decode dictionary page: %w", err)
 		}

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // TestStrToParquetTypeWithLogical_RawMode pins the raw representation of each column
@@ -24,9 +24,9 @@ func TestStrToParquetTypeWithLogical_RawMode(t *testing.T) {
 	tests := []struct {
 		name     string
 		str      string
-		pT       parquet.Type
-		cT       *parquet.ConvertedType
-		lT       *parquet.LogicalType
+		pT       format.Type
+		cT       *format.ConvertedType
+		lT       *format.LogicalType
 		length   int
 		expected any
 		errMsg   string
@@ -34,121 +34,121 @@ func TestStrToParquetTypeWithLogical_RawMode(t *testing.T) {
 		{
 			name:     "UUID as base64",
 			str:      b64([]byte("0123456789abcdef")),
-			pT:       parquet.Type_FIXED_LEN_BYTE_ARRAY,
-			lT:       &parquet.LogicalType{UUID: parquet.NewUUIDType()},
+			pT:       format.Type_FIXED_LEN_BYTE_ARRAY,
+			lT:       &format.LogicalType{UUID: format.NewUUIDType()},
 			length:   common.UUIDByteLen,
 			expected: "0123456789abcdef",
 		},
 		{
 			name:   "UUID text is refused in raw mode",
 			str:    "550e8400-e29b-41d4-a716-446655440000",
-			pT:     parquet.Type_FIXED_LEN_BYTE_ARRAY,
-			lT:     &parquet.LogicalType{UUID: parquet.NewUUIDType()},
+			pT:     format.Type_FIXED_LEN_BYTE_ARRAY,
+			lT:     &format.LogicalType{UUID: format.NewUUIDType()},
 			length: common.UUIDByteLen,
 			errMsg: "not valid base64",
 		},
 		{
 			name:     "FLOAT16 as base64",
 			str:      b64([]byte{0x00, 0x49}),
-			pT:       parquet.Type_FIXED_LEN_BYTE_ARRAY,
-			lT:       &parquet.LogicalType{FLOAT16: parquet.NewFloat16Type()},
+			pT:       format.Type_FIXED_LEN_BYTE_ARRAY,
+			lT:       &format.LogicalType{FLOAT16: format.NewFloat16Type()},
 			length:   common.Float16ByteLen,
 			expected: string([]byte{0x00, 0x49}),
 		},
 		{
 			name:     "INTERVAL as base64",
 			str:      b64(make([]byte, common.IntervalByteLen)),
-			pT:       parquet.Type_FIXED_LEN_BYTE_ARRAY,
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_INTERVAL),
+			pT:       format.Type_FIXED_LEN_BYTE_ARRAY,
+			cT:       format.ConvertedTypePtr(format.ConvertedType_INTERVAL),
 			length:   common.IntervalByteLen,
 			expected: string(make([]byte, common.IntervalByteLen)),
 		},
 		{
 			name:     "INT96 as base64",
 			str:      b64(make([]byte, 12)),
-			pT:       parquet.Type_INT96,
+			pT:       format.Type_INT96,
 			expected: string(make([]byte, 12)),
 		},
 		{
 			name:   "INT96 timestamp text is refused in raw mode",
 			str:    "2023-01-01T00:00:00Z",
-			pT:     parquet.Type_INT96,
+			pT:     format.Type_INT96,
 			errMsg: "not valid base64",
 		},
 		{
 			name:     "DATE as day count",
 			str:      "19723",
-			pT:       parquet.Type_INT32,
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_DATE),
+			pT:       format.Type_INT32,
+			cT:       format.ConvertedTypePtr(format.ConvertedType_DATE),
 			expected: int32(19723),
 		},
 		{
 			name:   "DATE text is refused in raw mode",
 			str:    "2023-12-25",
-			pT:     parquet.Type_INT32,
-			cT:     parquet.ConvertedTypePtr(parquet.ConvertedType_DATE),
+			pT:     format.Type_INT32,
+			cT:     format.ConvertedTypePtr(format.ConvertedType_DATE),
 			errMsg: "parse INT32",
 		},
 		{
 			name:     "TIME_MILLIS as tick count",
 			str:      "43200000",
-			pT:       parquet.Type_INT32,
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MILLIS),
+			pT:       format.Type_INT32,
+			cT:       format.ConvertedTypePtr(format.ConvertedType_TIME_MILLIS),
 			expected: int32(43200000),
 		},
 		{
 			name:     "BSON as base64",
 			str:      b64([]byte{0x05, 0x00, 0x00, 0x00, 0x00}),
-			pT:       parquet.Type_BYTE_ARRAY,
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_BSON),
+			pT:       format.Type_BYTE_ARRAY,
+			cT:       format.ConvertedTypePtr(format.ConvertedType_BSON),
 			expected: string([]byte{0x05, 0x00, 0x00, 0x00, 0x00}),
 		},
 		{
 			name:     "GEOMETRY as base64 WKB",
 			str:      b64([]byte{0x01, 0x02}),
-			pT:       parquet.Type_BYTE_ARRAY,
-			lT:       &parquet.LogicalType{GEOMETRY: parquet.NewGeometryType()},
+			pT:       format.Type_BYTE_ARRAY,
+			lT:       &format.LogicalType{GEOMETRY: format.NewGeometryType()},
 			expected: string([]byte{0x01, 0x02}),
 		},
 		{
 			name:     "ENUM stays text",
 			str:      "TEST",
-			pT:       parquet.Type_BYTE_ARRAY,
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_ENUM),
+			pT:       format.Type_BYTE_ARRAY,
+			cT:       format.ConvertedTypePtr(format.ConvertedType_ENUM),
 			expected: "TEST",
 		},
 		{
 			name:     "UTF8 stays text",
 			str:      "hello",
-			pT:       parquet.Type_BYTE_ARRAY,
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_UTF8),
+			pT:       format.Type_BYTE_ARRAY,
+			cT:       format.ConvertedTypePtr(format.ConvertedType_UTF8),
 			expected: "hello",
 		},
 		{
 			name:     "STRING logical type stays text",
 			str:      "hello",
-			pT:       parquet.Type_BYTE_ARRAY,
-			lT:       &parquet.LogicalType{STRING: parquet.NewStringType()},
+			pT:       format.Type_BYTE_ARRAY,
+			lT:       &format.LogicalType{STRING: format.NewStringType()},
 			expected: "hello",
 		},
 		{
 			name:     "unannotated BYTE_ARRAY as base64",
 			str:      b64([]byte{0xff, 0x00}),
-			pT:       parquet.Type_BYTE_ARRAY,
+			pT:       format.Type_BYTE_ARRAY,
 			expected: string([]byte{0xff, 0x00}),
 		},
 		{
 			name:   "FIXED_LEN_BYTE_ARRAY length is checked after decoding",
 			str:    b64([]byte{0x01, 0x02}),
-			pT:     parquet.Type_FIXED_LEN_BYTE_ARRAY,
+			pT:     format.Type_FIXED_LEN_BYTE_ARRAY,
 			length: 4,
 			errMsg: "column length is 4",
 		},
 		{
 			name:     "UINT_64 carries the physical int64",
 			str:      "-1",
-			pT:       parquet.Type_INT64,
-			cT:       parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_64),
+			pT:       format.Type_INT64,
+			cT:       format.ConvertedTypePtr(format.ConvertedType_UINT_64),
 			expected: int64(-1),
 		},
 	}
@@ -173,20 +173,20 @@ func TestJSONNumberStrictness(t *testing.T) {
 	tests := []struct {
 		name   string
 		value  any
-		pT     parquet.Type
+		pT     format.Type
 		want   any
 		errMsg string
 	}{
-		{name: "whole float", value: float64(42), pT: parquet.Type_INT32, want: int32(42)},
-		{name: "fractional float", value: float64(1.5), pT: parquet.Type_INT32, errMsg: "not a whole number"},
-		{name: "NaN", value: math.NaN(), pT: parquet.Type_INT64, errMsg: "not a whole number"},
-		{name: "infinity", value: math.Inf(1), pT: parquet.Type_INT64, errMsg: "not a whole number"},
-		{name: "int too wide for INT32", value: int64(1) << 40, pT: parquet.Type_INT32, errMsg: "out of range"},
-		{name: "float too wide for INT32", value: float64(1) * (1 << 40), pT: parquet.Type_INT32, errMsg: "out of range"},
-		{name: "uint too wide for INT64", value: uint64(math.MaxUint64), pT: parquet.Type_INT64, errMsg: "out of range"},
-		{name: "uint at the INT64 edge", value: uint64(math.MaxInt64), pT: parquet.Type_INT64, want: int64(math.MaxInt64)},
-		{name: "double takes any float", value: float64(1.5), pT: parquet.Type_DOUBLE, want: float64(1.5)},
-		{name: "float too wide for FLOAT", value: math.MaxFloat64, pT: parquet.Type_FLOAT, errMsg: "out of range"},
+		{name: "whole float", value: float64(42), pT: format.Type_INT32, want: int32(42)},
+		{name: "fractional float", value: float64(1.5), pT: format.Type_INT32, errMsg: "not a whole number"},
+		{name: "NaN", value: math.NaN(), pT: format.Type_INT64, errMsg: "not a whole number"},
+		{name: "infinity", value: math.Inf(1), pT: format.Type_INT64, errMsg: "not a whole number"},
+		{name: "int too wide for INT32", value: int64(1) << 40, pT: format.Type_INT32, errMsg: "out of range"},
+		{name: "float too wide for INT32", value: float64(1) * (1 << 40), pT: format.Type_INT32, errMsg: "out of range"},
+		{name: "uint too wide for INT64", value: uint64(math.MaxUint64), pT: format.Type_INT64, errMsg: "out of range"},
+		{name: "uint at the INT64 edge", value: uint64(math.MaxInt64), pT: format.Type_INT64, want: int64(math.MaxInt64)},
+		{name: "double takes any float", value: float64(1.5), pT: format.Type_DOUBLE, want: float64(1.5)},
+		{name: "float too wide for FLOAT", value: math.MaxFloat64, pT: format.Type_FLOAT, errMsg: "out of range"},
 	}
 
 	for _, tt := range tests {
@@ -211,21 +211,21 @@ func TestJSONNumberStrictness(t *testing.T) {
 type annotatedIntegerCase struct {
 	name  string
 	width int
-	pT    parquet.Type
-	cT    parquet.ConvertedType
-	lT    *parquet.LogicalType
+	pT    format.Type
+	cT    format.ConvertedType
+	lT    *format.LogicalType
 }
 
 func annotatedIntegerCases() []annotatedIntegerCase {
 	return []annotatedIntegerCase{
-		{"INT_8", 8, parquet.Type_INT32, parquet.ConvertedType_INT_8, createIntegerLogicalType(8, true)},
-		{"INT_16", 16, parquet.Type_INT32, parquet.ConvertedType_INT_16, createIntegerLogicalType(16, true)},
-		{"INT_32", 32, parquet.Type_INT32, parquet.ConvertedType_INT_32, createIntegerLogicalType(32, true)},
-		{"INT_64", 64, parquet.Type_INT64, parquet.ConvertedType_INT_64, createIntegerLogicalType(64, true)},
-		{"UINT_8", 8, parquet.Type_INT32, parquet.ConvertedType_UINT_8, createIntegerLogicalType(8, false)},
-		{"UINT_16", 16, parquet.Type_INT32, parquet.ConvertedType_UINT_16, createIntegerLogicalType(16, false)},
-		{"UINT_32", 32, parquet.Type_INT32, parquet.ConvertedType_UINT_32, createIntegerLogicalType(32, false)},
-		{"UINT_64", 64, parquet.Type_INT64, parquet.ConvertedType_UINT_64, createIntegerLogicalType(64, false)},
+		{"INT_8", 8, format.Type_INT32, format.ConvertedType_INT_8, createIntegerLogicalType(8, true)},
+		{"INT_16", 16, format.Type_INT32, format.ConvertedType_INT_16, createIntegerLogicalType(16, true)},
+		{"INT_32", 32, format.Type_INT32, format.ConvertedType_INT_32, createIntegerLogicalType(32, true)},
+		{"INT_64", 64, format.Type_INT64, format.ConvertedType_INT_64, createIntegerLogicalType(64, true)},
+		{"UINT_8", 8, format.Type_INT32, format.ConvertedType_UINT_8, createIntegerLogicalType(8, false)},
+		{"UINT_16", 16, format.Type_INT32, format.ConvertedType_UINT_16, createIntegerLogicalType(16, false)},
+		{"UINT_32", 32, format.Type_INT32, format.ConvertedType_UINT_32, createIntegerLogicalType(32, false)},
+		{"UINT_64", 64, format.Type_INT64, format.ConvertedType_UINT_64, createIntegerLogicalType(64, false)},
 	}
 }
 
@@ -236,10 +236,10 @@ func TestAnnotatedIntegerStrictness(t *testing.T) {
 	for _, col := range annotatedIntegerCases() {
 		t.Run(col.name, func(t *testing.T) {
 			for _, spelling := range []string{"converted", "logical"} {
-				var cT *parquet.ConvertedType
-				var lT *parquet.LogicalType
+				var cT *format.ConvertedType
+				var lT *format.LogicalType
 				if spelling == "converted" {
-					cT = parquet.ConvertedTypePtr(col.cT)
+					cT = format.ConvertedTypePtr(col.cT)
 				} else {
 					lT = col.lT
 				}
@@ -272,7 +272,7 @@ var annotatedIntegerRejections = []struct {
 // assertAnnotatedInteger checks one column, one spelling of its annotation and one mode:
 // every rejected value is reported in both forms, and a value the column holds reads the
 // same whichever form it arrived as.
-func assertAnnotatedInteger(t *testing.T, col annotatedIntegerCase, cT *parquet.ConvertedType, lT *parquet.LogicalType, mode ValueMode, spelling string) {
+func assertAnnotatedInteger(t *testing.T, col annotatedIntegerCase, cT *format.ConvertedType, lT *format.LogicalType, mode ValueMode, spelling string) {
 	t.Helper()
 	opt := WithValueMode(mode)
 
@@ -300,8 +300,8 @@ func assertAnnotatedInteger(t *testing.T, col annotatedIntegerCase, cT *parquet.
 // TestJSONNumberText covers how a Go number is rendered for the string scanners: %v uses
 // exponent notation above seven digits, which no parser here accepts.
 func TestJSONNumberText(t *testing.T) {
-	i32 := parquet.Type_INT32
-	int32CT := parquet.ConvertedTypePtr(parquet.ConvertedType_INT_32)
+	i32 := format.Type_INT32
+	int32CT := format.ConvertedTypePtr(format.ConvertedType_INT_32)
 
 	t.Run("a whole float keeps its digits", func(t *testing.T) {
 		for _, value := range []any{float64(math.MaxInt32), float32(1 << 24)} {
@@ -313,8 +313,8 @@ func TestJSONNumberText(t *testing.T) {
 
 	t.Run("a long value is elided in the error", func(t *testing.T) {
 		_, err := JSONTypeToParquetTypeWithLogical(
-			reflect.ValueOf(math.MaxFloat64), parquet.TypePtr(parquet.Type_INT64),
-			parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_64), nil, 0, 0,
+			reflect.ValueOf(math.MaxFloat64), format.TypePtr(format.Type_INT64),
+			format.ConvertedTypePtr(format.ConvertedType_UINT_64), nil, 0, 0,
 		)
 		require.ErrorContains(t, err, "...(309 bytes)")
 		require.ErrorIs(t, err, strconv.ErrRange)
@@ -333,14 +333,14 @@ func TestJSONNumberText(t *testing.T) {
 // an unsigned column refuses a negative value and takes the whole unsigned range, and a
 // signed one is the mirror image.
 func TestAnnotatedIntegerSignedness(t *testing.T) {
-	i32 := parquet.Type_INT32
-	uint8CT := parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_8)
-	int8CT := parquet.ConvertedTypePtr(parquet.ConvertedType_INT_8)
+	i32 := format.Type_INT32
+	uint8CT := format.ConvertedTypePtr(format.ConvertedType_UINT_8)
+	int8CT := format.ConvertedTypePtr(format.ConvertedType_INT_8)
 
 	for _, tc := range []struct {
 		name   string
 		num    any
-		cT     *parquet.ConvertedType
+		cT     *format.ConvertedType
 		want   any
 		errMsg string
 	}{
@@ -366,10 +366,10 @@ func TestAnnotatedIntegerSignedness(t *testing.T) {
 // not a form any mode renders, so it is not a form the write path takes; up to v3.8.3 it
 // was stored as the eleven bytes of its own text, claiming to be WKB.
 func TestStrToParquetTypeWithLogicalRefusesWKT(t *testing.T) {
-	pT := parquet.Type_BYTE_ARRAY
-	for name, lT := range map[string]*parquet.LogicalType{
-		"GEOMETRY":  {GEOMETRY: parquet.NewGeometryType()},
-		"GEOGRAPHY": {GEOGRAPHY: parquet.NewGeographyType()},
+	pT := format.Type_BYTE_ARRAY
+	for name, lT := range map[string]*format.LogicalType{
+		"GEOMETRY":  {GEOMETRY: format.NewGeometryType()},
+		"GEOGRAPHY": {GEOGRAPHY: format.NewGeographyType()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := StrToParquetTypeWithLogical("POINT (1 2)", &pT, nil, lT, 0, 0)
@@ -383,8 +383,8 @@ func TestStrToParquetTypeWithLogicalRefusesWKT(t *testing.T) {
 // byte-backed column reads its input as base64, and text that is not base64 is an
 // error rather than a silently stored byte string.
 func TestStrToParquetType_NoBase64Sniffing(t *testing.T) {
-	byteArray := parquet.Type_BYTE_ARRAY
-	flba := parquet.Type_FIXED_LEN_BYTE_ARRAY
+	byteArray := format.Type_BYTE_ARRAY
+	flba := format.Type_FIXED_LEN_BYTE_ARRAY
 
 	t.Run("BYTE_ARRAY decodes base64", func(t *testing.T) {
 		got, err := StrToParquetType("aGVsbG8=", &byteArray, nil, 0, 0)
@@ -413,16 +413,16 @@ func TestRawModeSchemaErrors(t *testing.T) {
 
 	t.Run("a text column takes only a string", func(t *testing.T) {
 		_, err := JSONTypeToParquetTypeWithLogical(
-			reflect.ValueOf(42), parquet.TypePtr(parquet.Type_BYTE_ARRAY),
-			parquet.ConvertedTypePtr(parquet.ConvertedType_UTF8), nil, 0, 0, raw,
+			reflect.ValueOf(42), format.TypePtr(format.Type_BYTE_ARRAY),
+			format.ConvertedTypePtr(format.ConvertedType_UTF8), nil, 0, 0, raw,
 		)
 		require.ErrorContains(t, err, "takes a JSON string")
 	})
 }
 
 func TestJSONTypeToParquetTypeWithLogical_RawMode(t *testing.T) {
-	byteArray := parquet.Type_BYTE_ARRAY
-	enum := parquet.ConvertedTypePtr(parquet.ConvertedType_ENUM)
+	byteArray := format.Type_BYTE_ARRAY
+	enum := format.ConvertedTypePtr(format.ConvertedType_ENUM)
 
 	t.Run("base64 string decodes for an unannotated column", func(t *testing.T) {
 		got, err := JSONTypeToParquetTypeWithLogical(
@@ -442,7 +442,7 @@ func TestJSONTypeToParquetTypeWithLogical_RawMode(t *testing.T) {
 
 	t.Run("a Go number converts without the string scanner", func(t *testing.T) {
 		got, err := JSONTypeToParquetTypeWithLogical(
-			reflect.ValueOf(int64(42)), parquet.TypePtr(parquet.Type_INT32), nil, nil, 0, 0,
+			reflect.ValueOf(int64(42)), format.TypePtr(format.Type_INT32), nil, nil, 0, 0,
 			WithValueMode(ValueModeRaw),
 		)
 		require.NoError(t, err)
@@ -459,7 +459,7 @@ func TestJSONTypeToParquetTypeWithLogical_RawMode(t *testing.T) {
 	})
 
 	t.Run("GEOMETRY is refused in interpreted mode", func(t *testing.T) {
-		lT := &parquet.LogicalType{GEOMETRY: parquet.NewGeometryType()}
+		lT := &format.LogicalType{GEOMETRY: format.NewGeometryType()}
 		_, err := JSONTypeToParquetTypeWithLogical(
 			reflect.ValueOf("POINT (1 2)"), &byteArray, nil, lT, 0, 0,
 		)
@@ -471,7 +471,7 @@ func TestJSONTypeToParquetTypeWithLogical_RawMode(t *testing.T) {
 // BenchmarkStrToParquetTypeWithLogical pins the cost of resolving the value options, paid
 // once per value. The default of no options must not allocate.
 func BenchmarkStrToParquetTypeWithLogical(b *testing.B) {
-	pT := parquet.Type_INT32
+	pT := format.Type_INT32
 	b.Run("no options", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
@@ -490,8 +490,8 @@ func BenchmarkStrToParquetTypeWithLogical(b *testing.B) {
 // BenchmarkAnnotatedIntegerValue tracks the detour an annotated integer takes: rendered and
 // handed to strToIntegerLogical, so text and number cannot disagree. Unannotated is the base.
 func BenchmarkAnnotatedIntegerValue(b *testing.B) {
-	pT := parquet.Type_INT64
-	cT := parquet.ConvertedTypePtr(parquet.ConvertedType_INT_64)
+	pT := format.Type_INT64
+	cT := format.ConvertedTypePtr(format.ConvertedType_INT_64)
 	number := reflect.ValueOf(int64(123456789))
 	text := reflect.ValueOf(json.Number("123456789"))
 
@@ -519,10 +519,10 @@ func BenchmarkAnnotatedIntegerValue(b *testing.B) {
 // value. A non-string used to be rendered to text and read as one, so JSON true was
 // stored as the three bytes "true" decodes to.
 func TestJSONStringColumnsRejectOtherShapes(t *testing.T) {
-	byteArray := parquet.Type_BYTE_ARRAY
-	utf8CT := parquet.ConvertedTypePtr(parquet.ConvertedType_UTF8)
+	byteArray := format.Type_BYTE_ARRAY
+	utf8CT := format.ConvertedTypePtr(format.ConvertedType_UTF8)
 
-	columns := map[string]*parquet.ConvertedType{"unannotated": nil, "UTF8": utf8CT}
+	columns := map[string]*format.ConvertedType{"unannotated": nil, "UTF8": utf8CT}
 	values := map[string]any{
 		"boolean":     true,
 		"json.Number": json.Number("1234"),
@@ -548,7 +548,7 @@ func TestJSONStringColumnsRejectOtherShapes(t *testing.T) {
 	// must agree. Note what the fallback means: the low eight bytes are nanoseconds
 	// within the day and the high four the Julian day, so 12345 is 12,345 nanoseconds on
 	// Julian day 0, not day 12,345.
-	int96 := parquet.Type_INT96
+	int96 := format.Type_INT96
 	fromNumber, err := JSONTypeToParquetTypeWithLogical(
 		reflect.ValueOf(json.Number("12345")), &int96, nil, nil, 0, 0,
 	)
@@ -587,10 +587,10 @@ func TestJSONStringColumnsRejectOtherShapes(t *testing.T) {
 // TestDayCountsAreStrict covers the bare day count a DATE column accepts alongside its
 // text form, which fmt.Sscanf read as far as "19723abc" -> 19723.
 func TestDayCountsAreStrict(t *testing.T) {
-	int32T := parquet.Type_INT32
-	dateCT := parquet.ConvertedTypePtr(parquet.ConvertedType_DATE)
-	dateLT := parquet.NewLogicalType()
-	dateLT.DATE = parquet.NewDateType()
+	int32T := format.Type_INT32
+	dateCT := format.ConvertedTypePtr(format.ConvertedType_DATE)
+	dateLT := format.NewLogicalType()
+	dateLT.DATE = format.NewDateType()
 
 	got, err := StrToParquetType("19723", &int32T, dateCT, 0, 0)
 	require.NoError(t, err)
@@ -617,46 +617,46 @@ func TestJSONScalarColumnMismatches(t *testing.T) {
 		require.NoError(t, d.Decode(&decoded))
 		return reflect.ValueOf(decoded)
 	}
-	decimalLT := parquet.NewLogicalType()
-	decimalLT.DECIMAL = &parquet.DecimalType{Scale: 2, Precision: 9}
-	integerLT := parquet.NewLogicalType()
-	integerLT.INTEGER = &parquet.IntType{BitWidth: 8, IsSigned: false}
+	decimalLT := format.NewLogicalType()
+	decimalLT.DECIMAL = &format.DecimalType{Scale: 2, Precision: 9}
+	integerLT := format.NewLogicalType()
+	integerLT.INTEGER = &format.IntType{BitWidth: 8, IsSigned: false}
 
 	testCases := []struct {
 		name    string
 		literal string
-		pT      parquet.Type
-		cT      *parquet.ConvertedType
-		lT      *parquet.LogicalType
+		pT      format.Type
+		cT      *format.ConvertedType
+		lT      *format.LogicalType
 		want    any
 		errMsg  string
 	}{
-		{name: "int64 number", literal: `7`, pT: parquet.Type_INT64, want: int64(7)},
-		{name: "int64 string", literal: `"7"`, pT: parquet.Type_INT64, errMsg: "INT64 column takes a JSON number, got string"},
-		{name: "double number", literal: `1.5`, pT: parquet.Type_DOUBLE, want: 1.5},
-		{name: "double string", literal: `"1.5"`, pT: parquet.Type_DOUBLE, errMsg: "DOUBLE column takes a JSON number, got string"},
-		{name: "double NaN", literal: `"NaN"`, pT: parquet.Type_DOUBLE, want: math.NaN()},
-		{name: "double Infinity", literal: `"-Infinity"`, pT: parquet.Type_DOUBLE, want: math.Inf(-1)},
-		{name: "float NaN", literal: `"NaN"`, pT: parquet.Type_FLOAT, want: float32(math.NaN())},
-		{name: "boolean true", literal: `true`, pT: parquet.Type_BOOLEAN, want: true},
-		{name: "boolean number", literal: `1`, pT: parquet.Type_BOOLEAN, errMsg: "BOOLEAN column takes true or false, got number"},
-		{name: "boolean string", literal: `"True"`, pT: parquet.Type_BOOLEAN, errMsg: `BOOLEAN column takes true or false, got string "True"`},
+		{name: "int64 number", literal: `7`, pT: format.Type_INT64, want: int64(7)},
+		{name: "int64 string", literal: `"7"`, pT: format.Type_INT64, errMsg: "INT64 column takes a JSON number, got string"},
+		{name: "double number", literal: `1.5`, pT: format.Type_DOUBLE, want: 1.5},
+		{name: "double string", literal: `"1.5"`, pT: format.Type_DOUBLE, errMsg: "DOUBLE column takes a JSON number, got string"},
+		{name: "double NaN", literal: `"NaN"`, pT: format.Type_DOUBLE, want: math.NaN()},
+		{name: "double Infinity", literal: `"-Infinity"`, pT: format.Type_DOUBLE, want: math.Inf(-1)},
+		{name: "float NaN", literal: `"NaN"`, pT: format.Type_FLOAT, want: float32(math.NaN())},
+		{name: "boolean true", literal: `true`, pT: format.Type_BOOLEAN, want: true},
+		{name: "boolean number", literal: `1`, pT: format.Type_BOOLEAN, errMsg: "BOOLEAN column takes true or false, got number"},
+		{name: "boolean string", literal: `"True"`, pT: format.Type_BOOLEAN, errMsg: `BOOLEAN column takes true or false, got string "True"`},
 		{
-			name: "unsigned string", literal: `"200"`, pT: parquet.Type_INT32,
-			cT: parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_8), lT: integerLT,
+			name: "unsigned string", literal: `"200"`, pT: format.Type_INT32,
+			cT: format.ConvertedTypePtr(format.ConvertedType_UINT_8), lT: integerLT,
 			errMsg: "INT32 column takes a JSON number, got string",
 		},
 		{
-			name: "unsigned number", literal: `200`, pT: parquet.Type_INT32,
-			cT: parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_8), lT: integerLT, want: int32(200),
+			name: "unsigned number", literal: `200`, pT: format.Type_INT32,
+			cT: format.ConvertedTypePtr(format.ConvertedType_UINT_8), lT: integerLT, want: int32(200),
 		},
 		{
-			name: "date string", literal: `"2024-01-01"`, pT: parquet.Type_INT32,
-			cT: parquet.ConvertedTypePtr(parquet.ConvertedType_DATE), want: int32(19723),
+			name: "date string", literal: `"2024-01-01"`, pT: format.Type_INT32,
+			cT: format.ConvertedTypePtr(format.ConvertedType_DATE), want: int32(19723),
 		},
 		{
-			name: "decimal string", literal: `"1.5"`, pT: parquet.Type_INT32,
-			cT: parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), lT: decimalLT, want: int32(150),
+			name: "decimal string", literal: `"1.5"`, pT: format.Type_INT32,
+			cT: format.ConvertedTypePtr(format.ConvertedType_DECIMAL), lT: decimalLT, want: int32(150),
 		},
 	}
 	for _, tc := range testCases {
@@ -684,14 +684,14 @@ func TestJSONScalarColumnMismatches(t *testing.T) {
 func TestJSONMapKeyValue(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		schema parquet.SchemaElement
+		schema format.SchemaElement
 		input  string
 		want   any
 	}{
-		{"legacy integer", parquet.SchemaElement{Type: parquet.TypePtr(parquet.Type_INT64), ConvertedType: parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_64)}, "18446744073709551615", json.Number("18446744073709551615")},
-		{"logical integer", parquet.SchemaElement{Type: parquet.TypePtr(parquet.Type_INT64), LogicalType: createIntegerLogicalType(64, true)}, "-9007199254740993", json.Number("-9007199254740993")},
-		{"text", parquet.SchemaElement{Type: parquet.TypePtr(parquet.Type_BYTE_ARRAY)}, "true", "true"},
-		{"group", parquet.SchemaElement{}, "{}", "{}"},
+		{"legacy integer", format.SchemaElement{Type: format.TypePtr(format.Type_INT64), ConvertedType: format.ConvertedTypePtr(format.ConvertedType_UINT_64)}, "18446744073709551615", json.Number("18446744073709551615")},
+		{"logical integer", format.SchemaElement{Type: format.TypePtr(format.Type_INT64), LogicalType: createIntegerLogicalType(64, true)}, "-9007199254740993", json.Number("-9007199254740993")},
+		{"text", format.SchemaElement{Type: format.TypePtr(format.Type_BYTE_ARRAY)}, "true", "true"},
+		{"group", format.SchemaElement{}, "{}", "{}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value, err := JSONMapKeyValue(tc.input, &tc.schema)

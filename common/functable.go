@@ -3,7 +3,7 @@ package common
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // FuncTable compares values and measures their unencoded size in bytes.
@@ -13,58 +13,58 @@ type FuncTable interface {
 	MinMaxSize(minVal, maxVal, val any) (any, any, int64)
 }
 
-var parquetTypeFuncTable = map[parquet.Type]FuncTable{
-	parquet.Type_BOOLEAN:              boolFuncTable{},
-	parquet.Type_INT32:                int32FuncTable{},
-	parquet.Type_INT64:                int64FuncTable{},
-	parquet.Type_INT96:                int96FuncTable{},
-	parquet.Type_FLOAT:                float32FuncTable{},
-	parquet.Type_DOUBLE:               float64FuncTable{},
-	parquet.Type_BYTE_ARRAY:           stringFuncTable{},
-	parquet.Type_FIXED_LEN_BYTE_ARRAY: stringFuncTable{},
+var parquetTypeFuncTable = map[format.Type]FuncTable{
+	format.Type_BOOLEAN:              boolFuncTable{},
+	format.Type_INT32:                int32FuncTable{},
+	format.Type_INT64:                int64FuncTable{},
+	format.Type_INT96:                int96FuncTable{},
+	format.Type_FLOAT:                float32FuncTable{},
+	format.Type_DOUBLE:               float64FuncTable{},
+	format.Type_BYTE_ARRAY:           stringFuncTable{},
+	format.Type_FIXED_LEN_BYTE_ARRAY: stringFuncTable{},
 }
 
-var convertedTypeFuncTable = map[parquet.ConvertedType]FuncTable{
-	parquet.ConvertedType_UTF8:             stringFuncTable{},
-	parquet.ConvertedType_BSON:             stringFuncTable{},
-	parquet.ConvertedType_JSON:             stringFuncTable{},
-	parquet.ConvertedType_ENUM:             stringFuncTable{},
-	parquet.ConvertedType_INT_8:            int32FuncTable{},
-	parquet.ConvertedType_INT_16:           int32FuncTable{},
-	parquet.ConvertedType_INT_32:           int32FuncTable{},
-	parquet.ConvertedType_INT_64:           int64FuncTable{},
-	parquet.ConvertedType_UINT_8:           uint32FuncTable{},
-	parquet.ConvertedType_UINT_16:          uint32FuncTable{},
-	parquet.ConvertedType_UINT_32:          uint32FuncTable{},
-	parquet.ConvertedType_UINT_64:          uint64FuncTable{},
-	parquet.ConvertedType_INTERVAL:         intervalFuncTable{},
-	parquet.ConvertedType_DATE:             int32FuncTable{},
-	parquet.ConvertedType_TIME_MICROS:      int64FuncTable{},
-	parquet.ConvertedType_TIME_MILLIS:      int32FuncTable{},
-	parquet.ConvertedType_TIMESTAMP_MICROS: int64FuncTable{},
-	parquet.ConvertedType_TIMESTAMP_MILLIS: int64FuncTable{},
+var convertedTypeFuncTable = map[format.ConvertedType]FuncTable{
+	format.ConvertedType_UTF8:             stringFuncTable{},
+	format.ConvertedType_BSON:             stringFuncTable{},
+	format.ConvertedType_JSON:             stringFuncTable{},
+	format.ConvertedType_ENUM:             stringFuncTable{},
+	format.ConvertedType_INT_8:            int32FuncTable{},
+	format.ConvertedType_INT_16:           int32FuncTable{},
+	format.ConvertedType_INT_32:           int32FuncTable{},
+	format.ConvertedType_INT_64:           int64FuncTable{},
+	format.ConvertedType_UINT_8:           uint32FuncTable{},
+	format.ConvertedType_UINT_16:          uint32FuncTable{},
+	format.ConvertedType_UINT_32:          uint32FuncTable{},
+	format.ConvertedType_UINT_64:          uint64FuncTable{},
+	format.ConvertedType_INTERVAL:         intervalFuncTable{},
+	format.ConvertedType_DATE:             int32FuncTable{},
+	format.ConvertedType_TIME_MICROS:      int64FuncTable{},
+	format.ConvertedType_TIME_MILLIS:      int32FuncTable{},
+	format.ConvertedType_TIMESTAMP_MICROS: int64FuncTable{},
+	format.ConvertedType_TIMESTAMP_MILLIS: int64FuncTable{},
 }
 
-func findFuncTableByConvertedType(pT *parquet.Type, cT *parquet.ConvertedType) (FuncTable, bool) {
+func findFuncTableByConvertedType(pT *format.Type, cT *format.ConvertedType) (FuncTable, bool) {
 	if cT == nil {
 		return nil, false
 	}
 	if table, ok := convertedTypeFuncTable[*cT]; ok {
 		return table, true
-	} else if *cT == parquet.ConvertedType_DECIMAL && pT != nil {
+	} else if *cT == format.ConvertedType_DECIMAL && pT != nil {
 		switch *pT {
-		case parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY:
+		case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY:
 			return decimalStringFuncTable{}, true
-		case parquet.Type_INT32:
+		case format.Type_INT32:
 			return int32FuncTable{}, true
-		case parquet.Type_INT64:
+		case format.Type_INT64:
 			return int64FuncTable{}, true
 		}
 	}
 	return nil, false
 }
 
-func findFuncTableByLogicalType(pT *parquet.Type, logT *parquet.LogicalType) (FuncTable, bool) {
+func findFuncTableByLogicalType(pT *format.Type, logT *format.LogicalType) (FuncTable, bool) {
 	if logT == nil {
 		return nil, false
 	}
@@ -88,19 +88,19 @@ func findFuncTableByLogicalType(pT *parquet.Type, logT *parquet.LogicalType) (Fu
 			return table, true
 		} else if pT != nil {
 			switch *pT {
-			case parquet.Type_INT32:
+			case format.Type_INT32:
 				return uint32FuncTable{}, true
-			case parquet.Type_INT64:
+			case format.Type_INT64:
 				return uint64FuncTable{}, true
 			}
 		}
 	} else if logT.DECIMAL != nil && pT != nil {
 		switch *pT {
-		case parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY:
+		case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY:
 			return decimalStringFuncTable{}, true
-		case parquet.Type_INT32:
+		case format.Type_INT32:
 			return int32FuncTable{}, true
-		case parquet.Type_INT64:
+		case format.Type_INT64:
 			return int64FuncTable{}, true
 		}
 	} else if logT.BSON != nil || logT.JSON != nil || logT.STRING != nil || logT.UUID != nil {
@@ -115,7 +115,7 @@ func findFuncTableByLogicalType(pT *parquet.Type, logT *parquet.LogicalType) (Fu
 	return nil, false
 }
 
-func FindFuncTable(pT *parquet.Type, cT *parquet.ConvertedType, logT *parquet.LogicalType) (FuncTable, error) {
+func FindFuncTable(pT *format.Type, cT *format.ConvertedType, logT *format.LogicalType) (FuncTable, error) {
 	if pT == nil && cT == nil && logT == nil {
 		return nil, fmt.Errorf("all types are nil")
 	}

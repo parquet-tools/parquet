@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // helpers to build minimal WKB payloads for tests
@@ -81,7 +81,7 @@ func TestConvertGeometryAndGeographyLogicalValue(t *testing.T) {
 	}
 
 	// Geometry (GeoJSON mode returns GeoJSON Feature)
-	geom := parquet.NewGeometryType()
+	geom := format.NewGeometryType()
 	crs := "EPSG:3857"
 	geom.CRS = &crs
 	cfgGeoJSON := NewGeospatialConfig(WithGeometryJSONMode(GeospatialModeGeoJSON))
@@ -96,10 +96,10 @@ func TestConvertGeometryAndGeographyLogicalValue(t *testing.T) {
 	require.Equal(t, crs, gprops["crs"]) // properties carries crs
 
 	// Geography with algorithm
-	geog := parquet.NewGeographyType()
+	geog := format.NewGeographyType()
 	crs2 := "OGC:CRS84"
 	geog.CRS = &crs2
-	algo := parquet.EdgeInterpolationAlgorithm_VINCENTY
+	algo := format.EdgeInterpolationAlgorithm_VINCENTY
 	geog.Algorithm = &algo
 	cfgGeogGeoJSON := NewGeospatialConfig(WithGeographyJSONMode(GeospatialModeGeoJSON))
 	gaRes := ConvertGeographyLogicalValue(sample, geog, cfgGeogGeoJSON)
@@ -167,7 +167,7 @@ func TestConvertGeometryAndGeographyLogicalValue(t *testing.T) {
 
 func TestGeometryAndGeography_AdditionalBranches(t *testing.T) {
 	invalid := []byte{1, 99, 0, 0, 0}
-	geom := parquet.NewGeometryType()
+	geom := format.NewGeometryType()
 	crs := "EPSG:4326"
 	geom.CRS = &crs
 	cfgGeoJSON := NewGeospatialConfig(WithGeometryJSONMode(GeospatialModeGeoJSON))
@@ -185,7 +185,7 @@ func TestGeometryAndGeography_AdditionalBranches(t *testing.T) {
 	require.Equal(t, crs, g3["crs"])
 	require.NotEmpty(t, g3["wkb_hex"]) // hex fallback
 
-	geog := parquet.NewGeographyType()
+	geog := format.NewGeographyType()
 	crs2 := "OGC:CRS84"
 	geog.CRS = &crs2
 	geog.Algorithm = nil
@@ -196,9 +196,9 @@ func TestGeometryAndGeography_AdditionalBranches(t *testing.T) {
 	require.Equal(t, base64.StdEncoding.EncodeToString(invalid), ga["wkb_b64"])
 
 	crs3 := "EPSG:3857"
-	geog2 := parquet.NewGeographyType()
+	geog2 := format.NewGeographyType()
 	geog2.CRS = &crs3
-	algo := parquet.EdgeInterpolationAlgorithm_VINCENTY
+	algo := format.EdgeInterpolationAlgorithm_VINCENTY
 	geog2.Algorithm = &algo
 	sample := []byte{1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 240, 63, 0, 0, 0, 0, 0, 0, 0, 64}
 	cfgGeogHybridReproj := NewGeospatialConfig(
@@ -221,7 +221,7 @@ func TestGeometryAndGeography_AdditionalBranches(t *testing.T) {
 
 func TestGeometryAndGeography_MoreModes(t *testing.T) {
 	sample := []byte{1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 240, 63, 0, 0, 0, 0, 0, 0, 0, 64}
-	geom := parquet.NewGeometryType()
+	geom := format.NewGeometryType()
 	crs := "OGC:CRS84"
 	geom.CRS = &crs
 	cfgHex := NewGeospatialConfig(WithGeometryJSONMode(GeospatialModeHex))
@@ -241,7 +241,7 @@ func TestGeometryAndGeography_MoreModes(t *testing.T) {
 
 	cfgGeogGeoJSON := NewGeospatialConfig(WithGeographyJSONMode(GeospatialModeGeoJSON))
 	invalid := []byte{1, 99, 0, 0, 0}
-	geog := parquet.NewGeographyType()
+	geog := format.NewGeographyType()
 	crs2 := "OGC:CRS84"
 	geog.CRS = &crs2
 	out := ConvertGeographyLogicalValue(invalid, geog, cfgGeogGeoJSON).(map[string]any)
@@ -269,7 +269,7 @@ func TestGeometryAndGeography_MoreModes(t *testing.T) {
 
 func TestGeography_HybridFallbackAndStringInput(t *testing.T) {
 	invalid := []byte{1, 99, 0, 0, 0}
-	geog := parquet.NewGeographyType()
+	geog := format.NewGeographyType()
 	crs := "OGC:CRS84"
 	geog.CRS = &crs
 	cfgHybridB64 := NewGeospatialConfig(
@@ -299,7 +299,7 @@ func TestGeography_HybridFallbackAndStringInput(t *testing.T) {
 
 func TestConvertGeography_ReprojectorNoOp(t *testing.T) {
 	sample := []byte{1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 240, 63, 0, 0, 0, 0, 0, 0, 0, 64}
-	geog := parquet.NewGeographyType()
+	geog := format.NewGeographyType()
 	crs := "EPSG:3857"
 	geog.CRS = &crs
 	cfg := NewGeospatialConfig(
@@ -315,7 +315,7 @@ func TestConvertGeography_ReprojectorNoOp(t *testing.T) {
 
 func TestConvertGeography_GeoJSON_NoReproject(t *testing.T) {
 	sample := []byte{1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 240, 63, 0, 0, 0, 0, 0, 0, 0, 64}
-	geog := parquet.NewGeographyType()
+	geog := format.NewGeographyType()
 	crs := "EPSG:4326"
 	geog.CRS = &crs
 	cfg := NewGeospatialConfig(WithGeographyJSONMode(GeospatialModeGeoJSON))
@@ -552,8 +552,8 @@ func TestSPHERICAL_GeoJSON_Encoding(t *testing.T) {
 	}
 
 	// Create Geography type with SPHERICAL algorithm
-	geog := parquet.NewGeographyType()
-	sphericalAlgo := parquet.EdgeInterpolationAlgorithm_SPHERICAL
+	geog := format.NewGeographyType()
+	sphericalAlgo := format.EdgeInterpolationAlgorithm_SPHERICAL
 	geog.Algorithm = &sphericalAlgo
 	crs := "OGC:CRS84"
 	geog.CRS = &crs
@@ -654,7 +654,7 @@ func TestSPHERICAL_GeoJSON_Encoding(t *testing.T) {
 	})
 
 	t.Run("Default to SPHERICAL when algorithm is nil", func(t *testing.T) {
-		geogDefault := parquet.NewGeographyType()
+		geogDefault := format.NewGeographyType()
 		geogDefault.CRS = &crs
 		geogDefault.Algorithm = nil // nil should default to SPHERICAL
 
@@ -668,12 +668,12 @@ func TestSPHERICAL_GeoJSON_Encoding(t *testing.T) {
 }
 
 func TestEdgeInterpolationAlgorithm_JSON_Marshaling(t *testing.T) {
-	algorithms := []parquet.EdgeInterpolationAlgorithm{
-		parquet.EdgeInterpolationAlgorithm_SPHERICAL,
-		parquet.EdgeInterpolationAlgorithm_VINCENTY,
-		parquet.EdgeInterpolationAlgorithm_THOMAS,
-		parquet.EdgeInterpolationAlgorithm_ANDOYER,
-		parquet.EdgeInterpolationAlgorithm_KARNEY,
+	algorithms := []format.EdgeInterpolationAlgorithm{
+		format.EdgeInterpolationAlgorithm_SPHERICAL,
+		format.EdgeInterpolationAlgorithm_VINCENTY,
+		format.EdgeInterpolationAlgorithm_THOMAS,
+		format.EdgeInterpolationAlgorithm_ANDOYER,
+		format.EdgeInterpolationAlgorithm_KARNEY,
 	}
 
 	for _, algo := range algorithms {
@@ -684,14 +684,14 @@ func TestEdgeInterpolationAlgorithm_JSON_Marshaling(t *testing.T) {
 			require.Equal(t, `"`+algo.String()+`"`, string(jsonBytes))
 
 			// Test direct unmarshaling
-			var unmarshaled parquet.EdgeInterpolationAlgorithm
+			var unmarshaled format.EdgeInterpolationAlgorithm
 			err = json.Unmarshal(jsonBytes, &unmarshaled)
 			require.NoError(t, err)
 			require.Equal(t, algo, unmarshaled)
 
 			// Test in struct context
 			type TestStruct struct {
-				Algorithm parquet.EdgeInterpolationAlgorithm `json:"algorithm"`
+				Algorithm format.EdgeInterpolationAlgorithm `json:"algorithm"`
 			}
 
 			original := TestStruct{Algorithm: algo}
@@ -708,7 +708,7 @@ func TestEdgeInterpolationAlgorithm_JSON_Marshaling(t *testing.T) {
 
 func TestEdgeInterpolationAlgorithm_Invalid_JSON(t *testing.T) {
 	type TestStruct struct {
-		Algorithm parquet.EdgeInterpolationAlgorithm `json:"algorithm"`
+		Algorithm format.EdgeInterpolationAlgorithm `json:"algorithm"`
 	}
 
 	testCases := []struct {

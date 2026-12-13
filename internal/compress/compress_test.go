@@ -7,44 +7,44 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestCompress(t *testing.T) {
 	testCases := []struct {
 		name         string
-		codec        parquet.CompressionCodec
+		codec        format.CompressionCodec
 		rawData      []byte
 		expectedData []byte
 		errMsg       string
 	}{
 		{
 			name:         "uncompressed-data",
-			codec:        parquet.CompressionCodec_UNCOMPRESSED,
+			codec:        format.CompressionCodec_UNCOMPRESSED,
 			rawData:      []byte{1, 2, 3, 4, 5},
 			expectedData: []byte{1, 2, 3, 4, 5},
 		},
 		{
 			name:         "uncompressed-empty",
-			codec:        parquet.CompressionCodec_UNCOMPRESSED,
+			codec:        format.CompressionCodec_UNCOMPRESSED,
 			rawData:      []byte{},
 			expectedData: []byte{},
 		},
 		{
 			name:         "uncompressed-nil",
-			codec:        parquet.CompressionCodec_UNCOMPRESSED,
+			codec:        format.CompressionCodec_UNCOMPRESSED,
 			rawData:      nil,
 			expectedData: nil,
 		},
 		{
 			name:         "snappy-compression",
-			codec:        parquet.CompressionCodec_SNAPPY,
+			codec:        format.CompressionCodec_SNAPPY,
 			rawData:      []byte{1, 2, 3, 4, 5},
 			expectedData: nil, // Will be verified by round-trip test
 		},
 		{
 			name:    "unsupported-codec",
-			codec:   parquet.CompressionCodec(-1),
+			codec:   format.CompressionCodec(-1),
 			rawData: []byte{1, 2, 3, 4, 5},
 			errMsg:  "unsupported compress method",
 		},
@@ -58,7 +58,7 @@ func TestCompress(t *testing.T) {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), testCase.errMsg)
 				require.Nil(t, actualCompressedData)
-			} else if testCase.codec == parquet.CompressionCodec_UNCOMPRESSED {
+			} else if testCase.codec == format.CompressionCodec_UNCOMPRESSED {
 				require.NoError(t, err)
 				if testCase.name == "uncompressed-nil" {
 					decompressed, err := Uncompress(actualCompressedData, testCase.codec)
@@ -86,12 +86,12 @@ func TestCompressLargeData(t *testing.T) {
 		largeData[i] = byte(i % 10) // Repeating pattern for better compression
 	}
 
-	compressed, err := Compress(largeData, parquet.CompressionCodec_SNAPPY)
+	compressed, err := Compress(largeData, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 	require.NotNil(t, compressed)
 	require.Less(t, len(compressed), len(largeData))
 
-	decompressed, err := Uncompress(compressed, parquet.CompressionCodec_SNAPPY)
+	decompressed, err := Uncompress(compressed, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 	require.Equal(t, largeData, decompressed)
 }
@@ -99,15 +99,15 @@ func TestCompressLargeData(t *testing.T) {
 func TestDefaultCompressorCodecRoundTrip(t *testing.T) {
 	testCases := []struct {
 		name  string
-		codec parquet.CompressionCodec
+		codec format.CompressionCodec
 	}{
-		{"uncompressed", parquet.CompressionCodec_UNCOMPRESSED},
-		{"snappy", parquet.CompressionCodec_SNAPPY},
-		{"gzip", parquet.CompressionCodec_GZIP},
-		{"lz4", parquet.CompressionCodec_LZ4},
-		{"zstd", parquet.CompressionCodec_ZSTD},
-		{"brotli", parquet.CompressionCodec_BROTLI},
-		{"lz4raw", parquet.CompressionCodec_LZ4_RAW},
+		{"uncompressed", format.CompressionCodec_UNCOMPRESSED},
+		{"snappy", format.CompressionCodec_SNAPPY},
+		{"gzip", format.CompressionCodec_GZIP},
+		{"lz4", format.CompressionCodec_LZ4},
+		{"zstd", format.CompressionCodec_ZSTD},
+		{"brotli", format.CompressionCodec_BROTLI},
+		{"lz4raw", format.CompressionCodec_LZ4_RAW},
 	}
 
 	input := bytes.Repeat([]byte("default codec pool initialization test data "), 128)
@@ -127,12 +127,12 @@ func TestDefaultCompressorCodecRoundTrip(t *testing.T) {
 
 func TestErrorHandling(t *testing.T) {
 	// Test Uncompress with unsupported codec
-	_, err := Uncompress([]byte{1, 2, 3}, parquet.CompressionCodec(999))
+	_, err := Uncompress([]byte{1, 2, 3}, format.CompressionCodec(999))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "unsupported compress method")
 
 	// Test Compress with unsupported codec returns error
-	result, err := Compress([]byte{1, 2, 3}, parquet.CompressionCodec(999))
+	result, err := Compress([]byte{1, 2, 3}, format.CompressionCodec(999))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "unsupported compress method")
 	require.Nil(t, result)
@@ -141,27 +141,27 @@ func TestErrorHandling(t *testing.T) {
 func TestUncompress(t *testing.T) {
 	testCases := []struct {
 		name             string
-		codec            parquet.CompressionCodec
+		codec            format.CompressionCodec
 		compressedData   []byte
 		expectedData     []byte
 		expectedErrorMsg string
 	}{
 		{
 			name:           "successful-snappy-decompression",
-			codec:          parquet.CompressionCodec_SNAPPY,
+			codec:          format.CompressionCodec_SNAPPY,
 			compressedData: []byte{3, 8, 1, 2, 3},
 			expectedData:   []byte{1, 2, 3},
 		},
 		{
 			name:             "corrupt-snappy-input",
-			codec:            parquet.CompressionCodec_SNAPPY,
+			codec:            format.CompressionCodec_SNAPPY,
 			compressedData:   []byte{1, 2, 3},
 			expectedData:     nil,
 			expectedErrorMsg: "corrupt input",
 		},
 		{
 			name:             "unsupported-compression-codec",
-			codec:            parquet.CompressionCodec(-1),
+			codec:            format.CompressionCodec(-1),
 			compressedData:   []byte{1, 2, 3},
 			expectedData:     nil,
 			expectedErrorMsg: "unsupported compress method",
@@ -194,7 +194,7 @@ func TestDecompressionSizeLimit(t *testing.T) {
 	}
 
 	// Compress with snappy using default compressor
-	compressed, err := Compress(testData, parquet.CompressionCodec_SNAPPY)
+	compressed, err := Compress(testData, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 	require.NotNil(t, compressed)
 
@@ -202,7 +202,7 @@ func TestDecompressionSizeLimit(t *testing.T) {
 	smallLimit, err := NewCompressor(WithMaxDecompressedSize(100))
 	require.NoError(t, err)
 
-	_, err = smallLimit.Uncompress(compressed, parquet.CompressionCodec_SNAPPY)
+	_, err = smallLimit.Uncompress(compressed, format.CompressionCodec_SNAPPY)
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrDecompressedSizeExceeded)
 
@@ -210,49 +210,49 @@ func TestDecompressionSizeLimit(t *testing.T) {
 	largeLimit, err := NewCompressor(WithMaxDecompressedSize(10000))
 	require.NoError(t, err)
 
-	decompressed, err := largeLimit.Uncompress(compressed, parquet.CompressionCodec_SNAPPY)
+	decompressed, err := largeLimit.Uncompress(compressed, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 	require.Equal(t, testData, decompressed)
 }
 
 func TestUncompressWithExpectedSize(t *testing.T) {
 	testData := []byte("Hello, World! This is test data for compression.")
-	compressed, err := Compress(testData, parquet.CompressionCodec_SNAPPY)
+	compressed, err := Compress(testData, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 	require.NotNil(t, compressed)
 
 	c := DefaultCompressor()
 
 	// Test with correct expected size
-	decompressed, err := c.UncompressWithExpectedSize(compressed, parquet.CompressionCodec_SNAPPY, int64(len(testData)))
+	decompressed, err := c.UncompressWithExpectedSize(compressed, format.CompressionCodec_SNAPPY, int64(len(testData)))
 	require.NoError(t, err)
 	require.Equal(t, testData, decompressed)
 
 	// Test with wrong expected size
-	_, err = c.UncompressWithExpectedSize(compressed, parquet.CompressionCodec_SNAPPY, int64(len(testData)+10))
+	_, err = c.UncompressWithExpectedSize(compressed, format.CompressionCodec_SNAPPY, int64(len(testData)+10))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "does not match expected size")
 
 	// Test with expected size exceeding max
 	smallLimit, err := NewCompressor(WithMaxDecompressedSize(10))
 	require.NoError(t, err)
-	_, err = smallLimit.UncompressWithExpectedSize(compressed, parquet.CompressionCodec_SNAPPY, int64(len(testData)))
+	_, err = smallLimit.UncompressWithExpectedSize(compressed, format.CompressionCodec_SNAPPY, int64(len(testData)))
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrDecompressedSizeExceeded)
 
 	// Test top-level UncompressWithExpectedSize
-	decompressed2, err := UncompressWithExpectedSize(compressed, parquet.CompressionCodec_SNAPPY, int64(len(testData)))
+	decompressed2, err := UncompressWithExpectedSize(compressed, format.CompressionCodec_SNAPPY, int64(len(testData)))
 	require.NoError(t, err)
 	require.Equal(t, testData, decompressed2)
 
 	t.Run("unsupported codec returns decompressor error", func(t *testing.T) {
-		_, err := c.UncompressWithExpectedSize([]byte("bad"), parquet.CompressionCodec(-1), int64(len(testData)))
+		_, err := c.UncompressWithExpectedSize([]byte("bad"), format.CompressionCodec(-1), int64(len(testData)))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "unsupported compress method")
 	})
 
 	t.Run("corrupt compressed data returns decompressor error", func(t *testing.T) {
-		_, err := c.UncompressWithExpectedSize([]byte{1, 2, 3}, parquet.CompressionCodec_SNAPPY, int64(len(testData)))
+		_, err := c.UncompressWithExpectedSize([]byte{1, 2, 3}, format.CompressionCodec_SNAPPY, int64(len(testData)))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "corrupt input")
 	})
@@ -310,21 +310,21 @@ func TestNewCompressor(t *testing.T) {
 
 		// Should decompress without limit
 		testData := make([]byte, 1000)
-		compressed, err := c.Compress(testData, parquet.CompressionCodec_SNAPPY)
+		compressed, err := c.Compress(testData, format.CompressionCodec_SNAPPY)
 		require.NoError(t, err)
-		decompressed, err := c.Uncompress(compressed, parquet.CompressionCodec_SNAPPY)
+		decompressed, err := c.Uncompress(compressed, format.CompressionCodec_SNAPPY)
 		require.NoError(t, err)
 		require.Equal(t, testData, decompressed)
 	})
 
 	t.Run("unsupported codec level", func(t *testing.T) {
-		_, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_UNCOMPRESSED, 5))
+		_, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_UNCOMPRESSED, 5))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "does not support compression levels")
 	})
 
 	t.Run("codec without factory", func(t *testing.T) {
-		_, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_SNAPPY, 5))
+		_, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_SNAPPY, 5))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "does not support compression levels")
 	})
@@ -333,19 +333,19 @@ func TestNewCompressor(t *testing.T) {
 func TestCompressorCompressionLevelRoundTrip(t *testing.T) {
 	testCases := []struct {
 		name  string
-		codec parquet.CompressionCodec
+		codec format.CompressionCodec
 		level int
 	}{
-		{"gzip-level-1", parquet.CompressionCodec_GZIP, 1},
-		{"gzip-level-9", parquet.CompressionCodec_GZIP, 9},
-		{"zstd-level-1", parquet.CompressionCodec_ZSTD, 1},
-		{"zstd-level-22", parquet.CompressionCodec_ZSTD, 22},
-		{"brotli-level-0", parquet.CompressionCodec_BROTLI, 0},
-		{"brotli-level-11", parquet.CompressionCodec_BROTLI, 11},
-		{"lz4raw-level-0", parquet.CompressionCodec_LZ4_RAW, 0},
-		{"lz4raw-level-1", parquet.CompressionCodec_LZ4_RAW, 1},
-		{"lz4raw-level-9", parquet.CompressionCodec_LZ4_RAW, 9},
-		{"lz4-level-1", parquet.CompressionCodec_LZ4, 1},
+		{"gzip-level-1", format.CompressionCodec_GZIP, 1},
+		{"gzip-level-9", format.CompressionCodec_GZIP, 9},
+		{"zstd-level-1", format.CompressionCodec_ZSTD, 1},
+		{"zstd-level-22", format.CompressionCodec_ZSTD, 22},
+		{"brotli-level-0", format.CompressionCodec_BROTLI, 0},
+		{"brotli-level-11", format.CompressionCodec_BROTLI, 11},
+		{"lz4raw-level-0", format.CompressionCodec_LZ4_RAW, 0},
+		{"lz4raw-level-1", format.CompressionCodec_LZ4_RAW, 1},
+		{"lz4raw-level-9", format.CompressionCodec_LZ4_RAW, 9},
+		{"lz4-level-1", format.CompressionCodec_LZ4, 1},
 	}
 
 	input := make([]byte, 1000)
@@ -384,11 +384,11 @@ func TestCompressorWithMaxDecompressedSize(t *testing.T) {
 	require.Equal(t, int64(16), c.MaxDecompressedSize())
 	require.Equal(t, int64(DefaultMaxDecompressedSize), DefaultCompressor().MaxDecompressedSize())
 
-	compressed, err := c.Compress(make([]byte, 32), parquet.CompressionCodec_GZIP)
+	compressed, err := c.Compress(make([]byte, 32), format.CompressionCodec_GZIP)
 	require.NoError(t, err)
-	_, err = c.Uncompress(compressed, parquet.CompressionCodec_GZIP)
+	_, err = c.Uncompress(compressed, format.CompressionCodec_GZIP)
 	require.ErrorIs(t, err, ErrDecompressedSizeExceeded)
-	data, err := c.WithMaxDecompressedSize(NoSizeLimit).Uncompress(compressed, parquet.CompressionCodec_GZIP)
+	data, err := c.WithMaxDecompressedSize(NoSizeLimit).Uncompress(compressed, format.CompressionCodec_GZIP)
 	require.NoError(t, err)
 	require.Len(t, data, 32)
 }
@@ -438,6 +438,6 @@ func TestZeroDecompressedSizeLimit(t *testing.T) {
 	c := DefaultCompressor().WithMaxDecompressedSize(0)
 	require.NoError(t, c.CheckSize(0))
 	require.ErrorIs(t, c.CheckSize(1), ErrDecompressedSizeExceeded)
-	_, err := c.UncompressWithExpectedSize([]byte("x"), parquet.CompressionCodec_UNCOMPRESSED, 1)
+	_, err := c.UncompressWithExpectedSize([]byte("x"), format.CompressionCodec_UNCOMPRESSED, 1)
 	require.ErrorIs(t, err, ErrDecompressedSizeExceeded)
 }

@@ -9,13 +9,13 @@ import (
 
 	"github.com/pierrec/lz4/v4"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func init() {
-	codecFactories[parquet.CompressionCodec_LZ4_RAW] = newLZ4RawCompressor
+	codecFactories[format.CompressionCodec_LZ4_RAW] = newLZ4RawCompressor
 
-	defaultCodecs[parquet.CompressionCodec_LZ4_RAW] = &codec{
+	defaultCodecs[format.CompressionCodec_LZ4_RAW] = &codec{
 		compress:   lz4RawCompress(lz4.CompressionLevel(9)),
 		uncompress: lz4RawUncompress,
 	}

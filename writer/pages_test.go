@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -1160,7 +1160,7 @@ func TestPerColumnCompression(t *testing.T) {
 			Score int64  `parquet:"name=score, type=INT64"` // No compression specified - should use file default
 		}
 
-		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(parquet.CompressionCodec_ZSTD))
+		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(format.CompressionCodec_ZSTD))
 		require.NoError(t, err)
 
 		testData := []TestStruct{
@@ -1200,11 +1200,11 @@ func TestPerColumnCompression(t *testing.T) {
 		require.Equal(t, 3, len(columns))
 
 		// Name should use GZIP
-		require.Equal(t, parquet.CompressionCodec_GZIP, columns[0].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_GZIP, columns[0].MetaData.GetCodec())
 		// Age should use SNAPPY
-		require.Equal(t, parquet.CompressionCodec_SNAPPY, columns[1].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_SNAPPY, columns[1].MetaData.GetCodec())
 		// Score should use file default (ZSTD)
-		require.Equal(t, parquet.CompressionCodec_ZSTD, columns[2].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_ZSTD, columns[2].MetaData.GetCodec())
 	})
 
 	t.Run("per_column_compression_with_dictionary", func(t *testing.T) {
@@ -1213,7 +1213,7 @@ func TestPerColumnCompression(t *testing.T) {
 			Value    int32  `parquet:"name=value, type=INT32, compression=SNAPPY"`
 		}
 
-		pw, buf, err := createTestParquetWriter(new(DictStruct), WithNP(1), WithCompressionCodec(parquet.CompressionCodec_ZSTD))
+		pw, buf, err := createTestParquetWriter(new(DictStruct), WithNP(1), WithCompressionCodec(format.CompressionCodec_ZSTD))
 		require.NoError(t, err)
 
 		testData := []DictStruct{
@@ -1247,8 +1247,8 @@ func TestPerColumnCompression(t *testing.T) {
 
 		// Verify compression codecs
 		columns := pr.Footer.RowGroups[0].GetColumns()
-		require.Equal(t, parquet.CompressionCodec_GZIP, columns[0].MetaData.GetCodec())
-		require.Equal(t, parquet.CompressionCodec_SNAPPY, columns[1].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_GZIP, columns[0].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_SNAPPY, columns[1].MetaData.GetCodec())
 	})
 
 	t.Run("per_column_compression_uncompressed", func(t *testing.T) {
@@ -1257,7 +1257,7 @@ func TestPerColumnCompression(t *testing.T) {
 			Age  int32  `parquet:"name=age, type=INT32"` // Should use file default
 		}
 
-		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(parquet.CompressionCodec_SNAPPY))
+		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(format.CompressionCodec_SNAPPY))
 		require.NoError(t, err)
 
 		testData := []TestStruct{
@@ -1277,8 +1277,8 @@ func TestPerColumnCompression(t *testing.T) {
 		defer func() { _ = pr.ReadStop() }()
 
 		columns := pr.Footer.RowGroups[0].GetColumns()
-		require.Equal(t, parquet.CompressionCodec_UNCOMPRESSED, columns[0].MetaData.GetCodec())
-		require.Equal(t, parquet.CompressionCodec_SNAPPY, columns[1].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_UNCOMPRESSED, columns[0].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_SNAPPY, columns[1].MetaData.GetCodec())
 	})
 
 	t.Run("compression_nil_fallback_to_file_default", func(t *testing.T) {
@@ -1289,7 +1289,7 @@ func TestPerColumnCompression(t *testing.T) {
 			ColC int64  `parquet:"name=col_c, type=INT64"`                          // No compression tag
 		}
 
-		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(parquet.CompressionCodec_GZIP))
+		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(format.CompressionCodec_GZIP))
 		require.NoError(t, err)
 
 		testData := []TestStruct{
@@ -1311,9 +1311,9 @@ func TestPerColumnCompression(t *testing.T) {
 		// All columns should use file-level compression (GZIP)
 		columns := pr.Footer.RowGroups[0].GetColumns()
 		require.Equal(t, 3, len(columns))
-		require.Equal(t, parquet.CompressionCodec_GZIP, columns[0].MetaData.GetCodec(), "ColA should use file default GZIP")
-		require.Equal(t, parquet.CompressionCodec_GZIP, columns[1].MetaData.GetCodec(), "ColB should use file default GZIP")
-		require.Equal(t, parquet.CompressionCodec_GZIP, columns[2].MetaData.GetCodec(), "ColC should use file default GZIP")
+		require.Equal(t, format.CompressionCodec_GZIP, columns[0].MetaData.GetCodec(), "ColA should use file default GZIP")
+		require.Equal(t, format.CompressionCodec_GZIP, columns[1].MetaData.GetCodec(), "ColB should use file default GZIP")
+		require.Equal(t, format.CompressionCodec_GZIP, columns[2].MetaData.GetCodec(), "ColC should use file default GZIP")
 
 		// Verify data integrity
 		results := make([]TestStruct, 2)
@@ -1330,7 +1330,7 @@ func TestPerColumnCompression(t *testing.T) {
 			Data map[string]int32 `parquet:"name=data, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, keycompression=GZIP, valuetype=INT32, valuecompression=ZSTD"`
 		}
 
-		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(parquet.CompressionCodec_SNAPPY))
+		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(format.CompressionCodec_SNAPPY))
 		require.NoError(t, err)
 
 		testData := []TestStruct{
@@ -1353,9 +1353,9 @@ func TestPerColumnCompression(t *testing.T) {
 		columns := pr.Footer.RowGroups[0].GetColumns()
 		require.Equal(t, 2, len(columns))
 		// Key should use GZIP
-		require.Equal(t, parquet.CompressionCodec_GZIP, columns[0].MetaData.GetCodec(), "map key should use GZIP")
+		require.Equal(t, format.CompressionCodec_GZIP, columns[0].MetaData.GetCodec(), "map key should use GZIP")
 		// Value should use ZSTD
-		require.Equal(t, parquet.CompressionCodec_ZSTD, columns[1].MetaData.GetCodec(), "map value should use ZSTD")
+		require.Equal(t, format.CompressionCodec_ZSTD, columns[1].MetaData.GetCodec(), "map value should use ZSTD")
 	})
 
 	t.Run("list_value_compression", func(t *testing.T) {
@@ -1364,7 +1364,7 @@ func TestPerColumnCompression(t *testing.T) {
 			Items []string `parquet:"name=items, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8, valuecompression=GZIP"`
 		}
 
-		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(parquet.CompressionCodec_SNAPPY))
+		pw, buf, err := createTestParquetWriter(new(TestStruct), WithNP(1), WithCompressionCodec(format.CompressionCodec_SNAPPY))
 		require.NoError(t, err)
 
 		testData := []TestStruct{
@@ -1387,7 +1387,7 @@ func TestPerColumnCompression(t *testing.T) {
 		columns := pr.Footer.RowGroups[0].GetColumns()
 		require.Equal(t, 1, len(columns))
 		// Element should use GZIP
-		require.Equal(t, parquet.CompressionCodec_GZIP, columns[0].MetaData.GetCodec(), "list element should use GZIP")
+		require.Equal(t, format.CompressionCodec_GZIP, columns[0].MetaData.GetCodec(), "list element should use GZIP")
 	})
 
 	t.Run("per_column_compression_all_codecs", func(t *testing.T) {
@@ -1418,10 +1418,10 @@ func TestPerColumnCompression(t *testing.T) {
 		defer func() { _ = pr.ReadStop() }()
 
 		columns := pr.Footer.RowGroups[0].GetColumns()
-		require.Equal(t, parquet.CompressionCodec_GZIP, columns[0].MetaData.GetCodec())
-		require.Equal(t, parquet.CompressionCodec_SNAPPY, columns[1].MetaData.GetCodec())
-		require.Equal(t, parquet.CompressionCodec_ZSTD, columns[2].MetaData.GetCodec())
-		require.Equal(t, parquet.CompressionCodec_LZ4_RAW, columns[3].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_GZIP, columns[0].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_SNAPPY, columns[1].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_ZSTD, columns[2].MetaData.GetCodec())
+		require.Equal(t, format.CompressionCodec_LZ4_RAW, columns[3].MetaData.GetCodec())
 
 		// Verify data is read correctly
 		results := make([]TestStruct, 2)
@@ -1560,7 +1560,7 @@ func TestOmitStats_SerializedMetadata(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) }()
 
-	columns := map[string]*parquet.ColumnChunk{}
+	columns := map[string]*format.ColumnChunk{}
 	for _, column := range pr.Footer.RowGroups[0].Columns {
 		columns[column.MetaData.GetPathInSchema()[0]] = column
 	}
@@ -1600,7 +1600,7 @@ func TestOffsetIndex_UnencodedByteArrayDataBytes(t *testing.T) {
 
 	var out bytes.Buffer
 	pw, err := NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), new(row),
-		WithNP(1), WithPageSize(64), WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED))
+		WithNP(1), WithPageSize(64), WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(t, err)
 	for i, text := range texts {
 		require.NoError(t, pw.WriteWithContext(context.Background(), row{Text: text, Dict: text, Num: int64(i), Omitted: text}))
@@ -1675,7 +1675,7 @@ func TestOffsetIndex_UnencodedByteArrayDataBytes_NullPage(t *testing.T) {
 
 	var out bytes.Buffer
 	pw, err := NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), new(row),
-		WithNP(1), WithPageSize(64), WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED))
+		WithNP(1), WithPageSize(64), WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(t, err)
 	for i := range 128 {
 		value := row{}
@@ -1736,9 +1736,9 @@ func TestSignedZeroBounds(t *testing.T) {
 				require.Len(t, columns, 6)
 				for i, chunk := range columns {
 					t.Run(chunk.MetaData.PathInSchema[0], func(t *testing.T) {
-						encoding := parquet.Encoding_PLAIN
+						encoding := format.Encoding_PLAIN
 						if i >= 3 {
-							encoding = parquet.Encoding_RLE_DICTIONARY
+							encoding = format.Encoding_RLE_DICTIONARY
 						}
 						checkSignedZeroColumn(t, buf.Bytes(), pr.PFile, chunk, version, encoding, tc.minBound, tc.maxBound)
 					})
@@ -1748,34 +1748,34 @@ func TestSignedZeroBounds(t *testing.T) {
 	}
 }
 
-func checkSignedZeroColumn(t *testing.T, data []byte, pf source.ParquetFileReader, chunk *parquet.ColumnChunk, version int32, encoding parquet.Encoding, wantMin, wantMax float64) {
+func checkSignedZeroColumn(t *testing.T, data []byte, pf source.ParquetFileReader, chunk *format.ColumnChunk, version int32, encoding format.Encoding, wantMin, wantMax float64) {
 	t.Helper()
 	var minBound, maxBound []byte
 	switch chunk.MetaData.Type {
-	case parquet.Type_FLOAT:
+	case format.Type_FLOAT:
 		minBound = binary.LittleEndian.AppendUint32(nil, math.Float32bits(float32(wantMin)))
 		maxBound = binary.LittleEndian.AppendUint32(nil, math.Float32bits(float32(wantMax)))
-	case parquet.Type_DOUBLE:
+	case format.Type_DOUBLE:
 		minBound = binary.LittleEndian.AppendUint64(nil, math.Float64bits(wantMin))
 		maxBound = binary.LittleEndian.AppendUint64(nil, math.Float64bits(wantMax))
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		minBound = float16FromFloat32(float32(wantMin))
 		maxBound = float16FromFloat32(float32(wantMax))
 	default:
 		t.Fatalf("unexpected physical type %v", chunk.MetaData.Type)
 	}
 	header, _ := rawPageHeaderAt(t, data, chunk.MetaData.DataPageOffset)
-	var pageStats *parquet.Statistics
+	var pageStats *format.Statistics
 	if version == 1 {
-		require.Equal(t, parquet.PageType_DATA_PAGE, header.Type)
+		require.Equal(t, format.PageType_DATA_PAGE, header.Type)
 		require.Equal(t, encoding, header.DataPageHeader.Encoding)
 		pageStats = header.DataPageHeader.Statistics
 	} else {
-		require.Equal(t, parquet.PageType_DATA_PAGE_V2, header.Type)
+		require.Equal(t, format.PageType_DATA_PAGE_V2, header.Type)
 		require.Equal(t, encoding, header.DataPageHeaderV2.Encoding)
 		pageStats = header.DataPageHeaderV2.Statistics
 	}
-	for _, stats := range []*parquet.Statistics{pageStats, chunk.MetaData.Statistics} {
+	for _, stats := range []*format.Statistics{pageStats, chunk.MetaData.Statistics} {
 		require.NotNil(t, stats)
 		require.Equal(t, minBound, stats.MinValue)
 		require.Equal(t, maxBound, stats.MaxValue)

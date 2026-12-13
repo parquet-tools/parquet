@@ -11,18 +11,18 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func init() {
 	enc, _ := zstd.NewWriter(nil, zstd.WithZeroFrames(true))
-	defaultCodecs[parquet.CompressionCodec_ZSTD] = &codec{
+	defaultCodecs[format.CompressionCodec_ZSTD] = &codec{
 		compress: func(buf []byte) ([]byte, error) {
 			return enc.EncodeAll(buf, nil), nil
 		},
 		uncompress: zstdUncompress,
 	}
-	codecFactories[parquet.CompressionCodec_ZSTD] = newZSTDCompressor
+	codecFactories[format.CompressionCodec_ZSTD] = newZSTDCompressor
 }
 
 var (

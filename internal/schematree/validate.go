@@ -3,11 +3,11 @@ package schematree
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // Validate checks that the elements describe exactly one complete root subtree.
-func Validate(elements []*parquet.SchemaElement) error {
+func Validate(elements []*format.SchemaElement) error {
 	if len(elements) == 0 {
 		return fmt.Errorf("malformed schema: empty schema")
 	}

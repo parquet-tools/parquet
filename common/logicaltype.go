@@ -1,12 +1,12 @@
 package common
 
 import (
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // GetLogicalTypeFromTag returns the LogicalType from a Tag.
 // This is used when creating GROUP elements that need LogicalType annotation (e.g., VARIANT).
-func GetLogicalTypeFromTag(info *Tag) (*parquet.LogicalType, error) {
+func GetLogicalTypeFromTag(info *Tag) (*format.LogicalType, error) {
 	if len(info.logicalTypeFields) > 0 {
 		return newLogicalTypeFromFieldsMap(info.logicalTypeFields)
 	}
@@ -16,48 +16,48 @@ func GetLogicalTypeFromTag(info *Tag) (*parquet.LogicalType, error) {
 var logicalIntToConvertedTypeMap = map[struct {
 	bitWidth int8
 	isSigned bool
-}]parquet.ConvertedType{
-	{8, true}:   parquet.ConvertedType_INT_8,
-	{8, false}:  parquet.ConvertedType_UINT_8,
-	{16, true}:  parquet.ConvertedType_INT_16,
-	{16, false}: parquet.ConvertedType_UINT_16,
-	{32, true}:  parquet.ConvertedType_INT_32,
-	{32, false}: parquet.ConvertedType_UINT_32,
-	{64, true}:  parquet.ConvertedType_INT_64,
-	{64, false}: parquet.ConvertedType_UINT_64,
+}]format.ConvertedType{
+	{8, true}:   format.ConvertedType_INT_8,
+	{8, false}:  format.ConvertedType_UINT_8,
+	{16, true}:  format.ConvertedType_INT_16,
+	{16, false}: format.ConvertedType_UINT_16,
+	{32, true}:  format.ConvertedType_INT_32,
+	{32, false}: format.ConvertedType_UINT_32,
+	{64, true}:  format.ConvertedType_INT_64,
+	{64, false}: format.ConvertedType_UINT_64,
 }
 
 // convertedTypeFromLogicalType returns the corresponding ConvertedType for a LogicalType.
 // This is used for backward compatibility with older Parquet readers.
 // Note: newer logical types like VARIANT, GEOMETRY, UUID, FLOAT16 do not have corresponding ConvertedTypes.
-func convertedTypeFromLogicalType(lt *parquet.LogicalType) *parquet.ConvertedType {
+func convertedTypeFromLogicalType(lt *format.LogicalType) *format.ConvertedType {
 	if lt == nil {
 		return nil
 	}
 
-	var ct parquet.ConvertedType
+	var ct format.ConvertedType
 	switch {
 	case lt.STRING != nil:
-		ct = parquet.ConvertedType_UTF8
+		ct = format.ConvertedType_UTF8
 	case lt.MAP != nil:
-		ct = parquet.ConvertedType_MAP
+		ct = format.ConvertedType_MAP
 	case lt.LIST != nil:
-		ct = parquet.ConvertedType_LIST
+		ct = format.ConvertedType_LIST
 	case lt.ENUM != nil:
-		ct = parquet.ConvertedType_ENUM
+		ct = format.ConvertedType_ENUM
 	case lt.DECIMAL != nil:
-		ct = parquet.ConvertedType_DECIMAL
+		ct = format.ConvertedType_DECIMAL
 	case lt.DATE != nil:
-		ct = parquet.ConvertedType_DATE
+		ct = format.ConvertedType_DATE
 	// The spec requires these legacy annotations on local times and timestamps too, despite their UTC meaning.
 	case lt.TIME != nil:
 		if lt.TIME.Unit == nil {
 			return nil
 		}
 		if lt.TIME.Unit.MILLIS != nil {
-			ct = parquet.ConvertedType_TIME_MILLIS
+			ct = format.ConvertedType_TIME_MILLIS
 		} else if lt.TIME.Unit.MICROS != nil {
-			ct = parquet.ConvertedType_TIME_MICROS
+			ct = format.ConvertedType_TIME_MICROS
 		} else {
 			// NANOS has no corresponding ConvertedType
 			return nil
@@ -67,9 +67,9 @@ func convertedTypeFromLogicalType(lt *parquet.LogicalType) *parquet.ConvertedTyp
 			return nil
 		}
 		if lt.TIMESTAMP.Unit.MILLIS != nil {
-			ct = parquet.ConvertedType_TIMESTAMP_MILLIS
+			ct = format.ConvertedType_TIMESTAMP_MILLIS
 		} else if lt.TIMESTAMP.Unit.MICROS != nil {
-			ct = parquet.ConvertedType_TIMESTAMP_MICROS
+			ct = format.ConvertedType_TIMESTAMP_MICROS
 		} else {
 			// NANOS has no corresponding ConvertedType
 			return nil
@@ -85,9 +85,9 @@ func convertedTypeFromLogicalType(lt *parquet.LogicalType) *parquet.ConvertedTyp
 			return nil
 		}
 	case lt.JSON != nil:
-		ct = parquet.ConvertedType_JSON
+		ct = format.ConvertedType_JSON
 	case lt.BSON != nil:
-		ct = parquet.ConvertedType_BSON
+		ct = format.ConvertedType_BSON
 	default:
 		return nil
 	}
@@ -100,46 +100,46 @@ func legacyTimeIsUTC(info *Tag) bool {
 	return !info.isAdjustedToUTCSet || info.isAdjustedToUTC
 }
 
-func newLogicalTypeFromConvertedType(schemaElement *parquet.SchemaElement, info *Tag) *parquet.LogicalType {
+func newLogicalTypeFromConvertedType(schemaElement *format.SchemaElement, info *Tag) *format.LogicalType {
 	if schemaElement.ConvertedType == nil {
 		return nil
 	}
 
-	logicalType := parquet.NewLogicalType()
+	logicalType := format.NewLogicalType()
 	if attr, ok := intAttrMap[*schemaElement.ConvertedType]; ok {
-		logicalType.INTEGER = parquet.NewIntType()
+		logicalType.INTEGER = format.NewIntType()
 		logicalType.INTEGER.BitWidth = attr.bitWidth
 		logicalType.INTEGER.IsSigned = attr.isSigned
 		return logicalType
 	}
 
 	switch *schemaElement.ConvertedType {
-	case parquet.ConvertedType_DECIMAL:
-		logicalType.DECIMAL = parquet.NewDecimalType()
+	case format.ConvertedType_DECIMAL:
+		logicalType.DECIMAL = format.NewDecimalType()
 		logicalType.DECIMAL.Precision = info.Precision
 		logicalType.DECIMAL.Scale = info.Scale
-	case parquet.ConvertedType_DATE:
-		logicalType.DATE = parquet.NewDateType()
-	case parquet.ConvertedType_TIME_MICROS, parquet.ConvertedType_TIME_MILLIS:
-		logicalType.TIME = parquet.NewTimeType()
+	case format.ConvertedType_DATE:
+		logicalType.DATE = format.NewDateType()
+	case format.ConvertedType_TIME_MICROS, format.ConvertedType_TIME_MILLIS:
+		logicalType.TIME = format.NewTimeType()
 		logicalType.TIME.IsAdjustedToUTC = legacyTimeIsUTC(info)
 		logicalType.TIME.Unit, _ = newTimeUnitFromString(schemaElement.ConvertedType.String()[5:])
-	case parquet.ConvertedType_TIMESTAMP_MICROS, parquet.ConvertedType_TIMESTAMP_MILLIS:
-		logicalType.TIMESTAMP = parquet.NewTimestampType()
+	case format.ConvertedType_TIMESTAMP_MICROS, format.ConvertedType_TIMESTAMP_MILLIS:
+		logicalType.TIMESTAMP = format.NewTimestampType()
 		logicalType.TIMESTAMP.IsAdjustedToUTC = legacyTimeIsUTC(info)
 		logicalType.TIMESTAMP.Unit, _ = newTimeUnitFromString(schemaElement.ConvertedType.String()[10:])
-	case parquet.ConvertedType_BSON:
-		logicalType.BSON = parquet.NewBsonType()
-	case parquet.ConvertedType_ENUM:
-		logicalType.ENUM = parquet.NewEnumType()
-	case parquet.ConvertedType_JSON:
-		logicalType.JSON = parquet.NewJsonType()
-	case parquet.ConvertedType_LIST:
-		logicalType.LIST = parquet.NewListType()
-	case parquet.ConvertedType_MAP:
-		logicalType.MAP = parquet.NewMapType()
-	case parquet.ConvertedType_UTF8:
-		logicalType.STRING = parquet.NewStringType()
+	case format.ConvertedType_BSON:
+		logicalType.BSON = format.NewBsonType()
+	case format.ConvertedType_ENUM:
+		logicalType.ENUM = format.NewEnumType()
+	case format.ConvertedType_JSON:
+		logicalType.JSON = format.NewJsonType()
+	case format.ConvertedType_LIST:
+		logicalType.LIST = format.NewListType()
+	case format.ConvertedType_MAP:
+		logicalType.MAP = format.NewMapType()
+	case format.ConvertedType_UTF8:
+		logicalType.STRING = format.NewStringType()
 	default:
 		return nil
 	}

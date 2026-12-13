@@ -3,7 +3,7 @@ package common
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // Fixed widths required by the Parquet spec for FIXED_LEN_BYTE_ARRAY annotations.
@@ -16,11 +16,11 @@ const (
 // applyFixedTypeLength fills in the width the spec fixes for UUID, FLOAT16, and INTERVAL
 // when the tag left length out, rather than rejecting a column whose size the caller
 // cannot choose. An explicit length, including an explicit 0, is left for validation.
-func applyFixedTypeLength(schema *parquet.SchemaElement, info *Tag) {
+func applyFixedTypeLength(schema *format.SchemaElement, info *Tag) {
 	if info.lengthSet || info.Length != 0 {
 		return
 	}
-	if schema.Type == nil || *schema.Type != parquet.Type_FIXED_LEN_BYTE_ARRAY {
+	if schema.Type == nil || *schema.Type != format.Type_FIXED_LEN_BYTE_ARRAY {
 		return
 	}
 
@@ -31,7 +31,7 @@ func applyFixedTypeLength(schema *parquet.SchemaElement, info *Tag) {
 		width = UUIDByteLen
 	case lt != nil && lt.FLOAT16 != nil:
 		width = Float16ByteLen
-	case schema.ConvertedType != nil && *schema.ConvertedType == parquet.ConvertedType_INTERVAL:
+	case schema.ConvertedType != nil && *schema.ConvertedType == format.ConvertedType_INTERVAL:
 		width = IntervalByteLen
 	default:
 		return
@@ -40,8 +40,8 @@ func applyFixedTypeLength(schema *parquet.SchemaElement, info *Tag) {
 	schema.TypeLength = &width
 }
 
-func NewSchemaElementFromTagMap(info *Tag) (*parquet.SchemaElement, error) {
-	schema := parquet.NewSchemaElement()
+func NewSchemaElementFromTagMap(info *Tag) (*format.SchemaElement, error) {
+	schema := format.NewSchemaElement()
 	schema.Name = info.InName
 	schema.TypeLength = &info.Length
 	schema.Scale = &info.Scale
@@ -50,7 +50,7 @@ func NewSchemaElementFromTagMap(info *Tag) (*parquet.SchemaElement, error) {
 	schema.RepetitionType = &info.RepetitionType
 	schema.NumChildren = nil
 
-	if t, err := parquet.TypeFromString(info.Type); err == nil {
+	if t, err := format.TypeFromString(info.Type); err == nil {
 		schema.Type = &t
 	} else {
 		return nil, fmt.Errorf("field [%s] with type [%s]: %w", info.InName, info.Type, err)
@@ -58,43 +58,43 @@ func NewSchemaElementFromTagMap(info *Tag) (*parquet.SchemaElement, error) {
 
 	// Validate encoding compatibility with type per Parquet spec
 	switch info.Encoding {
-	case parquet.Encoding_RLE:
+	case format.Encoding_RLE:
 		// RLE: BOOLEAN only for data pages (per Parquet spec)
 		// For INT32/INT64, RLE is only valid for repetition/definition levels (handled internally)
 		// Using RLE for INT data pages is non-compliant and crashes readers like DuckDB
-		if *schema.Type != parquet.Type_BOOLEAN {
+		if *schema.Type != format.Type_BOOLEAN {
 			return nil, fmt.Errorf("field [%s]: RLE encoding is only supported for BOOLEAN, not %v", info.InName, *schema.Type)
 		}
-	case parquet.Encoding_BIT_PACKED:
+	case format.Encoding_BIT_PACKED:
 		// BIT_PACKED: deprecated, BOOLEAN only (INT32/INT64 use RLE instead)
-		if *schema.Type != parquet.Type_BOOLEAN {
+		if *schema.Type != format.Type_BOOLEAN {
 			return nil, fmt.Errorf("field [%s]: BIT_PACKED encoding is deprecated and only supported for BOOLEAN, not %v", info.InName, *schema.Type)
 		}
-	case parquet.Encoding_DELTA_BINARY_PACKED:
+	case format.Encoding_DELTA_BINARY_PACKED:
 		// DELTA_BINARY_PACKED: INT32, INT64 only
 		switch *schema.Type {
-		case parquet.Type_INT32, parquet.Type_INT64:
+		case format.Type_INT32, format.Type_INT64:
 			// valid
 		default:
 			return nil, fmt.Errorf("field [%s]: DELTA_BINARY_PACKED encoding is only supported for INT32 and INT64, not %v", info.InName, *schema.Type)
 		}
-	case parquet.Encoding_DELTA_BYTE_ARRAY:
+	case format.Encoding_DELTA_BYTE_ARRAY:
 		// DELTA_BYTE_ARRAY: BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY
 		switch *schema.Type {
-		case parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY:
+		case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY:
 			// valid
 		default:
 			return nil, fmt.Errorf("field [%s]: DELTA_BYTE_ARRAY encoding is only supported for BYTE_ARRAY and FIXED_LEN_BYTE_ARRAY, not %v", info.InName, *schema.Type)
 		}
-	case parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY:
+	case format.Encoding_DELTA_LENGTH_BYTE_ARRAY:
 		// DELTA_LENGTH_BYTE_ARRAY: BYTE_ARRAY only (per Parquet spec)
-		if *schema.Type != parquet.Type_BYTE_ARRAY {
+		if *schema.Type != format.Type_BYTE_ARRAY {
 			return nil, fmt.Errorf("field [%s]: DELTA_LENGTH_BYTE_ARRAY encoding is only supported for BYTE_ARRAY, not %v", info.InName, *schema.Type)
 		}
-	case parquet.Encoding_BYTE_STREAM_SPLIT:
+	case format.Encoding_BYTE_STREAM_SPLIT:
 		// BYTE_STREAM_SPLIT: FLOAT, DOUBLE, INT32, INT64, FIXED_LEN_BYTE_ARRAY
 		switch *schema.Type {
-		case parquet.Type_FLOAT, parquet.Type_DOUBLE, parquet.Type_INT32, parquet.Type_INT64, parquet.Type_FIXED_LEN_BYTE_ARRAY:
+		case format.Type_FLOAT, format.Type_DOUBLE, format.Type_INT32, format.Type_INT64, format.Type_FIXED_LEN_BYTE_ARRAY:
 			// valid
 		default:
 			return nil, fmt.Errorf("field [%s]: BYTE_STREAM_SPLIT encoding is only supported for FLOAT, DOUBLE, INT32, INT64, FIXED_LEN_BYTE_ARRAY, not %v", info.InName, *schema.Type)
@@ -102,14 +102,14 @@ func NewSchemaElementFromTagMap(info *Tag) (*parquet.SchemaElement, error) {
 	}
 
 	if info.convertedType != "" {
-		if ct, err := parquet.ConvertedTypeFromString(info.convertedType); err == nil {
+		if ct, err := format.ConvertedTypeFromString(info.convertedType); err == nil {
 			schema.ConvertedType = &ct
 		} else {
 			return nil, fmt.Errorf("field [%s] with convertedtype [%s]: %w", info.InName, info.convertedType, err)
 		}
 	}
 
-	var logicalType *parquet.LogicalType
+	var logicalType *format.LogicalType
 	var err error
 	if len(info.logicalTypeFields) > 0 {
 		logicalType, err = newLogicalTypeFromFieldsMap(info.logicalTypeFields)

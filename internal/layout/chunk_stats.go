@@ -5,12 +5,12 @@ import (
 	"slices"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
-func aggregatePageMetrics(pages []*Page, statsStartIdx int, funcTable common.FuncTable, omitStats bool) (numValues, totalUncompressed, totalCompressed int64, minVal, maxVal any, nullCount int64, encodings []parquet.Encoding) {
-	encodingsMap := make(map[parquet.Encoding]struct{})
+func aggregatePageMetrics(pages []*Page, statsStartIdx int, funcTable common.FuncTable, omitStats bool) (numValues, totalUncompressed, totalCompressed int64, minVal, maxVal any, nullCount int64, encodings []format.Encoding) {
+	encodingsMap := make(map[format.Encoding]struct{})
 	for i, page := range pages {
 		if page == nil || page.Header == nil {
 			continue
@@ -24,7 +24,7 @@ func aggregatePageMetrics(pages []*Page, statsStartIdx int, funcTable common.Fun
 		} else if page.Header.DataPageHeaderV2 != nil {
 			numValues += int64(page.Header.DataPageHeaderV2.NumValues)
 			encodingsMap[page.Header.DataPageHeaderV2.Encoding] = struct{}{}
-			encodingsMap[parquet.Encoding_RLE] = struct{}{}
+			encodingsMap[format.Encoding_RLE] = struct{}{}
 		} else if page.Header.DictionaryPageHeader != nil {
 			encodingsMap[page.Header.DictionaryPageHeader.Encoding] = struct{}{}
 		}
@@ -48,13 +48,13 @@ func aggregatePageMetrics(pages []*Page, statsStartIdx int, funcTable common.Fun
 	return numValues, totalUncompressed, totalCompressed, minVal, maxVal, nullCount, encodings
 }
 
-func populateStatistics(metaData *parquet.ColumnMetaData, schema *parquet.SchemaElement, minVal, maxVal any, nullCount int64, omitStats bool) error {
+func populateStatistics(metaData *format.ColumnMetaData, schema *format.SchemaElement, minVal, maxVal any, nullCount int64, omitStats bool) error {
 	if omitStats {
 		// An empty Statistics is a statistic a reader still has to look at, and says the
 		// column has none of everything rather than saying nothing.
 		return nil
 	}
-	metaData.Statistics = parquet.NewStatistics()
+	metaData.Statistics = format.NewStatistics()
 	pT := schema.Type
 	metaData.Statistics.NullCount = &nullCount
 	if maxVal == nil || minVal == nil {
@@ -68,7 +68,7 @@ func populateStatistics(metaData *parquet.ColumnMetaData, schema *parquet.Schema
 	if err != nil {
 		return fmt.Errorf("encode chunk min statistic: %w", err)
 	}
-	if *pT == parquet.Type_BYTE_ARRAY {
+	if *pT == format.Type_BYTE_ARRAY {
 		tmpBufMax = tmpBufMax[4:]
 		tmpBufMin = tmpBufMin[4:]
 	}
@@ -88,7 +88,7 @@ func populateStatistics(metaData *parquet.ColumnMetaData, schema *parquet.Schema
 // aggregateSizeStatistics combines per-page level histograms and byte array
 // sizes into a single SizeStatistics for the column chunk. Returns nil if
 // there is nothing to report (all levels are 0 and not a BYTE_ARRAY column).
-func aggregateSizeStatistics(pages []*Page, statsStartIdx int) *parquet.SizeStatistics {
+func aggregateSizeStatistics(pages []*Page, statsStartIdx int) *format.SizeStatistics {
 	var defHist []int64
 	var repHist []int64
 	var totalByteArrayBytes *int64
@@ -140,7 +140,7 @@ func aggregateSizeStatistics(pages []*Page, statsStartIdx int) *parquet.SizeStat
 		return nil
 	}
 
-	ss := parquet.NewSizeStatistics()
+	ss := format.NewSizeStatistics()
 	ss.DefinitionLevelHistogram = defHist
 	ss.RepetitionLevelHistogram = repHist
 	ss.UnencodedByteArrayDataBytes = totalByteArrayBytes
@@ -152,12 +152,12 @@ func aggregateSizeStatistics(pages []*Page, statsStartIdx int) *parquet.SizeStat
 // would leave out a value the chunk holds, and a type list from them would say the chunk
 // holds only those types. The two are tracked apart, since a Z or M geometry carries a
 // readable type and coordinates this library cannot place.
-func aggregateGeospatialStatistics(pages []*Page) (*parquet.BoundingBox, []int32) {
+func aggregateGeospatialStatistics(pages []*Page) (*format.BoundingBox, []int32) {
 	if len(pages) == 0 {
 		return nil, nil
 	}
 
-	var combinedBBox *parquet.BoundingBox
+	var combinedBBox *format.BoundingBox
 	geoTypesMap := make(map[int32]bool)
 	boundsUnknown, typesUnknown := false, false
 
@@ -179,7 +179,7 @@ func aggregateGeospatialStatistics(pages []*Page) (*parquet.BoundingBox, []int32
 		}
 
 		if combinedBBox == nil {
-			combinedBBox = &parquet.BoundingBox{
+			combinedBBox = &format.BoundingBox{
 				Xmin: page.GeospatialBBox.Xmin,
 				Xmax: page.GeospatialBBox.Xmax,
 				Ymin: page.GeospatialBBox.Ymin,

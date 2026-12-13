@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 func TestConfigurePageDecryptor(t *testing.T) {
@@ -16,9 +16,9 @@ func TestConfigurePageDecryptor(t *testing.T) {
 	aadPrefix := []byte("prefix")
 	fileUnique := []byte("file-unique")
 	pr := &ParquetReader{
-		FileCrypto: &parquet.FileCryptoMetaData{
-			EncryptionAlgorithm: &parquet.EncryptionAlgorithm{
-				AES_GCM_CTR_V1: &parquet.AesGcmCtrV1{
+		FileCrypto: &format.FileCryptoMetaData{
+			EncryptionAlgorithm: &format.EncryptionAlgorithm{
+				AES_GCM_CTR_V1: &format.AesGcmCtrV1{
 					AadPrefix:     aadPrefix,
 					AadFileUnique: fileUnique,
 				},
@@ -29,13 +29,13 @@ func TestConfigurePageDecryptor(t *testing.T) {
 
 	cbt := &ColumnBufferType{
 		RowGroupIndex: 1,
-		ChunkHeader: &parquet.ColumnChunk{
-			CryptoMetadata: &parquet.ColumnCryptoMetaData{
-				ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
+		ChunkHeader: &format.ColumnChunk{
+			CryptoMetadata: &format.ColumnCryptoMetaData{
+				ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
 			},
 		},
 	}
-	rowGroup := &parquet.RowGroup{Ordinal: int16Ptr(7)}
+	rowGroup := &format.RowGroup{Ordinal: int16Ptr(7)}
 
 	require.NoError(t, pr.configurePageDecryptor(cbt, rowGroup, 3))
 	require.NotNil(t, cbt.PageReadOptions.Decryptor)

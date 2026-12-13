@@ -5,9 +5,9 @@ import (
 	"math/bits"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 func tableToPlainFallback(table *Table, start int, opt PageWriteOption) ([]*Page, int64, error) {
@@ -16,14 +16,14 @@ func tableToPlainFallback(table *Table, start int, opt PageWriteOption) ([]*Page
 	plainTable.DefinitionLevels = table.DefinitionLevels[start:]
 	plainTable.RepetitionLevels = table.RepetitionLevels[start:]
 	plainInfo := *table.Info
-	plainInfo.Encoding = parquet.Encoding_PLAIN
+	plainInfo.Encoding = format.Encoding_PLAIN
 	plainTable.Info = &plainInfo
 	return TableToDataPagesWithOption(&plainTable, opt)
 }
 
 // checkRequiredNil returns an error if a nil value appears at a position where a REQUIRED field should have a value.
 func checkRequiredNil(table *Table, idx int) error {
-	if table.Schema.GetRepetitionType() == parquet.FieldRepetitionType_REQUIRED &&
+	if table.Schema.GetRepetitionType() == format.FieldRepetitionType_REQUIRED &&
 		table.DefinitionLevels[idx] == table.MaxDefinitionLevel {
 		return fmt.Errorf("nil value encountered for REQUIRED field at index %d", idx)
 	}
@@ -74,7 +74,7 @@ func TableToDictDataPagesWithOption(dictRec *DictRecType, table *Table, opt Page
 		page := NewDataPage()
 		page.PageSize = opt.PageSize
 		page.Header.DataPageHeader.NumValues = scan.numValues
-		page.Header.Type = parquet.PageType_DATA_PAGE
+		page.Header.Type = format.PageType_DATA_PAGE
 
 		page.DataTable = new(Table)
 		page.DataTable.RepetitionType = table.RepetitionType
@@ -152,7 +152,7 @@ func compressAndSerializeDictDataPage(page *Page, bitWidth int32, values []int32
 	return serializePage(page, opt, compressedData)
 }
 
-func (page *Page) dictDataPageCompress(compressType parquet.CompressionCodec, bitWidth int32, values []int32, c *compress.Compressor) ([]byte, error) {
+func (page *Page) dictDataPageCompress(compressType format.CompressionCodec, bitWidth int32, values []int32, c *compress.Compressor) ([]byte, error) {
 	valuesRawBuf := []byte{byte(bitWidth)}
 	valuesRawBuf = append(valuesRawBuf, encoding.WriteRLEInt32(values, bitWidth)...)
 
@@ -191,20 +191,20 @@ func (page *Page) dictDataPageCompress(compressType parquet.CompressionCodec, bi
 	}
 
 	var h headerInt32s
-	page.Header = parquet.NewPageHeader()
-	page.Header.Type = parquet.PageType_DATA_PAGE
+	page.Header = format.NewPageHeader()
+	page.Header.Type = format.PageType_DATA_PAGE
 	page.Header.CompressedPageSize = h.narrow(len(dataEncodeBuf), "compressed page size")
 	page.Header.UncompressedPageSize = h.narrow(len(dataBuf), "uncompressed page size")
-	page.Header.DataPageHeader = parquet.NewDataPageHeader()
+	page.Header.DataPageHeader = format.NewDataPageHeader()
 	page.Header.DataPageHeader.NumValues = h.narrow(len(page.DataTable.DefinitionLevels), "value count")
-	page.Header.DataPageHeader.DefinitionLevelEncoding = parquet.Encoding_RLE
-	page.Header.DataPageHeader.RepetitionLevelEncoding = parquet.Encoding_RLE
-	page.Header.DataPageHeader.Encoding = parquet.Encoding_RLE_DICTIONARY
+	page.Header.DataPageHeader.DefinitionLevelEncoding = format.Encoding_RLE
+	page.Header.DataPageHeader.RepetitionLevelEncoding = format.Encoding_RLE
+	page.Header.DataPageHeader.Encoding = format.Encoding_RLE_DICTIONARY
 	if h.err != nil {
 		return nil, h.err
 	}
 
-	page.Header.DataPageHeader.Statistics = parquet.NewStatistics()
+	page.Header.DataPageHeader.Statistics = format.NewStatistics()
 	if err := page.setPageStatistics(page.Header.DataPageHeader.Statistics); err != nil {
 		return nil, fmt.Errorf("set dict page statistics: %w", err)
 	}
@@ -212,7 +212,7 @@ func (page *Page) dictDataPageCompress(compressType parquet.CompressionCodec, bi
 	return dataEncodeBuf, nil
 }
 
-func (page *Page) dictDataPageV2Compress(compressType parquet.CompressionCodec, bitWidth int32, values []int32, c *compress.Compressor) ([]byte, []byte, []byte, error) {
+func (page *Page) dictDataPageV2Compress(compressType format.CompressionCodec, bitWidth int32, values []int32, c *compress.Compressor) ([]byte, []byte, []byte, error) {
 	valuesRawBuf := append([]byte{byte(bitWidth)}, encoding.WriteRLEInt32(values, bitWidth)...)
 
 	var definitionLevelBuf []byte
@@ -250,22 +250,22 @@ func (page *Page) dictDataPageV2Compress(compressType parquet.CompressionCodec, 
 
 	// NumRows and NumNulls never exceed NumValues, so checking it covers them.
 	var h headerInt32s
-	page.Header = parquet.NewPageHeader()
-	page.Header.Type = parquet.PageType_DATA_PAGE_V2
+	page.Header = format.NewPageHeader()
+	page.Header.Type = format.PageType_DATA_PAGE_V2
 	page.Header.CompressedPageSize = h.narrow(len(repetitionLevelBuf)+len(definitionLevelBuf)+len(compressedValues), "compressed page size")
 	page.Header.UncompressedPageSize = h.narrow(len(repetitionLevelBuf)+len(definitionLevelBuf)+len(valuesRawBuf), "uncompressed page size")
-	page.Header.DataPageHeaderV2 = parquet.NewDataPageHeaderV2()
+	page.Header.DataPageHeaderV2 = format.NewDataPageHeaderV2()
 	page.Header.DataPageHeaderV2.NumValues = h.narrow(len(page.DataTable.DefinitionLevels), "value count")
 	page.Header.DataPageHeaderV2.NumNulls = int32(len(page.DataTable.DefinitionLevels) - len(values))
 	page.Header.DataPageHeaderV2.NumRows = numRows
-	page.Header.DataPageHeaderV2.Encoding = parquet.Encoding_RLE_DICTIONARY
+	page.Header.DataPageHeaderV2.Encoding = format.Encoding_RLE_DICTIONARY
 	page.Header.DataPageHeaderV2.DefinitionLevelsByteLength = h.narrow(len(definitionLevelBuf), "definition levels byte length")
 	page.Header.DataPageHeaderV2.RepetitionLevelsByteLength = h.narrow(len(repetitionLevelBuf), "repetition levels byte length")
 	page.Header.DataPageHeaderV2.IsCompressed = isCompressed
 	if h.err != nil {
 		return nil, nil, nil, h.err
 	}
-	page.Header.DataPageHeaderV2.Statistics = parquet.NewStatistics()
+	page.Header.DataPageHeaderV2.Statistics = format.NewStatistics()
 	if err := page.setPageStatistics(page.Header.DataPageHeaderV2.Statistics); err != nil {
 		return nil, nil, nil, fmt.Errorf("set dict page statistics: %w", err)
 	}

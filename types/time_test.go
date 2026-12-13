@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestTimeToTIME_MICROS(t *testing.T) {
@@ -163,52 +163,52 @@ func TestConvertTimeLogicalValue_NilTimeType(t *testing.T) {
 }
 
 func TestConvertTimeLogicalValue_MILLIS(t *testing.T) {
-	unit := parquet.NewTimeUnit()
-	unit.MILLIS = parquet.NewMilliSeconds()
-	timeType := &parquet.TimeType{Unit: unit}
+	unit := format.NewTimeUnit()
+	unit.MILLIS = format.NewMilliSeconds()
+	timeType := &format.TimeType{Unit: unit}
 	result := ConvertTimeLogicalValue(int32(3661000), timeType)
 	require.IsType(t, "", result)
 	require.Contains(t, result.(string), "01:01:01")
 }
 
 func TestConvertTimeLogicalValue_MILLIS_WrongValueType(t *testing.T) {
-	unit := parquet.NewTimeUnit()
-	unit.MILLIS = parquet.NewMilliSeconds()
-	timeType := &parquet.TimeType{Unit: unit}
+	unit := format.NewTimeUnit()
+	unit.MILLIS = format.NewMilliSeconds()
+	timeType := &format.TimeType{Unit: unit}
 	result := ConvertTimeLogicalValue(int64(1000), timeType)
 	require.Equal(t, int64(1000), result)
 }
 
 func TestConvertTimeLogicalValue_MICROS(t *testing.T) {
-	unit := parquet.NewTimeUnit()
-	unit.MICROS = parquet.NewMicroSeconds()
-	timeType := &parquet.TimeType{Unit: unit}
+	unit := format.NewTimeUnit()
+	unit.MICROS = format.NewMicroSeconds()
+	timeType := &format.TimeType{Unit: unit}
 	result := ConvertTimeLogicalValue(int64(3661000000), timeType)
 	require.IsType(t, "", result)
 	require.Contains(t, result.(string), "01:01:01")
 }
 
 func TestConvertTimeLogicalValue_MICROS_WrongValueType(t *testing.T) {
-	unit := parquet.NewTimeUnit()
-	unit.MICROS = parquet.NewMicroSeconds()
-	timeType := &parquet.TimeType{Unit: unit}
+	unit := format.NewTimeUnit()
+	unit.MICROS = format.NewMicroSeconds()
+	timeType := &format.TimeType{Unit: unit}
 	result := ConvertTimeLogicalValue(int32(1000), timeType)
 	require.Equal(t, int32(1000), result)
 }
 
 func TestConvertTimeLogicalValue_NANOS(t *testing.T) {
-	unit := parquet.NewTimeUnit()
-	unit.NANOS = parquet.NewNanoSeconds()
-	timeType := &parquet.TimeType{Unit: unit}
+	unit := format.NewTimeUnit()
+	unit.NANOS = format.NewNanoSeconds()
+	timeType := &format.TimeType{Unit: unit}
 	result := ConvertTimeLogicalValue(int64(3661000000000), timeType)
 	require.IsType(t, "", result)
 	require.Contains(t, result.(string), "01:01:01")
 }
 
 func TestConvertTimeLogicalValue_NANOS_WrongValueType(t *testing.T) {
-	unit := parquet.NewTimeUnit()
-	unit.NANOS = parquet.NewNanoSeconds()
-	timeType := &parquet.TimeType{Unit: unit}
+	unit := format.NewTimeUnit()
+	unit.NANOS = format.NewNanoSeconds()
+	timeType := &format.TimeType{Unit: unit}
 	result := ConvertTimeLogicalValue(int32(100), timeType)
 	require.Equal(t, int32(100), result)
 }
@@ -216,18 +216,18 @@ func TestConvertTimeLogicalValue_NANOS_WrongValueType(t *testing.T) {
 func TestConvertTimeLogicalValue_NamedIntegers(t *testing.T) {
 	type millis int32
 	type ticks int64
-	timeOf := func(unit *parquet.TimeUnit) *parquet.TimeType { return &parquet.TimeType{Unit: unit} }
+	timeOf := func(unit *format.TimeUnit) *format.TimeType { return &format.TimeType{Unit: unit} }
 	tests := []struct {
 		name string
 		val  any
-		tt   *parquet.TimeType
+		tt   *format.TimeType
 		want any
 	}{
-		{"MILLIS", millis(3723004), timeOf(&parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}), "01:02:03.004"},
-		{"MICROS", ticks(3723004005), timeOf(&parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}), "01:02:03.004005"},
-		{"NANOS", ticks(3723004005006), timeOf(&parquet.TimeUnit{NANOS: parquet.NewNanoSeconds()}), "01:02:03.004005006"},
-		{"MILLIS wrong width", ticks(3723004), timeOf(&parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}), ticks(3723004)},
-		{"MICROS wrong width", millis(3723004), timeOf(&parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}), millis(3723004)},
+		{"MILLIS", millis(3723004), timeOf(&format.TimeUnit{MILLIS: format.NewMilliSeconds()}), "01:02:03.004"},
+		{"MICROS", ticks(3723004005), timeOf(&format.TimeUnit{MICROS: format.NewMicroSeconds()}), "01:02:03.004005"},
+		{"NANOS", ticks(3723004005006), timeOf(&format.TimeUnit{NANOS: format.NewNanoSeconds()}), "01:02:03.004005006"},
+		{"MILLIS wrong width", ticks(3723004), timeOf(&format.TimeUnit{MILLIS: format.NewMilliSeconds()}), ticks(3723004)},
+		{"MICROS wrong width", millis(3723004), timeOf(&format.TimeUnit{MICROS: format.NewMicroSeconds()}), millis(3723004)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -237,7 +237,7 @@ func TestConvertTimeLogicalValue_NamedIntegers(t *testing.T) {
 }
 
 func TestConvertTimeLogicalValue_NilUnit(t *testing.T) {
-	timeType := &parquet.TimeType{Unit: nil}
+	timeType := &format.TimeType{Unit: nil}
 	result := ConvertTimeLogicalValue(int32(1000), timeType)
 	require.Equal(t, int32(1000), result)
 }
@@ -372,9 +372,9 @@ func TestTIMESTAMP_MICROSToISO8601(t *testing.T) {
 }
 
 func TestConvertTimeLogicalValue_NANOS_OutOfRange(t *testing.T) {
-	unit := parquet.NewTimeUnit()
-	unit.NANOS = parquet.NewNanoSeconds()
-	timeType := &parquet.TimeType{Unit: unit}
+	unit := format.NewTimeUnit()
+	unit.NANOS = format.NewNanoSeconds()
+	timeType := &format.TimeType{Unit: unit}
 	require.Equal(t, "-00:00:00.000000001", ConvertTimeLogicalValue(int64(-1), timeType))
 	require.Equal(t, "24:00:00.000000000", ConvertTimeLogicalValue(int64(86400000000000), timeType))
 }
@@ -429,16 +429,16 @@ func TestParseTimeOfDay(t *testing.T) {
 // to corrupt: the reader rendered 25 hours as "25:00:00.000", and writing that string back
 // stored 25 instead of reporting it.
 func TestTimeOutOfRangeIsNotSilentlyRewritten(t *testing.T) {
-	millisCT := parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MILLIS)
-	microsCT := parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MICROS)
-	int32PT := parquet.TypePtr(parquet.Type_INT32)
-	int64PT := parquet.TypePtr(parquet.Type_INT64)
+	millisCT := format.ConvertedTypePtr(format.ConvertedType_TIME_MILLIS)
+	microsCT := format.ConvertedTypePtr(format.ConvertedType_TIME_MICROS)
+	int32PT := format.TypePtr(format.Type_INT32)
+	int64PT := format.TypePtr(format.Type_INT64)
 
 	tests := []struct {
 		name     string
 		rendered string
-		pT       *parquet.Type
-		cT       *parquet.ConvertedType
+		pT       *format.Type
+		cT       *format.ConvertedType
 	}{
 		{name: "millis_negative", rendered: TIME_MILLISToTimeFormat(-1000), pT: int32PT, cT: millisCT},
 		{name: "millis_past_midnight", rendered: TIME_MILLISToTimeFormat(90000000), pT: int32PT, cT: millisCT},
@@ -456,16 +456,16 @@ func TestTimeOutOfRangeIsNotSilentlyRewritten(t *testing.T) {
 
 // TestTimeRoundTrip checks that every TIME value this library accepts comes back as itself.
 func TestTimeRoundTrip(t *testing.T) {
-	millisCT := parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MILLIS)
-	microsCT := parquet.ConvertedTypePtr(parquet.ConvertedType_TIME_MICROS)
+	millisCT := format.ConvertedTypePtr(format.ConvertedType_TIME_MILLIS)
+	microsCT := format.ConvertedTypePtr(format.ConvertedType_TIME_MICROS)
 
 	for _, millis := range []int32{0, 1, 45296789, 86399999} {
-		v, err := StrToParquetType(TIME_MILLISToTimeFormat(millis), parquet.TypePtr(parquet.Type_INT32), millisCT, 0, 0)
+		v, err := StrToParquetType(TIME_MILLISToTimeFormat(millis), format.TypePtr(format.Type_INT32), millisCT, 0, 0)
 		require.NoError(t, err)
 		require.Equal(t, millis, v)
 	}
 	for _, micros := range []int64{0, 1, 45296789012, 86399999999} {
-		v, err := StrToParquetType(TIME_MICROSToTimeFormat(micros), parquet.TypePtr(parquet.Type_INT64), microsCT, 0, 0)
+		v, err := StrToParquetType(TIME_MICROSToTimeFormat(micros), format.TypePtr(format.Type_INT64), microsCT, 0, 0)
 		require.NoError(t, err)
 		require.Equal(t, micros, v)
 	}

@@ -5,7 +5,7 @@ import (
 	"math"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // ConvertValue renders a parquet value for output from the schema element's type
@@ -18,7 +18,7 @@ import (
 //
 // Both modes report FIXED_LEN_BYTE_ARRAY values whose width differs from type_length.
 // Text-annotated columns carry the value verbatim and skip the width check.
-func ConvertValue(val any, se *parquet.SchemaElement, opts ...ValueOption) (any, error) {
+func ConvertValue(val any, se *format.SchemaElement, opts ...ValueOption) (any, error) {
 	cfg := resolveValueConfig(opts)
 	// Only a Go integer of another kind than the column's takes the longer way round.
 	convert := convertValue
@@ -38,7 +38,7 @@ func ConvertValue(val any, se *parquet.SchemaElement, opts ...ValueOption) (any,
 // value the column cannot render is indistinguishable from one that did. It renders the
 // interpreted form whatever mode it is given; ConvertValue is where the mode is read.
 // WithEnforceUTF8 is ignored because this entry point cannot report validation errors.
-func ConvertToJSONType(val any, se *parquet.SchemaElement, opts ...ValueOption) any {
+func ConvertToJSONType(val any, se *format.SchemaElement, opts ...ValueOption) any {
 	cfg := resolveValueConfig(opts)
 	cfg.Mode = ValueModeInterpreted
 	convert := convertValue
@@ -51,7 +51,7 @@ func ConvertToJSONType(val any, se *parquet.SchemaElement, opts ...ValueOption) 
 
 // convertValue renders one value, returning both the substitution and the reason so each
 // entry point can keep the half it wants.
-func convertValue(val any, se *parquet.SchemaElement, cfg ValueConfig) (any, error) {
+func convertValue(val any, se *format.SchemaElement, cfg ValueConfig) (any, error) {
 	// The mode is checked first: it describes the call, not the value, so a bad one is
 	// wrong even where there is nothing to render.
 	if !cfg.Mode.IsValid() {
@@ -84,7 +84,7 @@ func convertValue(val any, se *parquet.SchemaElement, cfg ValueConfig) (any, err
 	}
 
 	// Handle INT96 timestamp conversion (before checking logical/converted types)
-	if pT != nil && *pT == parquet.Type_INT96 {
+	if pT != nil && *pT == format.Type_INT96 {
 		return convertINT96Value(val)
 	}
 
@@ -143,7 +143,7 @@ func nonFiniteFloatToJSONString(val any) any {
 }
 
 // parquetTypeToJSONTypeWithLogical converts a value using its LogicalType.
-func parquetTypeToJSONTypeWithLogical(val any, pT *parquet.Type, lT *parquet.LogicalType, geoCfg *GeospatialConfig) (any, error) {
+func parquetTypeToJSONTypeWithLogical(val any, pT *format.Type, lT *format.LogicalType, geoCfg *GeospatialConfig) (any, error) {
 	if lT.IsSetDECIMAL() {
 		if pT == nil {
 			// The only interpreted converter that reads the physical type, and it takes
@@ -193,70 +193,70 @@ func parquetTypeToJSONTypeWithLogical(val any, pT *parquet.Type, lT *parquet.Log
 }
 
 // parquetTypeToJSONTypeWithConverted converts a value using its ConvertedType (legacy path).
-func parquetTypeToJSONTypeWithConverted(val any, pT *parquet.Type, cT *parquet.ConvertedType, precision, scale int) (any, error) {
+func parquetTypeToJSONTypeWithConverted(val any, pT *format.Type, cT *format.ConvertedType, precision, scale int) (any, error) {
 	if cT == nil {
-		if pT != nil && (*pT == parquet.Type_BYTE_ARRAY || *pT == parquet.Type_FIXED_LEN_BYTE_ARRAY) {
+		if pT != nil && (*pT == format.Type_BYTE_ARRAY || *pT == format.Type_FIXED_LEN_BYTE_ARRAY) {
 			return convertBinaryValue(val), nil
 		}
 		return val, nil
 	}
 
 	switch *cT {
-	case parquet.ConvertedType_DECIMAL:
+	case format.ConvertedType_DECIMAL:
 		if pT == nil {
 			return val, errNoPhysicalType(fmt.Sprintf("%v", val))
 		}
 		return ConvertDecimalValue(val, pT, precision, scale), nil
-	case parquet.ConvertedType_UTF8, parquet.ConvertedType_DATE,
-		parquet.ConvertedType_INT_32, parquet.ConvertedType_INT_64:
+	case format.ConvertedType_UTF8, format.ConvertedType_DATE,
+		format.ConvertedType_INT_32, format.ConvertedType_INT_64:
 		return val, nil
-	case parquet.ConvertedType_TIME_MILLIS:
+	case format.ConvertedType_TIME_MILLIS:
 		if v, ok := valueInt32(val); ok {
 			return TIME_MILLISToTimeFormat(v), nil
 		}
 		return val, nil
-	case parquet.ConvertedType_TIME_MICROS:
+	case format.ConvertedType_TIME_MICROS:
 		if v, ok := valueInt64(val); ok {
 			return TIME_MICROSToTimeFormat(v), nil
 		}
 		return val, nil
-	case parquet.ConvertedType_TIMESTAMP_MILLIS:
-		return ConvertTimestampValue(val, parquet.ConvertedType_TIMESTAMP_MILLIS), nil
-	case parquet.ConvertedType_TIMESTAMP_MICROS:
-		return ConvertTimestampValue(val, parquet.ConvertedType_TIMESTAMP_MICROS), nil
-	case parquet.ConvertedType_INT_8:
+	case format.ConvertedType_TIMESTAMP_MILLIS:
+		return ConvertTimestampValue(val, format.ConvertedType_TIMESTAMP_MILLIS), nil
+	case format.ConvertedType_TIMESTAMP_MICROS:
+		return ConvertTimestampValue(val, format.ConvertedType_TIMESTAMP_MICROS), nil
+	case format.ConvertedType_INT_8:
 		if v, ok := valueInt32(val); ok {
 			return int8(v), errNarrowInteger(v, &intType8)
 		}
 		return val, nil
-	case parquet.ConvertedType_INT_16:
+	case format.ConvertedType_INT_16:
 		if v, ok := valueInt32(val); ok {
 			return int16(v), errNarrowInteger(v, &intType16)
 		}
 		return val, nil
-	case parquet.ConvertedType_UINT_8:
+	case format.ConvertedType_UINT_8:
 		if v, ok := valueInt32(val); ok {
 			return uint8(v), errNarrowInteger(v, &uintType8)
 		}
 		return val, nil
-	case parquet.ConvertedType_UINT_16:
+	case format.ConvertedType_UINT_16:
 		if v, ok := valueInt32(val); ok {
 			return uint16(v), errNarrowInteger(v, &uintType16)
 		}
 		return val, nil
-	case parquet.ConvertedType_UINT_32:
+	case format.ConvertedType_UINT_32:
 		if v, ok := valueInt32(val); ok {
 			return uint32(v), nil
 		}
 		return val, nil
-	case parquet.ConvertedType_UINT_64:
+	case format.ConvertedType_UINT_64:
 		if v, ok := valueInt64(val); ok {
 			return uint64(v), nil
 		}
 		return val, nil
-	case parquet.ConvertedType_INTERVAL:
+	case format.ConvertedType_INTERVAL:
 		return convertIntervalValue(val)
-	case parquet.ConvertedType_BSON:
+	case format.ConvertedType_BSON:
 		return convertBSONValue(val)
 	default:
 		return val, nil

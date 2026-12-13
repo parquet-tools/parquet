@@ -8,8 +8,8 @@ import (
 	"sync"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -18,8 +18,8 @@ type columnSchemaMapping struct {
 	mu         sync.Mutex // concurrent bloom filter lookups may each start the match
 	requested  *schema.SchemaHandler
 	fileLeaves map[string]int
-	tiedLeaves map[string][]int           // the file leaves that match a reader path equally closely
-	leafPaths  [][]*parquet.SchemaElement // each file leaf's elements below the root, by ordinal
+	tiedLeaves map[string][]int          // the file leaves that match a reader path equally closely
+	leafPaths  [][]*format.SchemaElement // each file leaf's elements below the root, by ordinal
 	// internalFirst serves a footer that RenameSchema may have given internal names.
 	internalFirst bool
 }
@@ -45,13 +45,13 @@ func (m *columnSchemaMapping) validate(requested *schema.SchemaHandler, fileSche
 	return validateLeaf(requested, path, index, elements, elementNames(elements))
 }
 
-func validateLeaf(requested *schema.SchemaHandler, path string, index int32, elements []*parquet.SchemaElement, external []string) error {
+func validateLeaf(requested *schema.SchemaHandler, path string, index int32, elements []*format.SchemaElement, external []string) error {
 	name := columnpath.Format(external)
 	want, got := requested.SchemaElements[index], elements[len(elements)-1]
 	if want.GetType() != got.GetType() {
 		return fmt.Errorf("column %s: physical type %s in reader schema, %s in file", name, want.GetType(), got.GetType())
 	}
-	if want.GetType() == parquet.Type_FIXED_LEN_BYTE_ARRAY && want.GetTypeLength() != got.GetTypeLength() {
+	if want.GetType() == format.Type_FIXED_LEN_BYTE_ARRAY && want.GetTypeLength() != got.GetTypeLength() {
 		return fmt.Errorf("column %s: fixed byte-array length %d in reader schema, %d in file", name, want.GetTypeLength(), got.GetTypeLength())
 	}
 	requestedParts := common.StrToPath(path)
@@ -96,7 +96,7 @@ func (m *columnSchemaMapping) matchFileLeaves(requested *schema.SchemaHandler, f
 	resolver := newColumnResolver(requested, fileSchema, caseInsensitive, m.internalFirst)
 	best := make(map[string]candidate, len(file.ValueColumns))
 	m.tiedLeaves = make(map[string][]int)
-	m.leafPaths = make([][]*parquet.SchemaElement, 0, len(file.ValueColumns))
+	m.leafPaths = make([][]*format.SchemaElement, 0, len(file.ValueColumns))
 	// The file's own names keep apart siblings such as foo and Foo, which share one internal path.
 	for i, elements := range schemaLeafPaths(file.SchemaElements) {
 		elements = slices.Clone(elements)
@@ -145,7 +145,7 @@ func (m *columnSchemaMapping) leafNames(leaves []int) string {
 	return strings.Join(names, ", ")
 }
 
-func elementNames(elements []*parquet.SchemaElement) []string {
+func elementNames(elements []*format.SchemaElement) []string {
 	names := make([]string, len(elements))
 	for i, element := range elements {
 		names[i] = element.GetName()
@@ -154,7 +154,7 @@ func elementNames(elements []*parquet.SchemaElement) []string {
 }
 
 // locateChunk returns the position of file leaf leaf's chunk, or -1; without a file schema it matches stored paths instead.
-func locateChunk(chunks []*parquet.ColumnChunk, rowGroup int64, file *schema.SchemaHandler, leaf int, matches func(path []string) bool) (int, error) {
+func locateChunk(chunks []*format.ColumnChunk, rowGroup int64, file *schema.SchemaHandler, leaf int, matches func(path []string) bool) (int, error) {
 	if file == nil {
 		for i, chunk := range chunks {
 			if chunk != nil && chunk.MetaData != nil && matches(chunk.MetaData.GetPathInSchema()) {
@@ -202,11 +202,11 @@ func (cbt *ColumnBufferType) validateStandaloneColumn() error {
 }
 
 // schemaLeafPaths yields each leaf ordinal and its rootless path in footer order.
-func schemaLeafPaths(schemaList []*parquet.SchemaElement) iter.Seq2[int, []*parquet.SchemaElement] {
-	return func(yield func(int, []*parquet.SchemaElement) bool) {
+func schemaLeafPaths(schemaList []*format.SchemaElement) iter.Seq2[int, []*format.SchemaElement] {
+	return func(yield func(int, []*format.SchemaElement) bool) {
 		ordinal := 0
 		remaining := []int32{schemaList[0].GetNumChildren()}
-		var ancestors []*parquet.SchemaElement
+		var ancestors []*format.SchemaElement
 		for _, el := range schemaList[1:] {
 			for len(remaining) > 1 && remaining[len(remaining)-1] == 0 {
 				remaining = remaining[:len(remaining)-1]

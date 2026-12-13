@@ -15,8 +15,8 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // serializeBloomFilter creates the on-disk bytes for a bloom filter (header + bitset).
@@ -88,16 +88,16 @@ func TestReadBloomFilter(t *testing.T) {
 
 	t.Run("zero-num-bytes", func(t *testing.T) {
 		// Serialize a header with NumBytes = 0
-		header := &parquet.BloomFilterHeader{
+		header := &format.BloomFilterHeader{
 			NumBytes: 0,
-			Algorithm: &parquet.BloomFilterAlgorithm{
-				BLOCK: parquet.NewSplitBlockAlgorithm(),
+			Algorithm: &format.BloomFilterAlgorithm{
+				BLOCK: format.NewSplitBlockAlgorithm(),
 			},
-			Hash: &parquet.BloomFilterHash{
-				XXHASH: parquet.NewXxHash(),
+			Hash: &format.BloomFilterHash{
+				XXHASH: format.NewXxHash(),
 			},
-			Compression: &parquet.BloomFilterCompression{
-				UNCOMPRESSED: parquet.NewUncompressed(),
+			Compression: &format.BloomFilterCompression{
+				UNCOMPRESSED: format.NewUncompressed(),
 			},
 		}
 		ts := thrift.NewTSerializer()
@@ -112,16 +112,16 @@ func TestReadBloomFilter(t *testing.T) {
 	})
 
 	t.Run("negative-num-bytes", func(t *testing.T) {
-		header := &parquet.BloomFilterHeader{
+		header := &format.BloomFilterHeader{
 			NumBytes: -1,
-			Algorithm: &parquet.BloomFilterAlgorithm{
-				BLOCK: parquet.NewSplitBlockAlgorithm(),
+			Algorithm: &format.BloomFilterAlgorithm{
+				BLOCK: format.NewSplitBlockAlgorithm(),
 			},
-			Hash: &parquet.BloomFilterHash{
-				XXHASH: parquet.NewXxHash(),
+			Hash: &format.BloomFilterHash{
+				XXHASH: format.NewXxHash(),
 			},
-			Compression: &parquet.BloomFilterCompression{
-				UNCOMPRESSED: parquet.NewUncompressed(),
+			Compression: &format.BloomFilterCompression{
+				UNCOMPRESSED: format.NewUncompressed(),
 			},
 		}
 		ts := thrift.NewTSerializer()
@@ -225,11 +225,11 @@ func TestReadEncryptedBloomFilterErrors(t *testing.T) {
 	_, err = ReadEncryptedBloomFilter(bytes.NewReader(invalidHeader), 0, opt)
 	require.ErrorContains(t, err, "read bloom filter header")
 
-	zeroHeader := &parquet.BloomFilterHeader{
+	zeroHeader := &format.BloomFilterHeader{
 		NumBytes:    0,
-		Algorithm:   &parquet.BloomFilterAlgorithm{BLOCK: parquet.NewSplitBlockAlgorithm()},
-		Hash:        &parquet.BloomFilterHash{XXHASH: parquet.NewXxHash()},
-		Compression: &parquet.BloomFilterCompression{UNCOMPRESSED: parquet.NewUncompressed()},
+		Algorithm:   &format.BloomFilterAlgorithm{BLOCK: format.NewSplitBlockAlgorithm()},
+		Hash:        &format.BloomFilterHash{XXHASH: format.NewXxHash()},
+		Compression: &format.BloomFilterCompression{UNCOMPRESSED: format.NewUncompressed()},
 	}
 	zeroHeaderBuf, err := serializeBloomFilterHeader(zeroHeader)
 	require.NoError(t, err)
@@ -254,7 +254,7 @@ func TestReadEncryptedBloomFilterErrors(t *testing.T) {
 
 // headerWithExtensionField serializes a header carrying an unknown field, spliced in ahead of
 // the struct's STOP marker so a decoder has to skip it rather than stop before it.
-func headerWithExtensionField(t *testing.T, header *parquet.BloomFilterHeader, payload []byte) []byte {
+func headerWithExtensionField(t *testing.T, header *format.BloomFilterHeader, payload []byte) []byte {
 	t.Helper()
 	buf, err := serializeBloomFilterHeader(header)
 	require.NoError(t, err)
@@ -270,7 +270,7 @@ func headerWithExtensionField(t *testing.T, header *parquet.BloomFilterHeader, p
 	return append(append(buf[:len(buf)-1], mem.Bytes()...), byte(thrift.STOP))
 }
 
-func serializeBloomFilterHeader(header *parquet.BloomFilterHeader) ([]byte, error) {
+func serializeBloomFilterHeader(header *format.BloomFilterHeader) ([]byte, error) {
 	ts := thrift.NewTSerializer()
 	ts.Protocol = thrift.NewTCompactProtocolFactoryConf(&thrift.TConfiguration{}).GetProtocol(ts.Transport)
 	return ts.Write(context.TODO(), header)
@@ -312,7 +312,7 @@ func TestReadBloomFilterInterop(t *testing.T) {
 	// Verify our hash function produces hashes compatible with parquet-mr.
 	// These four strings were inserted into the bloom filter by parquet-mr.
 	for _, val := range []string{"hello", "parquet", "bloom", "filter"} {
-		hash, err := HashValue(val, parquet.Type_BYTE_ARRAY)
+		hash, err := HashValue(val, format.Type_BYTE_ARRAY)
 		require.NoError(t, err)
 		require.True(t, filter.Check(hash))
 	}
@@ -396,12 +396,12 @@ func (f *failSecondSeek) Seek(offset int64, whence int) (int64, error) {
 func TestReadBloomFilterSize(t *testing.T) {
 	t.Parallel()
 
-	newHeader := func(numBytes int32) *parquet.BloomFilterHeader {
-		return &parquet.BloomFilterHeader{
+	newHeader := func(numBytes int32) *format.BloomFilterHeader {
+		return &format.BloomFilterHeader{
 			NumBytes:    numBytes,
-			Algorithm:   &parquet.BloomFilterAlgorithm{BLOCK: parquet.NewSplitBlockAlgorithm()},
-			Hash:        &parquet.BloomFilterHash{XXHASH: parquet.NewXxHash()},
-			Compression: &parquet.BloomFilterCompression{UNCOMPRESSED: parquet.NewUncompressed()},
+			Algorithm:   &format.BloomFilterAlgorithm{BLOCK: format.NewSplitBlockAlgorithm()},
+			Hash:        &format.BloomFilterHash{XXHASH: format.NewXxHash()},
+			Compression: &format.BloomFilterCompression{UNCOMPRESSED: format.NewUncompressed()},
 		}
 	}
 
@@ -566,11 +566,11 @@ func TestReadEncryptedBloomFilterSize(t *testing.T) {
 	_, err = ReadEncryptedBloomFilterSize(&hugeFile{Reader: bytes.NewReader(hugeClaim[:]), size: 1 << 40}, 0, hostileOpt)
 	require.ErrorContains(t, err, fmt.Sprintf("exceeds limit %d", maxHeaderModuleBytes))
 
-	badSizeHeader := &parquet.BloomFilterHeader{
+	badSizeHeader := &format.BloomFilterHeader{
 		NumBytes:    100,
-		Algorithm:   &parquet.BloomFilterAlgorithm{BLOCK: parquet.NewSplitBlockAlgorithm()},
-		Hash:        &parquet.BloomFilterHash{XXHASH: parquet.NewXxHash()},
-		Compression: &parquet.BloomFilterCompression{UNCOMPRESSED: parquet.NewUncompressed()},
+		Algorithm:   &format.BloomFilterAlgorithm{BLOCK: format.NewSplitBlockAlgorithm()},
+		Hash:        &format.BloomFilterHash{XXHASH: format.NewXxHash()},
+		Compression: &format.BloomFilterCompression{UNCOMPRESSED: format.NewUncompressed()},
 	}
 	badSizeBuf, err := serializeBloomFilterHeader(badSizeHeader)
 	require.NoError(t, err)

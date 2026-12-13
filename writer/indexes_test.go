@@ -6,9 +6,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/reader"
 )
 
@@ -23,9 +23,9 @@ func TestExtractPageStats(t *testing.T) {
 		{
 			name: "data_page_v1",
 			page: &layout.Page{
-				Header: &parquet.PageHeader{
-					DataPageHeader: &parquet.DataPageHeader{
-						Statistics: &parquet.Statistics{
+				Header: &format.PageHeader{
+					DataPageHeader: &format.DataPageHeader{
+						Statistics: &format.Statistics{
 							MinValue:  []byte("a"),
 							MaxValue:  []byte("z"),
 							NullCount: &nullCount,
@@ -38,9 +38,9 @@ func TestExtractPageStats(t *testing.T) {
 		{
 			name: "data_page_v2",
 			page: &layout.Page{
-				Header: &parquet.PageHeader{
-					DataPageHeaderV2: &parquet.DataPageHeaderV2{
-						Statistics: &parquet.Statistics{
+				Header: &format.PageHeader{
+					DataPageHeaderV2: &format.DataPageHeaderV2{
+						Statistics: &format.Statistics{
 							MinValue:  []byte("b"),
 							MaxValue:  []byte("y"),
 							NullCount: &nullCount,
@@ -52,7 +52,7 @@ func TestExtractPageStats(t *testing.T) {
 		},
 		{
 			name: "no_stats",
-			page: &layout.Page{Header: &parquet.PageHeader{}},
+			page: &layout.Page{Header: &format.PageHeader{}},
 			want: pageStats{},
 		},
 	}
@@ -75,57 +75,57 @@ func TestExtractPageStats(t *testing.T) {
 func TestColumnIndexBoundaryOrderCalculation(t *testing.T) {
 	tests := []struct {
 		name   string
-		schema *parquet.SchemaElement
+		schema *format.SchemaElement
 		bounds []pageBounds
-		want   parquet.BoundaryOrder
+		want   format.BoundaryOrder
 	}{
 		{
 			name:   "ascending",
-			schema: &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)},
+			schema: &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)},
 			bounds: []pageBounds{{minVal: int32(1), maxVal: int32(2)}, {minVal: int32(3), maxVal: int32(4)}, {minVal: int32(3), maxVal: int32(5)}},
-			want:   parquet.BoundaryOrder_ASCENDING,
+			want:   format.BoundaryOrder_ASCENDING,
 		},
 		{
 			name:   "descending",
-			schema: &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)},
+			schema: &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)},
 			bounds: []pageBounds{{minVal: int32(5), maxVal: int32(6)}, {minVal: int32(3), maxVal: int32(4)}, {minVal: int32(1), maxVal: int32(2)}},
-			want:   parquet.BoundaryOrder_DESCENDING,
+			want:   format.BoundaryOrder_DESCENDING,
 		},
 		{
 			name:   "unordered_when_only_minima_are_monotonic",
-			schema: &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)},
+			schema: &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)},
 			bounds: []pageBounds{{minVal: int32(1), maxVal: int32(4)}, {minVal: int32(2), maxVal: int32(6)}, {minVal: int32(3), maxVal: int32(5)}},
-			want:   parquet.BoundaryOrder_UNORDERED,
+			want:   format.BoundaryOrder_UNORDERED,
 		},
 		{
 			name:   "equal_bounds_prefer_ascending",
-			schema: &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY)},
+			schema: &format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY)},
 			bounds: []pageBounds{{minVal: "same", maxVal: "same"}, {minVal: "same", maxVal: "same"}},
-			want:   parquet.BoundaryOrder_ASCENDING,
+			want:   format.BoundaryOrder_ASCENDING,
 		},
 		{
 			name:   "null_pages_do_not_break_ordering",
-			schema: &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY)},
+			schema: &format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY)},
 			bounds: []pageBounds{{minVal: "a", maxVal: "b"}, {}, {minVal: "c", maxVal: "d"}},
-			want:   parquet.BoundaryOrder_ASCENDING,
+			want:   format.BoundaryOrder_ASCENDING,
 		},
 		{
 			name:   "all_null_pages_are_ascending",
-			schema: &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)},
+			schema: &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)},
 			bounds: []pageBounds{{}, {}},
-			want:   parquet.BoundaryOrder_ASCENDING,
+			want:   format.BoundaryOrder_ASCENDING,
 		},
 		{
 			name: "unsigned_logical_integer",
-			schema: &parquet.SchemaElement{
-				Type:        common.ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 32, IsSigned: false}},
+			schema: &format.SchemaElement{
+				Type:        common.ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32, IsSigned: false}},
 			},
 			bounds: []pageBounds{
 				{minVal: int32(-2147483648), maxVal: int32(-2147483647)},
 				{minVal: int32(-1), maxVal: int32(-1)},
 			},
-			want: parquet.BoundaryOrder_ASCENDING,
+			want: format.BoundaryOrder_ASCENDING,
 		},
 	}
 
@@ -144,11 +144,11 @@ func TestColumnIndexBoundaryOrder(t *testing.T) {
 	tests := []struct {
 		name   string
 		values []int32
-		want   parquet.BoundaryOrder
+		want   format.BoundaryOrder
 	}{
-		{name: "ascending", values: []int32{1, 2, 3, 4, 5, 6, 7, 8}, want: parquet.BoundaryOrder_ASCENDING},
-		{name: "descending", values: []int32{8, 7, 6, 5, 4, 3, 2, 1}, want: parquet.BoundaryOrder_DESCENDING},
-		{name: "unordered", values: []int32{1, 2, 7, 8, 3, 4, 5, 6}, want: parquet.BoundaryOrder_UNORDERED},
+		{name: "ascending", values: []int32{1, 2, 3, 4, 5, 6, 7, 8}, want: format.BoundaryOrder_ASCENDING},
+		{name: "descending", values: []int32{8, 7, 6, 5, 4, 3, 2, 1}, want: format.BoundaryOrder_DESCENDING},
+		{name: "unordered", values: []int32{1, 2, 7, 8, 3, 4, 5, 6}, want: format.BoundaryOrder_UNORDERED},
 	}
 
 	for _, tt := range tests {
@@ -193,7 +193,7 @@ func TestDictionaryColumnIndexBoundaryOrder(t *testing.T) {
 		index, err := readColumnIndex(pr.PFile, *chunk.ColumnIndexOffset)
 		require.NoError(t, err)
 		require.Greater(t, len(index.MinValues), 1)
-		require.Equal(t, parquet.BoundaryOrder_ASCENDING, index.BoundaryOrder)
+		require.Equal(t, format.BoundaryOrder_ASCENDING, index.BoundaryOrder)
 	})
 
 	t.Run("unsigned_int32", func(t *testing.T) {
@@ -216,14 +216,14 @@ func TestDictionaryColumnIndexBoundaryOrder(t *testing.T) {
 		index, err := readColumnIndex(pr.PFile, *chunk.ColumnIndexOffset)
 		require.NoError(t, err)
 		require.Greater(t, len(index.MinValues), 1)
-		require.Equal(t, parquet.BoundaryOrder_ASCENDING, index.BoundaryOrder)
+		require.Equal(t, format.BoundaryOrder_ASCENDING, index.BoundaryOrder)
 	})
 }
 
 // TestChunkOmitsStats pins that the tag is read from a data page. A dictionary chunk leads
 // with a dictionary page the writer builds itself, which carries no tag of its own.
 func TestChunkOmitsStats(t *testing.T) {
-	newPage := func(pageType parquet.PageType, omitStats bool) *layout.Page {
+	newPage := func(pageType format.PageType, omitStats bool) *layout.Page {
 		page := layout.NewDataPage()
 		page.Header.Type = pageType
 		info := &common.Tag{}
@@ -232,16 +232,16 @@ func TestChunkOmitsStats(t *testing.T) {
 		return page
 	}
 	dictionaryPage := layout.NewDataPage()
-	dictionaryPage.Header.Type = parquet.PageType_DICTIONARY_PAGE
+	dictionaryPage.Header.Type = format.PageType_DICTIONARY_PAGE
 
 	testCases := []struct {
 		name  string
 		pages []*layout.Page
 		want  bool
 	}{
-		{"data page alone", []*layout.Page{newPage(parquet.PageType_DATA_PAGE, true)}, true},
-		{"untagged data page", []*layout.Page{newPage(parquet.PageType_DATA_PAGE, false)}, false},
-		{"behind an untagged dictionary page", []*layout.Page{dictionaryPage, newPage(parquet.PageType_DATA_PAGE, true)}, true},
+		{"data page alone", []*layout.Page{newPage(format.PageType_DATA_PAGE, true)}, true},
+		{"untagged data page", []*layout.Page{newPage(format.PageType_DATA_PAGE, false)}, false},
+		{"behind an untagged dictionary page", []*layout.Page{dictionaryPage, newPage(format.PageType_DATA_PAGE, true)}, true},
 		{"no pages", nil, false},
 	}
 	for _, tc := range testCases {
@@ -255,12 +255,12 @@ func TestRecordDataPageLocationOverflow(t *testing.T) {
 	defer func(limit int) { encoding.MaxInt32Length = limit }(encoding.MaxInt32Length)
 
 	// The location covers the serialized header as well as the body.
-	page := &layout.Page{Header: parquet.NewPageHeader(), RawData: make([]byte, 10)}
-	page.Header.DataPageHeader = parquet.NewDataPageHeader()
+	page := &layout.Page{Header: format.NewPageHeader(), RawData: make([]byte, 10)}
+	page.Header.DataPageHeader = format.NewDataPageHeader()
 	page.Header.CompressedPageSize = 4
 	pw := &ParquetWriter{}
-	newColumnIndex := func() *parquet.ColumnIndex {
-		columnIndex := parquet.NewColumnIndex()
+	newColumnIndex := func() *format.ColumnIndex {
+		columnIndex := format.NewColumnIndex()
 		columnIndex.NullPages = make([]bool, 1)
 		columnIndex.MinValues = make([][]byte, 1)
 		columnIndex.MaxValues = make([][]byte, 1)
@@ -268,13 +268,13 @@ func TestRecordDataPageLocationOverflow(t *testing.T) {
 	}
 
 	encoding.MaxInt32Length = 10
-	offsetIndex := parquet.NewOffsetIndex()
+	offsetIndex := format.NewOffsetIndex()
 	var firstRowIndex int64
 	_, _, err := pw.recordDataPage(page, newColumnIndex(), offsetIndex, 0, 1, &firstRowIndex)
 	require.NoError(t, err)
 	require.Equal(t, int32(10), offsetIndex.PageLocations[0].CompressedPageSize)
 
 	encoding.MaxInt32Length = 9
-	_, _, err = pw.recordDataPage(page, newColumnIndex(), parquet.NewOffsetIndex(), 0, 1, &firstRowIndex)
+	_, _, err = pw.recordDataPage(page, newColumnIndex(), format.NewOffsetIndex(), 0, 1, &firstRowIndex)
 	require.EqualError(t, err, "offset index page size 10 exceeds the 32-bit limit of 9")
 }

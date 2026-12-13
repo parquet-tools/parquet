@@ -3,19 +3,19 @@ package compress
 import (
 	"testing"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // fuzzCodecs lists the codecs supported by the default compressor. The index
 // into this slice is what the fuzzer selects so it can reach every codec.
-var fuzzCodecs = []parquet.CompressionCodec{
-	parquet.CompressionCodec_UNCOMPRESSED,
-	parquet.CompressionCodec_SNAPPY,
-	parquet.CompressionCodec_GZIP,
-	parquet.CompressionCodec_BROTLI,
-	parquet.CompressionCodec_LZ4,
-	parquet.CompressionCodec_ZSTD,
-	parquet.CompressionCodec_LZ4_RAW,
+var fuzzCodecs = []format.CompressionCodec{
+	format.CompressionCodec_UNCOMPRESSED,
+	format.CompressionCodec_SNAPPY,
+	format.CompressionCodec_GZIP,
+	format.CompressionCodec_BROTLI,
+	format.CompressionCodec_LZ4,
+	format.CompressionCodec_ZSTD,
+	format.CompressionCodec_LZ4_RAW,
 }
 
 func FuzzUncompress(f *testing.F) {

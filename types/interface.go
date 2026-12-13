@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func convertToBool(src any) (any, error) {
@@ -48,31 +48,31 @@ func convertToString(src any) (any, error) {
 }
 
 // InterfaceToParquetType converts a Go value to its column's physical type, taking an unsigned integer as the bit pattern it fits.
-func InterfaceToParquetType(src any, pT *parquet.Type) (any, error) {
+func InterfaceToParquetType(src any, pT *format.Type) (any, error) {
 	return interfaceToParquetType(src, pT, nil, nil, false)
 }
 
 // InterfaceToParquetTypeWithLogical is InterfaceToParquetType checking an integer against the range its annotated column holds.
-func InterfaceToParquetTypeWithLogical(src any, pT *parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType) (any, error) {
+func InterfaceToParquetTypeWithLogical(src any, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType) (any, error) {
 	return interfaceToParquetType(src, pT, cT, lT, true)
 }
 
 // interfaceToParquetType converts a Go value, checking an integer against the annotation when annotated says there is one to check.
-func interfaceToParquetType(src any, pT *parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, annotated bool) (any, error) {
+func interfaceToParquetType(src any, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, annotated bool) (any, error) {
 	if src == nil || pT == nil {
 		return src, nil
 	}
 
 	switch *pT {
-	case parquet.Type_BOOLEAN:
+	case format.Type_BOOLEAN:
 		return convertToBool(src)
-	case parquet.Type_INT32, parquet.Type_INT64:
+	case format.Type_INT32, format.Type_INT64:
 		return physicalInteger(src, *pT, cT, lT, annotated)
-	case parquet.Type_FLOAT:
+	case format.Type_FLOAT:
 		return convertToFloat32(src)
-	case parquet.Type_DOUBLE:
+	case format.Type_DOUBLE:
 		return convertToFloat64(src)
-	case parquet.Type_INT96, parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_INT96, format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY:
 		return convertToString(src)
 	default:
 		return src, nil

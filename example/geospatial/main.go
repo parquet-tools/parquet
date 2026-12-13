@@ -8,8 +8,8 @@ import (
 	"log"
 	"math"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/marshal"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/types"
@@ -38,7 +38,7 @@ func main() {
 	pw, err := writer.NewParquetWriter(
 		fw, new(Row),
 		writer.WithNP(1),
-		writer.WithCompressionCodec(parquet.CompressionCodec_SNAPPY),
+		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Fatal(err)

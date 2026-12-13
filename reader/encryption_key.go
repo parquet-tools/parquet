@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // ErrColumnKeyRequired reports encrypted data, either a column or the file
@@ -96,7 +96,7 @@ func (pr *ParquetReader) retrieveKeyFromMetadata(keyMetadata []byte) ([]byte, er
 	return append([]byte(nil), entry.key...), nil
 }
 
-func (pr *ParquetReader) resolveColumnKey(chunk *parquet.ColumnChunk) ([]byte, error) {
+func (pr *ParquetReader) resolveColumnKey(chunk *format.ColumnChunk) ([]byte, error) {
 	cryptoMeta := chunk.GetCryptoMetadata()
 	if cryptoMeta == nil {
 		return nil, fmt.Errorf("column crypto metadata is required")
@@ -125,7 +125,7 @@ func (pr *ParquetReader) resolveColumnKey(chunk *parquet.ColumnChunk) ([]byte, e
 	return nil, fmt.Errorf("%w for column %s", ErrColumnKeyRequired, displayPath)
 }
 
-func (pr *ParquetReader) resolveOptionalColumnKey(chunk *parquet.ColumnChunk) ([]byte, error) {
+func (pr *ParquetReader) resolveOptionalColumnKey(chunk *format.ColumnChunk) ([]byte, error) {
 	cryptoMeta := chunk.GetCryptoMetadata()
 	if cryptoMeta == nil {
 		return nil, fmt.Errorf("column crypto metadata is required")

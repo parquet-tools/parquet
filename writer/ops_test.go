@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
@@ -30,7 +30,7 @@ func TestWriteStopRetriesAfterSchemaRepair(t *testing.T) {
 		edit func(*ParquetWriter)
 		want string
 	}{
-		{"typed-root", func(pw *ParquetWriter) { pw.Footer.Schema[0].Type = common.ToPtr(parquet.Type_INT32) }, "has physical type"},
+		{"typed-root", func(pw *ParquetWriter) { pw.Footer.Schema[0].Type = common.ToPtr(format.Type_INT32) }, "has physical type"},
 		{"missing-child", func(pw *ParquetWriter) { pw.Footer.Schema[0].NumChildren = common.ToPtr(int32(3)) }, "unfulfilled child"},
 		{"nil-element", func(pw *ParquetWriter) { pw.Footer.Schema[1] = nil }, "element 1 is nil"},
 		{"duplicate-external-name", func(pw *ParquetWriter) { pw.SchemaHandler.Infos[2].ExName = pw.SchemaHandler.Infos[1].ExName }, "duplicate column name"},
@@ -45,7 +45,7 @@ func TestWriteStopRetriesAfterSchemaRepair(t *testing.T) {
 			before := bytes.Clone(buf.Bytes())
 			// Edit a copy so the original footer can be restored for the retry.
 			original := pw.Footer.Schema
-			pw.Footer.Schema = make([]*parquet.SchemaElement, len(original))
+			pw.Footer.Schema = make([]*format.SchemaElement, len(original))
 			for i, se := range original {
 				clone := *se
 				pw.Footer.Schema[i] = &clone
@@ -98,7 +98,7 @@ func TestWriteStopAcceptsEmptyColumnName(t *testing.T) {
 		open func(source.ParquetFileWriter) (finalizer, error)
 	}{
 		{"raw", func(f source.ParquetFileWriter) (finalizer, error) {
-			elements := []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "", Type: common.ToPtr(parquet.Type_INT32)}}
+			elements := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "", Type: common.ToPtr(format.Type_INT32)}}
 			return NewParquetWriterWithContext(ctx, f, elements)
 		}},
 		{"json", func(f source.ParquetFileWriter) (finalizer, error) {
@@ -612,7 +612,7 @@ func TestBuildChunkMapPagesToChunkError(t *testing.T) {
 func TestFlushBuildChunkMapError(t *testing.T) {
 	tag, err := common.StringToTag("name=dict_col, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY")
 	require.NoError(t, err)
-	tag.Encoding = parquet.Encoding_RLE_DICTIONARY
+	tag.Encoding = format.Encoding_RLE_DICTIONARY
 
 	pw := &ParquetWriter{
 		SchemaHandler: &schema.SchemaHandler{

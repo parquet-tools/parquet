@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/marshal"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -550,7 +550,7 @@ func patchSchemaElementUnknown(data []byte, columnName string) ([]byte, error) {
 
 	// Decode footer.
 	footerBytes := data[footerStart : len(data)-8]
-	footer := parquet.NewFileMetaData()
+	footer := format.NewFileMetaData()
 	proto := thrift.NewTCompactProtocolConf(
 		thrift.NewTBufferedTransport(thrift.NewStreamTransportR(bytes.NewReader(footerBytes)), len(footerBytes)),
 		&thrift.TConfiguration{},
@@ -562,7 +562,7 @@ func patchSchemaElementUnknown(data []byte, columnName string) ([]byte, error) {
 	// Patch the target schema element.
 	for _, se := range footer.Schema {
 		if se.Name == columnName {
-			se.LogicalType = &parquet.LogicalType{UNKNOWN: parquet.NewNullType()}
+			se.LogicalType = &format.LogicalType{UNKNOWN: format.NewNullType()}
 			break
 		}
 	}
@@ -701,7 +701,7 @@ func TestNestedListWithEmptyStrings(t *testing.T) {
 			var buf bytes.Buffer
 			fw := writerfile.NewWriterFile(&buf)
 			//nolint:staticcheck
-			pw, err := writer.NewParquetWriter(fw, jsonSchema, writer.WithNP(1), writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED))
+			pw, err := writer.NewParquetWriter(fw, jsonSchema, writer.WithNP(1), writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 			require.NoError(t, err)
 
 			for _, rec := range tc.records {
@@ -940,9 +940,9 @@ func TestReadInferredRowsIgnoreRootRepetition(t *testing.T) {
 	}
 	require.NoError(t, pw.WriteStopWithContext(context.Background()))
 
-	for _, rt := range []parquet.FieldRepetitionType{parquet.FieldRepetitionType_REPEATED, parquet.FieldRepetitionType_OPTIONAL} {
+	for _, rt := range []format.FieldRepetitionType{format.FieldRepetitionType_REPEATED, format.FieldRepetitionType_OPTIONAL} {
 		t.Run(rt.String(), func(t *testing.T) {
-			data := rewriteFooter(t, buf.Bytes(), func(f *parquet.FileMetaData) { f.Schema[0].RepetitionType = &rt })
+			data := rewriteFooter(t, buf.Bytes(), func(f *format.FileMetaData) { f.Schema[0].RepetitionType = &rt })
 			pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), nil, WithNP(1))
 			require.NoError(t, err)
 			defer func() { _ = pr.ReadStop() }()
@@ -1012,9 +1012,9 @@ func TestRoundTrip_TwoLevelList(t *testing.T) {
 		{Array: []nestedArrayInner{{Array: []int32{5}}, {Array: []int32{6, 7, 8}}}},
 	}
 
-	testCases := map[string]func(*parquet.SchemaElement){
-		"converted-type": func(e *parquet.SchemaElement) { e.ConvertedType = common.ToPtr(parquet.ConvertedType_LIST) },
-		"logical-type":   func(e *parquet.SchemaElement) { e.LogicalType = &parquet.LogicalType{LIST: parquet.NewListType()} },
+	testCases := map[string]func(*format.SchemaElement){
+		"converted-type": func(e *format.SchemaElement) { e.ConvertedType = common.ToPtr(format.ConvertedType_LIST) },
+		"logical-type":   func(e *format.SchemaElement) { e.LogicalType = &format.LogicalType{LIST: format.NewListType()} },
 	}
 
 	for name, annotate := range testCases {
@@ -1099,10 +1099,10 @@ const pyarrowFLBADeltaByteArrayV2 = "" +
 // Files from other writers; parquet-testing has no FIXED_LEN_BYTE_ARRAY column with DELTA_BYTE_ARRAY.
 var fixedLenByteArrayDeltaByteArrayFiles = map[string]struct {
 	data     string
-	pageType parquet.PageType
+	pageType format.PageType
 }{
-	"pyarrow-v1": {pyarrowFLBADeltaByteArrayV1, parquet.PageType_DATA_PAGE},
-	"pyarrow-v2": {pyarrowFLBADeltaByteArrayV2, parquet.PageType_DATA_PAGE_V2},
+	"pyarrow-v1": {pyarrowFLBADeltaByteArrayV1, format.PageType_DATA_PAGE},
+	"pyarrow-v2": {pyarrowFLBADeltaByteArrayV2, format.PageType_DATA_PAGE_V2},
 }
 
 func TestRead_FixedLenByteArrayDeltaByteArray(t *testing.T) {
@@ -1115,12 +1115,12 @@ func TestRead_FixedLenByteArrayDeltaByteArray(t *testing.T) {
 			pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(data), nil)
 			require.NoError(t, err)
 			for i, col := range pr.Footer.RowGroups[0].Columns {
-				require.Equal(t, parquet.Type_FIXED_LEN_BYTE_ARRAY, col.MetaData.Type)
-				require.Contains(t, col.MetaData.Encodings, parquet.Encoding_DELTA_BYTE_ARRAY)
+				require.Equal(t, format.Type_FIXED_LEN_BYTE_ARRAY, col.MetaData.Type)
+				require.Contains(t, col.MetaData.Encodings, format.Encoding_DELTA_BYTE_ARRAY)
 				header, err := pr.GetFirstDataPageHeader(0, i)
 				require.NoError(t, err)
 				require.Equal(t, tc.pageType, header.PageType)
-				require.Equal(t, parquet.Encoding_DELTA_BYTE_ARRAY, header.Encoding)
+				require.Equal(t, format.Encoding_DELTA_BYTE_ARRAY, header.Encoding)
 			}
 			got, err := pr.ReadByNumberWithContext(ctx, int(pr.GetNumRows()))
 			require.NoError(t, err)
@@ -1223,9 +1223,9 @@ func TestDeltaByteArrayRoundTrip(t *testing.T) {
 
 			pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(out.Bytes()), new(record), WithNP(1))
 			require.NoError(t, err)
-			pageType := map[int32]parquet.PageType{1: parquet.PageType_DATA_PAGE, 2: parquet.PageType_DATA_PAGE_V2}[version]
+			pageType := map[int32]format.PageType{1: format.PageType_DATA_PAGE, 2: format.PageType_DATA_PAGE_V2}[version]
 			for i, col := range pr.Footer.RowGroups[0].Columns {
-				require.Equal(t, []parquet.Encoding{parquet.Encoding_RLE, parquet.Encoding_DELTA_BYTE_ARRAY}, col.MetaData.Encodings)
+				require.Equal(t, []format.Encoding{format.Encoding_RLE, format.Encoding_DELTA_BYTE_ARRAY}, col.MetaData.Encodings)
 				header, err := pr.GetFirstDataPageHeader(0, i)
 				require.NoError(t, err)
 				require.Equal(t, pageType, header.PageType)
@@ -1260,9 +1260,9 @@ func TestReadListWithRepeatedElementField(t *testing.T) {
 	require.NoError(t, pw.WriteStopWithContext(context.Background()))
 
 	// The writer leaves a struct group unannotated, so mark v as a LIST in the footer.
-	data := rewriteFooter(t, buf.Bytes(), func(footer *parquet.FileMetaData) {
-		footer.Schema[1].ConvertedType = common.ToPtr(parquet.ConvertedType_LIST)
-		footer.Schema[1].LogicalType = &parquet.LogicalType{LIST: parquet.NewListType()}
+	data := rewriteFooter(t, buf.Bytes(), func(footer *format.FileMetaData) {
+		footer.Schema[1].ConvertedType = common.ToPtr(format.ConvertedType_LIST)
+		footer.Schema[1].LogicalType = &format.LogicalType{LIST: format.NewListType()}
 	})
 
 	pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
@@ -1288,11 +1288,11 @@ func TestReadMapAnnotatedByLogicalTypeOnly(t *testing.T) {
 	require.NoError(t, pw.WriteStopWithContext(context.Background()))
 
 	// converted_type is optional, so a writer may annotate the MAP with only its logical type.
-	data := rewriteFooter(t, buf.Bytes(), func(footer *parquet.FileMetaData) {
+	data := rewriteFooter(t, buf.Bytes(), func(footer *format.FileMetaData) {
 		for _, element := range footer.Schema {
-			if element.GetConvertedType() == parquet.ConvertedType_MAP {
+			if element.GetConvertedType() == format.ConvertedType_MAP {
 				element.ConvertedType = nil
-				element.LogicalType = &parquet.LogicalType{MAP: parquet.NewMapType()}
+				element.LogicalType = &format.LogicalType{MAP: format.NewMapType()}
 			}
 		}
 	})
@@ -1457,7 +1457,7 @@ func TestPartialReadBelowRepeatedAncestor(t *testing.T) {
 		pr := openPartialTypeFile(t, buf.Bytes())
 		sh := pr.SchemaHandler
 		// UNKNOWN must annotate an OPTIONAL column, so this required leaf breaks GetType but not the prefix
-		sh.SchemaElements[sh.MapIndex[common.PathToStr([]string{sh.GetRootInName(), "R", "A"})]].LogicalType = &parquet.LogicalType{UNKNOWN: &parquet.NullType{}}
+		sh.SchemaElements[sh.MapIndex[common.PathToStr([]string{sh.GetRootInName(), "R", "A"})]].LogicalType = &format.LogicalType{UNKNOWN: &format.NullType{}}
 		_, err := pr.ReadPartialByNumberWithContext(t.Context(), 3, partialTypePath("r"))
 		require.ErrorContains(t, err, "get type for prefix")
 	})
@@ -2242,7 +2242,7 @@ func TestReadNamesTruncatedColumn(t *testing.T) {
 	for column, name := range []string{`customer."field.id"`, "customer.field.id"} {
 		t.Run(name, func(t *testing.T) {
 			// The chunk declares a second value after its only page.
-			data := rewriteFooter(t, f.Bytes(), func(footer *parquet.FileMetaData) {
+			data := rewriteFooter(t, f.Bytes(), func(footer *format.FileMetaData) {
 				footer.RowGroups[0].Columns[column].MetaData.NumValues++
 			})
 			pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytes(data), new(row))

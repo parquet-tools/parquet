@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/marshal"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/types"
@@ -191,7 +191,7 @@ func main() {
 		fw, new(AllTypes),
 		writer.WithRowGroupSize(128*1024*1024),
 		writer.WithPageSize(8*1024),
-		writer.WithCompressionCodec(parquet.CompressionCodec_SNAPPY),
+		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 		writer.WithDataPageVersion(2),
 	)
 	if err != nil {

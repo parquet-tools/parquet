@@ -7,16 +7,16 @@ import (
 	"io"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // ReadPageData reads and decompresses the data from a page at the given offset
 // Returns the uncompressed page data
-func ReadPageData(pFile io.ReadSeeker, offset int64, pageHeader *parquet.PageHeader, codec parquet.CompressionCodec, opts *layout.PageReadOptions) ([]byte, error) {
+func ReadPageData(pFile io.ReadSeeker, offset int64, pageHeader *format.PageHeader, codec format.CompressionCodec, opts *layout.PageReadOptions) ([]byte, error) {
 	var opt layout.PageReadOptions
 	if opts != nil {
 		opt = *opts
@@ -97,27 +97,27 @@ func ReadPageData(pFile io.ReadSeeker, offset int64, pageHeader *parquet.PageHea
 
 // DecodeDictionaryPage decodes the values from a dictionary page
 // The data should be uncompressed page data
-func DecodeDictionaryPage(data []byte, pageHeader *parquet.PageHeader, physicalType parquet.Type) ([]interface{}, error) {
+func DecodeDictionaryPage(data []byte, pageHeader *format.PageHeader, physicalType format.Type) ([]interface{}, error) {
 	return decodeDictionaryPage(data, pageHeader, physicalType, 0)
 }
 
-func decodeDictionaryPage(data []byte, pageHeader *parquet.PageHeader, physicalType parquet.Type, expectedWidth int32) ([]any, error) {
+func decodeDictionaryPage(data []byte, pageHeader *format.PageHeader, physicalType format.Type, expectedWidth int32) ([]any, error) {
 	dictHeader := pageHeader.DictionaryPageHeader
 	if dictHeader == nil {
 		return nil, fmt.Errorf("missing dictionary page header")
 	}
 
 	// Dictionary pages typically use PLAIN or PLAIN_DICTIONARY encoding
-	if dictHeader.Encoding != parquet.Encoding_PLAIN && dictHeader.Encoding != parquet.Encoding_PLAIN_DICTIONARY {
+	if dictHeader.Encoding != format.Encoding_PLAIN && dictHeader.Encoding != format.Encoding_PLAIN_DICTIONARY {
 		return nil, fmt.Errorf("unsupported encoding for dictionary: %v", dictHeader.Encoding)
 	}
 
 	numValues := dictHeader.NumValues
-	if physicalType == parquet.Type_FIXED_LEN_BYTE_ARRAY && numValues == 0 && len(data) != 0 {
+	if physicalType == format.Type_FIXED_LEN_BYTE_ARRAY && numValues == 0 && len(data) != 0 {
 		return nil, fmt.Errorf("invalid fixed-width dictionary: %d bytes for 0 entries", len(data))
 	}
 	var width int
-	if physicalType == parquet.Type_FIXED_LEN_BYTE_ARRAY && numValues > 0 {
+	if physicalType == format.Type_FIXED_LEN_BYTE_ARRAY && numValues > 0 {
 		// PLAIN dictionary entries have no length prefix or padding.
 		width = len(data) / int(numValues)
 		if width == 0 || len(data)%int(numValues) != 0 || expectedWidth > 0 && width != int(expectedWidth) {
@@ -144,7 +144,7 @@ func pageCompressor(opt layout.PageReadOptions) *compress.Compressor {
 // readPageBody reads the page body bytes (decrypting when opt.Decryptor is non-nil)
 // from dataOffset, validates CRC, and decompresses according to codec. The
 // reader is repositioned to dataOffset first.
-func readPageBody(pFile io.ReadSeeker, dataOffset int64, pageHeader *parquet.PageHeader, codec parquet.CompressionCodec, opt layout.PageReadOptions) ([]byte, error) {
+func readPageBody(pFile io.ReadSeeker, dataOffset int64, pageHeader *format.PageHeader, codec format.CompressionCodec, opt layout.PageReadOptions) ([]byte, error) {
 	decryptor := opt.Decryptor
 	if _, err := pFile.Seek(dataOffset, io.SeekStart); err != nil {
 		return nil, fmt.Errorf("seek to page data: %w", err)
@@ -186,10 +186,10 @@ func readPageBody(pFile io.ReadSeeker, dataOffset int64, pageHeader *parquet.Pag
 	return uncompressed, nil
 }
 
-func dictionaryOrDataPageAAD(decryptor *layout.PageDecryptor, pageHeader *parquet.PageHeader) []byte {
+func dictionaryOrDataPageAAD(decryptor *layout.PageDecryptor, pageHeader *format.PageHeader) []byte {
 	moduleType := encryption.ModuleDataPage
 	pageOrdinal := decryptor.PageOrdinal
-	if pageHeader.GetType() == parquet.PageType_DICTIONARY_PAGE {
+	if pageHeader.GetType() == format.PageType_DICTIONARY_PAGE {
 		moduleType = encryption.ModuleDictionaryPage
 		pageOrdinal = 0
 	}

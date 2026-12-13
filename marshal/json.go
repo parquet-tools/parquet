@@ -5,9 +5,9 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/types"
 )
@@ -69,7 +69,7 @@ func (d *jsonRowDecoder) marshalJSONRealMap(node *Node, pathStr string, res map[
 		newNode.DL = node.DL + 1
 		newSchemaIndex := schemaHandler.MapIndex[newNode.PathMap.Path]
 		newSchema := schemaHandler.SchemaElements[newSchemaIndex]
-		if newSchema.GetRepetitionType() == parquet.FieldRepetitionType_OPTIONAL {
+		if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL {
 			newNode.DL++
 		}
 		if j == 0 {
@@ -83,7 +83,7 @@ func (d *jsonRowDecoder) marshalJSONRealMap(node *Node, pathStr string, res map[
 }
 
 // decodeMapKey reads a MAP property name as a value of the key column in its Parquet type.
-func (d *jsonRowDecoder) decodeMapKey(name string, keySchema *parquet.SchemaElement, structKey bool) (reflect.Value, error) {
+func (d *jsonRowDecoder) decodeMapKey(name string, keySchema *format.SchemaElement, structKey bool) (reflect.Value, error) {
 	if structKey {
 		object, err := d.decodeStructKey(name)
 		if err != nil {
@@ -125,7 +125,7 @@ func marshalJSONStruct(node *Node, res map[string]*layout.Table, schemaHandler *
 			newNode.DL = node.DL
 			newSchemaIndex := schemaHandler.MapIndex[newNode.PathMap.Path]
 			newSchema := schemaHandler.SchemaElements[newSchemaIndex]
-			if newSchema.GetRepetitionType() == parquet.FieldRepetitionType_OPTIONAL {
+			if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL {
 				newNode.DL++
 			}
 			stack = append(stack, newNode)
@@ -156,7 +156,7 @@ func marshalJSONList(node *Node, pathStr string, res map[string]*layout.Table, s
 		newNode.DL = node.DL + 1
 		newSchemaIndex := schemaHandler.MapIndex[newNode.PathMap.Path]
 		newSchema := schemaHandler.SchemaElements[newSchemaIndex]
-		if newSchema.GetRepetitionType() == parquet.FieldRepetitionType_OPTIONAL {
+		if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL {
 			newNode.DL++
 		}
 		stack = append(stack, newNode)
@@ -186,7 +186,7 @@ func marshalJSONRepeated(node *Node, pathStr string, res map[string]*layout.Tabl
 	return stack
 }
 
-func marshalJSONPrimitive(node *Node, se *parquet.SchemaElement, res map[string]*layout.Table, opts []types.ValueOption) error {
+func marshalJSONPrimitive(node *Node, se *format.SchemaElement, res map[string]*layout.Table, opts []types.ValueOption) error {
 	table := res[node.PathMap.Path]
 	val, err := types.JSONTypeToParquetTypeWithLogical(node.Val, se.Type, se.ConvertedType, se.LogicalType, int(se.GetTypeLength()), int(se.GetScale()), opts...)
 	if err != nil {
@@ -200,18 +200,18 @@ func marshalJSONPrimitive(node *Node, se *parquet.SchemaElement, res map[string]
 
 // isListColumn and isMapColumn recognise both spellings: a schema built from raw
 // SchemaElement values may carry only the logical type a tag would have backfilled.
-func isListColumn(se *parquet.SchemaElement) bool {
+func isListColumn(se *format.SchemaElement) bool {
 	if lT := se.LogicalType; lT != nil && lT.IsSetLIST() {
 		return true
 	}
-	return se.GetConvertedType() == parquet.ConvertedType_LIST
+	return se.GetConvertedType() == format.ConvertedType_LIST
 }
 
-func isMapColumn(se *parquet.SchemaElement) bool {
+func isMapColumn(se *format.SchemaElement) bool {
 	if lT := se.LogicalType; lT != nil && lT.IsSetMAP() {
 		return true
 	}
-	return se.GetConvertedType() == parquet.ConvertedType_MAP
+	return se.GetConvertedType() == format.ConvertedType_MAP
 }
 
 func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node, opts []types.ValueOption) ([]*Node, error) {
@@ -262,7 +262,7 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 		switch {
 		case isListColumn(se):
 			stack = marshalJSONList(node, pathStr, res, schemaHandler, nodeBuf, stack)
-		case se.GetRepetitionType() == parquet.FieldRepetitionType_REPEATED:
+		case se.GetRepetitionType() == format.FieldRepetitionType_REPEATED:
 			stack = marshalJSONRepeated(node, pathStr, res, schemaHandler, nodeBuf, stack)
 		default:
 			return nil, fmt.Errorf("column %s is not repeated and cannot take a JSON array", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))

@@ -8,95 +8,95 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestDECIMAL(t *testing.T) {
-	a1, _ := StrToParquetType("1.23", parquet.TypePtr(parquet.Type_INT32), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 9, 2)
+	a1, _ := StrToParquetType("1.23", format.TypePtr(format.Type_INT32), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 9, 2)
 	sa1 := DECIMAL_INT_ToString(int64(a1.(int32)), 9, 2)
 	require.Equal(t, "1.23", sa1)
 
-	a2, _ := StrToParquetType("1.230", parquet.TypePtr(parquet.Type_INT64), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 9, 3)
+	a2, _ := StrToParquetType("1.230", format.TypePtr(format.Type_INT64), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 9, 3)
 	sa2 := DECIMAL_INT_ToString(int64(a2.(int64)), 9, 3)
 	require.Equal(t, "1.230", sa2)
 
-	a3, _ := StrToParquetType("11.230", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 9, 3)
+	a3, _ := StrToParquetType("11.230", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 9, 3)
 	sa3 := DECIMAL_BYTE_ARRAY_ToString([]byte(a3.(string)), 9, 3)
 	require.Equal(t, "11.230", sa3)
 
-	a4, _ := StrToParquetType("-123.456", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 9, 3)
+	a4, _ := StrToParquetType("-123.456", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 9, 3)
 	sa4 := DECIMAL_BYTE_ARRAY_ToString([]byte(a4.(string)), 9, 3)
 	require.Equal(t, "-123.456", sa4)
 
-	a5, _ := StrToParquetType("0.000", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 9, 3)
+	a5, _ := StrToParquetType("0.000", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 9, 3)
 	sa5 := DECIMAL_BYTE_ARRAY_ToString([]byte(a5.(string)), 9, 3)
 	require.Equal(t, "0.000", sa5)
 
-	a6, _ := StrToParquetType("-0.01", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 6, 2)
+	a6, _ := StrToParquetType("-0.01", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 6, 2)
 	sa6 := DECIMAL_BYTE_ARRAY_ToString([]byte(a6.(string)), 6, 2)
 	require.Equal(t, "-0.01", sa6)
 
-	a7, _ := StrToParquetType("0.1234", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a7, _ := StrToParquetType("0.1234", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa7 := DECIMAL_BYTE_ARRAY_ToString([]byte(a7.(string)), 8, 4)
 	require.Equal(t, "0.1234", sa7)
 
-	a8, _ := StrToParquetType("-12.345", parquet.TypePtr(parquet.Type_INT32), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 0, 3)
+	a8, _ := StrToParquetType("-12.345", format.TypePtr(format.Type_INT32), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 0, 3)
 	sa8 := DECIMAL_INT_ToString(int64(a8.(int32)), 0, 3)
 	require.Equal(t, "-12.345", sa8)
 
-	a9, _ := StrToParquetType("-0.001", parquet.TypePtr(parquet.Type_INT32), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 0, 3)
+	a9, _ := StrToParquetType("-0.001", format.TypePtr(format.Type_INT32), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 0, 3)
 	sa9 := DECIMAL_INT_ToString(int64(a9.(int32)), 0, 3)
 	require.Equal(t, "-0.001", sa9)
 
-	a10, _ := StrToParquetType("0.0001", parquet.TypePtr(parquet.Type_INT32), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 0, 4)
+	a10, _ := StrToParquetType("0.0001", format.TypePtr(format.Type_INT32), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 0, 4)
 	sa10 := DECIMAL_INT_ToString(int64(a10.(int32)), 0, 4)
 	require.Equal(t, "0.0001", sa10)
 
-	a11, _ := StrToParquetType("-100000", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a11, _ := StrToParquetType("-100000", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa11 := DECIMAL_BYTE_ARRAY_ToString([]byte(a11.(string)), 8, 4)
 	require.Equal(t, "-100000.0000", sa11)
 
-	a12, _ := StrToParquetType("100000", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a12, _ := StrToParquetType("100000", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa12 := DECIMAL_BYTE_ARRAY_ToString([]byte(a12.(string)), 8, 4)
 	require.Equal(t, "100000.0000", sa12)
 
-	a13, _ := StrToParquetType("-100", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a13, _ := StrToParquetType("-100", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa13 := DECIMAL_BYTE_ARRAY_ToString([]byte(a13.(string)), 8, 4)
 	require.Equal(t, "-100.0000", sa13)
 
-	a14, _ := StrToParquetType("100", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a14, _ := StrToParquetType("100", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa14 := DECIMAL_BYTE_ARRAY_ToString([]byte(a14.(string)), 8, 4)
 	require.Equal(t, "100.0000", sa14)
 
-	a15, _ := StrToParquetType("-431", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a15, _ := StrToParquetType("-431", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa15 := DECIMAL_BYTE_ARRAY_ToString([]byte(a15.(string)), 8, 4)
 	require.Equal(t, "-431.0000", sa15)
 
-	a16, _ := StrToParquetType("431", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a16, _ := StrToParquetType("431", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa16 := DECIMAL_BYTE_ARRAY_ToString([]byte(a16.(string)), 8, 4)
 	require.Equal(t, "431.0000", sa16)
 
-	a17, _ := StrToParquetType("-432", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a17, _ := StrToParquetType("-432", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa17 := DECIMAL_BYTE_ARRAY_ToString([]byte(a17.(string)), 8, 4)
 	require.Equal(t, "-432.0000", sa17)
 
-	a18, _ := StrToParquetType("432", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a18, _ := StrToParquetType("432", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa18 := DECIMAL_BYTE_ARRAY_ToString([]byte(a18.(string)), 8, 4)
 	require.Equal(t, "432.0000", sa18)
 
-	a19, _ := StrToParquetType("-433", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a19, _ := StrToParquetType("-433", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa19 := DECIMAL_BYTE_ARRAY_ToString([]byte(a19.(string)), 8, 4)
 	require.Equal(t, "-433.0000", sa19)
 
-	a20, _ := StrToParquetType("433", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a20, _ := StrToParquetType("433", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa20 := DECIMAL_BYTE_ARRAY_ToString([]byte(a20.(string)), 8, 4)
 	require.Equal(t, "433.0000", sa20)
 
-	a21, _ := StrToParquetType("-65535", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a21, _ := StrToParquetType("-65535", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa21 := DECIMAL_BYTE_ARRAY_ToString([]byte(a21.(string)), 8, 4)
 	require.Equal(t, "-65535.0000", sa21)
 
-	a22, _ := StrToParquetType("65535", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 8, 4)
+	a22, _ := StrToParquetType("65535", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 8, 4)
 	sa22 := DECIMAL_BYTE_ARRAY_ToString([]byte(a22.(string)), 8, 4)
 	require.Equal(t, "65535.0000", sa22)
 }
@@ -116,7 +116,7 @@ func TestDECIMAL_BYTE_ARRAY_ToString_DoesNotMutateInput(t *testing.T) {
 
 	// Create a negative decimal value that will trigger the XOR operation
 	// -123.456 in decimal with scale 3
-	original, _ := StrToParquetType("-123.456", parquet.TypePtr(parquet.Type_BYTE_ARRAY), parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL), 9, 3)
+	original, _ := StrToParquetType("-123.456", format.TypePtr(format.Type_BYTE_ARRAY), format.ConvertedTypePtr(format.ConvertedType_DECIMAL), 9, 3)
 	input := []byte(original.(string))
 
 	// Make a copy to compare against later
@@ -137,7 +137,7 @@ func TestDecimalExactWrite(t *testing.T) {
 	tests := []struct {
 		name      string
 		s         string
-		pT        *parquet.Type
+		pT        *format.Type
 		precision int32
 		scale     int32
 		length    int
@@ -147,7 +147,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "int64_full_18_digits",
 			s:         "999999999999999999",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     0,
 			expected:  int64(999999999999999999),
@@ -155,7 +155,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "int64_full_18_digits_scaled",
 			s:         "9999999999999999.99",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  int64(999999999999999999),
@@ -163,7 +163,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "int32_full_9_digits",
 			s:         "9999999.99",
-			pT:        parquet.TypePtr(parquet.Type_INT32),
+			pT:        format.TypePtr(format.Type_INT32),
 			precision: 9,
 			scale:     2,
 			expected:  int32(999999999),
@@ -171,7 +171,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "flba_38_digits",
 			s:         "123456789012345678901234.56",
-			pT:        parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			precision: 38,
 			scale:     2,
 			length:    16,
@@ -180,7 +180,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "byte_array_38_digits_negative",
 			s:         "-123456789012345678901234.56",
-			pT:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_BYTE_ARRAY),
 			precision: 38,
 			scale:     2,
 			expected:  StrIntToBinary("-12345678901234567890123456", "BigEndian", 0, true),
@@ -188,7 +188,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "exponent_form",
 			s:         "1.2345e3",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  int64(123450),
@@ -196,7 +196,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "signed_exponent",
 			s:         "1.2345e+3",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  int64(123450),
@@ -204,7 +204,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "negative_exponent",
 			s:         "1234500E-3",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  int64(123450),
@@ -212,7 +212,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "extra_digits_round_half_away_from_zero",
 			s:         "1.235",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  int64(124),
@@ -220,7 +220,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "extra_digits_round_negative",
 			s:         "-1.235",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  int64(-124),
@@ -228,7 +228,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "leading_radix_point",
 			s:         ".5",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  int64(50),
@@ -236,7 +236,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "trailing_radix_point",
 			s:         "12.",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  int64(1200),
@@ -244,7 +244,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "surrounding_space",
 			s:         "  12.34  ",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  int64(1234),
@@ -252,7 +252,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "malformed",
 			s:         "not-a-number",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -260,7 +260,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "fraction",
 			s:         "1/2",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -268,7 +268,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "hexadecimal",
 			s:         "0x10",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -276,7 +276,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "binary",
 			s:         "0b101",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -284,7 +284,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "digit_separators",
 			s:         "1_000",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -292,7 +292,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "empty",
 			s:         "",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -300,7 +300,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "radix_point_only",
 			s:         ".",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -308,7 +308,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "exponent_without_digits",
 			s:         "1.5e",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -316,7 +316,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "trailing_garbage",
 			s:         "1.5x",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -324,7 +324,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "exponent_out_of_range",
 			s:         "1e999999999999999999999999999",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "exponent out of range",
@@ -332,7 +332,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "not_a_number_literal",
 			s:         "NaN",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			errMsg:    "parse DECIMAL",
@@ -340,7 +340,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "exceeds_declared_precision",
 			s:         "99.99",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 3,
 			scale:     2,
 			errMsg:    `DECIMAL "99.99" exceeds precision 3`,
@@ -348,7 +348,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "fills_declared_precision",
 			s:         "9.99",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 3,
 			scale:     2,
 			expected:  int64(999),
@@ -356,7 +356,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "exceeds_declared_precision_negative",
 			s:         "-99.99",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 3,
 			scale:     2,
 			errMsg:    "exceeds precision 3",
@@ -364,7 +364,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "exceeds_declared_precision_byte_array",
 			s:         "123456789012345678901234.56",
-			pT:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_BYTE_ARRAY),
 			precision: 20,
 			scale:     2,
 			errMsg:    "exceeds precision 20",
@@ -372,7 +372,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "int64_overflow",
 			s:         "99999999999999999999999",
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 23,
 			scale:     0,
 			errMsg:    "does not fit in INT64",
@@ -380,7 +380,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "int32_overflow",
 			s:         "99999999999",
-			pT:        parquet.TypePtr(parquet.Type_INT32),
+			pT:        format.TypePtr(format.Type_INT32),
 			precision: 11,
 			scale:     0,
 			errMsg:    "does not fit in INT32",
@@ -388,7 +388,7 @@ func TestDecimalExactWrite(t *testing.T) {
 		{
 			name:      "flba_too_narrow",
 			s:         "123456789012345678901234.56",
-			pT:        parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			precision: 38,
 			scale:     2,
 			length:    8,
@@ -408,7 +408,7 @@ func TestDecimalExactWrite(t *testing.T) {
 			require.Equal(t, tt.expected, got)
 
 			// the ConvertedType path must agree with the LogicalType path
-			cT := parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL)
+			cT := format.ConvertedTypePtr(format.ConvertedType_DECIMAL)
 			gotCT, err := StrToParquetType(tt.s, tt.pT, cT, tt.length, int(tt.scale))
 			require.NoError(t, err)
 			require.Equal(t, tt.expected, gotCT)
@@ -419,8 +419,8 @@ func TestDecimalExactWrite(t *testing.T) {
 func TestDecimalConvertedTypePrecisionUnchecked(t *testing.T) {
 	// A ConvertedType DECIMAL carries no precision, so the digit count cannot be
 	// checked on that path; schemas built from a tag always get the LogicalType too.
-	pT := parquet.TypePtr(parquet.Type_INT64)
-	cT := parquet.ConvertedTypePtr(parquet.ConvertedType_DECIMAL)
+	pT := format.TypePtr(format.Type_INT64)
+	cT := format.ConvertedTypePtr(format.ConvertedType_DECIMAL)
 
 	got, err := StrToParquetType("99.99", pT, cT, 0, 2)
 	require.NoError(t, err)
@@ -438,7 +438,7 @@ func TestDecimalExactRead(t *testing.T) {
 	tests := []struct {
 		name      string
 		val       any
-		pT        *parquet.Type
+		pT        *format.Type
 		precision int
 		scale     int
 		expected  any
@@ -446,7 +446,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "int32_named",
 			val:       namedInt32(256),
-			pT:        parquet.TypePtr(parquet.Type_INT32),
+			pT:        format.TypePtr(format.Type_INT32),
 			precision: 9,
 			scale:     2,
 			expected:  json.Number("2.56"),
@@ -454,7 +454,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "int64_named",
 			val:       namedInt64(-256),
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  json.Number("-2.56"),
@@ -462,7 +462,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "byte_array_named_string",
 			val:       namedString("\x01\x00"),
-			pT:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_BYTE_ARRAY),
 			precision: 9,
 			scale:     2,
 			expected:  json.Number("2.56"),
@@ -470,7 +470,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "byte_array_named_bytes",
 			val:       namedBytes{0xff, 0x00},
-			pT:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_BYTE_ARRAY),
 			precision: 9,
 			scale:     2,
 			expected:  json.Number("-2.56"),
@@ -478,7 +478,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "flba_named_string",
 			val:       namedString("\x00\x00\x01\x00"),
-			pT:        parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			precision: 9,
 			scale:     2,
 			expected:  json.Number("2.56"),
@@ -486,7 +486,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "flba_named_bytes",
 			val:       namedBytes{0xff, 0xff, 0xff, 0x00},
-			pT:        parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			precision: 9,
 			scale:     2,
 			expected:  json.Number("-2.56"),
@@ -494,7 +494,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "int32",
 			val:       int32(12345),
-			pT:        parquet.TypePtr(parquet.Type_INT32),
+			pT:        format.TypePtr(format.Type_INT32),
 			precision: 9,
 			scale:     2,
 			expected:  json.Number("123.45"),
@@ -502,7 +502,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "int64_beyond_float64",
 			val:       int64(999999999999999999),
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     0,
 			expected:  json.Number("999999999999999999"),
@@ -510,7 +510,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "int64_scaled_beyond_float64",
 			val:       int64(999999999999999999),
-			pT:        parquet.TypePtr(parquet.Type_INT64),
+			pT:        format.TypePtr(format.Type_INT64),
 			precision: 18,
 			scale:     2,
 			expected:  json.Number("9999999999999999.99"),
@@ -518,7 +518,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "flba_38_digits",
 			val:       StrIntToBinary("12345678901234567890123456", "BigEndian", 16, true),
-			pT:        parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			precision: 38,
 			scale:     2,
 			expected:  json.Number("123456789012345678901234.56"),
@@ -526,7 +526,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "byte_array_bytes_input",
 			val:       []byte(StrIntToBinary("12345", "BigEndian", 0, true)),
-			pT:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_BYTE_ARRAY),
 			precision: 10,
 			scale:     2,
 			expected:  json.Number("123.45"),
@@ -534,7 +534,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "byte_array_unpadded",
 			val:       string([]byte{0x01, 0x23, 0x45}),
-			pT:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_BYTE_ARRAY),
 			precision: 5,
 			scale:     2,
 			expected:  json.Number("745.65"),
@@ -542,7 +542,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "byte_array_negative_one_unscaled",
 			val:       string([]byte{0xFF, 0xFF, 0xFF, 0xFF}),
-			pT:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_BYTE_ARRAY),
 			precision: 10,
 			scale:     5,
 			expected:  json.Number("-0.00001"),
@@ -550,7 +550,7 @@ func TestDecimalExactRead(t *testing.T) {
 		{
 			name:      "byte_array_negative",
 			val:       StrIntToBinary("-12345678901234567890123456", "BigEndian", 0, true),
-			pT:        parquet.TypePtr(parquet.Type_BYTE_ARRAY),
+			pT:        format.TypePtr(format.Type_BYTE_ARRAY),
 			precision: 38,
 			scale:     2,
 			expected:  json.Number("-123456789012345678901234.56"),
@@ -572,26 +572,26 @@ func TestDecimalExactRead(t *testing.T) {
 
 func TestDecimalUnsupportedValue(t *testing.T) {
 	// a value whose Go type does not back the physical type passes through untouched
-	pT := parquet.TypePtr(parquet.Type_BYTE_ARRAY)
+	pT := format.TypePtr(format.Type_BYTE_ARRAY)
 	require.Equal(t, float32(123.45), ConvertDecimalValue(float32(123.45), pT, 10, 2))
 	type namedInt64 int64
-	require.Equal(t, namedInt64(256), ConvertDecimalValue(namedInt64(256), parquet.TypePtr(parquet.Type_INT32), 9, 2))
+	require.Equal(t, namedInt64(256), ConvertDecimalValue(namedInt64(256), format.TypePtr(format.Type_INT32), 9, 2))
 }
 
 func TestDecimalRoundTrip(t *testing.T) {
 	values := []struct {
 		s         string
-		pT        *parquet.Type
+		pT        *format.Type
 		precision int32
 		scale     int32
 		length    int
 	}{
-		{"999999999999999999", parquet.TypePtr(parquet.Type_INT64), 18, 0, 0},
-		{"-9999999999999999.99", parquet.TypePtr(parquet.Type_INT64), 18, 2, 0},
-		{"9999999.99", parquet.TypePtr(parquet.Type_INT32), 9, 2, 0},
-		{"123456789012345678901234.56", parquet.TypePtr(parquet.Type_FIXED_LEN_BYTE_ARRAY), 38, 2, 16},
-		{"-99999999999999999999999999999999999.999", parquet.TypePtr(parquet.Type_BYTE_ARRAY), 38, 3, 0},
-		{"0.00", parquet.TypePtr(parquet.Type_BYTE_ARRAY), 38, 2, 0},
+		{"999999999999999999", format.TypePtr(format.Type_INT64), 18, 0, 0},
+		{"-9999999999999999.99", format.TypePtr(format.Type_INT64), 18, 2, 0},
+		{"9999999.99", format.TypePtr(format.Type_INT32), 9, 2, 0},
+		{"123456789012345678901234.56", format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY), 38, 2, 16},
+		{"-99999999999999999999999999999999999.999", format.TypePtr(format.Type_BYTE_ARRAY), 38, 3, 0},
+		{"0.00", format.TypePtr(format.Type_BYTE_ARRAY), 38, 2, 0},
 	}
 
 	for _, v := range values {
@@ -609,8 +609,8 @@ func TestDecimalRoundTrip(t *testing.T) {
 // physical round trip in TestPhysicalRoundTrip: a BYTE_ARRAY DECIMAL may carry redundant
 // sign-extension bytes, and the value comes back in its minimal encoding instead.
 func TestDecimalByteArrayPaddingCanonicalizes(t *testing.T) {
-	se := parquet.NewSchemaElement()
-	se.Type = parquet.TypePtr(parquet.Type_BYTE_ARRAY)
+	se := format.NewSchemaElement()
+	se.Type = format.TypePtr(format.Type_BYTE_ARRAY)
 	se.LogicalType = createDecimalLogicalType(38, 3)
 
 	minimal := StrIntToBinary("-99999999999999999999999999999999999999", "BigEndian", 16, true)
@@ -647,10 +647,10 @@ func TestDecimalDigitsEqualScale(t *testing.T) {
 			require.Equal(t, tt.expected,
 				DECIMAL_BYTE_ARRAY_ToString([]byte(StrIntToBinary(strconv.FormatInt(tt.unscaled, 10), "BigEndian", 16, true)), 18, tt.scale))
 
-			rendered, err := ConvertValue(tt.unscaled, &parquet.SchemaElement{
-				Type: parquet.TypePtr(parquet.Type_INT64),
-				LogicalType: &parquet.LogicalType{
-					DECIMAL: &parquet.DecimalType{Precision: 18, Scale: int32(tt.scale)},
+			rendered, err := ConvertValue(tt.unscaled, &format.SchemaElement{
+				Type: format.TypePtr(format.Type_INT64),
+				LogicalType: &format.LogicalType{
+					DECIMAL: &format.DecimalType{Precision: 18, Scale: int32(tt.scale)},
 				},
 			})
 			require.NoError(t, err)

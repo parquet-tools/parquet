@@ -4,26 +4,26 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // NewSchemaHandlerFromMetadata builds a schema handler from CSV metadata.
 func NewSchemaHandlerFromMetadata(mds []string) (*SchemaHandler, error) {
-	schemaList := make([]*parquet.SchemaElement, 0)
+	schemaList := make([]*format.SchemaElement, 0)
 	infos := make([]*common.Tag, 0)
 
-	rootSchema := parquet.NewSchemaElement()
+	rootSchema := format.NewSchemaElement()
 	rootSchema.Name = common.ParGoRootInName
 	rootNumChildren := int32(len(mds))
 	rootSchema.NumChildren = &rootNumChildren
-	rt := parquet.FieldRepetitionType_REQUIRED
+	rt := format.FieldRepetitionType_REQUIRED
 	rootSchema.RepetitionType = &rt
 	schemaList = append(schemaList, rootSchema)
 
 	rootInfo := &common.Tag{}
 	rootInfo.InName = common.ParGoRootInName
 	rootInfo.ExName = common.ParGoRootExName
-	rootInfo.RepetitionType = parquet.FieldRepetitionType_REQUIRED
+	rootInfo.RepetitionType = format.FieldRepetitionType_REQUIRED
 	infos = append(infos, rootInfo)
 
 	for _, md := range mds {

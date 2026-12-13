@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
 )
@@ -19,15 +19,15 @@ import (
 func TestReadColumnAndOffsetIndex(t *testing.T) {
 	t.Parallel()
 
-	columnIndex := &parquet.ColumnIndex{
+	columnIndex := &format.ColumnIndex{
 		NullPages:     []bool{false},
 		MinValues:     [][]byte{{1}},
 		MaxValues:     [][]byte{{9}},
-		BoundaryOrder: parquet.BoundaryOrder_ASCENDING,
+		BoundaryOrder: format.BoundaryOrder_ASCENDING,
 		NullCounts:    []int64{0},
 	}
-	offsetIndex := &parquet.OffsetIndex{
-		PageLocations: []*parquet.PageLocation{{
+	offsetIndex := &format.OffsetIndex{
+		PageLocations: []*format.PageLocation{{
 			Offset:             12,
 			CompressedPageSize: 34,
 			FirstRowIndex:      56,
@@ -52,88 +52,88 @@ func TestReadColumnIndexInvalidBounds(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		element   *parquet.SchemaElement
+		element   *format.SchemaElement
 		min       []byte
 		max       []byte
 		wantIndex bool
 	}{
 		{
 			name:      "compact raw fixed bounds",
-			element:   &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(4))},
+			element:   &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(4))},
 			min:       []byte{0x01},
 			max:       []byte{0xfe, 0xff},
 			wantIndex: true,
 		},
 		{
 			name:      "raw byte array empty minimum",
-			element:   &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_BYTE_ARRAY)},
+			element:   &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_BYTE_ARRAY)},
 			min:       []byte{},
 			max:       []byte("zebra"),
 			wantIndex: true,
 		},
 		{
 			name:      "string empty minimum and maximum",
-			element:   &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_BYTE_ARRAY), LogicalType: &parquet.LogicalType{STRING: parquet.NewStringType()}},
+			element:   &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_BYTE_ARRAY), LogicalType: &format.LogicalType{STRING: format.NewStringType()}},
 			min:       []byte{},
 			max:       []byte{},
 			wantIndex: true,
 		},
 		{
 			name:    "invalid UTF8 minimum",
-			element: &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_BYTE_ARRAY), LogicalType: &parquet.LogicalType{STRING: parquet.NewStringType()}},
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_BYTE_ARRAY), LogicalType: &format.LogicalType{STRING: format.NewStringType()}},
 			min:     []byte{0xff},
 			max:     []byte("zebra"),
 		},
 		{
 			name:    "invalid JSON maximum",
-			element: &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_BYTE_ARRAY), LogicalType: &parquet.LogicalType{JSON: parquet.NewJsonType()}},
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_BYTE_ARRAY), LogicalType: &format.LogicalType{JSON: format.NewJsonType()}},
 			min:     []byte(`{"a":1}`),
 			max:     []byte(`{"z":`),
 		},
 		{
 			name:    "invalid BSON minimum",
-			element: &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_BYTE_ARRAY), LogicalType: &parquet.LogicalType{BSON: parquet.NewBsonType()}},
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_BYTE_ARRAY), LogicalType: &format.LogicalType{BSON: format.NewBsonType()}},
 			min:     []byte{5, 0, 0},
 			max:     []byte{5, 0, 0, 0, 0},
 		},
 		{
 			name:    "invalid UUID minimum",
-			element: &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(16)), LogicalType: &parquet.LogicalType{UUID: parquet.NewUUIDType()}},
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(16)), LogicalType: &format.LogicalType{UUID: format.NewUUIDType()}},
 			min:     make([]byte, 15),
 			max:     make([]byte, 16),
 		},
 		{
 			name: "invalid DECIMAL minimum",
-			element: &parquet.SchemaElement{
+			element: &format.SchemaElement{
 				Name:          "leaf",
-				Type:          common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+				Type:          common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:    common.ToPtr(int32(4)),
-				ConvertedType: common.ToPtr(parquet.ConvertedType_DECIMAL),
+				ConvertedType: common.ToPtr(format.ConvertedType_DECIMAL),
 			},
 			min: []byte{1, 2, 3},
 			max: []byte{1, 2, 3, 4},
 		},
 		{
 			name:    "invalid FLOAT16 maximum",
-			element: &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(2)), LogicalType: &parquet.LogicalType{FLOAT16: parquet.NewFloat16Type()}},
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(2)), LogicalType: &format.LogicalType{FLOAT16: format.NewFloat16Type()}},
 			min:     []byte{0, 0},
 			max:     []byte{0},
 		},
 		{
 			name:    "unsupported GEOMETRY bounds",
-			element: &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_BYTE_ARRAY), LogicalType: &parquet.LogicalType{GEOMETRY: parquet.NewGeometryType()}},
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_BYTE_ARRAY), LogicalType: &format.LogicalType{GEOMETRY: format.NewGeometryType()}},
 			min:     []byte{1, 2},
 			max:     []byte{3, 4},
 		},
 		{
 			name:    "unsupported GEOGRAPHY bounds",
-			element: &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_BYTE_ARRAY), LogicalType: &parquet.LogicalType{GEOGRAPHY: parquet.NewGeographyType()}},
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_BYTE_ARRAY), LogicalType: &format.LogicalType{GEOGRAPHY: format.NewGeographyType()}},
 			min:     []byte{1, 2},
 			max:     []byte{3, 4},
 		},
 		{
 			name:    "unsupported unknown logical bounds",
-			element: &parquet.SchemaElement{Name: "leaf", Type: common.ToPtr(parquet.Type_BYTE_ARRAY), LogicalType: parquet.NewLogicalType()},
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_BYTE_ARRAY), LogicalType: format.NewLogicalType()},
 			min:     []byte("a"),
 			max:     []byte("z"),
 		},
@@ -141,17 +141,17 @@ func TestReadColumnIndexInvalidBounds(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			columnIndex := &parquet.ColumnIndex{
+			columnIndex := &format.ColumnIndex{
 				NullPages:     []bool{false},
 				MinValues:     [][]byte{tc.min},
 				MaxValues:     [][]byte{tc.max},
-				BoundaryOrder: parquet.BoundaryOrder_UNORDERED,
+				BoundaryOrder: format.BoundaryOrder_UNORDERED,
 			}
 			buf := serializeThrift(t, columnIndex)
 			pr := indexTestReader(buf, false, nil, nil, int32(len(buf)), 0)
 			// Bounds decode by the file's leaf at the chunk's position.
-			pr.Footer.Schema = []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, tc.element}
-			pr.Footer.RowGroups[0].Columns[0].MetaData = &parquet.ColumnMetaData{PathInSchema: []string{"leaf"}}
+			pr.Footer.Schema = []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, tc.element}
+			pr.Footer.RowGroups[0].Columns[0].MetaData = &format.ColumnMetaData{PathInSchema: []string{"leaf"}}
 
 			got, err := pr.ReadColumnIndex(0, 0)
 			require.NoError(t, err)
@@ -170,15 +170,15 @@ func TestReadEncryptedColumnAndOffsetIndex(t *testing.T) {
 	key := []byte("0123456789abcdef")
 	aadPrefix := []byte("prefix")
 	fileUnique := []byte("file-unique")
-	columnIndex := &parquet.ColumnIndex{
+	columnIndex := &format.ColumnIndex{
 		NullPages:     []bool{false},
 		MinValues:     [][]byte{{2}},
 		MaxValues:     [][]byte{{8}},
-		BoundaryOrder: parquet.BoundaryOrder_ASCENDING,
+		BoundaryOrder: format.BoundaryOrder_ASCENDING,
 		NullCounts:    []int64{1},
 	}
-	offsetIndex := &parquet.OffsetIndex{
-		PageLocations: []*parquet.PageLocation{{
+	offsetIndex := &format.OffsetIndex{
+		PageLocations: []*format.PageLocation{{
 			Offset:             22,
 			CompressedPageSize: 44,
 			FirstRowIndex:      66,
@@ -215,7 +215,7 @@ func TestReadIndexMissingAndErrors(t *testing.T) {
 	key := []byte("0123456789abcdef")
 	aadPrefix := []byte("prefix")
 	fileUnique := []byte("file-unique")
-	encryptedColumnIndex := encryptGCMModule(t, key, encryption.AAD(aadPrefix, fileUnique, encryption.ModuleColumnIndex, 0, 0, 0), serializeThrift(t, parquet.NewColumnIndex()))
+	encryptedColumnIndex := encryptGCMModule(t, key, encryption.AAD(aadPrefix, fileUnique, encryption.ModuleColumnIndex, 0, 0, 0), serializeThrift(t, format.NewColumnIndex()))
 	badKeyReader := indexTestReader(encryptedColumnIndex, true, []byte("abcdef0123456789"), encryptionAlgorithm(aadPrefix, fileUnique), int32(len(encryptedColumnIndex)), 0)
 	_, err = badKeyReader.ReadColumnIndex(0, 0)
 	require.ErrorContains(t, err, "decrypt index module")
@@ -269,7 +269,7 @@ func TestReadIndexChecksRangeAgainstFileSize(t *testing.T) {
 
 	key := []byte("0123456789abcdef")
 	algorithm := encryptionAlgorithm([]byte("prefix"), []byte("file-unique"))
-	file := serializeThrift(t, parquet.NewOffsetIndex())
+	file := serializeThrift(t, format.NewOffsetIndex())
 	// An encrypted module prefix claiming almost 4 GiB.
 	hugeModule := []byte{0xf0, 0xff, 0xff, 0xff}
 
@@ -398,30 +398,30 @@ func (f *indexFailSeeker) Clone() (source.ParquetFileReader, error) {
 	return nil, io.ErrClosedPipe
 }
 
-func indexTestReader(file []byte, encrypted bool, key []byte, algorithm *parquet.EncryptionAlgorithm, columnIndexLength, offsetIndexLength int32) *ParquetReader {
+func indexTestReader(file []byte, encrypted bool, key []byte, algorithm *format.EncryptionAlgorithm, columnIndexLength, offsetIndexLength int32) *ParquetReader {
 	columnIndexOffset := int64(0)
 	offsetIndexOffset := int64(columnIndexLength)
-	column := &parquet.ColumnChunk{
+	column := &format.ColumnChunk{
 		ColumnIndexOffset: &columnIndexOffset,
 		ColumnIndexLength: &columnIndexLength,
 		OffsetIndexOffset: &offsetIndexOffset,
 		OffsetIndexLength: &offsetIndexLength,
 	}
 	if encrypted {
-		column.CryptoMetadata = &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+		column.CryptoMetadata = &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 		}
 	}
 	return &ParquetReader{
 		PFile:     buffer.NewBufferReaderFromBytesNoAlloc(file),
-		Footer:    &parquet.FileMetaData{EncryptionAlgorithm: algorithm, RowGroups: []*parquet.RowGroup{{Columns: []*parquet.ColumnChunk{column}}}},
+		Footer:    &format.FileMetaData{EncryptionAlgorithm: algorithm, RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{column}}}},
 		footerKey: key,
 	}
 }
 
-func encryptionAlgorithm(aadPrefix, fileUnique []byte) *parquet.EncryptionAlgorithm {
-	return &parquet.EncryptionAlgorithm{
-		AES_GCM_V1: &parquet.AesGcmV1{
+func encryptionAlgorithm(aadPrefix, fileUnique []byte) *format.EncryptionAlgorithm {
+	return &format.EncryptionAlgorithm{
+		AES_GCM_V1: &format.AesGcmV1{
 			AadPrefix:     aadPrefix,
 			AadFileUnique: fileUnique,
 		},

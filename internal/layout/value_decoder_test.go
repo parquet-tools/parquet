@@ -12,36 +12,36 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 func TestValueDecoderRoundTrip(t *testing.T) {
 	cases := []struct {
-		method parquet.Encoding
-		typ    parquet.Type
+		method format.Encoding
+		typ    format.Type
 		value  func(int) any
 		width  uint64
 	}{
-		{parquet.Encoding_PLAIN, parquet.Type_BOOLEAN, func(i int) any { return i%3 == 0 }, 0},
-		{parquet.Encoding_PLAIN, parquet.Type_INT32, func(i int) any { return int32(i) }, 0},
-		{parquet.Encoding_PLAIN, parquet.Type_INT64, func(i int) any { return int64(i) }, 0},
-		{parquet.Encoding_PLAIN, parquet.Type_INT96, func(i int) any { return "123456789012" }, 0},
-		{parquet.Encoding_PLAIN, parquet.Type_BYTE_ARRAY, func(i int) any { return fmt.Sprint(i) }, 0},
-		{parquet.Encoding_PLAIN, parquet.Type_FIXED_LEN_BYTE_ARRAY, func(i int) any { return "abcd" }, 4},
-		{parquet.Encoding_RLE, parquet.Type_BOOLEAN, func(i int) any { return i%3 == 0 }, 0},
-		{parquet.Encoding_RLE, parquet.Type_INT32, func(i int) any { return int32(i / 10) }, 0},
-		{parquet.Encoding_RLE, parquet.Type_INT64, func(i int) any { return int64(i / 10) }, 0},
-		{parquet.Encoding_DELTA_BINARY_PACKED, parquet.Type_INT32, func(i int) any { return int32(i * i) }, 0},
-		{parquet.Encoding_DELTA_BINARY_PACKED, parquet.Type_INT64, func(i int) any { return int64(i * i) }, 0},
-		{parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, func(i int) any { return fmt.Sprint(i) }, 0},
-		{parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, func(i int) any { return fmt.Sprint(i) }, 0},
-		{parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY, func(i int) any { return fmt.Sprintf("%04d", i%1000) }, 4},
-		{parquet.Encoding_BYTE_STREAM_SPLIT, parquet.Type_FLOAT, func(i int) any { return float32(i) / 7 }, 0},
-		{parquet.Encoding_BYTE_STREAM_SPLIT, parquet.Type_DOUBLE, func(i int) any { return float64(i) / 7 }, 0},
-		{parquet.Encoding_BYTE_STREAM_SPLIT, parquet.Type_INT32, func(i int) any { return int32(i) }, 0},
-		{parquet.Encoding_BYTE_STREAM_SPLIT, parquet.Type_INT64, func(i int) any { return int64(i) }, 0},
-		{parquet.Encoding_BYTE_STREAM_SPLIT, parquet.Type_FIXED_LEN_BYTE_ARRAY, func(i int) any { return "abcd" }, 4},
+		{format.Encoding_PLAIN, format.Type_BOOLEAN, func(i int) any { return i%3 == 0 }, 0},
+		{format.Encoding_PLAIN, format.Type_INT32, func(i int) any { return int32(i) }, 0},
+		{format.Encoding_PLAIN, format.Type_INT64, func(i int) any { return int64(i) }, 0},
+		{format.Encoding_PLAIN, format.Type_INT96, func(i int) any { return "123456789012" }, 0},
+		{format.Encoding_PLAIN, format.Type_BYTE_ARRAY, func(i int) any { return fmt.Sprint(i) }, 0},
+		{format.Encoding_PLAIN, format.Type_FIXED_LEN_BYTE_ARRAY, func(i int) any { return "abcd" }, 4},
+		{format.Encoding_RLE, format.Type_BOOLEAN, func(i int) any { return i%3 == 0 }, 0},
+		{format.Encoding_RLE, format.Type_INT32, func(i int) any { return int32(i / 10) }, 0},
+		{format.Encoding_RLE, format.Type_INT64, func(i int) any { return int64(i / 10) }, 0},
+		{format.Encoding_DELTA_BINARY_PACKED, format.Type_INT32, func(i int) any { return int32(i * i) }, 0},
+		{format.Encoding_DELTA_BINARY_PACKED, format.Type_INT64, func(i int) any { return int64(i * i) }, 0},
+		{format.Encoding_DELTA_LENGTH_BYTE_ARRAY, format.Type_BYTE_ARRAY, func(i int) any { return fmt.Sprint(i) }, 0},
+		{format.Encoding_DELTA_BYTE_ARRAY, format.Type_BYTE_ARRAY, func(i int) any { return fmt.Sprint(i) }, 0},
+		{format.Encoding_DELTA_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY, func(i int) any { return fmt.Sprintf("%04d", i%1000) }, 4},
+		{format.Encoding_BYTE_STREAM_SPLIT, format.Type_FLOAT, func(i int) any { return float32(i) / 7 }, 0},
+		{format.Encoding_BYTE_STREAM_SPLIT, format.Type_DOUBLE, func(i int) any { return float64(i) / 7 }, 0},
+		{format.Encoding_BYTE_STREAM_SPLIT, format.Type_INT32, func(i int) any { return int32(i) }, 0},
+		{format.Encoding_BYTE_STREAM_SPLIT, format.Type_INT64, func(i int) any { return int64(i) }, 0},
+		{format.Encoding_BYTE_STREAM_SPLIT, format.Type_FIXED_LEN_BYTE_ARRAY, func(i int) any { return "abcd" }, 4},
 	}
 	for _, tt := range cases {
 		t.Run(tt.method.String()+"/"+tt.typ.String(), func(t *testing.T) {
@@ -50,7 +50,7 @@ func TestValueDecoderRoundTrip(t *testing.T) {
 				values[i] = tt.value(i)
 			}
 			page := NewDataPage()
-			page.Schema = &parquet.SchemaElement{Type: common.ToPtr(tt.typ), TypeLength: common.ToPtr(int32(tt.width))}
+			page.Schema = &format.SchemaElement{Type: common.ToPtr(tt.typ), TypeLength: common.ToPtr(int32(tt.width))}
 			page.Info.Encoding = tt.method
 			data, err := page.EncodingValues(values)
 			require.NoError(t, err)
@@ -70,21 +70,21 @@ func TestValueDecoderRoundTrip(t *testing.T) {
 }
 
 func TestValueDecoderDictionaryAndBitPacked(t *testing.T) {
-	for _, method := range []parquet.Encoding{parquet.Encoding_RLE_DICTIONARY, parquet.Encoding_PLAIN_DICTIONARY, parquet.Encoding_BIT_PACKED} {
+	for _, method := range []format.Encoding{format.Encoding_RLE_DICTIONARY, format.Encoding_PLAIN_DICTIONARY, format.Encoding_BIT_PACKED} {
 		var data []byte
-		if method == parquet.Encoding_BIT_PACKED {
+		if method == format.Encoding_BIT_PACKED {
 			data = encoding.WriteBitPacked([]any{int64(1), int64(2)}, 32, false)
 		} else {
-			run, err := encoding.WriteRLE([]any{int64(1), int64(2)}, 2, parquet.Type_INT64)
+			run, err := encoding.WriteRLE([]any{int64(1), int64(2)}, 2, format.Type_INT64)
 			require.NoError(t, err)
 			data = append([]byte{2}, run...)
 		}
-		d, err := newValueDecoder(bytes.NewReader(data), method, parquet.Type_INT32, 2, 0)
+		d, err := newValueDecoder(bytes.NewReader(data), method, format.Type_INT32, 2, 0)
 		require.NoError(t, err)
 		require.NoError(t, d.skip(1))
 		got, err := d.next()
 		require.NoError(t, err)
-		if method == parquet.Encoding_BIT_PACKED {
+		if method == format.Encoding_BIT_PACKED {
 			require.Equal(t, int32(2), got)
 		} else {
 			require.Equal(t, int64(2), got)
@@ -94,28 +94,28 @@ func TestValueDecoderDictionaryAndBitPacked(t *testing.T) {
 
 func TestValueDecoderInvalid(t *testing.T) {
 	for _, tt := range []struct {
-		method parquet.Encoding
-		typ    parquet.Type
+		method format.Encoding
+		typ    format.Type
 		data   []byte
 		count  uint64
 	}{
-		{parquet.Encoding(-1), parquet.Type_INT32, nil, 1},
-		{parquet.Encoding_DELTA_BINARY_PACKED, parquet.Type_BOOLEAN, nil, 1},
-		{parquet.Encoding_DELTA_BINARY_PACKED, parquet.Type_INT64, nil, 1},
-		{parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, nil, 1},
-		{parquet.Encoding_RLE_DICTIONARY, parquet.Type_INT32, nil, 1},
-		{parquet.Encoding_RLE_DICTIONARY, parquet.Type_INT32, []byte{65}, 1},
-		{parquet.Encoding_BYTE_STREAM_SPLIT, parquet.Type_BOOLEAN, nil, 1},
-		{parquet.Encoding_BYTE_STREAM_SPLIT, parquet.Type_FLOAT, nil, 1},
+		{format.Encoding(-1), format.Type_INT32, nil, 1},
+		{format.Encoding_DELTA_BINARY_PACKED, format.Type_BOOLEAN, nil, 1},
+		{format.Encoding_DELTA_BINARY_PACKED, format.Type_INT64, nil, 1},
+		{format.Encoding_DELTA_BYTE_ARRAY, format.Type_BYTE_ARRAY, nil, 1},
+		{format.Encoding_RLE_DICTIONARY, format.Type_INT32, nil, 1},
+		{format.Encoding_RLE_DICTIONARY, format.Type_INT32, []byte{65}, 1},
+		{format.Encoding_BYTE_STREAM_SPLIT, format.Type_BOOLEAN, nil, 1},
+		{format.Encoding_BYTE_STREAM_SPLIT, format.Type_FLOAT, nil, 1},
 	} {
 		_, err := newValueDecoder(bytes.NewReader(tt.data), tt.method, tt.typ, tt.count, 0)
 		require.Error(t, err)
 	}
-	d, err := newValueDecoder(bytes.NewReader(nil), parquet.Encoding_PLAIN, parquet.Type_INT32, 1, 0)
+	d, err := newValueDecoder(bytes.NewReader(nil), format.Encoding_PLAIN, format.Type_INT32, 1, 0)
 	require.NoError(t, err)
 	_, err = d.next()
 	require.Error(t, err)
-	d, err = newValueDecoder(bytes.NewReader(nil), parquet.Encoding_PLAIN, parquet.Type_INT32, 0, 0)
+	d, err = newValueDecoder(bytes.NewReader(nil), format.Encoding_PLAIN, format.Type_INT32, 0, 0)
 	require.NoError(t, err)
 	_, err = d.next()
 	require.ErrorIs(t, err, io.EOF)
@@ -125,19 +125,19 @@ func TestValueDecoderMalformedStreams(t *testing.T) {
 	oneLength := func(n int64) []byte { return encoding.WriteDeltaINT64([]any{n}) }
 	cases := []struct {
 		name   string
-		method parquet.Encoding
-		typ    parquet.Type
+		method format.Encoding
+		typ    format.Type
 		data   []byte
 		count  uint64
 	}{
-		{"truncated hybrid value", parquet.Encoding_RLE, parquet.Type_BOOLEAN, []byte{1, 0, 0, 0, 2}, 1},
-		{"truncated delta block", parquet.Encoding_DELTA_BINARY_PACKED, parquet.Type_INT64, []byte{0x80, 1, 1, 2, 0}, 2},
-		{"negative length", parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, oneLength(-1), 1},
-		{"length past input", parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, oneLength(5), 1},
-		{"missing lengths", parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, oneLength(0), 2},
-		{"invalid prefix", parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, append(oneLength(1), oneLength(0)...), 1},
-		{"missing prefixes", parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, append(oneLength(0), encoding.WriteDeltaINT64([]any{int64(0), int64(0)})...), 2},
-		{"truncated plain", parquet.Encoding_PLAIN, parquet.Type_INT32, nil, 1},
+		{"truncated hybrid value", format.Encoding_RLE, format.Type_BOOLEAN, []byte{1, 0, 0, 0, 2}, 1},
+		{"truncated delta block", format.Encoding_DELTA_BINARY_PACKED, format.Type_INT64, []byte{0x80, 1, 1, 2, 0}, 2},
+		{"negative length", format.Encoding_DELTA_LENGTH_BYTE_ARRAY, format.Type_BYTE_ARRAY, oneLength(-1), 1},
+		{"length past input", format.Encoding_DELTA_LENGTH_BYTE_ARRAY, format.Type_BYTE_ARRAY, oneLength(5), 1},
+		{"missing lengths", format.Encoding_DELTA_LENGTH_BYTE_ARRAY, format.Type_BYTE_ARRAY, oneLength(0), 2},
+		{"invalid prefix", format.Encoding_DELTA_BYTE_ARRAY, format.Type_BYTE_ARRAY, append(oneLength(1), oneLength(0)...), 1},
+		{"missing prefixes", format.Encoding_DELTA_BYTE_ARRAY, format.Type_BYTE_ARRAY, append(oneLength(0), encoding.WriteDeltaINT64([]any{int64(0), int64(0)})...), 2},
+		{"truncated plain", format.Encoding_PLAIN, format.Type_INT32, nil, 1},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -181,7 +181,7 @@ func TestValueDecoderFixedLenByteArrayDeltaWidth(t *testing.T) {
 	}
 	for name, tt := range cases {
 		t.Run(name, func(t *testing.T) {
-			d, err := newValueDecoder(bytes.NewReader(tt.data), parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY, 2, 4)
+			d, err := newValueDecoder(bytes.NewReader(tt.data), format.Encoding_DELTA_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY, 2, 4)
 			require.NoError(t, err)
 			var values []any
 			for range 2 {
@@ -191,7 +191,7 @@ func TestValueDecoderFixedLenByteArrayDeltaWidth(t *testing.T) {
 				}
 				values = append(values, v)
 			}
-			d2, err2 := newValueDecoder(bytes.NewReader(tt.data), parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY, 2, 4)
+			d2, err2 := newValueDecoder(bytes.NewReader(tt.data), format.Encoding_DELTA_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY, 2, 4)
 			require.NoError(t, err2)
 			skipErr := d2.skip(2)
 			if tt.errMsg == "" {
@@ -209,42 +209,42 @@ func TestValueDecoderFixedLenByteArrayDeltaWidth(t *testing.T) {
 func TestDefaultBitWidth(t *testing.T) {
 	testCases := []struct {
 		name     string
-		dataType parquet.Type
+		dataType format.Type
 		expected uint64
 	}{
 		{
 			name:     "boolean",
-			dataType: parquet.Type_BOOLEAN,
+			dataType: format.Type_BOOLEAN,
 			expected: 1,
 		},
 		{
 			name:     "int32",
-			dataType: parquet.Type_INT32,
+			dataType: format.Type_INT32,
 			expected: 32,
 		},
 		{
 			name:     "int64",
-			dataType: parquet.Type_INT64,
+			dataType: format.Type_INT64,
 			expected: 64,
 		},
 		{
 			name:     "float",
-			dataType: parquet.Type_FLOAT,
+			dataType: format.Type_FLOAT,
 			expected: 0,
 		},
 		{
 			name:     "double",
-			dataType: parquet.Type_DOUBLE,
+			dataType: format.Type_DOUBLE,
 			expected: 0,
 		},
 		{
 			name:     "byte_array",
-			dataType: parquet.Type_BYTE_ARRAY,
+			dataType: format.Type_BYTE_ARRAY,
 			expected: 0,
 		},
 		{
 			name:     "fixed_len_byte_array",
-			dataType: parquet.Type_FIXED_LEN_BYTE_ARRAY,
+			dataType: format.Type_FIXED_LEN_BYTE_ARRAY,
 			expected: 0,
 		},
 	}
@@ -258,19 +258,19 @@ func TestDefaultBitWidth(t *testing.T) {
 }
 
 func TestValueDecoderNumericAllocations(t *testing.T) {
-	for _, method := range []parquet.Encoding{parquet.Encoding_PLAIN, parquet.Encoding_BYTE_STREAM_SPLIT} {
-		for _, typ := range []parquet.Type{parquet.Type_INT64, parquet.Type_DOUBLE} {
+	for _, method := range []format.Encoding{format.Encoding_PLAIN, format.Encoding_BYTE_STREAM_SPLIT} {
+		for _, typ := range []format.Type{format.Type_INT64, format.Type_DOUBLE} {
 			t.Run(method.String()+"/"+typ.String(), func(t *testing.T) {
 				values := make([]any, 1024)
 				for i := range values {
-					if typ == parquet.Type_INT64 {
+					if typ == format.Type_INT64 {
 						values[i] = int64(1000 + i)
 					} else {
 						values[i] = float64(i) + 0.5
 					}
 				}
 				page := NewDataPage()
-				page.Schema = &parquet.SchemaElement{Type: common.ToPtr(typ)}
+				page.Schema = &format.SchemaElement{Type: common.ToPtr(typ)}
 				page.Info.Encoding = method
 				data, err := page.EncodingValues(values)
 				require.NoError(t, err)
@@ -300,7 +300,7 @@ func BenchmarkValueDecoderStrings(b *testing.B) {
 		{"long-shared-prefix", func(i int) any { return "https://example.com/some/long/shared/path/" + fmt.Sprintf("%06d", i) }},
 		{"repeated", func(int) any { return strings.Repeat("x", 4096) }},
 	}
-	for _, method := range []parquet.Encoding{parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY, parquet.Encoding_DELTA_BYTE_ARRAY} {
+	for _, method := range []format.Encoding{format.Encoding_DELTA_LENGTH_BYTE_ARRAY, format.Encoding_DELTA_BYTE_ARRAY} {
 		for _, shape := range shapes {
 			b.Run(method.String()+"/"+shape.name, func(b *testing.B) {
 				values := make([]any, 1024)
@@ -308,7 +308,7 @@ func BenchmarkValueDecoderStrings(b *testing.B) {
 					values[i] = shape.value(i)
 				}
 				page := NewDataPage()
-				page.Schema = &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY)}
+				page.Schema = &format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY)}
 				page.Info.Encoding = method
 				data, err := page.EncodingValues(values)
 				require.NoError(b, err)
@@ -316,7 +316,7 @@ func BenchmarkValueDecoderStrings(b *testing.B) {
 				b.SetBytes(int64(len(data)))
 				b.ResetTimer()
 				for range b.N {
-					d, err := newValueDecoder(bytes.NewReader(data), method, parquet.Type_BYTE_ARRAY, uint64(len(values)), 0)
+					d, err := newValueDecoder(bytes.NewReader(data), method, format.Type_BYTE_ARRAY, uint64(len(values)), 0)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -349,7 +349,7 @@ func TestValueDecoderPrefixGrowth(t *testing.T) {
 	data := prefixGrowthData(count, seed)
 	last := strings.Repeat("a", seed) + strings.Repeat("b", count-1)
 	open := func(t *testing.T) *valueDecoder {
-		d, err := newValueDecoder(bytes.NewReader(data), parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, count, 0)
+		d, err := newValueDecoder(bytes.NewReader(data), format.Encoding_DELTA_BYTE_ARRAY, format.Type_BYTE_ARRAY, count, 0)
 		require.NoError(t, err)
 		return d
 	}
@@ -402,7 +402,7 @@ func TestValueDecoderRepeatedValuesShare(t *testing.T) {
 	}
 	data, err := encoding.WriteDeltaByteArray(values)
 	require.NoError(t, err)
-	d, err := newValueDecoder(bytes.NewReader(data), parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, count, 0)
+	d, err := newValueDecoder(bytes.NewReader(data), format.Encoding_DELTA_BYTE_ARRAY, format.Type_BYTE_ARRAY, count, 0)
 	require.NoError(t, err)
 	// The batch holds one copy, well under the budget that copying every value would exceed.
 	d.budget = 2 * size
@@ -425,7 +425,7 @@ func TestValueDecoderShortPrefixReleasesLargeValue(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	d, err := newValueDecoder(bytes.NewReader(data), parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, 3, 0)
+	d, err := newValueDecoder(bytes.NewReader(data), format.Encoding_DELTA_BYTE_ARRAY, format.Type_BYTE_ARRAY, 3, 0)
 	require.NoError(t, err)
 	var last any
 	for range 3 {
@@ -447,7 +447,7 @@ func TestValueDecoderSharedPrefix(t *testing.T) {
 		t.Helper()
 		data, err := encoding.WriteDeltaByteArray(values)
 		require.NoError(t, err)
-		d, err := newValueDecoder(bytes.NewReader(data), parquet.Encoding_DELTA_BYTE_ARRAY, parquet.Type_BYTE_ARRAY, uint64(len(values)), 0)
+		d, err := newValueDecoder(bytes.NewReader(data), format.Encoding_DELTA_BYTE_ARRAY, format.Type_BYTE_ARRAY, uint64(len(values)), 0)
 		require.NoError(t, err)
 		got := []any{}
 		for i := range values {

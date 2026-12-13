@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestDeepCopy(t *testing.T) {
@@ -80,18 +80,18 @@ func TestFieldAttr_Update(t *testing.T) {
 		"isadjustedtoutc-bad":           {"isadjustedtoutc", "abc", fieldAttr{}, "parse isadjustedtoutc value"},
 		"omitstats-good":                {"omitstats", "true", fieldAttr{OmitStats: true}, ""},
 		"omitstats-bad":                 {"omitstats", "abc", fieldAttr{}, "parse omitstats value"},
-		"repetitiontype-good":           {"repetitiontype", "repeated", fieldAttr{RepetitionType: parquet.FieldRepetitionType_REPEATED}, ""},
+		"repetitiontype-good":           {"repetitiontype", "repeated", fieldAttr{RepetitionType: format.FieldRepetitionType_REPEATED}, ""},
 		"repetitiontype-bad":            {"repetitiontype", "foobar", fieldAttr{}, "parse repetitiontype:"},
-		"encoding-good":                 {"encoding", "plain", fieldAttr{Encoding: parquet.Encoding_PLAIN}, ""},
+		"encoding-good":                 {"encoding", "plain", fieldAttr{Encoding: format.Encoding_PLAIN}, ""},
 		"encoding-bad":                  {"encoding", "foobar", fieldAttr{}, "parse encoding:"},
-		"compression-snappy":            {"compression", "snappy", fieldAttr{CompressionCodec: ToPtr(parquet.CompressionCodec_SNAPPY)}, ""},
-		"compression-gzip":              {"compression", "GZIP", fieldAttr{CompressionCodec: ToPtr(parquet.CompressionCodec_GZIP)}, ""},
-		"compression-zstd":              {"compression", "zstd", fieldAttr{CompressionCodec: ToPtr(parquet.CompressionCodec_ZSTD)}, ""},
-		"compression-lz4":               {"compression", "LZ4_RAW", fieldAttr{CompressionCodec: ToPtr(parquet.CompressionCodec_LZ4_RAW)}, ""},
-		"compression-uncompressed":      {"compression", "UNCOMPRESSED", fieldAttr{CompressionCodec: ToPtr(parquet.CompressionCodec_UNCOMPRESSED)}, ""},
+		"compression-snappy":            {"compression", "snappy", fieldAttr{CompressionCodec: ToPtr(format.CompressionCodec_SNAPPY)}, ""},
+		"compression-gzip":              {"compression", "GZIP", fieldAttr{CompressionCodec: ToPtr(format.CompressionCodec_GZIP)}, ""},
+		"compression-zstd":              {"compression", "zstd", fieldAttr{CompressionCodec: ToPtr(format.CompressionCodec_ZSTD)}, ""},
+		"compression-lz4":               {"compression", "LZ4_RAW", fieldAttr{CompressionCodec: ToPtr(format.CompressionCodec_LZ4_RAW)}, ""},
+		"compression-uncompressed":      {"compression", "UNCOMPRESSED", fieldAttr{CompressionCodec: ToPtr(format.CompressionCodec_UNCOMPRESSED)}, ""},
 		"compression-bad":               {"compression", "foobar", fieldAttr{}, "parse compression:"},
-		"compression-with-level":        {"compression", "ZSTD:3", fieldAttr{CompressionCodec: ToPtr(parquet.CompressionCodec_ZSTD), CompressionLevel: ToPtr(3)}, ""},
-		"compression-with-level-neg":    {"compression", "GZIP:-1", fieldAttr{CompressionCodec: ToPtr(parquet.CompressionCodec_GZIP), CompressionLevel: ToPtr(-1)}, ""},
+		"compression-with-level":        {"compression", "ZSTD:3", fieldAttr{CompressionCodec: ToPtr(format.CompressionCodec_ZSTD), CompressionLevel: ToPtr(3)}, ""},
+		"compression-with-level-neg":    {"compression", "GZIP:-1", fieldAttr{CompressionCodec: ToPtr(format.CompressionCodec_GZIP), CompressionLevel: ToPtr(-1)}, ""},
 		"compression-level-bad-codec":   {"compression", "INVALID:3", fieldAttr{}, "parse compression:"},
 		"compression-level-non-integer": {"compression", "ZSTD:abc", fieldAttr{}, "parse compression level"},
 		"bloomfilter-good":              {"bloomfilter", "true", fieldAttr{bloomFilter: true}, ""},
@@ -184,10 +184,10 @@ func TestGetValueTagMap(t *testing.T) {
 func TestNewSchemaElementFromTagMap(t *testing.T) {
 	testCases := map[string]struct {
 		tag      Tag
-		expected parquet.SchemaElement
+		expected format.SchemaElement
 		errMsg   string
 	}{
-		"missing-type": {Tag{}, parquet.SchemaElement{}, "not a valid Type string"},
+		"missing-type": {Tag{}, format.SchemaElement{}, "not a valid Type string"},
 		"logicaltype-bad": {
 			Tag{
 				fieldAttr: fieldAttr{
@@ -195,7 +195,7 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					logicalTypeFields: map[string]string{"logicaltype.foo": "bar"},
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"create logicaltype from field map",
 		},
 		"all-good": {
@@ -203,22 +203,22 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				fieldAttr: fieldAttr{
 					Type:           "BYTE_ARRAY",
 					convertedType:  "UTF8",
-					RepetitionType: parquet.FieldRepetitionType_REQUIRED,
+					RepetitionType: format.FieldRepetitionType_REQUIRED,
 					Length:         10,
 					Scale:          9,
 					Precision:      8,
 					fieldID:        7,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_BYTE_ARRAY),
 				TypeLength:     ToPtr(int32(10)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(9)),
 				Precision:      ToPtr(int32(8)),
 				FieldID:        ToPtr(int32(7)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_UTF8),
-				LogicalType:    ToPtr(parquet.LogicalType{STRING: &parquet.StringType{}}),
+				ConvertedType:  ToPtr(format.ConvertedType_UTF8),
+				LogicalType:    ToPtr(format.LogicalType{STRING: &format.StringType{}}),
 			},
 			"",
 		},
@@ -227,10 +227,10 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "BYTE_ARRAY",
-					Encoding: parquet.Encoding_RLE,
+					Encoding: format.Encoding_RLE,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"RLE encoding is only supported for BOOLEAN",
 		},
 		"rle-fixed-len-byte-array-invalid": {
@@ -238,23 +238,23 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "FIXED_LEN_BYTE_ARRAY",
-					Encoding: parquet.Encoding_RLE,
+					Encoding: format.Encoding_RLE,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"RLE encoding is only supported for BOOLEAN",
 		},
 		"rle-boolean-valid": {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:     "BOOLEAN",
-					Encoding: parquet.Encoding_RLE,
+					Encoding: format.Encoding_RLE,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_BOOLEAN),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_BOOLEAN),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -266,10 +266,10 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "INT32",
-					Encoding: parquet.Encoding_RLE,
+					Encoding: format.Encoding_RLE,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"RLE encoding is only supported for BOOLEAN",
 		},
 		"rle-int64-invalid": {
@@ -277,10 +277,10 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "INT64",
-					Encoding: parquet.Encoding_RLE,
+					Encoding: format.Encoding_RLE,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"RLE encoding is only supported for BOOLEAN",
 		},
 		"rle-float-invalid": {
@@ -288,10 +288,10 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "FLOAT",
-					Encoding: parquet.Encoding_RLE,
+					Encoding: format.Encoding_RLE,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"RLE encoding is only supported for BOOLEAN",
 		},
 		"rle-double-invalid": {
@@ -299,23 +299,23 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "DOUBLE",
-					Encoding: parquet.Encoding_RLE,
+					Encoding: format.Encoding_RLE,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"RLE encoding is only supported for BOOLEAN",
 		},
 		"bit-packed-boolean-valid": {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:     "BOOLEAN",
-					Encoding: parquet.Encoding_BIT_PACKED,
+					Encoding: format.Encoding_BIT_PACKED,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_BOOLEAN),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_BOOLEAN),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -327,23 +327,23 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "INT32",
-					Encoding: parquet.Encoding_BIT_PACKED,
+					Encoding: format.Encoding_BIT_PACKED,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"BIT_PACKED encoding is deprecated and only supported for BOOLEAN",
 		},
 		"delta-binary-packed-int32-valid": {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:     "INT32",
-					Encoding: parquet.Encoding_DELTA_BINARY_PACKED,
+					Encoding: format.Encoding_DELTA_BINARY_PACKED,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT32),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT32),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -354,13 +354,13 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:     "INT64",
-					Encoding: parquet.Encoding_DELTA_BINARY_PACKED,
+					Encoding: format.Encoding_DELTA_BINARY_PACKED,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT64),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT64),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -372,10 +372,10 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "BYTE_ARRAY",
-					Encoding: parquet.Encoding_DELTA_BINARY_PACKED,
+					Encoding: format.Encoding_DELTA_BINARY_PACKED,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"DELTA_BINARY_PACKED encoding is only supported for INT32 and INT64",
 		},
 		"delta-binary-packed-float-invalid": {
@@ -383,23 +383,23 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "FLOAT",
-					Encoding: parquet.Encoding_DELTA_BINARY_PACKED,
+					Encoding: format.Encoding_DELTA_BINARY_PACKED,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"DELTA_BINARY_PACKED encoding is only supported for INT32 and INT64",
 		},
 		"delta-byte-array-byte-array-valid": {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:     "BYTE_ARRAY",
-					Encoding: parquet.Encoding_DELTA_BYTE_ARRAY,
+					Encoding: format.Encoding_DELTA_BYTE_ARRAY,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_BYTE_ARRAY),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -411,13 +411,13 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				fieldAttr: fieldAttr{
 					Type:     "FIXED_LEN_BYTE_ARRAY",
 					Length:   16,
-					Encoding: parquet.Encoding_DELTA_BYTE_ARRAY,
+					Encoding: format.Encoding_DELTA_BYTE_ARRAY,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:     ToPtr(int32(16)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -429,23 +429,23 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "INT32",
-					Encoding: parquet.Encoding_DELTA_BYTE_ARRAY,
+					Encoding: format.Encoding_DELTA_BYTE_ARRAY,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"DELTA_BYTE_ARRAY encoding is only supported for BYTE_ARRAY and FIXED_LEN_BYTE_ARRAY",
 		},
 		"delta-length-byte-array-byte-array-valid": {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:     "BYTE_ARRAY",
-					Encoding: parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY,
+					Encoding: format.Encoding_DELTA_LENGTH_BYTE_ARRAY,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_BYTE_ARRAY),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -458,10 +458,10 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				fieldAttr: fieldAttr{
 					Type:     "FIXED_LEN_BYTE_ARRAY",
 					Length:   8,
-					Encoding: parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY,
+					Encoding: format.Encoding_DELTA_LENGTH_BYTE_ARRAY,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"DELTA_LENGTH_BYTE_ARRAY encoding is only supported for BYTE_ARRAY",
 		},
 		"delta-length-byte-array-int64-invalid": {
@@ -469,23 +469,23 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "INT64",
-					Encoding: parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY,
+					Encoding: format.Encoding_DELTA_LENGTH_BYTE_ARRAY,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"DELTA_LENGTH_BYTE_ARRAY encoding is only supported for BYTE_ARRAY",
 		},
 		"byte-stream-split-float-valid": {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:     "FLOAT",
-					Encoding: parquet.Encoding_BYTE_STREAM_SPLIT,
+					Encoding: format.Encoding_BYTE_STREAM_SPLIT,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_FLOAT),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_FLOAT),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -496,13 +496,13 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:     "DOUBLE",
-					Encoding: parquet.Encoding_BYTE_STREAM_SPLIT,
+					Encoding: format.Encoding_BYTE_STREAM_SPLIT,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_DOUBLE),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_DOUBLE),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -513,13 +513,13 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:     "INT32",
-					Encoding: parquet.Encoding_BYTE_STREAM_SPLIT,
+					Encoding: format.Encoding_BYTE_STREAM_SPLIT,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT32),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT32),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -531,13 +531,13 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				fieldAttr: fieldAttr{
 					Type:     "FIXED_LEN_BYTE_ARRAY",
 					Length:   4,
-					Encoding: parquet.Encoding_BYTE_STREAM_SPLIT,
+					Encoding: format.Encoding_BYTE_STREAM_SPLIT,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:     ToPtr(int32(4)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
@@ -549,10 +549,10 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "BYTE_ARRAY",
-					Encoding: parquet.Encoding_BYTE_STREAM_SPLIT,
+					Encoding: format.Encoding_BYTE_STREAM_SPLIT,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"BYTE_STREAM_SPLIT encoding is only supported for FLOAT, DOUBLE, INT32, INT64, FIXED_LEN_BYTE_ARRAY",
 		},
 		"byte-stream-split-boolean-invalid": {
@@ -560,10 +560,10 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				InName: "TestField",
 				fieldAttr: fieldAttr{
 					Type:     "BOOLEAN",
-					Encoding: parquet.Encoding_BYTE_STREAM_SPLIT,
+					Encoding: format.Encoding_BYTE_STREAM_SPLIT,
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"BYTE_STREAM_SPLIT encoding is only supported for FLOAT, DOUBLE, INT32, INT64, FIXED_LEN_BYTE_ARRAY",
 		},
 		"decimal-logicaltype-sets-schema-scale-precision": {
@@ -577,15 +577,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT32),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT32),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(2)),
 				Precision:      ToPtr(int32(9)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_DECIMAL),
-				LogicalType:    ToPtr(parquet.LogicalType{DECIMAL: &parquet.DecimalType{Scale: 2, Precision: 9}}),
+				ConvertedType:  ToPtr(format.ConvertedType_DECIMAL),
+				LogicalType:    ToPtr(format.LogicalType{DECIMAL: &format.DecimalType{Scale: 2, Precision: 9}}),
 			},
 			"",
 		},
@@ -598,15 +598,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					Precision:     18,
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT64),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT64),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(4)),
 				Precision:      ToPtr(int32(18)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_DECIMAL),
-				LogicalType:    ToPtr(parquet.LogicalType{DECIMAL: &parquet.DecimalType{Scale: 4, Precision: 18}}),
+				ConvertedType:  ToPtr(format.ConvertedType_DECIMAL),
+				LogicalType:    ToPtr(format.LogicalType{DECIMAL: &format.DecimalType{Scale: 4, Precision: 18}}),
 			},
 			"",
 		},
@@ -617,15 +617,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					logicalTypeFields: map[string]string{"logicaltype": "STRING"},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_BYTE_ARRAY),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_UTF8),
-				LogicalType:    ToPtr(parquet.LogicalType{STRING: &parquet.StringType{}}),
+				ConvertedType:  ToPtr(format.ConvertedType_UTF8),
+				LogicalType:    ToPtr(format.LogicalType{STRING: &format.StringType{}}),
 			},
 			"",
 		},
@@ -636,15 +636,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					logicalTypeFields: map[string]string{"logicaltype": "DATE"},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT32),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT32),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_DATE),
-				LogicalType:    ToPtr(parquet.LogicalType{DATE: &parquet.DateType{}}),
+				ConvertedType:  ToPtr(format.ConvertedType_DATE),
+				LogicalType:    ToPtr(format.LogicalType{DATE: &format.DateType{}}),
 			},
 			"",
 		},
@@ -659,15 +659,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT32),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT32),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_TIME_MILLIS),
-				LogicalType:    ToPtr(parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}}),
+				ConvertedType:  ToPtr(format.ConvertedType_TIME_MILLIS),
+				LogicalType:    ToPtr(format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}}),
 			},
 			"",
 		},
@@ -682,43 +682,43 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT64),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT64),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_TIMESTAMP_MICROS),
-				LogicalType:    ToPtr(parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: false, Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}}),
+				ConvertedType:  ToPtr(format.ConvertedType_TIMESTAMP_MICROS),
+				LogicalType:    ToPtr(format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: false, Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}}),
 			},
 			"",
 		},
 		"timestamp-millis-convertedtype-is-utc": {
 			Tag{fieldAttr: fieldAttr{Type: "INT64", convertedType: "TIMESTAMP_MILLIS"}},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT64),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT64),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_TIMESTAMP_MILLIS),
-				LogicalType:    ToPtr(parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}}),
+				ConvertedType:  ToPtr(format.ConvertedType_TIMESTAMP_MILLIS),
+				LogicalType:    ToPtr(format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}}),
 			},
 			"",
 		},
 		"timestamp-millis-convertedtype-explicitly-local": {
 			Tag{fieldAttr: fieldAttr{Type: "INT64", convertedType: "TIMESTAMP_MILLIS", isAdjustedToUTCSet: true}},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT64),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT64),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_TIMESTAMP_MILLIS),
-				LogicalType:    ToPtr(parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: false, Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}}),
+				ConvertedType:  ToPtr(format.ConvertedType_TIMESTAMP_MILLIS),
+				LogicalType:    ToPtr(format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: false, Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}}),
 			},
 			"",
 		},
@@ -734,15 +734,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT32),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT32),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_TIME_MILLIS),
-				LogicalType:    ToPtr(parquet.LogicalType{TIME: &parquet.TimeType{IsAdjustedToUTC: false, Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}}),
+				ConvertedType:  ToPtr(format.ConvertedType_TIME_MILLIS),
+				LogicalType:    ToPtr(format.LogicalType{TIME: &format.TimeType{IsAdjustedToUTC: false, Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}}),
 			},
 			"",
 		},
@@ -757,15 +757,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT32),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT32),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_UINT_16),
-				LogicalType:    ToPtr(parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 16, IsSigned: false}}),
+				ConvertedType:  ToPtr(format.ConvertedType_UINT_16),
+				LogicalType:    ToPtr(format.LogicalType{INTEGER: &format.IntType{BitWidth: 16, IsSigned: false}}),
 			},
 			"",
 		},
@@ -776,15 +776,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					logicalTypeFields: map[string]string{"logicaltype": "JSON"},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_BYTE_ARRAY),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_JSON),
-				LogicalType:    ToPtr(parquet.LogicalType{JSON: &parquet.JsonType{}}),
+				ConvertedType:  ToPtr(format.ConvertedType_JSON),
+				LogicalType:    ToPtr(format.LogicalType{JSON: &format.JsonType{}}),
 			},
 			"",
 		},
@@ -796,15 +796,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					logicalTypeFields: map[string]string{"logicaltype": "UUID"},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:     ToPtr(int32(16)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
 				ConvertedType:  nil,
-				LogicalType:    ToPtr(parquet.LogicalType{UUID: &parquet.UUIDType{}}),
+				LogicalType:    ToPtr(format.LogicalType{UUID: &format.UUIDType{}}),
 			},
 			"",
 		},
@@ -816,7 +816,7 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					logicalTypeFields: map[string]string{"logicaltype": "UUID"},
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"LogicalType UUID requires FIXED_LEN_BYTE_ARRAY with length 16",
 		},
 		"float16-logicaltype-wrong-length": {
@@ -827,7 +827,7 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					logicalTypeFields: map[string]string{"logicaltype": "FLOAT16"},
 				},
 			},
-			parquet.SchemaElement{},
+			format.SchemaElement{},
 			"LogicalType FLOAT16 requires FIXED_LEN_BYTE_ARRAY with length 2",
 		},
 		"timestamp-nanos-logicaltype-no-convertedtype": {
@@ -841,15 +841,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_INT64),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_INT64),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
 				ConvertedType:  nil,
-				LogicalType:    ToPtr(parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{IsAdjustedToUTC: true, Unit: &parquet.TimeUnit{NANOS: parquet.NewNanoSeconds()}}}),
+				LogicalType:    ToPtr(format.LogicalType{TIMESTAMP: &format.TimestampType{IsAdjustedToUTC: true, Unit: &format.TimeUnit{NANOS: format.NewNanoSeconds()}}}),
 			},
 			"",
 		},
@@ -861,15 +861,15 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 					logicalTypeFields: map[string]string{"logicaltype": "JSON"},
 				},
 			},
-			parquet.SchemaElement{
-				Type:           ToPtr(parquet.Type_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:           ToPtr(format.Type_BYTE_ARRAY),
 				TypeLength:     ToPtr(int32(0)),
-				RepetitionType: ToPtr(parquet.FieldRepetitionType_REQUIRED),
+				RepetitionType: ToPtr(format.FieldRepetitionType_REQUIRED),
 				Scale:          ToPtr(int32(0)),
 				Precision:      ToPtr(int32(0)),
 				FieldID:        ToPtr(int32(0)),
-				ConvertedType:  ToPtr(parquet.ConvertedType_UTF8), // User's explicit value preserved
-				LogicalType:    ToPtr(parquet.LogicalType{JSON: &parquet.JsonType{}}),
+				ConvertedType:  ToPtr(format.ConvertedType_UTF8), // User's explicit value preserved
+				LogicalType:    ToPtr(format.LogicalType{JSON: &format.JsonType{}}),
 			},
 			"",
 		},
@@ -985,10 +985,10 @@ func TestStringToTag(t *testing.T) {
 		"tag-bad":          {"foo=bar", Tag{}, "parse tag"},
 		"key-good":         {"keytype=INT32,KeyConvertedtype=TIME", Tag{Key: fieldAttr{Type: "INT32", convertedType: "TIME"}}, ""},
 		"key-bad":          {"keyfoo=bar", Tag{}, "parse tag"},
-		"value-good":       {"valuetype=INT32, valuerepetitiontype=REPEATED", Tag{Value: fieldAttr{Type: "INT32", RepetitionType: parquet.FieldRepetitionType_REPEATED}}, ""},
+		"value-good":       {"valuetype=INT32, valuerepetitiontype=REPEATED", Tag{Value: fieldAttr{Type: "INT32", RepetitionType: format.FieldRepetitionType_REPEATED}}, ""},
 		"value-bad":        {"valuefoo=bar", Tag{}, "parse tag"},
 		"compression-nil":  {"type=INT32", Tag{fieldAttr: fieldAttr{Type: "INT32", CompressionCodec: nil}}, ""}, // CompressionCodec is nil when not specified
-		"compression-set":  {"type=INT32,compression=GZIP", Tag{fieldAttr: fieldAttr{Type: "INT32", CompressionCodec: ToPtr(parquet.CompressionCodec_GZIP)}}, ""},
+		"compression-set":  {"type=INT32,compression=GZIP", Tag{fieldAttr: fieldAttr{Type: "INT32", CompressionCodec: ToPtr(format.CompressionCodec_GZIP)}}, ""},
 		"bloomfilter":      {"type=INT64,bloomfilter=true", Tag{fieldAttr: fieldAttr{Type: "INT64", bloomFilter: true}}, ""},
 		"bloomfilter-size": {"type=INT64,bloomfilter=true,bloomfiltersize=2048", Tag{fieldAttr: fieldAttr{Type: "INT64", bloomFilter: true, bloomFilterSize: 2048}}, ""},
 	}
@@ -1009,300 +1009,300 @@ func TestStringToTag(t *testing.T) {
 
 func TestValidateSchemaElement(t *testing.T) {
 	testCases := map[string]struct {
-		schema parquet.SchemaElement
+		schema format.SchemaElement
 		errMsg string
 	}{
 		"nil-type": {
-			parquet.SchemaElement{Type: nil},
+			format.SchemaElement{Type: nil},
 			"",
 		},
 		// LogicalType STRING/JSON/BSON/ENUM require BYTE_ARRAY
 		"string-logicaltype-byte-array-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{STRING: &parquet.StringType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{STRING: &format.StringType{}},
 			},
 			"",
 		},
 		"string-logicaltype-int32-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{STRING: &parquet.StringType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{STRING: &format.StringType{}},
 			},
 			"LogicalType STRING/JSON/BSON/ENUM can only be used with BYTE_ARRAY",
 		},
 		"json-logicaltype-int64-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT64),
-				LogicalType: &parquet.LogicalType{JSON: &parquet.JsonType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT64),
+				LogicalType: &format.LogicalType{JSON: &format.JsonType{}},
 			},
 			"LogicalType STRING/JSON/BSON/ENUM can only be used with BYTE_ARRAY",
 		},
 		"bson-logicaltype-fixed-len-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{BSON: &parquet.BsonType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{BSON: &format.BsonType{}},
 			},
 			"LogicalType STRING/JSON/BSON/ENUM can only be used with BYTE_ARRAY",
 		},
 		"enum-logicaltype-float-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_FLOAT),
-				LogicalType: &parquet.LogicalType{ENUM: &parquet.EnumType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_FLOAT),
+				LogicalType: &format.LogicalType{ENUM: &format.EnumType{}},
 			},
 			"LogicalType STRING/JSON/BSON/ENUM can only be used with BYTE_ARRAY",
 		},
 		// LogicalType UUID requires FIXED_LEN_BYTE_ARRAY with length 16
 		"uuid-logicaltype-fixed-len-16-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:  ToPtr(int32(16)),
-				LogicalType: &parquet.LogicalType{UUID: &parquet.UUIDType{}},
+				LogicalType: &format.LogicalType{UUID: &format.UUIDType{}},
 			},
 			"",
 		},
 		"uuid-logicaltype-fixed-len-wrong-length-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:  ToPtr(int32(8)),
-				LogicalType: &parquet.LogicalType{UUID: &parquet.UUIDType{}},
+				LogicalType: &format.LogicalType{UUID: &format.UUIDType{}},
 			},
 			"LogicalType UUID requires FIXED_LEN_BYTE_ARRAY with length 16",
 		},
 		"uuid-logicaltype-fixed-len-nil-length-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:  nil,
-				LogicalType: &parquet.LogicalType{UUID: &parquet.UUIDType{}},
+				LogicalType: &format.LogicalType{UUID: &format.UUIDType{}},
 			},
 			"LogicalType UUID requires FIXED_LEN_BYTE_ARRAY with length 16",
 		},
 		"uuid-logicaltype-byte-array-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{UUID: &parquet.UUIDType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{UUID: &format.UUIDType{}},
 			},
 			"LogicalType UUID can only be used with FIXED_LEN_BYTE_ARRAY",
 		},
 		// LogicalType DATE requires INT32
 		"date-logicaltype-int32-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{DATE: &parquet.DateType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{DATE: &format.DateType{}},
 			},
 			"",
 		},
 		"date-logicaltype-int64-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT64),
-				LogicalType: &parquet.LogicalType{DATE: &parquet.DateType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT64),
+				LogicalType: &format.LogicalType{DATE: &format.DateType{}},
 			},
 			"LogicalType DATE can only be used with INT32",
 		},
 		// LogicalType TIME(MILLIS) requires INT32
 		"time-millis-logicaltype-int32-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{TIME: &parquet.TimeType{Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{TIME: &format.TimeType{Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}},
 			},
 			"",
 		},
 		"time-millis-logicaltype-int64-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT64),
-				LogicalType: &parquet.LogicalType{TIME: &parquet.TimeType{Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT64),
+				LogicalType: &format.LogicalType{TIME: &format.TimeType{Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}},
 			},
 			"LogicalType TIME(MILLIS) can only be used with INT32",
 		},
 		// LogicalType TIME(MICROS/NANOS) requires INT64
 		"time-micros-logicaltype-int64-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT64),
-				LogicalType: &parquet.LogicalType{TIME: &parquet.TimeType{Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT64),
+				LogicalType: &format.LogicalType{TIME: &format.TimeType{Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}},
 			},
 			"",
 		},
 		"time-nanos-logicaltype-int64-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT64),
-				LogicalType: &parquet.LogicalType{TIME: &parquet.TimeType{Unit: &parquet.TimeUnit{NANOS: parquet.NewNanoSeconds()}}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT64),
+				LogicalType: &format.LogicalType{TIME: &format.TimeType{Unit: &format.TimeUnit{NANOS: format.NewNanoSeconds()}}},
 			},
 			"",
 		},
 		"time-micros-logicaltype-int32-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{TIME: &parquet.TimeType{Unit: &parquet.TimeUnit{MICROS: parquet.NewMicroSeconds()}}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{TIME: &format.TimeType{Unit: &format.TimeUnit{MICROS: format.NewMicroSeconds()}}},
 			},
 			"LogicalType TIME(MICROS/NANOS) can only be used with INT64",
 		},
 		// LogicalType TIMESTAMP requires INT64
 		"timestamp-logicaltype-int64-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT64),
-				LogicalType: &parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT64),
+				LogicalType: &format.LogicalType{TIMESTAMP: &format.TimestampType{Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}},
 			},
 			"",
 		},
 		"timestamp-logicaltype-int32-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{TIMESTAMP: &parquet.TimestampType{Unit: &parquet.TimeUnit{MILLIS: parquet.NewMilliSeconds()}}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{TIMESTAMP: &format.TimestampType{Unit: &format.TimeUnit{MILLIS: format.NewMilliSeconds()}}},
 			},
 			"LogicalType TIMESTAMP can only be used with INT64",
 		},
 		// LogicalType INTEGER bitwidth validation
 		"integer-8bit-int32-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 8, IsSigned: true}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 8, IsSigned: true}},
 			},
 			"",
 		},
 		"integer-16bit-int32-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 16, IsSigned: false}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 16, IsSigned: false}},
 			},
 			"",
 		},
 		"integer-32bit-int32-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 32, IsSigned: true}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32, IsSigned: true}},
 			},
 			"",
 		},
 		"integer-64bit-int64-valid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT64),
-				LogicalType: &parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 64, IsSigned: true}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT64),
+				LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 64, IsSigned: true}},
 			},
 			"",
 		},
 		"integer-8bit-int64-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT64),
-				LogicalType: &parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 8, IsSigned: true}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT64),
+				LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 8, IsSigned: true}},
 			},
 			"LogicalType INTEGER(bitwidth<=32) can only be used with INT32",
 		},
 		"integer-64bit-int32-invalid": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_INT32),
-				LogicalType: &parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: 64, IsSigned: true}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_INT32),
+				LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 64, IsSigned: true}},
 			},
 			"LogicalType INTEGER(bitwidth=64) can only be used with INT64",
 		},
 		// ConvertedType UTF8/JSON/BSON/ENUM require BYTE_ARRAY
 		"utf8-convertedtype-byte-array-valid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_BYTE_ARRAY),
-				ConvertedType: ToPtr(parquet.ConvertedType_UTF8),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_BYTE_ARRAY),
+				ConvertedType: ToPtr(format.ConvertedType_UTF8),
 			},
 			"",
 		},
 		"utf8-convertedtype-int32-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_INT32),
-				ConvertedType: ToPtr(parquet.ConvertedType_UTF8),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_INT32),
+				ConvertedType: ToPtr(format.ConvertedType_UTF8),
 			},
 			"ConvertedType UTF8 can only be used with BYTE_ARRAY",
 		},
 		"json-convertedtype-float-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_FLOAT),
-				ConvertedType: ToPtr(parquet.ConvertedType_JSON),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_FLOAT),
+				ConvertedType: ToPtr(format.ConvertedType_JSON),
 			},
 			"ConvertedType JSON can only be used with BYTE_ARRAY",
 		},
 		// ConvertedType DATE/TIME_MILLIS/INT_* require INT32
 		"date-convertedtype-int32-valid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_INT32),
-				ConvertedType: ToPtr(parquet.ConvertedType_DATE),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_INT32),
+				ConvertedType: ToPtr(format.ConvertedType_DATE),
 			},
 			"",
 		},
 		"date-convertedtype-int64-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_INT64),
-				ConvertedType: ToPtr(parquet.ConvertedType_DATE),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_INT64),
+				ConvertedType: ToPtr(format.ConvertedType_DATE),
 			},
 			"ConvertedType DATE can only be used with INT32",
 		},
 		"time-millis-convertedtype-int64-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_INT64),
-				ConvertedType: ToPtr(parquet.ConvertedType_TIME_MILLIS),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_INT64),
+				ConvertedType: ToPtr(format.ConvertedType_TIME_MILLIS),
 			},
 			"ConvertedType TIME_MILLIS can only be used with INT32",
 		},
 		"int8-convertedtype-int64-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_INT64),
-				ConvertedType: ToPtr(parquet.ConvertedType_INT_8),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_INT64),
+				ConvertedType: ToPtr(format.ConvertedType_INT_8),
 			},
 			"ConvertedType INT_8 can only be used with INT32",
 		},
 		// ConvertedType INT_64/UINT_64/TIME_MICROS/TIMESTAMP_* require INT64
 		"int64-convertedtype-int64-valid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_INT64),
-				ConvertedType: ToPtr(parquet.ConvertedType_INT_64),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_INT64),
+				ConvertedType: ToPtr(format.ConvertedType_INT_64),
 			},
 			"",
 		},
 		"int64-convertedtype-int32-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_INT32),
-				ConvertedType: ToPtr(parquet.ConvertedType_INT_64),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_INT32),
+				ConvertedType: ToPtr(format.ConvertedType_INT_64),
 			},
 			"ConvertedType INT_64 can only be used with INT64",
 		},
 		"time-micros-convertedtype-int32-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_INT32),
-				ConvertedType: ToPtr(parquet.ConvertedType_TIME_MICROS),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_INT32),
+				ConvertedType: ToPtr(format.ConvertedType_TIME_MICROS),
 			},
 			"ConvertedType TIME_MICROS can only be used with INT64",
 		},
 		"timestamp-millis-convertedtype-int32-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_INT32),
-				ConvertedType: ToPtr(parquet.ConvertedType_TIMESTAMP_MILLIS),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_INT32),
+				ConvertedType: ToPtr(format.ConvertedType_TIMESTAMP_MILLIS),
 			},
 			"ConvertedType TIMESTAMP_MILLIS can only be used with INT64",
 		},
 		// ConvertedType INTERVAL requires FIXED_LEN_BYTE_ARRAY with length 12
 		"interval-convertedtype-fixed-len-12-valid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:    ToPtr(int32(12)),
-				ConvertedType: ToPtr(parquet.ConvertedType_INTERVAL),
+				ConvertedType: ToPtr(format.ConvertedType_INTERVAL),
 			},
 			"",
 		},
 		"interval-convertedtype-byte-array-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_BYTE_ARRAY),
-				ConvertedType: ToPtr(parquet.ConvertedType_INTERVAL),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_BYTE_ARRAY),
+				ConvertedType: ToPtr(format.ConvertedType_INTERVAL),
 			},
 			"ConvertedType INTERVAL can only be used with FIXED_LEN_BYTE_ARRAY",
 		},
 		"interval-convertedtype-fixed-len-wrong-length-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:    ToPtr(int32(16)),
-				ConvertedType: ToPtr(parquet.ConvertedType_INTERVAL),
+				ConvertedType: ToPtr(format.ConvertedType_INTERVAL),
 			},
 			"ConvertedType INTERVAL requires FIXED_LEN_BYTE_ARRAY with length 12",
 		},
 		"interval-convertedtype-fixed-len-nil-length-invalid": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:    nil,
-				ConvertedType: ToPtr(parquet.ConvertedType_INTERVAL),
+				ConvertedType: ToPtr(format.ConvertedType_INTERVAL),
 			},
 			"ConvertedType INTERVAL requires FIXED_LEN_BYTE_ARRAY with length 12",
 		},
@@ -1323,80 +1323,80 @@ func TestValidateSchemaElement(t *testing.T) {
 
 func TestValidateEncodingForDataPageVersion(t *testing.T) {
 	testCases := map[string]struct {
-		encoding parquet.Encoding
+		encoding format.Encoding
 		version  int32
 		errMsg   string
 	}{
 		// PLAIN_DICTIONARY is v1 only
 		"plain-dictionary-v1-valid": {
-			parquet.Encoding_PLAIN_DICTIONARY,
+			format.Encoding_PLAIN_DICTIONARY,
 			1,
 			"",
 		},
 		"plain-dictionary-v2-invalid": {
-			parquet.Encoding_PLAIN_DICTIONARY,
+			format.Encoding_PLAIN_DICTIONARY,
 			2,
 			"PLAIN_DICTIONARY encoding is deprecated and only valid for data page v1",
 		},
 		// Delta encodings are v2 only
 		"delta-binary-packed-v2-valid": {
-			parquet.Encoding_DELTA_BINARY_PACKED,
+			format.Encoding_DELTA_BINARY_PACKED,
 			2,
 			"",
 		},
 		"delta-binary-packed-v1-invalid": {
-			parquet.Encoding_DELTA_BINARY_PACKED,
+			format.Encoding_DELTA_BINARY_PACKED,
 			1,
 			"DELTA_BINARY_PACKED encoding is only supported for data page v2",
 		},
 		"delta-byte-array-v2-valid": {
-			parquet.Encoding_DELTA_BYTE_ARRAY,
+			format.Encoding_DELTA_BYTE_ARRAY,
 			2,
 			"",
 		},
 		"delta-byte-array-v1-valid": {
-			parquet.Encoding_DELTA_BYTE_ARRAY,
+			format.Encoding_DELTA_BYTE_ARRAY,
 			1,
 			"",
 		},
 		"delta-length-byte-array-v2-valid": {
-			parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY,
+			format.Encoding_DELTA_LENGTH_BYTE_ARRAY,
 			2,
 			"",
 		},
 		"delta-length-byte-array-v1-invalid": {
-			parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY,
+			format.Encoding_DELTA_LENGTH_BYTE_ARRAY,
 			1,
 			"DELTA_LENGTH_BYTE_ARRAY encoding is only supported for data page v2",
 		},
 		// Other encodings work with both versions
 		"plain-v1-valid": {
-			parquet.Encoding_PLAIN,
+			format.Encoding_PLAIN,
 			1,
 			"",
 		},
 		"plain-v2-valid": {
-			parquet.Encoding_PLAIN,
+			format.Encoding_PLAIN,
 			2,
 			"",
 		},
 		"rle-dictionary-v1-valid": {
-			parquet.Encoding_RLE_DICTIONARY,
+			format.Encoding_RLE_DICTIONARY,
 			1,
 			"",
 		},
 		"rle-dictionary-v2-valid": {
-			parquet.Encoding_RLE_DICTIONARY,
+			format.Encoding_RLE_DICTIONARY,
 			2,
 			"",
 		},
 		"rle-v1-valid": {
-			parquet.Encoding_RLE,
+			format.Encoding_RLE,
 			1,
 			"",
 		},
 		"rle-v2-valid": {
-			parquet.Encoding_RLE,
+			format.Encoding_RLE,
 			2,
 			"",
 		},

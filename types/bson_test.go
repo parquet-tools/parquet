@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestConvertBSONLogicalValue(t *testing.T) {
@@ -187,7 +187,7 @@ func mustRichBSON() []byte {
 }
 
 // byteArrayType is the physical type every BSON column has; the scan checks for it.
-var byteArrayType = parquet.TypePtr(parquet.Type_BYTE_ARRAY)
+var byteArrayType = format.TypePtr(format.Type_BYTE_ARRAY)
 
 // TestConvertBSONValueCanonicalExtJSON pins the rendering: the wrappers tell an int32
 // from an int64, which the map could not, and the field order is the document's own.
@@ -340,11 +340,11 @@ func TestBSONFormatLimits(t *testing.T) {
 			}
 
 			// Raw mode is the lossless reading of every one of them.
-			se := readSE(parquet.Type_BYTE_ARRAY, parquet.ConvertedTypePtr(parquet.ConvertedType_BSON), nil, 0)
+			se := readSE(format.Type_BYTE_ARRAY, format.ConvertedTypePtr(format.ConvertedType_BSON), nil, 0)
 			rawMode, err := ConvertValue(string(raw), se, WithValueMode(ValueModeRaw))
 			require.NoError(t, err)
 			scanned, err := StrToParquetTypeWithLogical(rawMode.(string), byteArrayType,
-				parquet.ConvertedTypePtr(parquet.ConvertedType_BSON), nil, 0, 0,
+				format.ConvertedTypePtr(format.ConvertedType_BSON), nil, 0, 0,
 				WithValueMode(ValueModeRaw))
 			require.NoError(t, err)
 			require.Equal(t, string(raw), scanned)
@@ -355,7 +355,7 @@ func TestBSONFormatLimits(t *testing.T) {
 // TestBSONColumnRejectsNonString pins the error a BSON column gives a non-string, which
 // names the grammar. Unreachable from JSONWriter, whose node walker refuses one first.
 func TestBSONColumnRejectsNonString(t *testing.T) {
-	cT := parquet.ConvertedTypePtr(parquet.ConvertedType_BSON)
+	cT := format.ConvertedTypePtr(format.ConvertedType_BSON)
 
 	for _, val := range []any{map[string]any{"i": 1}, json.Number("1"), true} {
 		_, err := JSONTypeToParquetTypeWithLogical(reflect.ValueOf(val), byteArrayType, cT, nil, 0, 0)
@@ -391,7 +391,7 @@ func TestBSONNestingTooDeep(t *testing.T) {
 func TestJSONTypeToParquetTypeForwardsOptions(t *testing.T) {
 	applied := 0
 	count := ValueOption(func(*ValueConfig) { applied++ })
-	cT := parquet.ConvertedTypePtr(parquet.ConvertedType_BSON)
+	cT := format.ConvertedTypePtr(format.ConvertedType_BSON)
 
 	_, err := JSONTypeToParquetTypeWithLogical(reflect.ValueOf(`{"i":1}`),
 		byteArrayType, cT, nil, 0, 0, count)
@@ -461,7 +461,7 @@ func TestStrToBSON(t *testing.T) {
 		input string
 		// pT overrides the BYTE_ARRAY every BSON column has, for the cases that check it;
 		// noPT is the separate case of a schema element carrying no physical type at all.
-		pT     *parquet.Type
+		pT     *format.Type
 		noPT   bool
 		want   string
 		errMsg string
@@ -492,7 +492,7 @@ func TestStrToBSON(t *testing.T) {
 		{
 			name:   "not a BYTE_ARRAY column",
 			input:  `{"i":1}`,
-			pT:     parquet.TypePtr(parquet.Type_INT32),
+			pT:     format.TypePtr(format.Type_INT32),
 			errMsg: "BSON requires a BYTE_ARRAY column, not INT32",
 		},
 		{name: "not JSON", input: `notjson`, errMsg: `parse BSON "notjson"`},
@@ -545,7 +545,7 @@ func bsonBenchCases(t require.TestingT) []bsonBenchCase {
 	}
 	wideRaw, err := bson.Marshal(wide)
 	require.NoError(t, err)
-	se := readSE(parquet.Type_BYTE_ARRAY, parquet.ConvertedTypePtr(parquet.ConvertedType_BSON), nil, 0)
+	se := readSE(format.Type_BYTE_ARRAY, format.ConvertedTypePtr(format.ConvertedType_BSON), nil, 0)
 
 	var cases []bsonBenchCase
 	// A slice, not a map: subtest order has to be stable for benchstat to compare runs.

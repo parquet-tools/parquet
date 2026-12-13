@@ -4,9 +4,9 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -33,7 +33,7 @@ func MarshalCSV(records []any, schemaHandler *schema.SchemaHandler) (*map[string
 			return nil, fmt.Errorf("max repetition level for %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr), err)
 		}
 
-		table.RepetitionType = parquet.FieldRepetitionType_OPTIONAL
+		table.RepetitionType = format.FieldRepetitionType_OPTIONAL
 		table.Schema = schemaHandler.SchemaElements[schemaHandler.MapIndex[pathStr]]
 		table.Info = schemaHandler.Infos[i+1]
 		// Pre-allocate these arrays for efficiency
@@ -67,6 +67,6 @@ func MarshalCSV(records []any, schemaHandler *schema.SchemaHandler) (*map[string
 	return &res, nil
 }
 
-func isByteBacked(t parquet.Type) bool {
-	return t == parquet.Type_BYTE_ARRAY || t == parquet.Type_FIXED_LEN_BYTE_ARRAY || t == parquet.Type_INT96
+func isByteBacked(t format.Type) bool {
+	return t == format.Type_BYTE_ARRAY || t == format.Type_FIXED_LEN_BYTE_ARRAY || t == format.Type_INT96
 }

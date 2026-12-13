@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestSchemaHandler_GetColumnNum(t *testing.T) {
@@ -61,17 +61,17 @@ func TestSchemaHandler_GetRepetitionType(t *testing.T) {
 		name         string
 		setupHandler func() *SchemaHandler
 		path         []string
-		expected     parquet.FieldRepetitionType
+		expected     format.FieldRepetitionType
 		expectError  bool
 	}{
 		{
 			name: "valid_path_required_field",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "test_field",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 					},
 					MapIndex: map[string]int32{
@@ -86,17 +86,17 @@ func TestSchemaHandler_GetRepetitionType(t *testing.T) {
 				}
 			},
 			path:        []string{"test_field"},
-			expected:    parquet.FieldRepetitionType_REQUIRED,
+			expected:    format.FieldRepetitionType_REQUIRED,
 			expectError: false,
 		},
 		{
 			name: "valid_path_optional_field",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "test_field",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 						},
 					},
 					MapIndex: map[string]int32{
@@ -111,7 +111,7 @@ func TestSchemaHandler_GetRepetitionType(t *testing.T) {
 				}
 			},
 			path:        []string{"test_field"},
-			expected:    parquet.FieldRepetitionType_OPTIONAL,
+			expected:    format.FieldRepetitionType_OPTIONAL,
 			expectError: false,
 		},
 		{
@@ -157,7 +157,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			name: "path_not_found",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{},
+					SchemaElements: []*format.SchemaElement{},
 					MapIndex:       map[string]int32{},
 					InPathToExPath: map[string]string{},
 					ExPathToInPath: map[string]string{},
@@ -170,7 +170,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			name: "empty_path",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{},
+					SchemaElements: []*format.SchemaElement{},
 					MapIndex:       map[string]int32{},
 					InPathToExPath: map[string]string{},
 					ExPathToInPath: map[string]string{},
@@ -183,16 +183,16 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			name: "successful_type_retrieval",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "test_field",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -220,7 +220,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			name: "path_conversion_error",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{},
+					SchemaElements: []*format.SchemaElement{},
 					MapIndex:       map[string]int32{},
 					InPathToExPath: map[string]string{},
 					ExPathToInPath: map[string]string{},
@@ -233,11 +233,11 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			name: "path_not_found_in_map_index",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(0)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 					},
 					Infos: []*common.Tag{
@@ -261,27 +261,27 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			name: "complex_nested_type_retrieval",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "list_field",
-							ConvertedType:  common.ToPtr(parquet.ConvertedType_LIST),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+							ConvertedType:  common.ToPtr(format.ConvertedType_LIST),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "List",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "Element",
-							Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -313,11 +313,11 @@ func TestSchemaHandler_GetType(t *testing.T) {
 		{
 			name: "unknown_wrong_physical_type",
 			setupHandler: func() *SchemaHandler {
-				optRep := parquet.FieldRepetitionType_OPTIONAL
-				wrongType := parquet.Type_BYTE_ARRAY
-				lt := parquet.NewLogicalType()
-				lt.UNKNOWN = parquet.NewNullType()
-				schemas := []*parquet.SchemaElement{
+				optRep := format.FieldRepetitionType_OPTIONAL
+				wrongType := format.Type_BYTE_ARRAY
+				lt := format.NewLogicalType()
+				lt.UNKNOWN = format.NewNullType()
+				schemas := []*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{Name: "null_col", Type: &wrongType, RepetitionType: &optRep, LogicalType: lt},
 				}
@@ -329,11 +329,11 @@ func TestSchemaHandler_GetType(t *testing.T) {
 		{
 			name: "unknown_required_repetition",
 			setupHandler: func() *SchemaHandler {
-				reqRep := parquet.FieldRepetitionType_REQUIRED
-				int32Type := parquet.Type_INT32
-				lt := parquet.NewLogicalType()
-				lt.UNKNOWN = parquet.NewNullType()
-				schemas := []*parquet.SchemaElement{
+				reqRep := format.FieldRepetitionType_REQUIRED
+				int32Type := format.Type_INT32
+				lt := format.NewLogicalType()
+				lt.UNKNOWN = format.NewNullType()
+				schemas := []*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{Name: "null_col", Type: &int32Type, RepetitionType: &reqRep, LogicalType: lt},
 				}
@@ -345,11 +345,11 @@ func TestSchemaHandler_GetType(t *testing.T) {
 		{
 			name: "unknown_valid_int32_optional",
 			setupHandler: func() *SchemaHandler {
-				optRep := parquet.FieldRepetitionType_OPTIONAL
-				int32Type := parquet.Type_INT32
-				lt := parquet.NewLogicalType()
-				lt.UNKNOWN = parquet.NewNullType()
-				schemas := []*parquet.SchemaElement{
+				optRep := format.FieldRepetitionType_OPTIONAL
+				int32Type := format.Type_INT32
+				lt := format.NewLogicalType()
+				lt.UNKNOWN = format.NewNullType()
+				schemas := []*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{Name: "null_col", Type: &int32Type, RepetitionType: &optRep, LogicalType: lt},
 				}
@@ -363,11 +363,11 @@ func TestSchemaHandler_GetType(t *testing.T) {
 		{
 			name: "repeated-invalid",
 			setupHandler: func() *SchemaHandler {
-				repRep := parquet.FieldRepetitionType_REPEATED
-				int32Type := parquet.Type_INT32
-				lt := parquet.NewLogicalType()
-				lt.UNKNOWN = parquet.NewNullType()
-				schemas := []*parquet.SchemaElement{
+				repRep := format.FieldRepetitionType_REPEATED
+				int32Type := format.Type_INT32
+				lt := format.NewLogicalType()
+				lt.UNKNOWN = format.NewNullType()
+				schemas := []*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{Name: "null_col", Type: &int32Type, RepetitionType: &repRep, LogicalType: lt},
 				}
@@ -383,13 +383,13 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			// how MAP already wraps its key/value types with typeOrAny.
 			name: "list_element_with_empty_named_child_no_panic",
 			setupHandler: func() *SchemaHandler {
-				reqRep := parquet.FieldRepetitionType_REQUIRED
-				repRep := parquet.FieldRepetitionType_REPEATED
-				listCT := parquet.ConvertedType_LIST
-				int32Type := parquet.Type_INT32
+				reqRep := format.FieldRepetitionType_REQUIRED
+				repRep := format.FieldRepetitionType_REPEATED
+				listCT := format.ConvertedType_LIST
+				int32Type := format.Type_INT32
 				// root → tags (LIST) → List (REPEATED) → Element (GROUP) → "" (leaf)
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{Name: "root", NumChildren: common.ToPtr(int32(1)), RepetitionType: &reqRep},
 						{Name: "tags", NumChildren: common.ToPtr(int32(1)), ConvertedType: &listCT, RepetitionType: &reqRep},
 						{Name: "List", NumChildren: common.ToPtr(int32(1)), RepetitionType: &repRep},
@@ -423,7 +423,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			name: "path_in_path_map_but_not_in_schema_index",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{},
+					SchemaElements: []*format.SchemaElement{},
 					Infos:          []*common.Tag{},
 					MapIndex:       map[string]int32{},
 					InPathToExPath: map[string]string{
@@ -441,11 +441,11 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			name: "leaf_with_no_physical_type_is_unsupported",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:        "unknown_leaf",
@@ -472,10 +472,10 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			// instead of propagating the panic.
 			name: "empty_child_field_name_returns_error_not_panic",
 			setupHandler: func() *SchemaHandler {
-				int32Type := parquet.Type_INT32
-				reqRep := parquet.FieldRepetitionType_REQUIRED
+				int32Type := format.Type_INT32
+				reqRep := format.FieldRepetitionType_REQUIRED
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
@@ -509,7 +509,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 		{
 			name: "root_without_children",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*parquet.SchemaElement{
+				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{Name: "schema"},
 				})
 			},
@@ -548,17 +548,17 @@ func TestSchemaHandler_GetType(t *testing.T) {
 // fall back to interface{} for the leaf reflect type
 
 // standardNamedList returns root > v (LIST) > repeated list > element with the given repetition.
-func standardNamedList(elementRepetition parquet.FieldRepetitionType) []*parquet.SchemaElement {
-	return []*parquet.SchemaElement{
+func standardNamedList(elementRepetition format.FieldRepetitionType) []*format.SchemaElement {
+	return []*format.SchemaElement{
 		{Name: "root", NumChildren: common.ToPtr(int32(1))},
 		{
 			Name:           "v",
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
-			ConvertedType:  common.ToPtr(parquet.ConvertedType_LIST),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
+			ConvertedType:  common.ToPtr(format.ConvertedType_LIST),
 			NumChildren:    common.ToPtr(int32(1)),
 		},
-		{Name: "list", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED), NumChildren: common.ToPtr(int32(1))},
-		{Name: "element", RepetitionType: &elementRepetition, Type: common.ToPtr(parquet.Type_INT32)},
+		{Name: "list", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), NumChildren: common.ToPtr(int32(1))},
+		{Name: "element", RepetitionType: &elementRepetition, Type: common.ToPtr(format.Type_INT32)},
 	}
 }
 
@@ -573,22 +573,22 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 		{
 			name: "malformed_leaf_falls_back_to_interface",
 			setupHandler: func() *SchemaHandler {
-				elements := []*parquet.SchemaElement{
+				elements := []*format.SchemaElement{
 					{
 						Name:           "root",
 						NumChildren:    common.ToPtr(int32(1)),
-						RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+						RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 					},
 					{
 						Name:           "bad_group",
 						NumChildren:    common.ToPtr(int32(1)),
-						RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+						RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 					},
 					{
 						Name: "bad_leaf",
 						// Physical type intentionally nil to simulate corrupt schema
 						NumChildren:    common.ToPtr(int32(0)),
-						RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+						RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 					},
 				}
 				return NewSchemaHandlerFromSchemaList(elements)
@@ -605,17 +605,17 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			// converted_type is optional, so a MAP may carry only the logical annotation.
 			name: "map_logical_type_only",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*parquet.SchemaElement{
+				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(1))},
 					{
 						Name:           "m",
-						RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
-						LogicalType:    &parquet.LogicalType{MAP: parquet.NewMapType()},
+						RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
+						LogicalType:    &format.LogicalType{MAP: format.NewMapType()},
 						NumChildren:    common.ToPtr(int32(1)),
 					},
-					{Name: "key_value", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED), NumChildren: common.ToPtr(int32(2))},
-					{Name: "key", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED), Type: common.ToPtr(parquet.Type_INT32)},
-					{Name: "value", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED), Type: common.ToPtr(parquet.Type_INT64)},
+					{Name: "key_value", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), NumChildren: common.ToPtr(int32(2))},
+					{Name: "key", RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED), Type: common.ToPtr(format.Type_INT32)},
+					{Name: "value", RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED), Type: common.ToPtr(format.Type_INT64)},
 				})
 			},
 			expectedCount: 5,
@@ -626,7 +626,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 		{
 			name: "list_standard_names",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList(standardNamedList(parquet.FieldRepetitionType_REQUIRED))
+				return NewSchemaHandlerFromSchemaList(standardNamedList(format.FieldRepetitionType_REQUIRED))
 			},
 			expectedCount: 4,
 			validateTypes: func(t *testing.T, types []reflect.Type) {
@@ -638,7 +638,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			// itself, whatever the names, so v is not a list of int32 lists.
 			name: "list_standard_names_repeated_element",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList(standardNamedList(parquet.FieldRepetitionType_REPEATED))
+				return NewSchemaHandlerFromSchemaList(standardNamedList(format.FieldRepetitionType_REPEATED))
 			},
 			expectedCount: 4,
 			validateTypes: func(t *testing.T, types []reflect.Type) {
@@ -651,16 +651,16 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 		{
 			name: "repeated_root_stays_struct",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*parquet.SchemaElement{
+				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{
 						Name:           "root",
 						NumChildren:    common.ToPtr(int32(1)),
-						RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+						RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 					},
 					{
 						Name:           "v",
-						Type:           common.ToPtr(parquet.Type_INT32),
-						RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+						Type:           common.ToPtr(format.Type_INT32),
+						RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 					},
 				})
 			},
@@ -672,16 +672,16 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 		{
 			name: "optional_root_stays_struct",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*parquet.SchemaElement{
+				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{
 						Name:           "root",
 						NumChildren:    common.ToPtr(int32(1)),
-						RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+						RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 					},
 					{
 						Name:           "v",
-						Type:           common.ToPtr(parquet.Type_INT32),
-						RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+						Type:           common.ToPtr(format.Type_INT32),
+						RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 					},
 				})
 			},
@@ -693,7 +693,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 		{
 			name: "root_without_children_stays_struct",
 			setupHandler: func() *SchemaHandler {
-				return NewSchemaHandlerFromSchemaList([]*parquet.SchemaElement{
+				return NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{Name: "schema", NumChildren: common.ToPtr(int32(0))},
 				})
 			},
@@ -707,7 +707,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "empty_schema",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{},
+					SchemaElements: []*format.SchemaElement{},
 				}
 			},
 			expectedCount: 0,
@@ -731,29 +731,29 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "simple_primitive_types",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(3)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "bool_field",
-							Type:           common.ToPtr(parquet.Type_BOOLEAN),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_BOOLEAN),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "int32_field",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "string_field",
-							Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-							ConvertedType:  common.ToPtr(parquet.ConvertedType_UTF8),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+							ConvertedType:  common.ToPtr(format.ConvertedType_UTF8),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -791,27 +791,27 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "list_type_optional",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "list_field",
-							ConvertedType:  common.ToPtr(parquet.ConvertedType_LIST),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+							ConvertedType:  common.ToPtr(format.ConvertedType_LIST),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "List",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "Element",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -836,33 +836,33 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "map_type_required",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "map_field",
-							ConvertedType:  common.ToPtr(parquet.ConvertedType_MAP),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							ConvertedType:  common.ToPtr(format.ConvertedType_MAP),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "Key_value",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(2)),
 						},
 						{
 							Name:           "Key",
-							Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "Value",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -888,33 +888,33 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "map_type_optional",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "map_field",
-							ConvertedType:  common.ToPtr(parquet.ConvertedType_MAP),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+							ConvertedType:  common.ToPtr(format.ConvertedType_MAP),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "Key_value",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(2)),
 						},
 						{
 							Name:           "Key",
-							Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "Value",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -941,27 +941,27 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "nested_struct_required",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "nested_struct",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(2)),
 						},
 						{
 							Name:           "field1",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "field2",
-							Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -991,21 +991,21 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "nested_struct_optional",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "nested_struct",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "field1",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1028,21 +1028,21 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "nested_struct_repeated",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "nested_struct",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "field1",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1065,11 +1065,11 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "typed_root_stays_struct",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "single_field",
-							Type:           common.ToPtr(parquet.Type_BOOLEAN),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_BOOLEAN),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1088,27 +1088,27 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "malformed_list_structure",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "fake_list",
-							ConvertedType:  common.ToPtr(parquet.ConvertedType_LIST),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							ConvertedType:  common.ToPtr(format.ConvertedType_LIST),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "NotList", // Wrong name (should be "List")
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "Element",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1131,33 +1131,33 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "malformed_map_structure",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "fake_map",
-							ConvertedType:  common.ToPtr(parquet.ConvertedType_MAP),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							ConvertedType:  common.ToPtr(format.ConvertedType_MAP),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "NotKeyValue", // Wrong name (should be "Key_value")
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(2)),
 						},
 						{
 							Name:           "Key",
-							Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "Value",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1181,26 +1181,26 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "deeply_nested_structure",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "level1",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "level2",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "level3",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1234,27 +1234,27 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "list_type_required",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "list_field",
-							ConvertedType:  common.ToPtr(parquet.ConvertedType_LIST),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							ConvertedType:  common.ToPtr(format.ConvertedType_LIST),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "List",
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(1)),
 						},
 						{
 							Name:           "Element",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1278,15 +1278,15 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			name: "nil_repetition_type",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "field1",
-							Type:           common.ToPtr(parquet.Type_INT32),
+							Type:           common.ToPtr(format.Type_INT32),
 							RepetitionType: nil, // nil repetition type - this causes panic
 							NumChildren:    common.ToPtr(int32(0)),
 						},
@@ -1345,22 +1345,22 @@ func TestSchemaHandler_Caching(t *testing.T) {
 			name: "cache_children_map_after_first_GetTypes_call",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(2)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "field1",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "field2",
-							Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1393,16 +1393,16 @@ func TestSchemaHandler_Caching(t *testing.T) {
 			name: "cache_element_types_after_first_GetTypes_call",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "field1",
-							Type:           common.ToPtr(parquet.Type_INT64),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+							Type:           common.ToPtr(format.Type_INT64),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1434,16 +1434,16 @@ func TestSchemaHandler_Caching(t *testing.T) {
 			name: "GetType_uses_cached_children_map",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(1)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "test_field",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1482,33 +1482,33 @@ func TestSchemaHandler_Caching(t *testing.T) {
 			name: "buildChildrenMap_creates_correct_parent_child_relationships",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(2)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "parent1",
 							NumChildren:    common.ToPtr(int32(2)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "child1",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "child2",
-							Type:           common.ToPtr(parquet.Type_INT64),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT64),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "parent2",
-							Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1549,28 +1549,28 @@ func TestSchemaHandler_Caching(t *testing.T) {
 			name: "multiple_GetType_calls_reuse_cache",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{
 							Name:           "root",
 							NumChildren:    common.ToPtr(int32(3)),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 						{
 							Name:           "field1",
-							Type:           common.ToPtr(parquet.Type_INT32),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+							Type:           common.ToPtr(format.Type_INT32),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "field2",
-							Type:           common.ToPtr(parquet.Type_INT64),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+							Type:           common.ToPtr(format.Type_INT64),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 						{
 							Name:           "field3",
-							Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-							RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+							Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
@@ -1661,8 +1661,8 @@ func TestIsValidVariantSchema(t *testing.T) {
 	t.Run("wrong LogicalType (not VARIANT)", func(t *testing.T) {
 		sh, idx, children := createVariantSchema()
 		// Set a different LogicalType
-		sh.SchemaElements[idx].LogicalType = parquet.NewLogicalType()
-		sh.SchemaElements[idx].LogicalType.STRING = parquet.NewStringType()
+		sh.SchemaElements[idx].LogicalType = format.NewLogicalType()
+		sh.SchemaElements[idx].LogicalType.STRING = format.NewStringType()
 		require.False(t, sh.isValidVariantSchema(idx, children))
 	})
 
@@ -1695,7 +1695,7 @@ func TestIsValidVariantSchema(t *testing.T) {
 	t.Run("wrong Metadata child type", func(t *testing.T) {
 		sh, idx, children := createVariantSchema()
 		// Change Metadata type from BYTE_ARRAY to INT32
-		int32Type := parquet.Type_INT32
+		int32Type := format.Type_INT32
 		sh.SchemaElements[children[0]].Type = &int32Type
 		require.False(t, sh.isValidVariantSchema(idx, children))
 	})
@@ -1703,7 +1703,7 @@ func TestIsValidVariantSchema(t *testing.T) {
 	t.Run("wrong Value child type", func(t *testing.T) {
 		sh, idx, children := createVariantSchema()
 		// Change Value type from BYTE_ARRAY to INT64
-		int64Type := parquet.Type_INT64
+		int64Type := format.Type_INT64
 		sh.SchemaElements[children[1]].Type = &int64Type
 		require.False(t, sh.isValidVariantSchema(idx, children))
 	})
@@ -1711,7 +1711,7 @@ func TestIsValidVariantSchema(t *testing.T) {
 	t.Run("optional Metadata child (should be required)", func(t *testing.T) {
 		sh, idx, children := createVariantSchema()
 		// Change Metadata repetition type to OPTIONAL
-		optionalRep := parquet.FieldRepetitionType_OPTIONAL
+		optionalRep := format.FieldRepetitionType_OPTIONAL
 		sh.SchemaElements[children[0]].RepetitionType = &optionalRep
 		require.False(t, sh.isValidVariantSchema(idx, children))
 	})
@@ -1719,7 +1719,7 @@ func TestIsValidVariantSchema(t *testing.T) {
 	t.Run("optional Value child (valid for shredded variants)", func(t *testing.T) {
 		sh, idx, children := createVariantSchema()
 		// Change Value repetition type to OPTIONAL - this is valid for shredded variants
-		optionalRep := parquet.FieldRepetitionType_OPTIONAL
+		optionalRep := format.FieldRepetitionType_OPTIONAL
 		sh.SchemaElements[children[1]].RepetitionType = &optionalRep
 		require.True(t, sh.isValidVariantSchema(idx, children))
 	})
@@ -1761,14 +1761,14 @@ func TestShreddedVariantSchema(t *testing.T) {
 
 	t.Run("valid shredded variant schema with typed_value", func(t *testing.T) {
 		// Create a manual schema with metadata + value (optional) + typed_value
-		requiredRep := parquet.FieldRepetitionType_REQUIRED
-		optionalRep := parquet.FieldRepetitionType_OPTIONAL
-		byteArrayType := parquet.Type_BYTE_ARRAY
-		int32Type := parquet.Type_INT32
-		variantLogicalType := parquet.NewLogicalType()
-		variantLogicalType.VARIANT = parquet.NewVariantType()
+		requiredRep := format.FieldRepetitionType_REQUIRED
+		optionalRep := format.FieldRepetitionType_OPTIONAL
+		byteArrayType := format.Type_BYTE_ARRAY
+		int32Type := format.Type_INT32
+		variantLogicalType := format.NewLogicalType()
+		variantLogicalType.VARIANT = format.NewVariantType()
 
-		schemas := []*parquet.SchemaElement{
+		schemas := []*format.SchemaElement{
 			{Name: "Root", NumChildren: ptr(int32(1))},
 			{Name: "V", NumChildren: ptr(int32(3)), RepetitionType: &requiredRep, LogicalType: variantLogicalType},
 			{Name: "Metadata", Type: &byteArrayType, RepetitionType: &requiredRep},
@@ -1798,14 +1798,14 @@ func TestShreddedVariantSchema(t *testing.T) {
 
 	t.Run("valid shredded variant without value column", func(t *testing.T) {
 		// Create a schema with only metadata + typed_value (no value column)
-		requiredRep := parquet.FieldRepetitionType_REQUIRED
-		optionalRep := parquet.FieldRepetitionType_OPTIONAL
-		byteArrayType := parquet.Type_BYTE_ARRAY
-		int32Type := parquet.Type_INT32
-		variantLogicalType := parquet.NewLogicalType()
-		variantLogicalType.VARIANT = parquet.NewVariantType()
+		requiredRep := format.FieldRepetitionType_REQUIRED
+		optionalRep := format.FieldRepetitionType_OPTIONAL
+		byteArrayType := format.Type_BYTE_ARRAY
+		int32Type := format.Type_INT32
+		variantLogicalType := format.NewLogicalType()
+		variantLogicalType.VARIANT = format.NewVariantType()
 
-		schemas := []*parquet.SchemaElement{
+		schemas := []*format.SchemaElement{
 			{Name: "Root", NumChildren: ptr(int32(1))},
 			{Name: "V", NumChildren: ptr(int32(2)), RepetitionType: &requiredRep, LogicalType: variantLogicalType},
 			{Name: "Metadata", Type: &byteArrayType, RepetitionType: &requiredRep},
@@ -1829,14 +1829,14 @@ func TestShreddedVariantSchema(t *testing.T) {
 
 	t.Run("typed_value must be OPTIONAL", func(t *testing.T) {
 		// typed_value with REQUIRED repetition should be invalid
-		requiredRep := parquet.FieldRepetitionType_REQUIRED
-		optionalRep := parquet.FieldRepetitionType_OPTIONAL
-		byteArrayType := parquet.Type_BYTE_ARRAY
-		int32Type := parquet.Type_INT32
-		variantLogicalType := parquet.NewLogicalType()
-		variantLogicalType.VARIANT = parquet.NewVariantType()
+		requiredRep := format.FieldRepetitionType_REQUIRED
+		optionalRep := format.FieldRepetitionType_OPTIONAL
+		byteArrayType := format.Type_BYTE_ARRAY
+		int32Type := format.Type_INT32
+		variantLogicalType := format.NewLogicalType()
+		variantLogicalType.VARIANT = format.NewVariantType()
 
-		schemas := []*parquet.SchemaElement{
+		schemas := []*format.SchemaElement{
 			{Name: "Root", NumChildren: ptr(int32(1))},
 			{Name: "V", NumChildren: ptr(int32(3)), RepetitionType: &requiredRep, LogicalType: variantLogicalType},
 			{Name: "Metadata", Type: &byteArrayType, RepetitionType: &requiredRep},
@@ -1862,14 +1862,14 @@ func TestShreddedVariantSchema(t *testing.T) {
 	t.Run("non_standard_optional_field_treated_as_shredded", func(t *testing.T) {
 		// A child that is not Metadata/Value/Typed_value but is OPTIONAL
 		// hits the else branch in getVariantSchemaInfo.
-		requiredRep := parquet.FieldRepetitionType_REQUIRED
-		optionalRep := parquet.FieldRepetitionType_OPTIONAL
-		byteArrayType := parquet.Type_BYTE_ARRAY
-		int32Type := parquet.Type_INT32
-		variantLT := parquet.NewLogicalType()
-		variantLT.VARIANT = parquet.NewVariantType()
+		requiredRep := format.FieldRepetitionType_REQUIRED
+		optionalRep := format.FieldRepetitionType_OPTIONAL
+		byteArrayType := format.Type_BYTE_ARRAY
+		int32Type := format.Type_INT32
+		variantLT := format.NewLogicalType()
+		variantLT.VARIANT = format.NewVariantType()
 
-		schemas := []*parquet.SchemaElement{
+		schemas := []*format.SchemaElement{
 			{Name: "Root", NumChildren: ptr(int32(1))},
 			{Name: "V", NumChildren: ptr(int32(3)), RepetitionType: &requiredRep, LogicalType: variantLT},
 			{Name: "Metadata", Type: &byteArrayType, RepetitionType: &requiredRep},

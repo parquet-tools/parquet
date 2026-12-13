@@ -8,14 +8,14 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
 // readPageV2Data reads a DATA_PAGE_V2 and returns its length-prefixed levels and its decompressed values.
-func readPageV2Data(thriftReader *thrift.TBufferedTransport, pageHeader *parquet.PageHeader, colMetaData *parquet.ColumnMetaData, c *compress.Compressor, opt PageReadOptions, maxRepetitionLevel, maxDefinitionLevel int32) ([]byte, []byte, error) {
+func readPageV2Data(thriftReader *thrift.TBufferedTransport, pageHeader *format.PageHeader, colMetaData *format.ColumnMetaData, c *compress.Compressor, opt PageReadOptions, maxRepetitionLevel, maxDefinitionLevel int32) ([]byte, []byte, error) {
 	if pageHeader.DataPageHeaderV2 == nil {
 		return nil, nil, fmt.Errorf("ReadPage: data page v2 missing DataPageHeaderV2")
 	}
@@ -127,7 +127,7 @@ func prefixV2Levels(rll, dll int32, repBuf, defBuf []byte, maxRepetitionLevel, m
 }
 
 // readPageV1Data reads a non-V2 page from the reader, validates CRC, and decompresses.
-func readPageV1Data(thriftReader *thrift.TBufferedTransport, pageHeader *parquet.PageHeader, colMetaData *parquet.ColumnMetaData, c *compress.Compressor, opt PageReadOptions) ([]byte, error) {
+func readPageV1Data(thriftReader *thrift.TBufferedTransport, pageHeader *format.PageHeader, colMetaData *format.ColumnMetaData, c *compress.Compressor, opt PageReadOptions) ([]byte, error) {
 	var buf []byte
 	var err error
 	if opt.Decryptor != nil {
@@ -148,13 +148,13 @@ func readPageV1Data(thriftReader *thrift.TBufferedTransport, pageHeader *parquet
 }
 
 // readDictionaryPageBody reads and returns a dictionary page.
-func readDictionaryPageBody(pageHeader *parquet.PageHeader, buf []byte, path []string, name string, schemaHandler *schema.SchemaHandler, colMetaData *parquet.ColumnMetaData) (*Page, error) {
+func readDictionaryPageBody(pageHeader *format.PageHeader, buf []byte, path []string, name string, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData) (*Page, error) {
 	page := NewDictPage()
 	page.Header = pageHeader
 	table := new(Table)
 	table.Path = path
 	bitWidth, idx := 0, schemaHandler.MapIndex[name]
-	if colMetaData.GetType() == parquet.Type_FIXED_LEN_BYTE_ARRAY {
+	if colMetaData.GetType() == format.Type_FIXED_LEN_BYTE_ARRAY {
 		bitWidth = int(schemaHandler.SchemaElements[idx].GetTypeLength())
 	}
 	if pageHeader.DictionaryPageHeader == nil {
@@ -178,7 +178,7 @@ func readDictionaryPageBody(pageHeader *parquet.PageHeader, buf []byte, path []s
 }
 
 // readDataPageBody reads levels, values, and builds the table for a data page.
-func readDataPageBody(pageHeader *parquet.PageHeader, buf, values []byte, path []string, name string, schemaHandler *schema.SchemaHandler, colMetaData *parquet.ColumnMetaData, maxDecodedBatchBytes int64) (*Page, int64, int64, error) {
+func readDataPageBody(pageHeader *format.PageHeader, buf, values []byte, path []string, name string, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData, maxDecodedBatchBytes int64) (*Page, int64, int64, error) {
 	page := NewDataPage()
 	page.Header, page.Path, page.maxDecodedBatchBytes = pageHeader, path, maxDecodedBatchBytes
 	if err := page.initDecoder(buf, values, schemaHandler, colMetaData.GetNumValues()); err != nil {

@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestNewSchemaHandlerFromSchemaHandlerWithError(t *testing.T) {
@@ -17,11 +17,11 @@ func TestNewSchemaHandlerFromSchemaHandlerWithError(t *testing.T) {
 	}{
 		{name: "nil", errMsg: "schema handler is nil"},
 		{name: "empty", handler: &SchemaHandler{}, errMsg: "empty schema"},
-		{name: "nil-element", handler: &SchemaHandler{SchemaElements: []*parquet.SchemaElement{nil}}, errMsg: "element 0 is nil"},
-		{name: "missing-child", handler: &SchemaHandler{SchemaElements: []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}}, errMsg: "unfulfilled child"},
-		{name: "trailing-element", handler: &SchemaHandler{SchemaElements: []*parquet.SchemaElement{{Name: "root"}, {Name: "extra"}}}, errMsg: "outside the root subtree"},
-		{name: "missing-infos", handler: &SchemaHandler{SchemaElements: []*parquet.SchemaElement{{Name: "root"}}}, errMsg: "schema info count"},
-		{name: "nil-info", handler: &SchemaHandler{SchemaElements: []*parquet.SchemaElement{{Name: "root"}}, Infos: []*common.Tag{nil}}, errMsg: "schema info 0 is nil"},
+		{name: "nil-element", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{nil}}, errMsg: "element 0 is nil"},
+		{name: "missing-child", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}}, errMsg: "unfulfilled child"},
+		{name: "trailing-element", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}, {Name: "extra"}}}, errMsg: "outside the root subtree"},
+		{name: "missing-infos", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}}, errMsg: "schema info count"},
+		{name: "nil-info", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}, Infos: []*common.Tag{nil}}, errMsg: "schema info 0 is nil"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -88,10 +88,10 @@ func TestNewSchemaHandlerFromSchemaHandlerWithErrorNames(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			original := &SchemaHandler{
-				SchemaElements: []*parquet.SchemaElement{
+				SchemaElements: []*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(2))},
-					{Name: "value", Type: common.ToPtr(parquet.Type_INT32)},
-					{Name: "other", Type: common.ToPtr(parquet.Type_INT32)},
+					{Name: "value", Type: common.ToPtr(format.Type_INT32)},
+					{Name: "other", Type: common.ToPtr(format.Type_INT32)},
 				},
 				Infos: tt.infos,
 			}

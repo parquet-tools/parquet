@@ -5,15 +5,15 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestGzipCompression(t *testing.T) {
 	c := DefaultCompressor()
 	input := []byte("test data")
-	compressed, err := c.Compress(input, parquet.CompressionCodec_GZIP)
+	compressed, err := c.Compress(input, format.CompressionCodec_GZIP)
 	require.NoError(t, err)
-	output, err := c.Uncompress(compressed, parquet.CompressionCodec_GZIP)
+	output, err := c.Uncompress(compressed, format.CompressionCodec_GZIP)
 	require.NoError(t, err)
 	require.Equal(t, input, output)
 }
@@ -42,21 +42,21 @@ func TestGzipCompressWithLevelRoundTrip(t *testing.T) {
 
 func TestGzipCompressionLevel(t *testing.T) {
 	t.Run("valid level round-trip", func(t *testing.T) {
-		c, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_GZIP, 1))
+		c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_GZIP, 1))
 		require.NoError(t, err)
 
 		input := []byte("test data for gzip level testing, needs enough data to compress")
-		compressed, err := c.Compress(input, parquet.CompressionCodec_GZIP)
+		compressed, err := c.Compress(input, format.CompressionCodec_GZIP)
 		require.NoError(t, err)
 		require.NotNil(t, compressed)
 
-		output, err := c.Uncompress(compressed, parquet.CompressionCodec_GZIP)
+		output, err := c.Uncompress(compressed, format.CompressionCodec_GZIP)
 		require.NoError(t, err)
 		require.Equal(t, input, output)
 	})
 
 	t.Run("invalid level returns error", func(t *testing.T) {
-		_, err := NewCompressor(WithCompressionLevel(parquet.CompressionCodec_GZIP, 100))
+		_, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_GZIP, 100))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid compression level")
 	})

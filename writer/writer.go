@@ -6,10 +6,10 @@ import (
 	"sync"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/types"
@@ -23,7 +23,7 @@ import (
 // parallelism and does not make concurrent method calls safe.
 type ParquetWriter struct {
 	SchemaHandler *schema.SchemaHandler
-	Footer        *parquet.FileMetaData
+	Footer        *format.FileMetaData
 	PFile         source.ParquetFileWriter
 
 	np                            int64 // parallel number
@@ -32,8 +32,8 @@ type ParquetWriter struct {
 	maxDictionarySize             int64
 	binaryMinMaxTruncateLength    int
 	binaryMinMaxTruncateLengthSet bool
-	compressionType               parquet.CompressionCodec
-	compressionLevels             map[parquet.CompressionCodec]int
+	compressionType               format.CompressionCodec
+	compressionLevels             map[format.CompressionCodec]int
 	compressor                    *compress.Compressor
 	columnCompressors             map[string]*compress.Compressor
 	dataPageVersion               int32 // 1 for DATA_PAGE (default), 2 for DATA_PAGE_V2
@@ -42,7 +42,7 @@ type ParquetWriter struct {
 	copyBySchema                  bool  // rows are marshaled along the schema, so only its fields are copied
 	rowCopier                     *schemaCopier
 	valueOptions                  []types.ValueOption
-	sortingColumns                []*parquet.SortingColumn
+	sortingColumns                []*format.SortingColumn
 	encryptionConfig              *EncryptionConfig
 	encryptionState               *encryptionState
 	optionErrors                  []error
@@ -62,8 +62,8 @@ type ParquetWriter struct {
 	// key: path string, value: *layout.DictRecType
 	DictRecs sync.Map
 
-	columnIndexes []*parquet.ColumnIndex
-	offsetIndexes []*parquet.OffsetIndex
+	columnIndexes []*format.ColumnIndex
+	offsetIndexes []*format.OffsetIndex
 
 	// bloomFilters holds the active bloom filters being built for the current row group.
 	// Key is the column path string (e.g. common.ParGoRootInName + "\x01Name").

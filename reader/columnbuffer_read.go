@@ -6,8 +6,8 @@ import (
 	"io"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source"
 )
 
@@ -179,7 +179,7 @@ func (cbt *ColumnBufferType) ReadPage() error {
 		return fmt.Errorf("read page: %w", err)
 	}
 
-	if page.Header.GetType() == parquet.PageType_DICTIONARY_PAGE {
+	if page.Header.GetType() == format.PageType_DICTIONARY_PAGE {
 		cbt.DictPage = page
 		return nil
 	}

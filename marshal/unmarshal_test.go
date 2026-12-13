@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -443,10 +443,10 @@ type OldListTestStruct struct {
 // createOldListSchema creates the standard old list schema pattern used across tests
 func createOldListSchema(t *testing.T) *schema.SchemaHandler {
 	t.Helper()
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{Name: common.ParGoRootInName, RepetitionType: nil, NumChildren: common.ToPtr(int32(1))},
-		{Name: "array", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED), ConvertedType: common.ToPtr(parquet.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
-		{Name: "array", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED), Type: common.ToPtr(parquet.Type_INT32)},
+		{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
+		{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), Type: common.ToPtr(format.Type_INT32)},
 	}
 
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
@@ -669,7 +669,7 @@ func TestUnmarshal_LogicalTypeOnlyList(t *testing.T) {
 	require.NoError(t, err)
 	list := sh.SchemaElements[sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+"Values"]]
 	list.ConvertedType = nil
-	list.LogicalType = &parquet.LogicalType{LIST: parquet.NewListType()}
+	list.LogicalType = &format.LogicalType{LIST: format.NewListType()}
 	tmap, err := Marshal(src, sh)
 	require.NoError(t, err)
 

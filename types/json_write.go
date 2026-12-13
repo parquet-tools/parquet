@@ -7,16 +7,16 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
-func JSONTypeToParquetType(val reflect.Value, pT *parquet.Type, cT *parquet.ConvertedType, length, scale int) (any, error) {
+func JSONTypeToParquetType(val reflect.Value, pT *format.Type, cT *format.ConvertedType, length, scale int) (any, error) {
 	return JSONTypeToParquetTypeWithLogical(val, pT, cT, nil, length, scale)
 }
 
 // JSONTypeToParquetTypeWithLogical converts a decoded JSON value to its column's physical
 // value, under the same value mode grammar as StrToParquetTypeWithLogical.
-func JSONTypeToParquetTypeWithLogical(val reflect.Value, pT *parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, length, scale int, opts ...ValueOption) (any, error) {
+func JSONTypeToParquetTypeWithLogical(val reflect.Value, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length, scale int, opts ...ValueOption) (any, error) {
 	if val.Type().Kind() == reflect.Interface && val.IsNil() {
 		return nil, nil
 	}
@@ -57,7 +57,7 @@ func JSONTypeToParquetTypeWithLogical(val reflect.Value, pT *parquet.Type, cT *p
 	}
 
 	// Handle decimal types specially to preserve precision from JSON numbers
-	isDecimal := (cT != nil && *cT == parquet.ConvertedType_DECIMAL) || (lT != nil && lT.IsSetDECIMAL())
+	isDecimal := (cT != nil && *cT == format.ConvertedType_DECIMAL) || (lT != nil && lT.IsSetDECIMAL())
 	if isDecimal {
 		// Get scale from LogicalType if available
 		if lT != nil && lT.IsSetDECIMAL() {
@@ -92,17 +92,17 @@ func JSONTypeToParquetTypeWithLogical(val reflect.Value, pT *parquet.Type, cT *p
 }
 
 // isTimeColumn reports whether either annotation marks the column as TIME.
-func isTimeColumn(cT *parquet.ConvertedType, lT *parquet.LogicalType) bool {
+func isTimeColumn(cT *format.ConvertedType, lT *format.LogicalType) bool {
 	if lT != nil && lT.IsSetTIME() {
 		return true
 	}
-	return cT != nil && (*cT == parquet.ConvertedType_TIME_MILLIS || *cT == parquet.ConvertedType_TIME_MICROS)
+	return cT != nil && (*cT == format.ConvertedType_TIME_MILLIS || *cT == format.ConvertedType_TIME_MICROS)
 }
 
 // jsonTimeUnit reports the tick size and spelling of a TIME column described by either
 // annotation. Schema building backfills a matching converted type for a MILLIS or MICROS
 // logical type, so this cannot rely on the logical type alone.
-func jsonTimeUnit(cT *parquet.ConvertedType, lT *parquet.LogicalType) (time.Duration, string, bool) {
+func jsonTimeUnit(cT *format.ConvertedType, lT *format.LogicalType) (time.Duration, string, bool) {
 	if lT != nil && lT.IsSetTIME() {
 		if unit, typeName, ok := timeUnitOf(lT.GetTIME()); ok {
 			return unit, typeName, true
@@ -110,9 +110,9 @@ func jsonTimeUnit(cT *parquet.ConvertedType, lT *parquet.LogicalType) (time.Dura
 	}
 	if cT != nil {
 		switch *cT {
-		case parquet.ConvertedType_TIME_MILLIS:
+		case format.ConvertedType_TIME_MILLIS:
 			return time.Millisecond, "TIME_MILLIS", true
-		case parquet.ConvertedType_TIME_MICROS:
+		case format.ConvertedType_TIME_MICROS:
 			return time.Microsecond, "TIME_MICROS", true
 		}
 	}
@@ -164,7 +164,7 @@ func jsonTimeDirect(val reflect.Value, unit time.Duration, typeName string) (any
 // jsonValueToParquetDirect attempts direct type conversion without string round-trip.
 // Returns (result, true, nil) on success, (nil, false, nil) if fallback is needed, or
 // (nil, true, err) when the value is invalid for the column.
-func jsonValueToParquetDirect(val reflect.Value, pT *parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType) (any, bool, error) {
+func jsonValueToParquetDirect(val reflect.Value, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType) (any, bool, error) {
 	// TIME comes first: the converted types below hand their values to the string path, which
 	// renders a float64 in %g and reads "4.5296789e+07" as a failed parse rather than a time.
 	if isTimeColumn(cT, lT) {
@@ -194,9 +194,9 @@ func jsonValueToParquetDirect(val reflect.Value, pT *parquet.Type, cT *parquet.C
 
 	if cT != nil {
 		switch *cT {
-		case parquet.ConvertedType_DATE, parquet.ConvertedType_TIMESTAMP_MILLIS,
-			parquet.ConvertedType_TIMESTAMP_MICROS, parquet.ConvertedType_INTERVAL,
-			parquet.ConvertedType_DECIMAL:
+		case format.ConvertedType_DATE, format.ConvertedType_TIMESTAMP_MILLIS,
+			format.ConvertedType_TIMESTAMP_MICROS, format.ConvertedType_INTERVAL,
+			format.ConvertedType_DECIMAL:
 			// Text forms the string path parses more carefully than a cast can.
 			return nil, false, nil
 		}

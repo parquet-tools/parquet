@@ -8,9 +8,9 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/annotation"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/types"
 )
@@ -209,9 +209,9 @@ func (s *unmarshalState) handleStruct(po reflect.Value, tc *tableContext, index 
 }
 
 // storesUnsignedBits reports whether the unsigned annotation spans the physical integer.
-func storesUnsignedBits(se *parquet.SchemaElement) bool {
+func storesUnsignedBits(se *format.SchemaElement) bool {
 	width := annotation.UnsignedWidth(se.ConvertedType, se.LogicalType)
-	return se.GetType() == parquet.Type_INT32 && width == 32 || se.GetType() == parquet.Type_INT64 && width == 64
+	return se.GetType() == format.Type_INT32 && width == 32 || se.GetType() == format.Type_INT64 && width == 64
 }
 
 // unsignedValue preserves raw physical fields and interprets the bits for numeric conversions.

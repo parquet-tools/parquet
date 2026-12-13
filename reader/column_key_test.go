@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/writer"
@@ -304,10 +304,10 @@ func writeRootNamedColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []
 	return buf.Bytes()
 }
 
-func columnKeyChunk(path []string) *parquet.ColumnChunk {
-	return &parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{
+func columnKeyChunk(path []string) *format.ColumnChunk {
+	return &format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
 				PathInSchema: path,
 			},
 		},
@@ -352,7 +352,7 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 			writerfile.NewWriterFile(&buf),
 			new(dotAmbiguityRecord),
 			writer.WithNP(1),
-			writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+			writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 			writer.WithPlaintextFooter(true),
 			writer.WithFooterKey(footerKey),
 			writer.WithColumnEncrypted(encRootless, writer.ColumnKey(colKey)),

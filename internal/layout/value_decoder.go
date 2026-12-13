@@ -6,8 +6,8 @@ import (
 	"io"
 	"slices"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // DefaultMaxDecodedBatchBytes bounds byte-array output returned per batch, not peak memory; DELTA_BYTE_ARRAY prefixes can outgrow the page.
@@ -15,8 +15,8 @@ const DefaultMaxDecodedBatchBytes = DefaultMaxPageSize
 
 type valueDecoder struct {
 	reader    *bytes.Reader
-	method    parquet.Encoding
-	dataType  parquet.Type
+	method    format.Encoding
+	dataType  format.Type
 	width     uint64
 	count     uint64
 	index     uint64
@@ -32,44 +32,44 @@ type valueDecoder struct {
 	split     []byte
 }
 
-func newValueDecoder(reader *bytes.Reader, method parquet.Encoding, dataType parquet.Type, count, width uint64) (*valueDecoder, error) {
+func newValueDecoder(reader *bytes.Reader, method format.Encoding, dataType format.Type, count, width uint64) (*valueDecoder, error) {
 	d := &valueDecoder{reader: reader, method: method, dataType: dataType, count: count, width: width, limit: DefaultMaxDecodedBatchBytes, budget: DefaultMaxDecodedBatchBytes}
 	if count == 0 {
 		return d, nil
 	}
 	var err error
 	switch method {
-	case parquet.Encoding_RLE_DICTIONARY, parquet.Encoding_PLAIN_DICTIONARY:
+	case format.Encoding_RLE_DICTIONARY, format.Encoding_PLAIN_DICTIONARY:
 		var b byte
 		b, err = reader.ReadByte()
 		if err == nil {
 			d.ints, err = encoding.NewIntDecoder(reader, uint64(b), count, true, false)
 		}
-	case parquet.Encoding_RLE, parquet.Encoding_BIT_PACKED:
-		d.ints, err = encoding.NewIntDecoder(reader, defaultBitWidth(dataType), count, method == parquet.Encoding_RLE, method == parquet.Encoding_RLE)
-	case parquet.Encoding_PLAIN:
-		if dataType == parquet.Type_BOOLEAN {
+	case format.Encoding_RLE, format.Encoding_BIT_PACKED:
+		d.ints, err = encoding.NewIntDecoder(reader, defaultBitWidth(dataType), count, method == format.Encoding_RLE, method == format.Encoding_RLE)
+	case format.Encoding_PLAIN:
+		if dataType == format.Type_BOOLEAN {
 			d.ints, err = encoding.NewIntDecoder(reader, 1, count, false, false)
 		}
-	case parquet.Encoding_DELTA_BINARY_PACKED:
-		if dataType != parquet.Type_INT32 && dataType != parquet.Type_INT64 {
+	case format.Encoding_DELTA_BINARY_PACKED:
+		if dataType != format.Type_INT32 && dataType != format.Type_INT64 {
 			return nil, fmt.Errorf("DELTA_BINARY_PACKED requires INT32 or INT64")
 		}
-		d.delta, err = encoding.NewDeltaDecoder(reader, count, dataType == parquet.Type_INT32)
-	case parquet.Encoding_DELTA_BYTE_ARRAY:
+		d.delta, err = encoding.NewDeltaDecoder(reader, count, dataType == format.Type_INT32)
+	case format.Encoding_DELTA_BYTE_ARRAY:
 		d.prefixes, err = openDeltaSection(reader, count)
 		if err == nil {
 			d.delta, err = openDeltaSection(reader, count)
 		}
-	case parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY:
+	case format.Encoding_DELTA_LENGTH_BYTE_ARRAY:
 		d.delta, err = openDeltaSection(reader, count)
-	case parquet.Encoding_BYTE_STREAM_SPLIT:
+	case format.Encoding_BYTE_STREAM_SPLIT:
 		switch dataType {
-		case parquet.Type_FLOAT, parquet.Type_INT32:
+		case format.Type_FLOAT, format.Type_INT32:
 			d.width = 4
-		case parquet.Type_DOUBLE, parquet.Type_INT64:
+		case format.Type_DOUBLE, format.Type_INT64:
 			d.width = 8
-		case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+		case format.Type_FIXED_LEN_BYTE_ARRAY:
 		default:
 			return nil, fmt.Errorf("unsupported BYTE_STREAM_SPLIT type %v", dataType)
 		}
@@ -111,28 +111,28 @@ func (d *valueDecoder) next() (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if d.method == parquet.Encoding_RLE_DICTIONARY || d.method == parquet.Encoding_PLAIN_DICTIONARY {
+		if d.method == format.Encoding_RLE_DICTIONARY || d.method == format.Encoding_PLAIN_DICTIONARY {
 			return v, nil
 		}
 		switch d.dataType {
-		case parquet.Type_BOOLEAN:
+		case format.Type_BOOLEAN:
 			return v != 0, nil
-		case parquet.Type_INT32:
+		case format.Type_INT32:
 			return int32(v), nil
 		default:
 			return v, nil
 		}
 	}
 	switch d.method {
-	case parquet.Encoding_DELTA_BINARY_PACKED:
+	case format.Encoding_DELTA_BINARY_PACKED:
 		v, err := d.delta.Next()
-		if d.dataType == parquet.Type_INT32 {
+		if d.dataType == format.Type_INT32 {
 			return int32(v), err
 		}
 		return v, err
-	case parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY, parquet.Encoding_DELTA_BYTE_ARRAY:
+	case format.Encoding_DELTA_LENGTH_BYTE_ARRAY, format.Encoding_DELTA_BYTE_ARRAY:
 		return d.nextString()
-	case parquet.Encoding_BYTE_STREAM_SPLIT:
+	case format.Encoding_BYTE_STREAM_SPLIT:
 		return d.nextSplit(), nil
 	default:
 		return d.nextPlain()
@@ -180,7 +180,7 @@ func (d *valueDecoder) advanceString() (int64, error) {
 	if length < 0 || length > int64(d.reader.Len()) {
 		return 0, fmt.Errorf("invalid byte array length %d with %d bytes remaining", length, d.reader.Len())
 	}
-	if d.dataType == parquet.Type_FIXED_LEN_BYTE_ARRAY && uint64(prefix+length) != d.width {
+	if d.dataType == format.Type_FIXED_LEN_BYTE_ARRAY && uint64(prefix+length) != d.width {
 		return 0, fmt.Errorf("byte array of length %d does not match column length %d", prefix+length, d.width)
 	}
 	// Earlier values were copied out, so the shared prefix is rewritten in place and only the suffix is read.
@@ -201,18 +201,18 @@ func (d *valueDecoder) skip(count uint64) error {
 		d.index += count
 		return nil
 	}
-	if d.method == parquet.Encoding_DELTA_BINARY_PACKED {
+	if d.method == format.Encoding_DELTA_BINARY_PACKED {
 		if err := d.delta.Skip(count); err != nil {
 			return err
 		}
 		d.index += count
 		return nil
 	}
-	if d.method == parquet.Encoding_BYTE_STREAM_SPLIT {
+	if d.method == format.Encoding_BYTE_STREAM_SPLIT {
 		d.index += count
 		return nil
 	}
-	if d.method == parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY || d.method == parquet.Encoding_DELTA_BYTE_ARRAY {
+	if d.method == format.Encoding_DELTA_LENGTH_BYTE_ARRAY || d.method == format.Encoding_DELTA_BYTE_ARRAY {
 		if count > 0 {
 			// Skipped values are never materialized, so the last returned string no longer matches previous.
 			d.shared = false
@@ -225,7 +225,7 @@ func (d *valueDecoder) skip(count uint64) error {
 		}
 		return nil
 	}
-	if width := numericWidth(d.dataType); d.method == parquet.Encoding_PLAIN && width > 0 {
+	if width := numericWidth(d.dataType); d.method == format.Encoding_PLAIN && width > 0 {
 		if count > uint64(d.reader.Len())/width {
 			return io.ErrUnexpectedEOF
 		}
@@ -245,13 +245,13 @@ func (d *valueDecoder) skip(count uint64) error {
 }
 
 // defaultBitWidth returns the default bitWidth for a data type when not specified.
-func defaultBitWidth(dataType parquet.Type) uint64 {
+func defaultBitWidth(dataType format.Type) uint64 {
 	switch dataType {
-	case parquet.Type_BOOLEAN:
+	case format.Type_BOOLEAN:
 		return 1
-	case parquet.Type_INT32:
+	case format.Type_INT32:
 		return 32
-	case parquet.Type_INT64:
+	case format.Type_INT64:
 		return 64
 	default:
 		return 0

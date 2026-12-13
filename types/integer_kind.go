@@ -5,8 +5,8 @@ import (
 	"math"
 	"reflect"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/annotation"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // goInt is a Go integer: its value, held as signed or unsigned, and its kind.
@@ -39,7 +39,7 @@ func goInteger(val any) (goInt, bool) {
 }
 
 // storesUnsignedBits reports an unsigned annotation as wide as the physical type, which stores its upper half as negative values.
-func storesUnsignedBits(width int, cT *parquet.ConvertedType, lT *parquet.LogicalType) bool {
+func storesUnsignedBits(width int, cT *format.ConvertedType, lT *format.LogicalType) bool {
 	return annotation.UnsignedWidth(cT, lT) == width
 }
 
@@ -75,26 +75,26 @@ func (n goInt) outOfRange() string {
 }
 
 // integerColumnLabel names the range a Go integer did not fit: the unsigned annotation's, or the physical type's.
-func integerColumnLabel(pT parquet.Type, unsignedColumn bool) string {
+func integerColumnLabel(pT format.Type, unsignedColumn bool) string {
 	switch {
 	case !unsignedColumn:
 		return pT.String()
-	case pT == parquet.Type_INT32:
+	case pT == format.Type_INT32:
 		return "UINT_32"
 	}
 	return "UINT_64"
 }
 
 // needsColumnInteger reports a value at an INT32 or INT64 column that is not that column's built-in, kept small so it inlines.
-func needsColumnInteger(val any, pT *parquet.Type) bool {
+func needsColumnInteger(val any, pT *format.Type) bool {
 	if pT == nil {
 		return false
 	}
 	switch *pT {
-	case parquet.Type_INT32:
+	case format.Type_INT32:
 		_, ok := val.(int32)
 		return !ok
-	case parquet.Type_INT64:
+	case format.Type_INT64:
 		_, ok := val.(int64)
 		return !ok
 	}
@@ -102,7 +102,7 @@ func needsColumnInteger(val any, pT *parquet.Type) bool {
 }
 
 // convertIntegerKind renders a Go integer of another kind as its column's physical value, handing back the caller's where that passes through.
-func convertIntegerKind(val any, se *parquet.SchemaElement, cfg ValueConfig) (any, error) {
+func convertIntegerKind(val any, se *format.SchemaElement, cfg ValueConfig) (any, error) {
 	physical, replaced, exact, rangeErr := columnInteger(val, se)
 	// A bad mode describes the call, so it is reported ahead of anything about the value.
 	if !replaced || !cfg.Mode.IsValid() {
@@ -120,10 +120,10 @@ func convertIntegerKind(val any, se *parquet.SchemaElement, cfg ValueConfig) (an
 }
 
 // columnInteger reads a Go integer of another kind as the INT32 or INT64 value its column holds; exact says it is the same number.
-func columnInteger(val any, se *parquet.SchemaElement) (physical any, replaced, exact bool, err error) {
+func columnInteger(val any, se *format.SchemaElement) (physical any, replaced, exact bool, err error) {
 	pT, cT, lT := se.GetType(), se.ConvertedType, se.LogicalType
 	width, ownKind := 64, reflect.Int64
-	if pT == parquet.Type_INT32 {
+	if pT == format.Type_INT32 {
 		width, ownKind = 32, reflect.Int32
 	}
 	n, ok := goInteger(val)
@@ -142,15 +142,15 @@ func columnInteger(val any, se *parquet.SchemaElement) (physical any, replaced, 
 }
 
 // physicalInteger converts a Go integer to its INT32 or INT64 column's value; when not annotated, an unsigned value may be any bit pattern.
-func physicalInteger(src any, pT parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, annotated bool) (any, error) {
+func physicalInteger(src any, pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, annotated bool) (any, error) {
 	// The column's own built-in is stored as it is, checked only against a narrow annotation.
 	switch src.(type) {
 	case int32:
-		if pT == parquet.Type_INT32 {
+		if pT == format.Type_INT32 {
 			return narrowInteger(src, cT, lT)
 		}
 	case int64:
-		if pT == parquet.Type_INT64 {
+		if pT == format.Type_INT64 {
 			return src, nil
 		}
 	}
@@ -158,7 +158,7 @@ func physicalInteger(src any, pT parquet.Type, cT *parquet.ConvertedType, lT *pa
 }
 
 // narrowInteger refuses an INT32 value outside its column's narrow annotation.
-func narrowInteger(src any, cT *parquet.ConvertedType, lT *parquet.LogicalType) (any, error) {
+func narrowInteger(src any, cT *format.ConvertedType, lT *format.LogicalType) (any, error) {
 	if cT == nil && lT == nil {
 		return src, nil
 	}
@@ -171,9 +171,9 @@ func narrowInteger(src any, cT *parquet.ConvertedType, lT *parquet.LogicalType) 
 }
 
 // otherPhysicalInteger is physicalInteger for a value that is not already the column's built-in type.
-func otherPhysicalInteger(src any, pT parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, annotated bool) (any, error) {
+func otherPhysicalInteger(src any, pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, annotated bool) (any, error) {
 	width, goType := 64, "int64"
-	if pT == parquet.Type_INT32 {
+	if pT == format.Type_INT32 {
 		width, goType = 32, "int32"
 	}
 	n, ok := goInteger(src)

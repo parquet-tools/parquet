@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // applyOptionsForTest applies WriterOption values to a fresh ParquetWriter
@@ -291,7 +291,7 @@ func TestColumnKeyByMetadataWritesColumnCryptoMetadata(t *testing.T) {
 	require.NoError(t, pw.WriteStop())
 
 	rg := pw.Footer.RowGroups[0]
-	var idCol, nameCol *parquet.ColumnChunk
+	var idCol, nameCol *format.ColumnChunk
 	for _, c := range rg.Columns {
 		switch c.MetaData.PathInSchema[len(c.MetaData.PathInSchema)-1] {
 		case "ID", "id":

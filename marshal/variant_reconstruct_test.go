@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/types"
 )
@@ -115,10 +115,10 @@ func TestVariantReconstructor_GetValueAtRow(t *testing.T) {
 			"Root" + common.ParGoPathDelimiter + "Var":                                          1,
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata": 2,
 		},
-		SchemaElements: []*parquet.SchemaElement{
+		SchemaElements: []*format.SchemaElement{
 			{Name: "Root"},
-			{Name: "Var", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL)},
-			{Name: "Metadata", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
+			{Name: "Var", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
+			{Name: "Metadata", RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 		},
 	}
 
@@ -233,12 +233,12 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			3: "Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Value",
 			4: "Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Typed_value",
 		},
-		SchemaElements: []*parquet.SchemaElement{
+		SchemaElements: []*format.SchemaElement{
 			{Name: "Root"},
-			{Name: "Var", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL)},
-			{Name: "Metadata", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
-			{Name: "Value", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL)},
-			{Name: "Typed_value", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL)},
+			{Name: "Var", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
+			{Name: "Metadata", RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+			{Name: "Value", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
+			{Name: "Typed_value", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
 		},
 	}
 
@@ -675,10 +675,10 @@ func TestVariantReconstructor_reconstructValue_Coverage(t *testing.T) {
 				}))
 				require.NoError(t, err)
 				listElem := sh.SchemaElements[sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+"Var"]]
-				require.Equal(t, parquet.ConvertedType_LIST, listElem.GetConvertedType())
+				require.Equal(t, format.ConvertedType_LIST, listElem.GetConvertedType())
 				if tc.logicalTypeOnly {
 					listElem.ConvertedType = nil
-					listElem.LogicalType = &parquet.LogicalType{LIST: &parquet.ListType{}}
+					listElem.LogicalType = &format.LogicalType{LIST: &format.ListType{}}
 				}
 
 				r := &variantReconstructor{

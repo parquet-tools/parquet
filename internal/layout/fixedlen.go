@@ -3,25 +3,25 @@ package layout
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // fixedLenByteArrayWidth returns the width of a FIXED_LEN_BYTE_ARRAY or INT96 column, false for any other.
-func fixedLenByteArrayWidth(schema *parquet.SchemaElement) (int, bool) {
+func fixedLenByteArrayWidth(schema *format.SchemaElement) (int, bool) {
 	if schema == nil || schema.Type == nil {
 		return 0, false
 	}
 	switch *schema.Type {
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		return int(schema.GetTypeLength()), true
-	case parquet.Type_INT96:
+	case format.Type_INT96:
 		return 12, true
 	}
 	return 0, false
 }
 
 // checkWidth rejects a value that is not as wide as its column.
-func checkWidth(schema *parquet.SchemaElement, width int, val any) error {
+func checkWidth(schema *format.SchemaElement, width int, val any) error {
 	// Values that carry no bytes are left to the encoder, which reports the type
 	// mismatch itself.
 	var ln int
@@ -40,7 +40,7 @@ func checkWidth(schema *parquet.SchemaElement, width int, val any) error {
 }
 
 // checkFixedLenByteArrayWidth rejects one value that is not as wide as its column.
-func checkFixedLenByteArrayWidth(schema *parquet.SchemaElement, val any) error {
+func checkFixedLenByteArrayWidth(schema *format.SchemaElement, val any) error {
 	// Nothing downstream catches this: a wider value is truncated when the file is
 	// read back and a narrower one leaves the column chunk unreadable, in both cases
 	// without an error at write time.
@@ -52,7 +52,7 @@ func checkFixedLenByteArrayWidth(schema *parquet.SchemaElement, val any) error {
 }
 
 // checkFixedLenByteArrayWidths applies checkFixedLenByteArrayWidth to a page of values.
-func checkFixedLenByteArrayWidths(schema *parquet.SchemaElement, values []any) error {
+func checkFixedLenByteArrayWidths(schema *format.SchemaElement, values []any) error {
 	width, ok := fixedLenByteArrayWidth(schema)
 	if !ok {
 		return nil

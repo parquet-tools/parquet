@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestLessThan(t *testing.T) {
@@ -51,15 +51,15 @@ func TestLessThan(t *testing.T) {
 func TestMax(t *testing.T) {
 	testCases := map[string]struct {
 		Num1, Num2 any
-		PT         *parquet.Type
-		CT         *parquet.ConvertedType
+		PT         *format.Type
+		CT         *format.ConvertedType
 		Expected   any
 	}{
-		"nil-int32":     {nil, int32(1), parquet.TypePtr(parquet.Type_INT32), nil, int32(1)},
-		"nil-nil":       {nil, nil, parquet.TypePtr(parquet.Type_INT32), nil, nil},
-		"int32-nil":     {int32(1), nil, parquet.TypePtr(parquet.Type_INT32), nil, int32(1)},
-		"int32-int32-1": {int32(1), int32(2), parquet.TypePtr(parquet.Type_INT32), nil, int32(2)},
-		"int32-int32-2": {int32(2), int32(1), parquet.TypePtr(parquet.Type_INT32), nil, int32(2)},
+		"nil-int32":     {nil, int32(1), format.TypePtr(format.Type_INT32), nil, int32(1)},
+		"nil-nil":       {nil, nil, format.TypePtr(format.Type_INT32), nil, nil},
+		"int32-nil":     {int32(1), nil, format.TypePtr(format.Type_INT32), nil, int32(1)},
+		"int32-int32-1": {int32(1), int32(2), format.TypePtr(format.Type_INT32), nil, int32(2)},
+		"int32-int32-2": {int32(2), int32(1), format.TypePtr(format.Type_INT32), nil, int32(2)},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
@@ -74,15 +74,15 @@ func TestMax(t *testing.T) {
 func TestMin(t *testing.T) {
 	testCases := map[string]struct {
 		Num1, Num2 any
-		PT         *parquet.Type
-		CT         *parquet.ConvertedType
+		PT         *format.Type
+		CT         *format.ConvertedType
 		Expected   any
 	}{
-		"nil-int32":     {nil, int32(1), parquet.TypePtr(parquet.Type_INT32), nil, int32(1)},
-		"nil-nil":       {nil, nil, parquet.TypePtr(parquet.Type_INT32), nil, nil},
-		"int32-nil":     {int32(1), nil, parquet.TypePtr(parquet.Type_INT32), nil, int32(1)},
-		"int32-int32-1": {int32(1), int32(2), parquet.TypePtr(parquet.Type_INT32), nil, int32(1)},
-		"int32-int32-2": {int32(2), int32(1), parquet.TypePtr(parquet.Type_INT32), nil, int32(1)},
+		"nil-int32":     {nil, int32(1), format.TypePtr(format.Type_INT32), nil, int32(1)},
+		"nil-nil":       {nil, nil, format.TypePtr(format.Type_INT32), nil, nil},
+		"int32-nil":     {int32(1), nil, format.TypePtr(format.Type_INT32), nil, int32(1)},
+		"int32-int32-1": {int32(1), int32(2), format.TypePtr(format.Type_INT32), nil, int32(1)},
+		"int32-int32-2": {int32(2), int32(1), format.TypePtr(format.Type_INT32), nil, int32(1)},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {

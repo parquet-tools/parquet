@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -197,7 +197,7 @@ func TestParquetReaderFileSchemaHandlerWithoutFooter(t *testing.T) {
 }
 
 func TestNewFileSchemaHandler(t *testing.T) {
-	footer := &parquet.FileMetaData{Schema: []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "v", Type: common.ToPtr(parquet.Type_INT32)}}}
+	footer := &format.FileMetaData{Schema: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "v", Type: common.ToPtr(format.Type_INT32)}}}
 	sh, err := newFileSchemaHandler(footer)
 	require.NoError(t, err)
 	// Renaming the footer in place, as RenameSchema does, must not reach the handler.
@@ -277,7 +277,7 @@ func TestParquetReader_IndexMapBoundsChecking(t *testing.T) {
 			setupReader: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*parquet.SchemaElement{
+						SchemaElements: []*format.SchemaElement{
 							{Name: "root", NumChildren: &[]int32{1}[0]},
 							{Name: "leaf", NumChildren: &[]int32{0}[0]}, // Index 1, but missing from IndexMap
 						},
@@ -296,7 +296,7 @@ func TestParquetReader_IndexMapBoundsChecking(t *testing.T) {
 			setupReader: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*parquet.SchemaElement{
+						SchemaElements: []*format.SchemaElement{
 							{Name: "root", NumChildren: &[]int32{1}[0]},
 							nil, // Nil schema element should be skipped
 						},
@@ -315,7 +315,7 @@ func TestParquetReader_IndexMapBoundsChecking(t *testing.T) {
 			setupReader: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*parquet.SchemaElement{
+						SchemaElements: []*format.SchemaElement{
 							{Name: "leaf", NumChildren: &[]int32{0}[0]},
 						},
 						IndexMap: map[int32]string{
@@ -333,7 +333,7 @@ func TestParquetReader_IndexMapBoundsChecking(t *testing.T) {
 			setupReader: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*parquet.SchemaElement{
+						SchemaElements: []*format.SchemaElement{
 							{Name: "leaf", NumChildren: &[]int32{0}[0]},
 						},
 						IndexMap: map[int32]string{
@@ -351,7 +351,7 @@ func TestParquetReader_IndexMapBoundsChecking(t *testing.T) {
 			setupReader: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*parquet.SchemaElement{}, // Empty array
+						SchemaElements: []*format.SchemaElement{}, // Empty array
 						IndexMap: map[int32]string{
 							0: "orphaned.path", // Index exists but no corresponding element
 						},
@@ -366,7 +366,7 @@ func TestParquetReader_IndexMapBoundsChecking(t *testing.T) {
 			setupReader: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*parquet.SchemaElement{
+						SchemaElements: []*format.SchemaElement{
 							{Name: "leaf", NumChildren: &[]int32{0}[0]},
 						},
 						IndexMap: nil, // Nil map
@@ -415,12 +415,12 @@ func TestColumnBufferType_MapIndexBoundsChecking(t *testing.T) {
 						"other.path": 0,
 						// PathStr is missing from map
 					},
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{Name: "element"},
 					},
 				},
 				PathStr: "missing.path",
-				Footer:  &parquet.FileMetaData{},
+				Footer:  &format.FileMetaData{},
 			},
 		},
 		{
@@ -430,12 +430,12 @@ func TestColumnBufferType_MapIndexBoundsChecking(t *testing.T) {
 					MapIndex: map[string]int32{
 						"test.path": 10, // Index 10 > array length
 					},
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{Name: "element"},
 					},
 				},
 				PathStr: "test.path",
-				Footer:  &parquet.FileMetaData{},
+				Footer:  &format.FileMetaData{},
 			},
 		},
 		{
@@ -445,12 +445,12 @@ func TestColumnBufferType_MapIndexBoundsChecking(t *testing.T) {
 					MapIndex: map[string]int32{
 						"test.path": -1, // Negative index
 					},
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{Name: "element"},
 					},
 				},
 				PathStr: "test.path",
-				Footer:  &parquet.FileMetaData{},
+				Footer:  &format.FileMetaData{},
 			},
 		},
 		{
@@ -463,7 +463,7 @@ func TestColumnBufferType_MapIndexBoundsChecking(t *testing.T) {
 					SchemaElements: nil, // Nil array
 				},
 				PathStr: "test.path",
-				Footer:  &parquet.FileMetaData{},
+				Footer:  &format.FileMetaData{},
 			},
 		},
 		{
@@ -473,10 +473,10 @@ func TestColumnBufferType_MapIndexBoundsChecking(t *testing.T) {
 					MapIndex: map[string]int32{
 						"test.path": 0,
 					},
-					SchemaElements: []*parquet.SchemaElement{}, // Empty array
+					SchemaElements: []*format.SchemaElement{}, // Empty array
 				},
 				PathStr: "test.path",
-				Footer:  &parquet.FileMetaData{},
+				Footer:  &format.FileMetaData{},
 			},
 		},
 		{
@@ -484,10 +484,10 @@ func TestColumnBufferType_MapIndexBoundsChecking(t *testing.T) {
 			buffer: &ColumnBufferType{
 				SchemaHandler: &schema.SchemaHandler{
 					MapIndex:       nil, // Nil map
-					SchemaElements: []*parquet.SchemaElement{{Name: "element"}},
+					SchemaElements: []*format.SchemaElement{{Name: "element"}},
 				},
 				PathStr: "test.path",
-				Footer:  &parquet.FileMetaData{},
+				Footer:  &format.FileMetaData{},
 			},
 		},
 		{
@@ -497,12 +497,12 @@ func TestColumnBufferType_MapIndexBoundsChecking(t *testing.T) {
 					MapIndex: map[string]int32{
 						"test.path": 0,
 					},
-					SchemaElements: []*parquet.SchemaElement{
+					SchemaElements: []*format.SchemaElement{
 						{Name: "element"},
 					},
 				},
 				PathStr: "test.path",
-				Footer:  &parquet.FileMetaData{},
+				Footer:  &format.FileMetaData{},
 			},
 		},
 	}
@@ -595,7 +595,7 @@ func TestColumnBufferType_ReadPage_NilChecks(t *testing.T) {
 				return &ColumnBufferType{
 					SchemaHandler: nil,
 					PathStr:       "test.path",
-					Footer:        &parquet.FileMetaData{},
+					Footer:        &format.FileMetaData{},
 				}
 			},
 			expect: "should handle nil SchemaHandler gracefully",
@@ -608,7 +608,7 @@ func TestColumnBufferType_ReadPage_NilChecks(t *testing.T) {
 						MapIndex: nil,
 					},
 					PathStr: "test.path",
-					Footer:  &parquet.FileMetaData{},
+					Footer:  &format.FileMetaData{},
 				}
 			},
 			expect: "should handle nil MapIndex gracefully",
@@ -622,7 +622,7 @@ func TestColumnBufferType_ReadPage_NilChecks(t *testing.T) {
 						SchemaElements: nil,
 					},
 					PathStr: "test.path",
-					Footer:  &parquet.FileMetaData{},
+					Footer:  &format.FileMetaData{},
 				}
 			},
 			expect: "should handle nil SchemaElements gracefully",
@@ -633,10 +633,10 @@ func TestColumnBufferType_ReadPage_NilChecks(t *testing.T) {
 				return &ColumnBufferType{
 					SchemaHandler: &schema.SchemaHandler{
 						MapIndex:       map[string]int32{"test.path": 10},
-						SchemaElements: []*parquet.SchemaElement{{}, {}},
+						SchemaElements: []*format.SchemaElement{{}, {}},
 					},
 					PathStr: "test.path",
-					Footer:  &parquet.FileMetaData{},
+					Footer:  &format.FileMetaData{},
 				}
 			},
 			expect: "should handle index out of bounds gracefully",
@@ -647,10 +647,10 @@ func TestColumnBufferType_ReadPage_NilChecks(t *testing.T) {
 				return &ColumnBufferType{
 					SchemaHandler: &schema.SchemaHandler{
 						MapIndex:       map[string]int32{"other.path": 0},
-						SchemaElements: []*parquet.SchemaElement{{}},
+						SchemaElements: []*format.SchemaElement{{}},
 					},
 					PathStr: "test.path",
-					Footer:  &parquet.FileMetaData{},
+					Footer:  &format.FileMetaData{},
 				}
 			},
 			expect: "should handle path not in map gracefully",
@@ -914,7 +914,7 @@ func writeLegacyBoolDictParquet(t *testing.T) []byte {
 	var buf bytes.Buffer
 	pw, err := writer.NewParquetWriterFromWriterWithContext(context.Background(), &buf, new(plainBool), writer.WithNP(1))
 	require.NoError(t, err)
-	pw.SchemaHandler.Infos[1].Encoding = parquet.Encoding_RLE_DICTIONARY
+	pw.SchemaHandler.Infos[1].Encoding = format.Encoding_RLE_DICTIONARY
 	for _, v := range []bool{true, false, true} {
 		require.NoError(t, pw.WriteWithContext(context.Background(), plainBool{Value: v}))
 	}
@@ -924,7 +924,7 @@ func writeLegacyBoolDictParquet(t *testing.T) []byte {
 	pr, err := NewParquetColumnReader(buffer.NewBufferReaderFromBytesNoAlloc(data), WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop() }()
-	require.Contains(t, pr.Footer.RowGroups[0].Columns[0].MetaData.Encodings, parquet.Encoding_RLE_DICTIONARY)
+	require.Contains(t, pr.Footer.RowGroups[0].Columns[0].MetaData.Encodings, format.Encoding_RLE_DICTIONARY)
 	return data
 }
 
@@ -956,20 +956,20 @@ func TestReadLegacyBooleanDictionary(t *testing.T) {
 
 func TestReadEmptySchema(t *testing.T) {
 	valid := writeFooterRenamedColumnParquet(t)
-	emptyRoot := []*parquet.SchemaElement{{Name: "schema", NumChildren: common.ToPtr(int32(0))}}
+	emptyRoot := []*format.SchemaElement{{Name: "schema", NumChildren: common.ToPtr(int32(0))}}
 	testCases := map[string]struct {
-		schema    []*parquet.SchemaElement
-		rowGroups []*parquet.RowGroup
+		schema    []*format.SchemaElement
+		rowGroups []*format.RowGroup
 		errMsg    string
 	}{
-		"no-row-groups":     {schema: emptyRoot, rowGroups: []*parquet.RowGroup{}},
-		"empty-row-group":   {schema: emptyRoot, rowGroups: []*parquet.RowGroup{{Columns: []*parquet.ColumnChunk{}}}},
-		"column-no-chunk":   {rowGroups: []*parquet.RowGroup{{Columns: []*parquet.ColumnChunk{}}}, errMsg: "row group 0 has 0 column chunks for 1 leaf columns"},
-		"column-no-row-grp": {rowGroups: []*parquet.RowGroup{}},
+		"no-row-groups":     {schema: emptyRoot, rowGroups: []*format.RowGroup{}},
+		"empty-row-group":   {schema: emptyRoot, rowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{}}}},
+		"column-no-chunk":   {rowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{}}}, errMsg: "row group 0 has 0 column chunks for 1 leaf columns"},
+		"column-no-row-grp": {rowGroups: []*format.RowGroup{}},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			data := rewriteFooter(t, valid, func(footer *parquet.FileMetaData) {
+			data := rewriteFooter(t, valid, func(footer *format.FileMetaData) {
 				if tc.schema != nil {
 					footer.Schema = tc.schema
 				}
@@ -1007,9 +1007,9 @@ func TestReadEmptySchema(t *testing.T) {
 func TestReadEmptySchemaRows(t *testing.T) {
 	newReader := func(t *testing.T, numRows int64, obj any) *ParquetReader {
 		t.Helper()
-		data := rewriteFooter(t, writeFooterRenamedColumnParquet(t), func(footer *parquet.FileMetaData) {
-			footer.Schema = []*parquet.SchemaElement{{Name: "schema", NumChildren: common.ToPtr(int32(0))}}
-			footer.RowGroups = []*parquet.RowGroup{{NumRows: numRows, Columns: []*parquet.ColumnChunk{}}}
+		data := rewriteFooter(t, writeFooterRenamedColumnParquet(t), func(footer *format.FileMetaData) {
+			footer.Schema = []*format.SchemaElement{{Name: "schema", NumChildren: common.ToPtr(int32(0))}}
+			footer.RowGroups = []*format.RowGroup{{NumRows: numRows, Columns: []*format.ColumnChunk{}}}
 			footer.NumRows = numRows
 		})
 		pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), obj, WithNP(2))
@@ -1117,7 +1117,7 @@ func BenchmarkReaderScan(b *testing.B) {
 func benchmarkReaderScanRecords[T any](b *testing.B, records []T, pageSize int64) {
 	b.Helper()
 	var out bytes.Buffer
-	pw, err := writer.NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), new(T), writer.WithNP(1), writer.WithPageSize(pageSize), writer.WithRowGroupSize(1<<30), writer.WithDataPageVersion(2), writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED))
+	pw, err := writer.NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), new(T), writer.WithNP(1), writer.WithPageSize(pageSize), writer.WithRowGroupSize(1<<30), writer.WithDataPageVersion(2), writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(b, err)
 	for _, record := range records {
 		require.NoError(b, pw.WriteWithContext(context.Background(), record))
@@ -1175,7 +1175,7 @@ func TestReaderRepeatedDeltaByteArrayWithinDefaultBudget(t *testing.T) {
 	const count = 1024
 	ctx := context.Background()
 	var out bytes.Buffer
-	pw, err := writer.NewParquetWriterWithContext(ctx, writerfile.NewWriterFile(&out), new(record), writer.WithNP(1), writer.WithDataPageVersion(2), writer.WithCompressionCodec(parquet.CompressionCodec_ZSTD), writer.WithPageSize(512<<20))
+	pw, err := writer.NewParquetWriterWithContext(ctx, writerfile.NewWriterFile(&out), new(record), writer.WithNP(1), writer.WithDataPageVersion(2), writer.WithCompressionCodec(format.CompressionCodec_ZSTD), writer.WithPageSize(512<<20))
 	require.NoError(t, err)
 	// One page of 1,024 copies of a 300 KB value decodes to 300 MB, over the default 256 MB batch
 	// budget unless repeated values share their bytes.
@@ -1226,7 +1226,7 @@ func testPlainPageRetention[T any](t *testing.T, version int32, record func(*str
 	const count, size = 400_000, 80
 	ctx := context.Background()
 	var out bytes.Buffer
-	pw, err := writer.NewParquetWriterWithContext(ctx, writerfile.NewWriterFile(&out), new(T), writer.WithNP(1), writer.WithDataPageVersion(version), writer.WithCompressionCodec(parquet.CompressionCodec_ZSTD), writer.WithPageSize(1<<30))
+	pw, err := writer.NewParquetWriterWithContext(ctx, writerfile.NewWriterFile(&out), new(T), writer.WithNP(1), writer.WithDataPageVersion(version), writer.WithCompressionCodec(format.CompressionCodec_ZSTD), writer.WithPageSize(1<<30))
 	require.NoError(t, err)
 	value := strings.Repeat("x", size)
 	for range count {
@@ -1258,12 +1258,12 @@ func TestNewParquetReaderMalformedSchemaList(t *testing.T) {
 	data := writeFooterRenamedColumnParquet(t)
 	tests := []struct {
 		name     string
-		elements []*parquet.SchemaElement
+		elements []*format.SchemaElement
 	}{
 		{name: "nil"},
-		{name: "nil-element", elements: []*parquet.SchemaElement{nil}},
-		{name: "missing-child", elements: []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}},
-		{name: "trailing-element", elements: []*parquet.SchemaElement{{Name: "root"}, {Name: "extra"}}},
+		{name: "nil-element", elements: []*format.SchemaElement{nil}},
+		{name: "missing-child", elements: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}},
+		{name: "trailing-element", elements: []*format.SchemaElement{{Name: "root"}, {Name: "extra"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1276,9 +1276,9 @@ func TestNewParquetReaderMalformedSchemaList(t *testing.T) {
 func TestParquetReaderFileSchemaHandlerFallback(t *testing.T) {
 	for _, valid := range []bool{false, true} {
 		t.Run(strconv.FormatBool(valid), func(t *testing.T) {
-			footer := &parquet.FileMetaData{Schema: []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}}
+			footer := &format.FileMetaData{Schema: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}}
 			if valid {
-				footer.Schema = append(footer.Schema, &parquet.SchemaElement{Name: "value", Type: common.ToPtr(parquet.Type_INT32)})
+				footer.Schema = append(footer.Schema, &format.SchemaElement{Name: "value", Type: common.ToPtr(format.Type_INT32)})
 			}
 			pr := &ParquetReader{Footer: footer}
 			sh := pr.fileSchemaHandler()
@@ -1548,7 +1548,7 @@ func TestReaderProjectsPastDuplicateNames(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, pw.WriteWithContext(ctx, record{1, 2, 3}))
 	require.NoError(t, pw.WriteStopWithContext(ctx))
-	data := rewriteFooter(t, buf.Bytes(), func(f *parquet.FileMetaData) {
+	data := rewriteFooter(t, buf.Bytes(), func(f *format.FileMetaData) {
 		for i := range 2 {
 			f.Schema[i+1].Name = "Foo"
 			f.RowGroups[0].Columns[i].MetaData.PathInSchema = []string{"Foo"}

@@ -11,11 +11,11 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 const maxEncryptedDataPages = math.MaxInt16 + 1
@@ -142,18 +142,18 @@ func isValidAESKey(key []byte) bool {
 	}
 }
 
-func (s *encryptionState) parquetAlgorithm() *parquet.EncryptionAlgorithm {
+func (s *encryptionState) parquetAlgorithm() *format.EncryptionAlgorithm {
 	if s.algorithm == EncryptionAESGCMCTRV1 {
-		return &parquet.EncryptionAlgorithm{
-			AES_GCM_CTR_V1: &parquet.AesGcmCtrV1{
+		return &format.EncryptionAlgorithm{
+			AES_GCM_CTR_V1: &format.AesGcmCtrV1{
 				AadPrefix:       storedAADPrefix(s),
 				AadFileUnique:   append([]byte(nil), s.aadFileUnique...),
 				SupplyAadPrefix: &s.supplyAADPrefix,
 			},
 		}
 	}
-	return &parquet.EncryptionAlgorithm{
-		AES_GCM_V1: &parquet.AesGcmV1{
+	return &format.EncryptionAlgorithm{
+		AES_GCM_V1: &format.AesGcmV1{
 			AadPrefix:       storedAADPrefix(s),
 			AadFileUnique:   append([]byte(nil), s.aadFileUnique...),
 			SupplyAadPrefix: &s.supplyAADPrefix,
@@ -187,7 +187,7 @@ func (pw *ParquetWriter) encryptPage(page *layout.Page, key []byte, rowGroupOrdi
 
 	headerModuleType := encryption.ModuleDataPageHeader
 	bodyModuleType := encryption.ModuleDataPage
-	if page.Header.GetType() == parquet.PageType_DICTIONARY_PAGE {
+	if page.Header.GetType() == format.PageType_DICTIONARY_PAGE {
 		headerModuleType = encryption.ModuleDictionaryPageHeader
 		bodyModuleType = encryption.ModuleDictionaryPage
 	}
@@ -276,7 +276,7 @@ func (pw *ParquetWriter) encryptFooter(footerBuf []byte) ([]byte, string, error)
 		return append(footerBuf, signature...), common.MagicBytes, nil
 	}
 
-	fileCrypto := parquet.NewFileCryptoMetaData()
+	fileCrypto := format.NewFileCryptoMetaData()
 	fileCrypto.EncryptionAlgorithm = pw.encryptionState.parquetAlgorithm()
 	fileCrypto.KeyMetadata = append([]byte(nil), pw.encryptionState.footerKeyMetadata...)
 	fileCryptoBuf, err := serializeCompact(pw.context(), fileCrypto)

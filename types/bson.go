@@ -9,7 +9,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // emptyBSONExtJSON renders a document with no fields.
@@ -22,11 +22,11 @@ func ConvertBSONLogicalValue(val any) any {
 }
 
 // isBSONAnnotated reports whether either annotation marks the column as BSON.
-func isBSONAnnotated(cT *parquet.ConvertedType, lT *parquet.LogicalType) bool {
+func isBSONAnnotated(cT *format.ConvertedType, lT *format.LogicalType) bool {
 	if lT != nil && lT.IsSetBSON() {
 		return true
 	}
-	return cT != nil && *cT == parquet.ConvertedType_BSON
+	return cT != nil && *cT == format.ConvertedType_BSON
 }
 
 // convertBSONValue renders a BSON document as canonical Extended JSON.
@@ -66,11 +66,11 @@ func convertBSONValue(val any) (any, error) {
 }
 
 // strToBSON scans Extended JSON, canonical or relaxed, into the document's bytes.
-func strToBSON(s string, pT *parquet.Type) (any, error) {
+func strToBSON(s string, pT *format.Type) (any, error) {
 	if pT == nil {
 		return nil, errNoPhysicalType(s)
 	}
-	if *pT != parquet.Type_BYTE_ARRAY {
+	if *pT != format.Type_BYTE_ARRAY {
 		// Unreachable through either writer, which validate the schema first.
 		return nil, fmt.Errorf("BSON requires a BYTE_ARRAY column, not %v", *pT)
 	}

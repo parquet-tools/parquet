@@ -8,8 +8,8 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // DecodeStatisticsMinMax decodes the plain-encoded MinValue and MaxValue bytes
@@ -28,7 +28,7 @@ import (
 //	DOUBLE                → float64
 //	BYTE_ARRAY            → string
 //	FIXED_LEN_BYTE_ARRAY  → string
-func DecodeStatisticsMinMax(se *parquet.SchemaElement, stats *parquet.Statistics) (min, max any, err error) {
+func DecodeStatisticsMinMax(se *format.SchemaElement, stats *format.Statistics) (min, max any, err error) {
 	if se == nil || se.Type == nil || stats == nil {
 		return nil, nil, nil
 	}
@@ -46,7 +46,7 @@ func DecodeStatisticsMinMax(se *parquet.SchemaElement, stats *parquet.Statistics
 		}
 		// BYTE_ARRAY statistics are stored without the 4-byte length prefix
 		// that WritePlain normally prepends.
-		if pT == parquet.Type_BYTE_ARRAY || pT == parquet.Type_FIXED_LEN_BYTE_ARRAY {
+		if pT == format.Type_BYTE_ARRAY || pT == format.Type_FIXED_LEN_BYTE_ARRAY {
 			return string(data), nil
 		}
 		vals, err := encoding.ReadPlain(bytes.NewReader(data), pT, 1, 0)
@@ -70,7 +70,7 @@ func DecodeStatisticsMinMax(se *parquet.SchemaElement, stats *parquet.Statistics
 	return min, max, nil
 }
 
-func validStatisticsValue(se *parquet.SchemaElement, data []byte) bool {
+func validStatisticsValue(se *format.SchemaElement, data []byte) bool {
 	if !validPhysicalStatisticsValue(se, data) {
 		return false
 	}
@@ -80,19 +80,19 @@ func validStatisticsValue(se *parquet.SchemaElement, data []byte) bool {
 	return se.ConvertedType == nil || validConvertedStatisticsValue(*se.ConvertedType, data)
 }
 
-func validPhysicalStatisticsValue(se *parquet.SchemaElement, data []byte) bool {
+func validPhysicalStatisticsValue(se *format.SchemaElement, data []byte) bool {
 	switch se.GetType() {
-	case parquet.Type_BOOLEAN:
+	case format.Type_BOOLEAN:
 		return len(data) == 1
-	case parquet.Type_INT32, parquet.Type_FLOAT:
+	case format.Type_INT32, format.Type_FLOAT:
 		return len(data) == 4
-	case parquet.Type_INT64, parquet.Type_DOUBLE:
+	case format.Type_INT64, format.Type_DOUBLE:
 		return len(data) == 8
-	case parquet.Type_INT96:
+	case format.Type_INT96:
 		return len(data) == 12
-	case parquet.Type_BYTE_ARRAY:
+	case format.Type_BYTE_ARRAY:
 		return true
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		length := int(se.GetTypeLength())
 		if length <= 0 || len(data) > length {
 			return false
@@ -107,7 +107,7 @@ func validPhysicalStatisticsValue(se *parquet.SchemaElement, data []byte) bool {
 	}
 }
 
-func validLogicalStatisticsValue(logicalType *parquet.LogicalType, data []byte) bool {
+func validLogicalStatisticsValue(logicalType *format.LogicalType, data []byte) bool {
 	if logicalType.CountSetFieldsLogicalType() != 1 {
 		return false
 	}
@@ -132,23 +132,23 @@ func validLogicalStatisticsValue(logicalType *parquet.LogicalType, data []byte) 
 	}
 }
 
-func validConvertedStatisticsValue(convertedType parquet.ConvertedType, data []byte) bool {
+func validConvertedStatisticsValue(convertedType format.ConvertedType, data []byte) bool {
 	switch convertedType {
-	case parquet.ConvertedType_UTF8, parquet.ConvertedType_ENUM:
+	case format.ConvertedType_UTF8, format.ConvertedType_ENUM:
 		return utf8.Valid(data)
-	case parquet.ConvertedType_JSON:
+	case format.ConvertedType_JSON:
 		return json.Valid(data)
-	case parquet.ConvertedType_BSON:
+	case format.ConvertedType_BSON:
 		return bson.Raw(data).Validate() == nil
-	case parquet.ConvertedType_DECIMAL:
+	case format.ConvertedType_DECIMAL:
 		return len(data) > 0
-	case parquet.ConvertedType_DATE,
-		parquet.ConvertedType_TIME_MILLIS, parquet.ConvertedType_TIME_MICROS,
-		parquet.ConvertedType_TIMESTAMP_MILLIS, parquet.ConvertedType_TIMESTAMP_MICROS,
-		parquet.ConvertedType_UINT_8, parquet.ConvertedType_UINT_16,
-		parquet.ConvertedType_UINT_32, parquet.ConvertedType_UINT_64,
-		parquet.ConvertedType_INT_8, parquet.ConvertedType_INT_16,
-		parquet.ConvertedType_INT_32, parquet.ConvertedType_INT_64:
+	case format.ConvertedType_DATE,
+		format.ConvertedType_TIME_MILLIS, format.ConvertedType_TIME_MICROS,
+		format.ConvertedType_TIMESTAMP_MILLIS, format.ConvertedType_TIMESTAMP_MICROS,
+		format.ConvertedType_UINT_8, format.ConvertedType_UINT_16,
+		format.ConvertedType_UINT_32, format.ConvertedType_UINT_64,
+		format.ConvertedType_INT_8, format.ConvertedType_INT_16,
+		format.ConvertedType_INT_32, format.ConvertedType_INT_64:
 		// Physical validation is sufficient for these scalar annotations.
 		return true
 	default:

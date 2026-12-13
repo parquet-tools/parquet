@@ -6,17 +6,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // TestPopulateStatistics_EncodeErrors exercises the wrapped error paths for
 // max- and min-value encoding when the value type does not match the parquet
 // type (WritePlain returns a type-assertion error).
 func TestPopulateStatistics_EncodeErrors(t *testing.T) {
-	schema := &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)}
+	schema := &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)}
 
 	t.Run("max_encode_error", func(t *testing.T) {
-		meta := parquet.NewColumnMetaData()
+		meta := format.NewColumnMetaData()
 		// maxVal is a string but the type is INT32, so WritePlain fails.
 		err := populateStatistics(meta, schema, int32(1), "not-an-int", 0, false)
 		require.Error(t, err)
@@ -24,7 +24,7 @@ func TestPopulateStatistics_EncodeErrors(t *testing.T) {
 	})
 
 	t.Run("min_encode_error", func(t *testing.T) {
-		meta := parquet.NewColumnMetaData()
+		meta := format.NewColumnMetaData()
 		// maxVal is valid INT32, but minVal is a string, so the min encode fails.
 		err := populateStatistics(meta, schema, "not-an-int", int32(1), 0, false)
 		require.Error(t, err)
@@ -40,26 +40,26 @@ func TestPopulateStatistics_EncodeErrors(t *testing.T) {
 func TestAggregatePageMetrics_EncodingsSorted(t *testing.T) {
 	makePages := func() []*Page {
 		dictPage := NewDictPage()
-		dictPage.Header.DictionaryPageHeader = &parquet.DictionaryPageHeader{
-			Encoding: parquet.Encoding_PLAIN,
+		dictPage.Header.DictionaryPageHeader = &format.DictionaryPageHeader{
+			Encoding: format.Encoding_PLAIN,
 		}
 
 		dataPage := NewDataPage()
-		dataPage.Header.DataPageHeader = &parquet.DataPageHeader{
+		dataPage.Header.DataPageHeader = &format.DataPageHeader{
 			NumValues:               1,
-			Encoding:                parquet.Encoding_RLE_DICTIONARY,
-			DefinitionLevelEncoding: parquet.Encoding_RLE,
-			RepetitionLevelEncoding: parquet.Encoding_BIT_PACKED,
+			Encoding:                format.Encoding_RLE_DICTIONARY,
+			DefinitionLevelEncoding: format.Encoding_RLE,
+			RepetitionLevelEncoding: format.Encoding_BIT_PACKED,
 		}
 
 		return []*Page{dictPage, dataPage}
 	}
 
-	want := []parquet.Encoding{
-		parquet.Encoding_PLAIN,
-		parquet.Encoding_RLE,
-		parquet.Encoding_BIT_PACKED,
-		parquet.Encoding_RLE_DICTIONARY,
+	want := []format.Encoding{
+		format.Encoding_PLAIN,
+		format.Encoding_RLE,
+		format.Encoding_BIT_PACKED,
+		format.Encoding_RLE_DICTIONARY,
 	}
 
 	// Run repeatedly so randomized map iteration order is exercised; the result
@@ -73,7 +73,7 @@ func TestAggregatePageMetrics_EncodingsSorted(t *testing.T) {
 func TestAggregateGeospatialStatistics(t *testing.T) {
 	t.Run("single_page_with_stats", func(t *testing.T) {
 		page := &Page{
-			GeospatialBBox: &parquet.BoundingBox{
+			GeospatialBBox: &format.BoundingBox{
 				Xmin: 0.0,
 				Xmax: 10.0,
 				Ymin: 5.0,
@@ -97,7 +97,7 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 
 	t.Run("multiple_pages_with_stats", func(t *testing.T) {
 		page1 := &Page{
-			GeospatialBBox: &parquet.BoundingBox{
+			GeospatialBBox: &format.BoundingBox{
 				Xmin: 0.0,
 				Xmax: 10.0,
 				Ymin: 0.0,
@@ -106,7 +106,7 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 			GeospatialTypes: []int32{1}, // Point
 		}
 		page2 := &Page{
-			GeospatialBBox: &parquet.BoundingBox{
+			GeospatialBBox: &format.BoundingBox{
 				Xmin: 5.0,
 				Xmax: 20.0,
 				Ymin: -5.0,
@@ -131,7 +131,7 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 
 	t.Run("pages_with_overlapping_geometry_types", func(t *testing.T) {
 		page1 := &Page{
-			GeospatialBBox: &parquet.BoundingBox{
+			GeospatialBBox: &format.BoundingBox{
 				Xmin: 0.0,
 				Xmax: 10.0,
 				Ymin: 0.0,
@@ -140,7 +140,7 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 			GeospatialTypes: []int32{1, 2}, // Point, LineString
 		}
 		page2 := &Page{
-			GeospatialBBox: &parquet.BoundingBox{
+			GeospatialBBox: &format.BoundingBox{
 				Xmin: 5.0,
 				Xmax: 15.0,
 				Ymin: 5.0,
@@ -188,7 +188,7 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 	t.Run("mixed_pages_some_with_stats", func(t *testing.T) {
 		page1 := &Page{} // No geospatial stats
 		page2 := &Page{
-			GeospatialBBox: &parquet.BoundingBox{
+			GeospatialBBox: &format.BoundingBox{
 				Xmin: 10.0,
 				Xmax: 20.0,
 				Ymin: 10.0,
@@ -213,7 +213,7 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 
 	t.Run("pages_with_nil_pointers", func(t *testing.T) {
 		page1 := &Page{
-			GeospatialBBox: &parquet.BoundingBox{
+			GeospatialBBox: &format.BoundingBox{
 				Xmin: 0.0,
 				Xmax: 5.0,
 				Ymin: 0.0,
@@ -235,7 +235,7 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 
 	t.Run("negative_coordinates", func(t *testing.T) {
 		page := &Page{
-			GeospatialBBox: &parquet.BoundingBox{
+			GeospatialBBox: &format.BoundingBox{
 				Xmin: -180.0,
 				Xmax: -170.0,
 				Ymin: -90.0,
@@ -361,7 +361,7 @@ func TestAggregateSizeStatistics(t *testing.T) {
 // match, so the chunk reports no box; the geometry types come from WKB headers and survive.
 func TestAggregateGeospatialStatisticsUnknownBounds(t *testing.T) {
 	measured := &Page{
-		GeospatialBBox:  &parquet.BoundingBox{Xmin: 0, Xmax: 10, Ymin: 0, Ymax: 10},
+		GeospatialBBox:  &format.BoundingBox{Xmin: 0, Xmax: 10, Ymin: 0, Ymax: 10},
 		GeospatialTypes: []int32{1},
 	}
 	unreadable := &Page{GeospatialTypes: []int32{1001}, GeospatialBoundsUnknown: true}
@@ -375,7 +375,7 @@ func TestAggregateGeospatialStatisticsUnknownBounds(t *testing.T) {
 	// built from the rest would say the chunk holds only those types. The format spells
 	// that as an empty list rather than a missing one.
 	unknownTypes := &Page{
-		GeospatialBBox:          &parquet.BoundingBox{Xmin: 0, Xmax: 1, Ymin: 0, Ymax: 1},
+		GeospatialBBox:          &format.BoundingBox{Xmin: 0, Xmax: 1, Ymin: 0, Ymax: 1},
 		GeospatialBoundsUnknown: true,
 		GeospatialTypesUnknown:  true,
 	}
@@ -399,7 +399,7 @@ func TestAggregateGeospatialStatisticsUnknownBounds(t *testing.T) {
 func TestAggregateSizeStatisticsWithholdsPartialByteArrayTotal(t *testing.T) {
 	page := func(bytes *int64) *Page {
 		p := NewDataPage()
-		p.Schema = &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY), Name: "s"}
+		p.Schema = &format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY), Name: "s"}
 		p.UnencodedByteArrayDataBytes = bytes
 		return p
 	}

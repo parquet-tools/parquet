@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	internalEncryption "github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -107,7 +107,7 @@ func TestEncryptedWriterRoundTrip(t *testing.T) {
 					WithNP(1),
 					WithRowGroupSize(128),
 					WithPageSize(32),
-					WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+					WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 				}, tt.writerOptions...)...,
 			)
 			require.NoError(t, err)
@@ -158,7 +158,7 @@ func TestEncryptedWriterAuthFailure(t *testing.T) {
 				WithNP(1),
 				WithRowGroupSize(128),
 				WithPageSize(32),
-				WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+				WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 			}, opts...)...,
 		)
 		require.NoError(t, err)
@@ -241,7 +241,7 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 		WithNP(1),
 		WithRowGroupSize(128),
 		WithPageSize(32),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKey(footerKey),
 		WithColumnEncrypted("name", ColumnKey(nameKey, []byte(testNameKeyID))),
 		WithAADPrefix([]byte("bloom-index-test")),
@@ -347,7 +347,7 @@ func TestEncryptedFooterColumnMetadataLayout(t *testing.T) {
 					WithNP(1),
 					WithRowGroupSize(128),
 					WithPageSize(32),
-					WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+					WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 				}, tt.opts...)...,
 			)
 			require.NoError(t, err)
@@ -397,7 +397,7 @@ func TestPlaintextFooterColumnMetadataLayout(t *testing.T) {
 		WithNP(1),
 		WithRowGroupSize(128),
 		WithPageSize(32),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKey(footerKey),
 		WithColumnEncrypted("id", ColumnFooterKey()),
 		WithColumnEncrypted("name", ColumnKey(nameKey)),
@@ -438,7 +438,7 @@ func TestEncryptedWriterPlaintextFooterSignatureVerification(t *testing.T) {
 		WithNP(1),
 		WithRowGroupSize(128),
 		WithPageSize(32),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKey(footerKey),
 		WithPlaintextFooter(true),
 		WithAADPrefix([]byte("plaintext-footer-test")),
@@ -483,17 +483,17 @@ func TestKeyForEncryptedColumnErrors(t *testing.T) {
 
 	t.Run("unsupported crypto metadata", func(t *testing.T) {
 		t.Parallel()
-		column := parquet.NewColumnChunk()
-		column.CryptoMetadata = &parquet.ColumnCryptoMetaData{}
+		column := format.NewColumnChunk()
+		column.CryptoMetadata = &format.ColumnCryptoMetaData{}
 		_, err := pw.keyForEncryptedColumn(column)
 		require.ErrorContains(t, err, "unsupported column crypto metadata")
 	})
 
 	t.Run("missing column key", func(t *testing.T) {
 		t.Parallel()
-		column := parquet.NewColumnChunk()
-		column.CryptoMetadata = &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{
+		column := format.NewColumnChunk()
+		column.CryptoMetadata = &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
 				PathInSchema: []string{"nonexistent_column"},
 			},
 		}
@@ -529,9 +529,9 @@ func TestEncryptPageUpdatesCompressedPageSize(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			header := parquet.NewPageHeader()
-			header.Type = parquet.PageType_DATA_PAGE
-			header.DataPageHeader = parquet.NewDataPageHeader()
+			header := format.NewPageHeader()
+			header.Type = format.PageType_DATA_PAGE
+			header.DataPageHeader = format.NewDataPageHeader()
 			header.UncompressedPageSize = int32(tt.bodyLen)
 			header.CompressedPageSize = int32(tt.bodyLen)
 
@@ -561,9 +561,9 @@ func TestEncryptPageErrors(t *testing.T) {
 	require.NoError(t, err)
 
 	key := pw.encryptionState.footerKey
-	header := parquet.NewPageHeader()
-	header.Type = parquet.PageType_DATA_PAGE
-	header.DataPageHeader = parquet.NewDataPageHeader()
+	header := format.NewPageHeader()
+	header.Type = format.PageType_DATA_PAGE
+	header.DataPageHeader = format.NewDataPageHeader()
 	header.UncompressedPageSize = 10
 	header.CompressedPageSize = 10
 
@@ -603,9 +603,9 @@ func TestEncryptPageSizeOverflow(t *testing.T) {
 
 	// A 10-byte GCM body grows to a 42-byte module, past a limit the plain body fits.
 	newPage := func() *layout.Page {
-		header := parquet.NewPageHeader()
-		header.Type = parquet.PageType_DATA_PAGE
-		header.DataPageHeader = parquet.NewDataPageHeader()
+		header := format.NewPageHeader()
+		header.Type = format.PageType_DATA_PAGE
+		header.DataPageHeader = format.NewDataPageHeader()
 		header.UncompressedPageSize = 10
 		header.CompressedPageSize = 10
 		headerBuf, err := serializeCompact(context.Background(), header)
@@ -627,14 +627,14 @@ func TestEncryptionHelpersNoopWithoutState(t *testing.T) {
 	pw := &ParquetWriter{}
 
 	page := &layout.Page{
-		Header:  parquet.NewPageHeader(),
+		Header:  format.NewPageHeader(),
 		RawData: []byte("unchanged"),
 	}
 	require.NoError(t, pw.encryptPage(page, []byte("ignored"), 0, 0, 0))
 	require.Equal(t, []byte("unchanged"), page.RawData)
 
-	column := parquet.NewColumnChunk()
-	column.MetaData = parquet.NewColumnMetaData()
+	column := format.NewColumnChunk()
+	column.MetaData = format.NewColumnMetaData()
 	require.NoError(t, pw.encryptColumnMetadata(0, 0, column))
 	require.Nil(t, column.CryptoMetadata)
 	require.Nil(t, column.EncryptedColumnMetadata)
@@ -675,10 +675,10 @@ func TestEncryptionHelpersHandleMissingMetadata(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		column *parquet.ColumnChunk
+		column *format.ColumnChunk
 	}{
 		{name: "nil column"},
-		{name: "nil metadata", column: parquet.NewColumnChunk()},
+		{name: "nil metadata", column: format.NewColumnChunk()},
 	}
 
 	for _, tt := range tests {
@@ -792,7 +792,7 @@ func TestEncryptedWriterRowGroupOrdinal(t *testing.T) {
 	const limit = 1 << 15
 	pw, buf, err := createTestParquetWriter(new(encryptedWriterRecord), WithFooterKey([]byte("0123456789abcdef")))
 	require.NoError(t, err)
-	pw.Footer.RowGroups = make([]*parquet.RowGroup, limit-1)
+	pw.Footer.RowGroups = make([]*format.RowGroup, limit-1)
 	require.NoError(t, pw.WriteWithContext(t.Context(), encryptedWriterRecord{}))
 	require.NoError(t, pw.FlushWithContext(t.Context(), true))
 	group := pw.Footer.RowGroups[limit-1]

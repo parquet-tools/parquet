@@ -8,11 +8,11 @@ import (
 
 	"github.com/klauspost/compress/snappy"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func init() {
-	defaultCodecs[parquet.CompressionCodec_SNAPPY] = &codec{
+	defaultCodecs[format.CompressionCodec_SNAPPY] = &codec{
 		compress: func(buf []byte) ([]byte, error) {
 			return snappy.Encode(nil, buf), nil
 		},

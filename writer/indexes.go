@@ -4,9 +4,9 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 type pageStats struct {
@@ -49,14 +49,14 @@ type pageBounds struct {
 	maxVal any
 }
 
-func columnIndexBoundaryOrder(schemaElement *parquet.SchemaElement, bounds []pageBounds) parquet.BoundaryOrder {
+func columnIndexBoundaryOrder(schemaElement *format.SchemaElement, bounds []pageBounds) format.BoundaryOrder {
 	if schemaElement == nil || schemaElement.Type == nil {
-		return parquet.BoundaryOrder_UNORDERED
+		return format.BoundaryOrder_UNORDERED
 	}
 
 	funcTable, err := common.FindFuncTable(schemaElement.Type, schemaElement.ConvertedType, schemaElement.LogicalType)
 	if err != nil {
-		return parquet.BoundaryOrder_UNORDERED
+		return format.BoundaryOrder_UNORDERED
 	}
 
 	ascending, descending := true, true
@@ -67,32 +67,32 @@ func columnIndexBoundaryOrder(schemaElement *parquet.SchemaElement, bounds []pag
 			continue
 		}
 		if page.minVal == nil || page.maxVal == nil {
-			return parquet.BoundaryOrder_UNORDERED
+			return format.BoundaryOrder_UNORDERED
 		}
 		if seenNonNullPage {
 			ascending = ascending && !funcTable.LessThan(page.minVal, previousMin) && !funcTable.LessThan(page.maxVal, previousMax)
 			descending = descending && !funcTable.LessThan(previousMin, page.minVal) && !funcTable.LessThan(previousMax, page.maxVal)
 			if !ascending && !descending {
-				return parquet.BoundaryOrder_UNORDERED
+				return format.BoundaryOrder_UNORDERED
 			}
 		}
 		previousMin, previousMax = page.minVal, page.maxVal
 		seenNonNullPage = true
 	}
 	if ascending {
-		return parquet.BoundaryOrder_ASCENDING
+		return format.BoundaryOrder_ASCENDING
 	}
 	if descending {
-		return parquet.BoundaryOrder_DESCENDING
+		return format.BoundaryOrder_DESCENDING
 	}
-	return parquet.BoundaryOrder_UNORDERED
+	return format.BoundaryOrder_UNORDERED
 }
 
 // recordDataPage records one data page in the column and offset indexes and
 // returns its bounds for order detection. A non-null page without min/max
 // invalidates the ColumnIndex because the Parquet spec requires valid bounds
 // whenever null_pages[i] is false.
-func (pw *ParquetWriter) recordDataPage(page *layout.Page, columnIndex *parquet.ColumnIndex, offsetIndex *parquet.OffsetIndex, dataPageIdx, dataPageCount int, firstRowIndex *int64) (bounds pageBounds, hasValidBounds bool, err error) {
+func (pw *ParquetWriter) recordDataPage(page *layout.Page, columnIndex *format.ColumnIndex, offsetIndex *format.OffsetIndex, dataPageIdx, dataPageCount int, firstRowIndex *int64) (bounds pageBounds, hasValidBounds bool, err error) {
 	if page.Header.DataPageHeader == nil && page.Header.DataPageHeaderV2 == nil {
 		return bounds, false, fmt.Errorf("unsupported data page: %s", page.Header.String())
 	}
@@ -123,7 +123,7 @@ func (pw *ParquetWriter) recordDataPage(page *layout.Page, columnIndex *parquet.
 		columnIndex.MaxValues[dataPageIdx] = maxValue
 		bounds = pageBounds{minVal: page.MinVal, maxVal: page.MaxVal}
 		if page.Schema != nil && page.Schema.Type != nil &&
-			(*page.Schema.Type == parquet.Type_BYTE_ARRAY || *page.Schema.Type == parquet.Type_FIXED_LEN_BYTE_ARRAY) {
+			(*page.Schema.Type == format.Type_BYTE_ARRAY || *page.Schema.Type == format.Type_FIXED_LEN_BYTE_ARRAY) {
 			// Binary bounds may be truncated, so compare the values actually
 			// serialized into the ColumnIndex rather than the exact page extrema.
 			bounds = pageBounds{minVal: string(minValue), maxVal: string(maxValue)}
@@ -143,7 +143,7 @@ func (pw *ParquetWriter) recordDataPage(page *layout.Page, columnIndex *parquet.
 		columnIndex.RepetitionLevelHistograms = append(columnIndex.RepetitionLevelHistograms, page.RepetitionLevelHistogram...)
 	}
 
-	pageLocation := parquet.NewPageLocation()
+	pageLocation := format.NewPageLocation()
 	pageLocation.Offset = pw.offset
 	// first_row_index is the row-group-relative index of the first row in the
 	// page. Pages are built row-aligned, so *firstRowIndex is exactly the index
@@ -172,7 +172,7 @@ func chunkOmitsStats(pages []*layout.Page) bool {
 	// builds itself, which carries a default tag rather than the column's.
 	for _, page := range pages {
 		if page == nil || page.Info == nil || page.Header == nil ||
-			page.Header.Type == parquet.PageType_DICTIONARY_PAGE {
+			page.Header.Type == format.PageType_DICTIONARY_PAGE {
 			continue
 		}
 		return page.Info.OmitStats
@@ -193,21 +193,21 @@ func (pw *ParquetWriter) writeChunkPages(chunk *layout.Chunk, rowGroupOrdinal, c
 	pages := chunk.Pages
 	dataPageCount := 0
 	for _, p := range pages {
-		if p.Header.Type != parquet.PageType_DICTIONARY_PAGE {
+		if p.Header.Type != format.PageType_DICTIONARY_PAGE {
 			dataPageCount++
 		}
 	}
 
-	columnIndex := parquet.NewColumnIndex()
+	columnIndex := format.NewColumnIndex()
 	columnIndex.NullPages = make([]bool, dataPageCount)
 	columnIndex.MinValues = make([][]byte, dataPageCount)
 	columnIndex.MaxValues = make([][]byte, dataPageCount)
-	columnIndex.BoundaryOrder = parquet.BoundaryOrder_UNORDERED
+	columnIndex.BoundaryOrder = format.BoundaryOrder_UNORDERED
 	columnIndexSlot := len(pw.columnIndexes)
 	pw.columnIndexes = append(pw.columnIndexes, columnIndex)
 
-	offsetIndex := parquet.NewOffsetIndex()
-	offsetIndex.PageLocations = make([]*parquet.PageLocation, 0)
+	offsetIndex := format.NewOffsetIndex()
+	offsetIndex.PageLocations = make([]*format.PageLocation, 0)
 	pw.offsetIndexes = append(pw.offsetIndexes, offsetIndex)
 
 	firstRowIndex := int64(0)
@@ -217,12 +217,12 @@ func (pw *ParquetWriter) writeChunkPages(chunk *layout.Chunk, rowGroupOrdinal, c
 	// spec calls valid, and its index would still publish level histograms.
 	columnIndexValid := !chunkOmitsStats(pages)
 	dataPageBounds := make([]pageBounds, 0, dataPageCount)
-	var dataPageSchema *parquet.SchemaElement
+	var dataPageSchema *format.SchemaElement
 
 	for _, page := range pages {
 		pageOrdinal := int16(dataPageIdx)
-		isDataPage := page.Header.Type != parquet.PageType_DICTIONARY_PAGE
-		if page.Header.Type == parquet.PageType_DICTIONARY_PAGE {
+		isDataPage := page.Header.Type != format.PageType_DICTIONARY_PAGE
+		if page.Header.Type == format.PageType_DICTIONARY_PAGE {
 			tmp := pw.offset
 			chunk.ChunkHeader.MetaData.DictionaryPageOffset = &tmp
 		} else if chunk.ChunkHeader.MetaData.DataPageOffset <= 0 {

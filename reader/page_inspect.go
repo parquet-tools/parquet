@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source"
 )
 
@@ -78,12 +78,12 @@ func (pr *ParquetReader) GetFirstDataPageHeaderWithContext(ctx context.Context, 
 // use ReadDictionaryPageValuesInColumn for encrypted columns.
 //
 // Deprecated: use ReadDictionaryPageValuesWithContext.
-func (pr *ParquetReader) ReadDictionaryPageValues(offset int64, codec parquet.CompressionCodec, physicalType parquet.Type) ([]interface{}, error) {
+func (pr *ParquetReader) ReadDictionaryPageValues(offset int64, codec format.CompressionCodec, physicalType format.Type) ([]interface{}, error) {
 	return pr.ReadDictionaryPageValuesWithContext(pr.defaultContext(), offset, codec, physicalType)
 }
 
 // ReadDictionaryPageValuesWithContext reads dictionary-page values using ctx.
-func (pr *ParquetReader) ReadDictionaryPageValuesWithContext(ctx context.Context, offset int64, codec parquet.CompressionCodec, physicalType parquet.Type) ([]interface{}, error) {
+func (pr *ParquetReader) ReadDictionaryPageValuesWithContext(ctx context.Context, offset int64, codec format.CompressionCodec, physicalType format.Type) ([]interface{}, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (pr *ParquetReader) ReadDictionaryPageValuesWithContext(ctx context.Context
 	}
 
 	// Verify it's a dictionary page
-	if pageHeader.Type != parquet.PageType_DICTIONARY_PAGE {
+	if pageHeader.Type != format.PageType_DICTIONARY_PAGE {
 		return nil, fmt.Errorf("expected dictionary page but got %v", pageHeader.Type)
 	}
 
@@ -163,7 +163,7 @@ func (pr *ParquetReader) ReadDictionaryPageValuesInColumnWithContext(ctx context
 	if err != nil {
 		return nil, fmt.Errorf("read page header: %w", err)
 	}
-	if pageHeader.Type != parquet.PageType_DICTIONARY_PAGE {
+	if pageHeader.Type != format.PageType_DICTIONARY_PAGE {
 		return nil, fmt.Errorf("expected dictionary page but got %v", pageHeader.Type)
 	}
 
@@ -174,7 +174,7 @@ func (pr *ParquetReader) ReadDictionaryPageValuesInColumnWithContext(ctx context
 
 	physicalType := column.MetaData.GetType()
 	var width int32
-	if physicalType == parquet.Type_FIXED_LEN_BYTE_ARRAY {
+	if physicalType == format.Type_FIXED_LEN_BYTE_ARRAY {
 		if se := fileLeaf(pr.Footer, colIndex); se != nil {
 			width = se.GetTypeLength()
 		}
@@ -190,7 +190,7 @@ func (pr *ParquetReader) ReadDictionaryPageValuesInColumnWithContext(ctx context
 // and returns nil for plaintext columns. Missing keys surface the standard
 // "decryption key required for column" error. rowGroupOrdinal is the index
 // fallback used when the row group does not carry an explicit ordinal.
-func (pr *ParquetReader) pageInspectionDecryptor(rg *parquet.RowGroup, column *parquet.ColumnChunk, rowGroupOrdinal, columnOrdinal int16) (*layout.PageDecryptor, error) {
+func (pr *ParquetReader) pageInspectionDecryptor(rg *format.RowGroup, column *format.ColumnChunk, rowGroupOrdinal, columnOrdinal int16) (*layout.PageDecryptor, error) {
 	if column == nil || column.GetCryptoMetadata() == nil {
 		return nil, nil
 	}

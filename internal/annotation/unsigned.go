@@ -1,10 +1,10 @@
 // Package annotation reads integer annotations the types and marshal packages must agree on.
 package annotation
 
-import "github.com/parquet-tools/parquet/parquet"
+import "github.com/parquet-tools/parquet/format"
 
 // UnsignedWidth reports the width an unsigned integer annotation declares, or 0; a logical type hides the converted one, as on read.
-func UnsignedWidth(cT *parquet.ConvertedType, lT *parquet.LogicalType) int {
+func UnsignedWidth(cT *format.ConvertedType, lT *format.LogicalType) int {
 	if lT != nil {
 		if it := lT.GetINTEGER(); it != nil && !it.GetIsSigned() {
 			return int(it.GetBitWidth())
@@ -15,13 +15,13 @@ func UnsignedWidth(cT *parquet.ConvertedType, lT *parquet.LogicalType) int {
 		return 0
 	}
 	switch *cT {
-	case parquet.ConvertedType_UINT_8:
+	case format.ConvertedType_UINT_8:
 		return 8
-	case parquet.ConvertedType_UINT_16:
+	case format.ConvertedType_UINT_16:
 		return 16
-	case parquet.ConvertedType_UINT_32:
+	case format.ConvertedType_UINT_32:
 		return 32
-	case parquet.ConvertedType_UINT_64:
+	case format.ConvertedType_UINT_64:
 		return 64
 	}
 	return 0

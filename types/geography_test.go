@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestConvertGeographyLogicalValue_Nil(t *testing.T) {
@@ -64,8 +64,8 @@ func TestConvertGeographyLogicalValue_CustomCRSAndAlgorithm(t *testing.T) {
 	cfg := DefaultGeospatialConfig()
 	cfg.GeographyJSONMode = GeospatialModeHex
 	crsStr := "EPSG:4979"
-	algo := parquet.EdgeInterpolationAlgorithm_VINCENTY
-	geo := &parquet.GeographyType{CRS: &crsStr, Algorithm: &algo}
+	algo := format.EdgeInterpolationAlgorithm_VINCENTY
+	geo := &format.GeographyType{CRS: &crsStr, Algorithm: &algo}
 	result := ConvertGeographyLogicalValue([]byte{0x00}, geo, cfg)
 	m, ok := result.(map[string]any)
 	require.True(t, ok)
@@ -81,7 +81,7 @@ func TestConvertGeographyLogicalValue_GeoJSONMode_WithReprojector(t *testing.T) 
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	}
 	crsStr := "EPSG:4326"
-	geo := &parquet.GeographyType{CRS: &crsStr}
+	geo := &format.GeographyType{CRS: &crsStr}
 	reprojected := map[string]any{"type": "Point", "coordinates": []float64{5.0, 6.0}}
 	cfg := DefaultGeospatialConfig()
 	cfg.GeographyJSONMode = GeospatialModeGeoJSON
@@ -117,7 +117,7 @@ func TestConvertGeographyLogicalValue_HybridMode_ValidWKB_WithReprojector(t *tes
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	}
 	crsStr := "EPSG:9999"
-	geo := &parquet.GeographyType{CRS: &crsStr}
+	geo := &format.GeographyType{CRS: &crsStr}
 	reprojected := map[string]any{"type": "Point", "coordinates": []float64{7.0, 8.0}}
 	cfg := DefaultGeospatialConfig()
 	cfg.GeographyJSONMode = GeospatialModeHybrid

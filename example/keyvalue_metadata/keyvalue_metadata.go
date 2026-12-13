@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
@@ -36,7 +36,7 @@ func main() {
 		fw, new(Student),
 		writer.WithRowGroupSize(common.DefaultRowGroupSize),
 		writer.WithPageSize(common.DefaultPageSize),
-		writer.WithCompressionCodec(parquet.CompressionCodec_SNAPPY),
+		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -61,8 +61,8 @@ func main() {
 	_ = pw.Flush(true)
 
 	// add global KeyValueMetadata
-	pw.Footer.KeyValueMetadata = make([]*parquet.KeyValue, 0)
-	keyValueGlobal := parquet.NewKeyValue()
+	pw.Footer.KeyValueMetadata = make([]*format.KeyValue, 0)
+	keyValueGlobal := format.NewKeyValue()
 	valueGlobal := "valueGlobal"
 	keyValueGlobal.Key, keyValueGlobal.Value = "keyGlobal", &valueGlobal
 
@@ -76,10 +76,10 @@ func main() {
 			ln := len(pathInSchema)
 			if pathInSchema[ln-1] == "Weight" {
 				key, value := "unit", "kg"
-				keyValue := parquet.NewKeyValue()
+				keyValue := format.NewKeyValue()
 				keyValue.Key, keyValue.Value = key, &value
 
-				column.MetaData.KeyValueMetadata = []*parquet.KeyValue{
+				column.MetaData.KeyValueMetadata = []*format.KeyValue{
 					keyValue,
 				}
 			}

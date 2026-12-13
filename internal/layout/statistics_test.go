@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestTruncateBinaryBounds(t *testing.T) {
@@ -50,12 +50,12 @@ func TestTruncateBinaryBounds(t *testing.T) {
 }
 
 func TestPublicTruncateBinaryBounds(t *testing.T) {
-	byteArray := &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY)}
+	byteArray := &format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY)}
 	min, max := TruncateBinaryBounds(byteArray, []byte("abcdef"), []byte("xyz123"), 3)
 	require.Equal(t, []byte("abc"), min)
 	require.Equal(t, []byte("xy{"), max)
 
-	int32Type := &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)}
+	int32Type := &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)}
 	min, max = TruncateBinaryBounds(int32Type, []byte("abcdef"), []byte("xyz123"), 3)
 	require.Equal(t, []byte("abcdef"), min)
 	require.Equal(t, []byte("xyz123"), max)
@@ -72,7 +72,7 @@ func TestPublicTruncateBinaryBounds(t *testing.T) {
 func TestTruncateBinaryStatistics(t *testing.T) {
 	tests := []struct {
 		name         string
-		schema       *parquet.SchemaElement
+		schema       *format.SchemaElement
 		wantMin      []byte
 		wantMax      []byte
 		wantMinExact bool
@@ -80,8 +80,8 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 	}{
 		{
 			name: "raw byte array",
-			schema: &parquet.SchemaElement{
-				Type: common.ToPtr(parquet.Type_BYTE_ARRAY),
+			schema: &format.SchemaElement{
+				Type: common.ToPtr(format.Type_BYTE_ARRAY),
 			},
 			wantMin:      []byte("abc"),
 			wantMax:      []byte("xy{"),
@@ -90,9 +90,9 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 		},
 		{
 			name: "converted UTF8",
-			schema: &parquet.SchemaElement{
-				Type:          common.ToPtr(parquet.Type_BYTE_ARRAY),
-				ConvertedType: common.ToPtr(parquet.ConvertedType_UTF8),
+			schema: &format.SchemaElement{
+				Type:          common.ToPtr(format.Type_BYTE_ARRAY),
+				ConvertedType: common.ToPtr(format.ConvertedType_UTF8),
 			},
 			wantMin:      []byte("abc"),
 			wantMax:      []byte("xy{"),
@@ -101,8 +101,8 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 		},
 		{
 			name: "raw fixed length byte array",
-			schema: &parquet.SchemaElement{
-				Type: common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			schema: &format.SchemaElement{
+				Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			},
 			wantMin:      []byte("abc"),
 			wantMax:      []byte("xy{"),
@@ -111,9 +111,9 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 		},
 		{
 			name: "decimal keeps signed-order bytes",
-			schema: &parquet.SchemaElement{
-				Type:          common.ToPtr(parquet.Type_BYTE_ARRAY),
-				ConvertedType: common.ToPtr(parquet.ConvertedType_DECIMAL),
+			schema: &format.SchemaElement{
+				Type:          common.ToPtr(format.Type_BYTE_ARRAY),
+				ConvertedType: common.ToPtr(format.ConvertedType_DECIMAL),
 			},
 			wantMin:      []byte("abcdef"),
 			wantMax:      []byte("xyz123"),
@@ -122,9 +122,9 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 		},
 		{
 			name: "uuid keeps fixed-width value",
-			schema: &parquet.SchemaElement{
-				Type:        common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{UUID: &parquet.UUIDType{}},
+			schema: &format.SchemaElement{
+				Type:        common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{UUID: &format.UUIDType{}},
 			},
 			wantMin:      []byte("abcdef"),
 			wantMax:      []byte("xyz123"),
@@ -133,9 +133,9 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 		},
 		{
 			name: "json remains a valid document",
-			schema: &parquet.SchemaElement{
-				Type:        common.ToPtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{JSON: &parquet.JsonType{}},
+			schema: &format.SchemaElement{
+				Type:        common.ToPtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{JSON: &format.JsonType{}},
 			},
 			wantMin:      []byte("abcdef"),
 			wantMax:      []byte("xyz123"),
@@ -144,10 +144,10 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 		},
 		{
 			name: "logical JSON overrides inconsistent UTF8 converted type",
-			schema: &parquet.SchemaElement{
-				Type:          common.ToPtr(parquet.Type_BYTE_ARRAY),
-				ConvertedType: common.ToPtr(parquet.ConvertedType_UTF8),
-				LogicalType:   &parquet.LogicalType{JSON: &parquet.JsonType{}},
+			schema: &format.SchemaElement{
+				Type:          common.ToPtr(format.Type_BYTE_ARRAY),
+				ConvertedType: common.ToPtr(format.ConvertedType_UTF8),
+				LogicalType:   &format.LogicalType{JSON: &format.JsonType{}},
 			},
 			wantMin:      []byte("abcdef"),
 			wantMax:      []byte("xyz123"),
@@ -156,9 +156,9 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 		},
 		{
 			name: "bson remains a valid document",
-			schema: &parquet.SchemaElement{
-				Type:          common.ToPtr(parquet.Type_BYTE_ARRAY),
-				ConvertedType: common.ToPtr(parquet.ConvertedType_BSON),
+			schema: &format.SchemaElement{
+				Type:          common.ToPtr(format.Type_BYTE_ARRAY),
+				ConvertedType: common.ToPtr(format.ConvertedType_BSON),
 			},
 			wantMin:      []byte("abcdef"),
 			wantMax:      []byte("xyz123"),
@@ -169,7 +169,7 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			stats := &parquet.Statistics{
+			stats := &format.Statistics{
 				MinValue: []byte("abcdef"),
 				MaxValue: []byte("xyz123"),
 				Min:      []byte("abcdef"),
@@ -186,8 +186,8 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 	}
 
 	TruncateBinaryStatistics(nil, nil, 3)
-	empty := parquet.NewStatistics()
-	TruncateBinaryStatistics(empty, &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY)}, 3)
+	empty := format.NewStatistics()
+	TruncateBinaryStatistics(empty, &format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY)}, 3)
 	require.False(t, empty.IsSetIsMinValueExact())
 	require.False(t, empty.IsSetIsMaxValueExact())
 }
@@ -195,20 +195,20 @@ func TestTruncateBinaryStatistics(t *testing.T) {
 func TestTruncateUTF8Bounds(t *testing.T) {
 	tests := []struct {
 		name   string
-		schema *parquet.SchemaElement
+		schema *format.SchemaElement
 	}{
 		{
 			name: "converted UTF8",
-			schema: &parquet.SchemaElement{
-				Type:          common.ToPtr(parquet.Type_BYTE_ARRAY),
-				ConvertedType: common.ToPtr(parquet.ConvertedType_UTF8),
+			schema: &format.SchemaElement{
+				Type:          common.ToPtr(format.Type_BYTE_ARRAY),
+				ConvertedType: common.ToPtr(format.ConvertedType_UTF8),
 			},
 		},
 		{
 			name: "logical STRING",
-			schema: &parquet.SchemaElement{
-				Type:        common.ToPtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{STRING: &parquet.StringType{}},
+			schema: &format.SchemaElement{
+				Type:        common.ToPtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{STRING: &format.StringType{}},
 			},
 		},
 	}
@@ -224,9 +224,9 @@ func TestTruncateUTF8Bounds(t *testing.T) {
 }
 
 func TestInvalidUTF8BoundsRemainUntruncated(t *testing.T) {
-	schema := &parquet.SchemaElement{
-		Type:          common.ToPtr(parquet.Type_BYTE_ARRAY),
-		ConvertedType: common.ToPtr(parquet.ConvertedType_UTF8),
+	schema := &format.SchemaElement{
+		Type:          common.ToPtr(format.Type_BYTE_ARRAY),
+		ConvertedType: common.ToPtr(format.ConvertedType_UTF8),
 	}
 	value := []byte{0xff, 0x01, 0x02}
 	min, max := TruncateBinaryBounds(schema, value, value, 2)
@@ -237,19 +237,19 @@ func TestInvalidUTF8BoundsRemainUntruncated(t *testing.T) {
 func TestTruncateRawMalformedUTF8Bounds(t *testing.T) {
 	tests := []struct {
 		name         string
-		physicalType parquet.Type
+		physicalType format.Type
 		value        []byte
 		wantMin      []byte
 		wantMax      []byte
 	}{
-		{"increment", parquet.Type_BYTE_ARRAY, []byte{0xff, 0x01, 0x02}, []byte{0xff, 0x01}, []byte{0xff, 0x02}},
-		{"carry", parquet.Type_BYTE_ARRAY, []byte{0x01, 0xff, 0x03}, []byte{0x01, 0xff}, []byte{0x02, 0x00}},
-		{"byte array overflow", parquet.Type_BYTE_ARRAY, []byte{0xff, 0xff, 0x03}, []byte{0xff, 0xff}, []byte{0xff, 0xff, 0x03}},
-		{"fixed length overflow", parquet.Type_FIXED_LEN_BYTE_ARRAY, []byte{0xff, 0xff, 0x03}, []byte{0xff, 0xff}, []byte{0xff, 0xff, 0x03}},
+		{"increment", format.Type_BYTE_ARRAY, []byte{0xff, 0x01, 0x02}, []byte{0xff, 0x01}, []byte{0xff, 0x02}},
+		{"carry", format.Type_BYTE_ARRAY, []byte{0x01, 0xff, 0x03}, []byte{0x01, 0xff}, []byte{0x02, 0x00}},
+		{"byte array overflow", format.Type_BYTE_ARRAY, []byte{0xff, 0xff, 0x03}, []byte{0xff, 0xff}, []byte{0xff, 0xff, 0x03}},
+		{"fixed length overflow", format.Type_FIXED_LEN_BYTE_ARRAY, []byte{0xff, 0xff, 0x03}, []byte{0xff, 0xff}, []byte{0xff, 0xff, 0x03}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			schema := &parquet.SchemaElement{Type: common.ToPtr(tt.physicalType)}
+			schema := &format.SchemaElement{Type: common.ToPtr(tt.physicalType)}
 			min, max := TruncateBinaryBounds(schema, tt.value, tt.value, 2)
 			require.Equal(t, tt.wantMin, min)
 			require.Equal(t, tt.wantMax, max)
@@ -258,11 +258,11 @@ func TestTruncateRawMalformedUTF8Bounds(t *testing.T) {
 }
 
 func TestTruncateRawOverflowStatistics(t *testing.T) {
-	for _, physicalType := range []parquet.Type{parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY} {
+	for _, physicalType := range []format.Type{format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY} {
 		t.Run(physicalType.String(), func(t *testing.T) {
 			value := []byte{0xff, 0xff, 0x03}
-			stats := &parquet.Statistics{MinValue: value, MaxValue: value}
-			TruncateBinaryStatistics(stats, &parquet.SchemaElement{Type: common.ToPtr(physicalType)}, 2)
+			stats := &format.Statistics{MinValue: value, MaxValue: value}
+			TruncateBinaryStatistics(stats, &format.SchemaElement{Type: common.ToPtr(physicalType)}, 2)
 			require.Equal(t, []byte{0xff, 0xff}, stats.MinValue)
 			require.Equal(t, value, stats.MaxValue)
 			require.False(t, stats.GetIsMinValueExact())
@@ -272,7 +272,7 @@ func TestTruncateRawOverflowStatistics(t *testing.T) {
 }
 
 func TestTruncateRawByteArrayDoesNotApplyUTF8Rules(t *testing.T) {
-	schema := &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY)}
+	schema := &format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY)}
 	min, max := TruncateBinaryBounds(schema, []byte("ár"), []byte("ár"), 1)
 	require.Equal(t, []byte{0xc3}, min)
 	require.Equal(t, []byte{0xc4}, max)
@@ -281,7 +281,7 @@ func TestTruncateRawByteArrayDoesNotApplyUTF8Rules(t *testing.T) {
 func TestDictionaryDistinctCount(t *testing.T) {
 	dictPage := func(numValues int32) *Page {
 		page := NewDictPage()
-		page.Header.DictionaryPageHeader = &parquet.DictionaryPageHeader{NumValues: numValues}
+		page.Header.DictionaryPageHeader = &format.DictionaryPageHeader{NumValues: numValues}
 		return page
 	}
 	floatDictPage := func(values ...any) *Page {
@@ -289,34 +289,34 @@ func TestDictionaryDistinctCount(t *testing.T) {
 		page.DataTable = &Table{Values: values}
 		return page
 	}
-	dataPage := func(encoding parquet.Encoding) *Page {
+	dataPage := func(encoding format.Encoding) *Page {
 		page := NewDataPage()
-		page.Header.DataPageHeader = &parquet.DataPageHeader{Encoding: encoding}
+		page.Header.DataPageHeader = &format.DataPageHeader{Encoding: encoding}
 		return page
 	}
-	dataPageV2 := func(encoding parquet.Encoding) *Page {
+	dataPageV2 := func(encoding format.Encoding) *Page {
 		page := NewDataPage()
 		page.Header.DataPageHeader = nil
-		page.Header.DataPageHeaderV2 = &parquet.DataPageHeaderV2{Encoding: encoding}
+		page.Header.DataPageHeaderV2 = &format.DataPageHeaderV2{Encoding: encoding}
 		return page
 	}
 
 	tests := []struct {
 		name          string
 		pages         []*Page
-		physicalType  parquet.Type
-		convertedType *parquet.ConvertedType
-		logicalType   *parquet.LogicalType
+		physicalType  format.Type
+		convertedType *format.ConvertedType
+		logicalType   *format.LogicalType
 		expected      *int64
 	}{
 		{
 			name:     "all-dictionary-encoded-pages",
-			pages:    []*Page{dictPage(3), dataPage(parquet.Encoding_RLE_DICTIONARY), dataPage(parquet.Encoding_RLE_DICTIONARY)},
+			pages:    []*Page{dictPage(3), dataPage(format.Encoding_RLE_DICTIONARY), dataPage(format.Encoding_RLE_DICTIONARY)},
 			expected: common.ToPtr(int64(3)),
 		},
 		{
 			name:     "all-dictionary-encoded-v2-pages",
-			pages:    []*Page{dictPage(7), dataPageV2(parquet.Encoding_RLE_DICTIONARY)},
+			pages:    []*Page{dictPage(7), dataPageV2(format.Encoding_RLE_DICTIONARY)},
 			expected: common.ToPtr(int64(7)),
 		},
 		{
@@ -326,12 +326,12 @@ func TestDictionaryDistinctCount(t *testing.T) {
 		},
 		{
 			name:     "plain-fallback-page",
-			pages:    []*Page{dictPage(3), dataPage(parquet.Encoding_RLE_DICTIONARY), dataPage(parquet.Encoding_PLAIN)},
+			pages:    []*Page{dictPage(3), dataPage(format.Encoding_RLE_DICTIONARY), dataPage(format.Encoding_PLAIN)},
 			expected: nil,
 		},
 		{
 			name:     "plain-fallback-v2-page",
-			pages:    []*Page{dictPage(3), dataPageV2(parquet.Encoding_PLAIN)},
+			pages:    []*Page{dictPage(3), dataPageV2(format.Encoding_PLAIN)},
 			expected: nil,
 		},
 		{
@@ -341,12 +341,12 @@ func TestDictionaryDistinctCount(t *testing.T) {
 		},
 		{
 			name:     "nil-dictionary-page",
-			pages:    []*Page{nil, dataPage(parquet.Encoding_RLE_DICTIONARY)},
+			pages:    []*Page{nil, dataPage(format.Encoding_RLE_DICTIONARY)},
 			expected: nil,
 		},
 		{
 			name:     "missing-dictionary-page-header",
-			pages:    []*Page{{Header: parquet.NewPageHeader()}, dataPage(parquet.Encoding_RLE_DICTIONARY)},
+			pages:    []*Page{{Header: format.NewPageHeader()}, dataPage(format.Encoding_RLE_DICTIONARY)},
 			expected: nil,
 		},
 		{
@@ -361,98 +361,98 @@ func TestDictionaryDistinctCount(t *testing.T) {
 		},
 		{
 			name:     "data-page-without-data-page-header",
-			pages:    []*Page{dictPage(3), {Header: parquet.NewPageHeader()}},
+			pages:    []*Page{dictPage(3), {Header: format.NewPageHeader()}},
 			expected: nil,
 		},
 		{
 			name:         "float-dictionary-without-nan",
-			pages:        []*Page{floatDictPage(float32(1), float32(2)), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType: parquet.Type_FLOAT,
+			pages:        []*Page{floatDictPage(float32(1), float32(2)), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType: format.Type_FLOAT,
 			expected:     common.ToPtr(int64(2)),
 		},
 		{
 			name:         "float-dictionary-with-nan",
-			pages:        []*Page{floatDictPage(float32(1), float32(math.NaN()), float32(math.NaN())), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType: parquet.Type_FLOAT,
+			pages:        []*Page{floatDictPage(float32(1), float32(math.NaN()), float32(math.NaN())), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType: format.Type_FLOAT,
 			expected:     nil,
 		},
 		{
 			name:         "double-dictionary-with-nan",
-			pages:        []*Page{floatDictPage(1.0, math.NaN()), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType: parquet.Type_DOUBLE,
+			pages:        []*Page{floatDictPage(1.0, math.NaN()), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType: format.Type_DOUBLE,
 			expected:     nil,
 		},
 		{
 			name:         "both-zero-signs-count-once",
 			pages:        []*Page{floatDictPage(0.0, 3.0, math.Copysign(0, -1))},
-			physicalType: parquet.Type_DOUBLE,
+			physicalType: format.Type_DOUBLE,
 			expected:     common.ToPtr(int64(2)),
 		},
 		{
 			name:         "double-dictionary-with-invalid-value",
 			pages:        []*Page{floatDictPage("invalid")},
-			physicalType: parquet.Type_DOUBLE,
+			physicalType: format.Type_DOUBLE,
 			expected:     nil,
 		},
 		{
 			name:         "double-dictionary-without-values",
-			pages:        []*Page{dictPage(2), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType: parquet.Type_DOUBLE,
+			pages:        []*Page{dictPage(2), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType: format.Type_DOUBLE,
 			expected:     nil,
 		},
 		{
 			name:         "nan-bits-in-a-non-float-dictionary",
-			pages:        []*Page{floatDictPage(math.NaN()), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType: parquet.Type_INT64,
+			pages:        []*Page{floatDictPage(math.NaN()), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType: format.Type_INT64,
 			expected:     common.ToPtr(int64(1)),
 		},
 		{
 			name:          "byte-array-decimal-dictionary",
-			pages:         []*Page{dictPage(3), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType:  parquet.Type_BYTE_ARRAY,
-			convertedType: common.ToPtr(parquet.ConvertedType_DECIMAL),
+			pages:         []*Page{dictPage(3), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType:  format.Type_BYTE_ARRAY,
+			convertedType: common.ToPtr(format.ConvertedType_DECIMAL),
 			expected:      nil,
 		},
 		{
 			name:         "byte-array-decimal-logical-dictionary",
-			pages:        []*Page{dictPage(3), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType: parquet.Type_BYTE_ARRAY,
-			logicalType:  &parquet.LogicalType{DECIMAL: parquet.NewDecimalType()},
+			pages:        []*Page{dictPage(3), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType: format.Type_BYTE_ARRAY,
+			logicalType:  &format.LogicalType{DECIMAL: format.NewDecimalType()},
 			expected:     nil,
 		},
 		{
 			name:          "byte-array-utf8-dictionary",
-			pages:         []*Page{dictPage(3), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType:  parquet.Type_BYTE_ARRAY,
-			convertedType: common.ToPtr(parquet.ConvertedType_UTF8),
+			pages:         []*Page{dictPage(3), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType:  format.Type_BYTE_ARRAY,
+			convertedType: common.ToPtr(format.ConvertedType_UTF8),
 			expected:      common.ToPtr(int64(3)),
 		},
 		{
 			name:          "fixed-len-byte-array-decimal-dictionary",
-			pages:         []*Page{dictPage(3), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType:  parquet.Type_FIXED_LEN_BYTE_ARRAY,
-			convertedType: common.ToPtr(parquet.ConvertedType_DECIMAL),
+			pages:         []*Page{dictPage(3), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType:  format.Type_FIXED_LEN_BYTE_ARRAY,
+			convertedType: common.ToPtr(format.ConvertedType_DECIMAL),
 			expected:      common.ToPtr(int64(3)),
 		},
 		{
 			name:         "float16-dictionary",
-			pages:        []*Page{dictPage(2), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType: parquet.Type_FIXED_LEN_BYTE_ARRAY,
-			logicalType:  &parquet.LogicalType{FLOAT16: parquet.NewFloat16Type()},
+			pages:        []*Page{dictPage(2), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType: format.Type_FIXED_LEN_BYTE_ARRAY,
+			logicalType:  &format.LogicalType{FLOAT16: format.NewFloat16Type()},
 			expected:     nil,
 		},
 		{
 			name:         "geometry-dictionary",
-			pages:        []*Page{dictPage(2), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType: parquet.Type_BYTE_ARRAY,
-			logicalType:  &parquet.LogicalType{GEOMETRY: parquet.NewGeometryType()},
+			pages:        []*Page{dictPage(2), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType: format.Type_BYTE_ARRAY,
+			logicalType:  &format.LogicalType{GEOMETRY: format.NewGeometryType()},
 			expected:     nil,
 		},
 		{
 			name:         "geography-dictionary",
-			pages:        []*Page{dictPage(2), dataPage(parquet.Encoding_RLE_DICTIONARY)},
-			physicalType: parquet.Type_BYTE_ARRAY,
-			logicalType:  &parquet.LogicalType{GEOGRAPHY: parquet.NewGeographyType()},
+			pages:        []*Page{dictPage(2), dataPage(format.Encoding_RLE_DICTIONARY)},
+			physicalType: format.Type_BYTE_ARRAY,
+			logicalType:  &format.LogicalType{GEOGRAPHY: format.NewGeographyType()},
 			expected:     nil,
 		},
 	}
@@ -461,7 +461,7 @@ func TestDictionaryDistinctCount(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			physicalType := tt.physicalType
 			if physicalType == 0 {
-				physicalType = parquet.Type_INT32
+				physicalType = format.Type_INT32
 			}
 			require.Equal(t, tt.expected, dictionaryDistinctCount(tt.pages, &physicalType, tt.convertedType, tt.logicalType))
 		})
@@ -470,10 +470,10 @@ func TestDictionaryDistinctCount(t *testing.T) {
 
 func TestSignedZeroBound(t *testing.T) {
 	negativeZero := math.Copysign(0, -1)
-	half := &parquet.LogicalType{FLOAT16: parquet.NewFloat16Type()}
+	half := &format.LogicalType{FLOAT16: format.NewFloat16Type()}
 	for _, tc := range []struct {
 		name                      string
-		logical                   *parquet.LogicalType
+		logical                   *format.LogicalType
 		value, minBound, maxBound any
 	}{
 		{"float", nil, float32(0), float32(negativeZero), float32(0)},

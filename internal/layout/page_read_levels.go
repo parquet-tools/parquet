@@ -3,7 +3,7 @@ package layout
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -58,14 +58,14 @@ func (p *Page) GetRLDLFromRawData(schemaHandler *schema.SchemaHandler) (int64, i
 	var buf, values []byte
 	var err error
 
-	if p.Header.GetType() == parquet.PageType_DATA_PAGE_V2 {
+	if p.Header.GetType() == format.PageType_DATA_PAGE_V2 {
 		maxDefinitionLevel, _ := schemaHandler.MaxDefinitionLevel(p.Path)
 		maxRepetitionLevel, _ := schemaHandler.MaxRepetitionLevel(p.Path)
 		buf, values, err = p.extractV2LevelBuffers(maxRepetitionLevel, maxDefinitionLevel)
 		if err != nil {
 			return 0, 0, fmt.Errorf("extract v2 level buffers: %w", err)
 		}
-	} else if p.CompressType != parquet.CompressionCodec_UNCOMPRESSED {
+	} else if p.CompressType != format.CompressionCodec_UNCOMPRESSED {
 		buf, err = resolveCompressor(p.compressor).UncompressWithExpectedSize(p.RawData, p.CompressType, int64(p.Header.GetUncompressedPageSize()))
 		if err != nil {
 			return 0, 0, fmt.Errorf("uncompress data page: %w", err)
@@ -78,9 +78,9 @@ func (p *Page) GetRLDLFromRawData(schemaHandler *schema.SchemaHandler) (int64, i
 	}
 
 	switch p.Header.GetType() {
-	case parquet.PageType_DATA_PAGE, parquet.PageType_DATA_PAGE_V2:
+	case format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2:
 		return p.decodeDataPageLevels(buf, values, schemaHandler)
-	case parquet.PageType_DICTIONARY_PAGE:
+	case format.PageType_DICTIONARY_PAGE:
 		table := new(Table)
 		table.Path = p.Path
 		p.DataTable = table

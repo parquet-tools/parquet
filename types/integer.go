@@ -5,11 +5,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // ConvertIntegerLogicalValue converts value based on INTEGER logical type width/sign.
-func ConvertIntegerLogicalValue(val any, pT *parquet.Type, intType *parquet.IntType) any {
+func ConvertIntegerLogicalValue(val any, pT *format.Type, intType *format.IntType) any {
 	if val == nil || intType == nil {
 		return val
 	}
@@ -74,7 +74,7 @@ func ConvertIntegerLogicalValue(val any, pT *parquet.Type, intType *parquet.IntT
 
 // integerLabel names an integer annotation as the schema spells it, declared width and
 // all. Built only in the error branches: this runs once per value.
-func integerLabel(it *parquet.IntType) string {
+func integerLabel(it *format.IntType) string {
 	if it.GetIsSigned() {
 		return "INT_" + strconv.Itoa(int(it.GetBitWidth()))
 	}
@@ -85,12 +85,12 @@ func integerLabel(it *parquet.IntType) string {
 // signedness, inverting ConvertIntegerLogicalValue. Without it an unsigned column falls
 // through to the physical INT32/INT64 scan, which rejects every value above the signed
 // maximum: exactly the values the read path renders for the upper half of the range.
-func strToIntegerLogical(s string, it *parquet.IntType, pT *parquet.Type) (any, bool, error) {
-	if pT == nil || (*pT != parquet.Type_INT32 && *pT != parquet.Type_INT64) {
+func strToIntegerLogical(s string, it *format.IntType, pT *format.Type) (any, bool, error) {
+	if pT == nil || (*pT != format.Type_INT32 && *pT != format.Type_INT64) {
 		return nil, false, nil
 	}
 	physWidth := 32
-	if *pT == parquet.Type_INT64 {
+	if *pT == format.Type_INT64 {
 		physWidth = 64
 	}
 
@@ -145,35 +145,35 @@ func strToIntegerLogical(s string, it *parquet.IntType, pT *parquet.Type) (any, 
 
 // Shared, read-only: the write path resolves one per value and must not allocate.
 var (
-	intType8   = parquet.IntType{BitWidth: 8, IsSigned: true}
-	intType16  = parquet.IntType{BitWidth: 16, IsSigned: true}
-	intType32  = parquet.IntType{BitWidth: 32, IsSigned: true}
-	intType64  = parquet.IntType{BitWidth: 64, IsSigned: true}
-	uintType8  = parquet.IntType{BitWidth: 8}
-	uintType16 = parquet.IntType{BitWidth: 16}
-	uintType32 = parquet.IntType{BitWidth: 32}
-	uintType64 = parquet.IntType{BitWidth: 64}
+	intType8   = format.IntType{BitWidth: 8, IsSigned: true}
+	intType16  = format.IntType{BitWidth: 16, IsSigned: true}
+	intType32  = format.IntType{BitWidth: 32, IsSigned: true}
+	intType64  = format.IntType{BitWidth: 64, IsSigned: true}
+	uintType8  = format.IntType{BitWidth: 8}
+	uintType16 = format.IntType{BitWidth: 16}
+	uintType32 = format.IntType{BitWidth: 32}
+	uintType64 = format.IntType{BitWidth: 64}
 )
 
 // convertedIntegerType maps a legacy integer annotation to the INTEGER type it stands
 // for, so both spellings reach one strict reader. nil for any other converted type.
-func convertedIntegerType(cT parquet.ConvertedType) *parquet.IntType {
+func convertedIntegerType(cT format.ConvertedType) *format.IntType {
 	switch cT {
-	case parquet.ConvertedType_INT_8:
+	case format.ConvertedType_INT_8:
 		return &intType8
-	case parquet.ConvertedType_INT_16:
+	case format.ConvertedType_INT_16:
 		return &intType16
-	case parquet.ConvertedType_INT_32:
+	case format.ConvertedType_INT_32:
 		return &intType32
-	case parquet.ConvertedType_INT_64:
+	case format.ConvertedType_INT_64:
 		return &intType64
-	case parquet.ConvertedType_UINT_8:
+	case format.ConvertedType_UINT_8:
 		return &uintType8
-	case parquet.ConvertedType_UINT_16:
+	case format.ConvertedType_UINT_16:
 		return &uintType16
-	case parquet.ConvertedType_UINT_32:
+	case format.ConvertedType_UINT_32:
 		return &uintType32
-	case parquet.ConvertedType_UINT_64:
+	case format.ConvertedType_UINT_64:
 		return &uintType64
 	}
 	return nil
@@ -181,8 +181,8 @@ func convertedIntegerType(cT parquet.ConvertedType) *parquet.IntType {
 
 // narrowIntegerType returns the annotation when it pins the column to a range narrower
 // than its physical type, which raw mode can check too. nil otherwise.
-func narrowIntegerType(cT *parquet.ConvertedType, lT *parquet.LogicalType) *parquet.IntType {
-	var it *parquet.IntType
+func narrowIntegerType(cT *format.ConvertedType, lT *format.LogicalType) *format.IntType {
+	var it *format.IntType
 	// A logical type hides the converted one, as it does on read.
 	switch {
 	case lT != nil:
@@ -200,14 +200,14 @@ func narrowIntegerType(cT *parquet.ConvertedType, lT *parquet.LogicalType) *parq
 // the physical type it sits on. Only 8 and 16 are narrower than the INT32 they sit on;
 // 32- and 64-bit unsigned carry their upper half as a negative value. Undefined widths,
 // such as the 0 and 12 a hand-built schema can hold, are not checked against anything.
-func isNarrowInteger(it *parquet.IntType) bool {
+func isNarrowInteger(it *format.IntType) bool {
 	return it != nil && (it.GetBitWidth() == 8 || it.GetBitWidth() == 16)
 }
 
 // errNarrowInteger reports a value outside the range a narrower annotation declares, in
 // either mode. The rendering it accompanies is the cast the column has always produced:
 // uint8(256) is 0, which is the substitution the deprecated path keeps.
-func errNarrowInteger(val any, it *parquet.IntType) error {
+func errNarrowInteger(val any, it *format.IntType) error {
 	if !isNarrowInteger(it) {
 		return nil
 	}
@@ -219,7 +219,7 @@ func errNarrowInteger(val any, it *parquet.IntType) error {
 
 // convertIntegerLogicalValue renders an annotated integer, reporting one the annotation
 // cannot hold.
-func convertIntegerLogicalValue(val any, pT *parquet.Type, it *parquet.IntType) (any, error) {
+func convertIntegerLogicalValue(val any, pT *format.Type, it *format.IntType) (any, error) {
 	return ConvertIntegerLogicalValue(val, pT, it), errNarrowInteger(val, it)
 }
 
@@ -227,7 +227,7 @@ func convertIntegerLogicalValue(val any, pT *parquet.Type, it *parquet.IntType) 
 // "" when it does. 256 is not a UINT_8 in either mode or either direction, since every
 // value one holds fits the physical INT32. The two paths name the annotation themselves:
 // a scan reports what it would not store, a rendering what the column could not produce.
-func narrowIntegerReason(val any, it *parquet.IntType) string {
+func narrowIntegerReason(val any, it *format.IntType) string {
 	v, ok := valueInt32(val)
 	if !ok {
 		return ""
@@ -247,7 +247,7 @@ func narrowIntegerReason(val any, it *parquet.IntType) string {
 }
 
 // checkNarrowInteger reports a value the scan would not store in the annotated column.
-func checkNarrowInteger(val any, it *parquet.IntType) error {
+func checkNarrowInteger(val any, it *format.IntType) error {
 	if reason := narrowIntegerReason(val, it); reason != "" {
 		return fmt.Errorf("%s %s", integerLabel(it), reason)
 	}
@@ -255,7 +255,7 @@ func checkNarrowInteger(val any, it *parquet.IntType) error {
 }
 
 // isAnnotatedInteger reports whether either annotation fixes the width and signedness.
-func isAnnotatedInteger(cT *parquet.ConvertedType, lT *parquet.LogicalType) bool {
+func isAnnotatedInteger(cT *format.ConvertedType, lT *format.LogicalType) bool {
 	if lT != nil {
 		return lT.IsSetINTEGER()
 	}

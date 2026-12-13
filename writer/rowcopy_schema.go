@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -107,7 +107,7 @@ func (sc *schemaCopier) build(t reflect.Type, pm *schema.PathMapType) copier {
 		// As in marshal.ParquetSlice: a LIST holds its values under List.Element, a
 		// REPEATED field at its own path.
 		elemPM := pm
-		if se.GetRepetitionType() != parquet.FieldRepetitionType_REPEATED {
+		if se.GetRepetitionType() != format.FieldRepetitionType_REPEATED {
 			list, ok := pm.Children["List"]
 			if !ok || list.Children["Element"] == nil {
 				return nil
@@ -131,19 +131,19 @@ func (sc *schemaCopier) build(t reflect.Type, pm *schema.PathMapType) copier {
 }
 
 // leafCopier buffers byte-backed fields as immutable strings on the first copy.
-func (sc *schemaCopier) leafCopier(t reflect.Type, pm *schema.PathMapType, se *parquet.SchemaElement) copier {
+func (sc *schemaCopier) leafCopier(t reflect.Type, pm *schema.PathMapType, se *format.SchemaElement) copier {
 	if sc.bufferTypes == nil {
 		return copierFor(t)
 	}
 	switch se.GetType() {
-	case parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY, parquet.Type_INT96:
+	case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY, format.Type_INT96:
 		switch t.Kind() {
 		case reflect.Slice:
 			if t.Elem().Kind() == reflect.Uint8 {
 				sc.bufferTypes[schemaPlanKey{t, pm}] = reflect.TypeFor[string]()
 				return func(dst, src reflect.Value) { dst.SetString(string(src.Bytes())) }
 			}
-			if se.GetRepetitionType() == parquet.FieldRepetitionType_REPEATED {
+			if se.GetRepetitionType() == format.FieldRepetitionType_REPEATED {
 				out, elem := sc.containerPlan(t, pm, pm)
 				return sliceCopier(out, elem)
 			}
@@ -177,7 +177,7 @@ func (sc *schemaCopier) containerPlan(t reflect.Type, pm, child *schema.PathMapT
 	return out, c
 }
 
-func (sc *schemaCopier) element(pm *schema.PathMapType) *parquet.SchemaElement {
+func (sc *schemaCopier) element(pm *schema.PathMapType) *format.SchemaElement {
 	idx, ok := sc.sh.MapIndex[pm.Path]
 	if !ok || int(idx) >= len(sc.sh.SchemaElements) {
 		return nil

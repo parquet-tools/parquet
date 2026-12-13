@@ -6,9 +6,9 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/types"
 )
@@ -84,7 +84,7 @@ func unknownColumnError(sh *schema.SchemaHandler, path string) error {
 }
 
 // HandleUnknown enforces that UNKNOWN logical type columns always receive nil values.
-func HandleUnknown(node *Node, se *parquet.SchemaElement, res map[string]*layout.Table, stack []*Node) ([]*Node, bool, error) {
+func HandleUnknown(node *Node, se *format.SchemaElement, res map[string]*layout.Table, stack []*Node) ([]*Node, bool, error) {
 	if se.LogicalType == nil || se.LogicalType.UNKNOWN == nil {
 		return stack, false, nil
 	}
@@ -107,7 +107,7 @@ func HandleUnknown(node *Node, se *parquet.SchemaElement, res map[string]*layout
 
 func HandleVariant(
 	node *Node,
-	schema *parquet.SchemaElement,
+	schema *format.SchemaElement,
 	res map[string]*layout.Table,
 	schemaHandler *schema.SchemaHandler,
 	nodeBuf *NodeBufType,
@@ -121,7 +121,7 @@ func HandleVariant(
 	if err != nil {
 		return nil, true, fmt.Errorf("max definition level for variant %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, node.PathMap.Path), err)
 	}
-	if schema.GetRepetitionType() == parquet.FieldRepetitionType_REPEATED && node.DL < childDL && node.Val.Kind() == reflect.Slice {
+	if schema.GetRepetitionType() == format.FieldRepetitionType_REPEATED && node.DL < childDL && node.Val.Kind() == reflect.Slice {
 		if node.Val.Len() == 0 {
 			appendNilToChildTables(node.PathMap.Path, node, res)
 			return stack, true, nil

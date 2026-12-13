@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TimeToTIME_MILLIS(t time.Time, adjustedToUTC bool) int64 {
@@ -80,7 +80,7 @@ func TIME_MICROSToTimeFormat(micros int64) string {
 }
 
 // timeUnitOf reports the tick size and spelling of a TIME column's unit.
-func timeUnitOf(t *parquet.TimeType) (time.Duration, string, bool) {
+func timeUnitOf(t *format.TimeType) (time.Duration, string, bool) {
 	if t == nil || t.Unit == nil {
 		return 0, "", false
 	}
@@ -149,7 +149,7 @@ func ParseTimeString(s string) (int64, error) {
 }
 
 // ConvertTimeLogicalValue handles time LogicalType conversion to time format.
-func ConvertTimeLogicalValue(val any, timeType *parquet.TimeType) any {
+func ConvertTimeLogicalValue(val any, timeType *format.TimeType) any {
 	if val == nil || timeType == nil {
 		return val
 	}
@@ -175,7 +175,7 @@ func ConvertTimeLogicalValue(val any, timeType *parquet.TimeType) any {
 	return val
 }
 
-func strToTimeLogical(s string, t *parquet.TimeType) (any, error) {
+func strToTimeLogical(s string, t *format.TimeType) (any, error) {
 	unit, typeName, ok := timeUnitOf(t)
 	if !ok {
 		return nil, fmt.Errorf("time unit not set")

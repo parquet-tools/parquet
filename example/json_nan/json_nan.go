@@ -18,8 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/marshal"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/types"
@@ -180,7 +180,7 @@ func reportBounds(path string) error {
 
 // boundDecoder returns a decoder for a column's encoded statistics bounds, and reports
 // whether the column holds a floating point type at all.
-func boundDecoder(meta *parquet.ColumnMetaData) (func([]byte) float64, bool) {
+func boundDecoder(meta *format.ColumnMetaData) (func([]byte) float64, bool) {
 	if isFloat16Column(meta) {
 		return func(b []byte) float64 {
 			f, ok := types.ConvertFloat16LogicalValue(string(b)).(float32)
@@ -191,11 +191,11 @@ func boundDecoder(meta *parquet.ColumnMetaData) (func([]byte) float64, bool) {
 		}, true
 	}
 	switch meta.Type {
-	case parquet.Type_FLOAT:
+	case format.Type_FLOAT:
 		return func(b []byte) float64 {
 			return float64(math.Float32frombits(binary.LittleEndian.Uint32(b)))
 		}, true
-	case parquet.Type_DOUBLE:
+	case format.Type_DOUBLE:
 		return func(b []byte) float64 {
 			return math.Float64frombits(binary.LittleEndian.Uint64(b))
 		}, true
@@ -204,8 +204,8 @@ func boundDecoder(meta *parquet.ColumnMetaData) (func([]byte) float64, bool) {
 	}
 }
 
-func isFloat16Column(meta *parquet.ColumnMetaData) bool {
-	return meta.Type == parquet.Type_FIXED_LEN_BYTE_ARRAY &&
+func isFloat16Column(meta *format.ColumnMetaData) bool {
+	return meta.Type == format.Type_FIXED_LEN_BYTE_ARRAY &&
 		strings.HasSuffix(strings.Join(meta.PathInSchema, "."), "float16_value")
 }
 

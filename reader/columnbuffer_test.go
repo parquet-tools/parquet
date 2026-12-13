@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -81,7 +81,7 @@ func (m *mockColumnBufferFileReader) Clone() (source.ParquetFileReader, error) {
 // Helper function to create a mock schema handler with basic setup
 func newMockSchemaHandler() *schema.SchemaHandler {
 	return &schema.SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{
+		SchemaElements: []*format.SchemaElement{
 			{
 				Name: "root",
 			},
@@ -102,13 +102,13 @@ func newMockSchemaHandler() *schema.SchemaHandler {
 // helper to build a minimal schema handler containing a root and one leaf at the given path
 func newSchemaHandlerWithPath(path string) *schema.SchemaHandler {
 	sh := &schema.SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{
+		SchemaElements: []*format.SchemaElement{
 			{ // 0: root
 				Name: "root",
 			},
 			{ // 1: leaf
 				Name: path,
-				Type: common.ToPtr(parquet.Type_INT64),
+				Type: common.ToPtr(format.Type_INT64),
 			},
 		},
 		Infos:          []*common.Tag{{InName: "root", ExName: "root"}},
@@ -129,7 +129,7 @@ func TestNewColumnBuffer(t *testing.T) {
 	tests := []struct {
 		name           string
 		setupFile      func() source.ParquetFileReader
-		setupFooter    func() *parquet.FileMetaData
+		setupFooter    func() *format.FileMetaData
 		setupSchema    func() *schema.SchemaHandler
 		pathStr        string
 		expectError    bool
@@ -141,8 +141,8 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupFile: func() source.ParquetFileReader {
 				return nil
 			},
-			setupFooter: func() *parquet.FileMetaData {
-				return &parquet.FileMetaData{}
+			setupFooter: func() *format.FileMetaData {
+				return &format.FileMetaData{}
 			},
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
@@ -158,8 +158,8 @@ func TestNewColumnBuffer(t *testing.T) {
 				mock.SetCloneFails(true)
 				return mock
 			},
-			setupFooter: func() *parquet.FileMetaData {
-				return &parquet.FileMetaData{}
+			setupFooter: func() *format.FileMetaData {
+				return &format.FileMetaData{}
 			},
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
@@ -173,7 +173,7 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupFile: func() source.ParquetFileReader {
 				return newMockColumnBufferFileReader([]byte{})
 			},
-			setupFooter: func() *parquet.FileMetaData {
+			setupFooter: func() *format.FileMetaData {
 				return nil
 			},
 			setupSchema: func() *schema.SchemaHandler {
@@ -188,9 +188,9 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupFile: func() source.ParquetFileReader {
 				return newMockColumnBufferFileReader([]byte{})
 			},
-			setupFooter: func() *parquet.FileMetaData {
-				return &parquet.FileMetaData{
-					RowGroups: []*parquet.RowGroup{},
+			setupFooter: func() *format.FileMetaData {
+				return &format.FileMetaData{
+					RowGroups: []*format.RowGroup{},
 				}
 			},
 			setupSchema: func() *schema.SchemaHandler {
@@ -205,9 +205,9 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupFile: func() source.ParquetFileReader {
 				return newMockColumnBufferFileReader([]byte{})
 			},
-			setupFooter: func() *parquet.FileMetaData {
-				return &parquet.FileMetaData{
-					RowGroups: []*parquet.RowGroup{},
+			setupFooter: func() *format.FileMetaData {
+				return &format.FileMetaData{
+					RowGroups: []*format.RowGroup{},
 				}
 			},
 			setupSchema: func() *schema.SchemaHandler {
@@ -226,9 +226,9 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupFile: func() source.ParquetFileReader {
 				return newMockColumnBufferFileReader([]byte{})
 			},
-			setupFooter: func() *parquet.FileMetaData {
-				return &parquet.FileMetaData{
-					RowGroups: []*parquet.RowGroup{}, // Empty row groups
+			setupFooter: func() *format.FileMetaData {
+				return &format.FileMetaData{
+					RowGroups: []*format.RowGroup{}, // Empty row groups
 				}
 			},
 			setupSchema: func() *schema.SchemaHandler {
@@ -247,13 +247,13 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupFile: func() source.ParquetFileReader {
 				return newMockColumnBufferFileReader([]byte{})
 			},
-			setupFooter: func() *parquet.FileMetaData {
-				return &parquet.FileMetaData{
-					RowGroups: []*parquet.RowGroup{
+			setupFooter: func() *format.FileMetaData {
+				return &format.FileMetaData{
+					RowGroups: []*format.RowGroup{
 						{
-							Columns: []*parquet.ColumnChunk{
+							Columns: []*format.ColumnChunk{
 								{
-									MetaData: &parquet.ColumnMetaData{
+									MetaData: &format.ColumnMetaData{
 										PathInSchema: []string{"other_field"},
 									},
 								},
@@ -274,13 +274,13 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupFile: func() source.ParquetFileReader {
 				return newMockColumnBufferFileReader([]byte{})
 			},
-			setupFooter: func() *parquet.FileMetaData {
-				return &parquet.FileMetaData{
-					RowGroups: []*parquet.RowGroup{
+			setupFooter: func() *format.FileMetaData {
+				return &format.FileMetaData{
+					RowGroups: []*format.RowGroup{
 						{
-							Columns: []*parquet.ColumnChunk{
+							Columns: []*format.ColumnChunk{
 								{
-									MetaData: &parquet.ColumnMetaData{
+									MetaData: &format.ColumnMetaData{
 										PathInSchema:   []string{"test_field"},
 										DataPageOffset: int64(100),
 									},
@@ -308,25 +308,25 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupFile: func() source.ParquetFileReader {
 				return newMockColumnBufferFileReader([]byte{})
 			},
-			setupFooter: func() *parquet.FileMetaData {
-				return &parquet.FileMetaData{
-					RowGroups: []*parquet.RowGroup{
+			setupFooter: func() *format.FileMetaData {
+				return &format.FileMetaData{
+					RowGroups: []*format.RowGroup{
 						{
-							Columns: []*parquet.ColumnChunk{
+							Columns: []*format.ColumnChunk{
 								{
-									MetaData: &parquet.ColumnMetaData{
+									MetaData: &format.ColumnMetaData{
 										PathInSchema:   []string{"field1"},
 										DataPageOffset: int64(50),
 									},
 								},
 								{
-									MetaData: &parquet.ColumnMetaData{
+									MetaData: &format.ColumnMetaData{
 										PathInSchema:   []string{"field2"},
 										DataPageOffset: int64(100),
 									},
 								},
 								{
-									MetaData: &parquet.ColumnMetaData{
+									MetaData: &format.ColumnMetaData{
 										PathInSchema:   []string{"target_field"},
 										DataPageOffset: int64(150),
 									},
@@ -356,13 +356,13 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupFile: func() source.ParquetFileReader {
 				return newMockColumnBufferFileReader([]byte{})
 			},
-			setupFooter: func() *parquet.FileMetaData {
-				return &parquet.FileMetaData{
-					RowGroups: []*parquet.RowGroup{
+			setupFooter: func() *format.FileMetaData {
+				return &format.FileMetaData{
+					RowGroups: []*format.RowGroup{
 						{
-							Columns: []*parquet.ColumnChunk{
+							Columns: []*format.ColumnChunk{
 								{
-									MetaData: &parquet.ColumnMetaData{
+									MetaData: &format.ColumnMetaData{
 										PathInSchema:         []string{"dict_field"},
 										DataPageOffset:       int64(200),
 										DictionaryPageOffset: common.ToPtr(int64(100)), // Dictionary comes before data
@@ -420,12 +420,12 @@ func TestNewColumnBuffer(t *testing.T) {
 func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 	t.Run("complex_nested_path", func(t *testing.T) {
 		mockFile := newMockColumnBufferFileReader([]byte{})
-		footer := &parquet.FileMetaData{
-			RowGroups: []*parquet.RowGroup{
+		footer := &format.FileMetaData{
+			RowGroups: []*format.RowGroup{
 				{
-					Columns: []*parquet.ColumnChunk{
+					Columns: []*format.ColumnChunk{
 						{
-							MetaData: &parquet.ColumnMetaData{
+							MetaData: &format.ColumnMetaData{
 								PathInSchema:   []string{"nested", "deep", "field"},
 								DataPageOffset: int64(100),
 							},
@@ -445,12 +445,12 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 	t.Run("file_path_specified", func(t *testing.T) {
 		mockFile := newMockColumnBufferFileReader([]byte{})
 		filePath := "external_file.parquet"
-		footer := &parquet.FileMetaData{
-			RowGroups: []*parquet.RowGroup{
+		footer := &format.FileMetaData{
+			RowGroups: []*format.RowGroup{
 				{
-					Columns: []*parquet.ColumnChunk{
+					Columns: []*format.ColumnChunk{
 						{
-							MetaData: &parquet.ColumnMetaData{
+							MetaData: &format.ColumnMetaData{
 								PathInSchema:   []string{"external_field"},
 								DataPageOffset: int64(100),
 							},
@@ -471,10 +471,10 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 	})
 
 	t.Run("readrows_with_error_propagates", func(t *testing.T) {
-		footer := &parquet.FileMetaData{
+		footer := &format.FileMetaData{
 			NumRows: 1,
-			RowGroups: []*parquet.RowGroup{{
-				Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{PathInSchema: []string{"leaf"}, DataPageOffset: 0, NumValues: 1, Type: parquet.Type_INT64, Codec: parquet.CompressionCodec_UNCOMPRESSED}}},
+			RowGroups: []*format.RowGroup{{
+				Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{PathInSchema: []string{"leaf"}, DataPageOffset: 0, NumValues: 1, Type: format.Type_INT64, Codec: format.CompressionCodec_UNCOMPRESSED}}},
 			}},
 		}
 		sh := newSchemaHandlerWithPath("bogus") // MapIndex includes root.bogus
@@ -486,10 +486,10 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 	})
 
 	t.Run("skiprows_with_error_propagates", func(t *testing.T) {
-		footer := &parquet.FileMetaData{
+		footer := &format.FileMetaData{
 			NumRows: 1,
-			RowGroups: []*parquet.RowGroup{{
-				Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{PathInSchema: []string{"leaf"}, DataPageOffset: 0, NumValues: 1, Type: parquet.Type_INT64, Codec: parquet.CompressionCodec_UNCOMPRESSED}}},
+			RowGroups: []*format.RowGroup{{
+				Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{PathInSchema: []string{"leaf"}, DataPageOffset: 0, NumValues: 1, Type: format.Type_INT64, Codec: format.CompressionCodec_UNCOMPRESSED}}},
 			}},
 		}
 		sh := newSchemaHandlerWithPath("bogus")
@@ -502,9 +502,9 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 
 	t.Run("gettype_error_on_corrupted_schema", func(t *testing.T) {
 		mockFile := newMockColumnBufferFileReader([]byte{})
-		footer := &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{}}
+		footer := &format.FileMetaData{RowGroups: []*format.RowGroup{}}
 		sh := &schema.SchemaHandler{
-			SchemaElements: []*parquet.SchemaElement{{Name: "root"}, {Name: "badfield"}}, // No Type set
+			SchemaElements: []*format.SchemaElement{{Name: "root"}, {Name: "badfield"}}, // No Type set
 			MapIndex:       map[string]int32{common.PathToStr([]string{"root", "badfield"}): 1},
 		}
 
@@ -516,7 +516,7 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 
 	t.Run("nextrowgroup_no_increment_when_empty", func(t *testing.T) {
 		mockFile := newMockColumnBufferFileReader([]byte{})
-		footer := &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{}}
+		footer := &format.FileMetaData{RowGroups: []*format.RowGroup{}}
 		sh := newSchemaHandlerWithPath("leaf")
 
 		cb := &ColumnBufferType{
@@ -535,15 +535,15 @@ func TestNewColumnBuffer_FilePathOpenError(t *testing.T) {
 	mockFile.SetOpenFails(true)
 
 	filePath := "external.parquet"
-	footer := &parquet.FileMetaData{
-		RowGroups: []*parquet.RowGroup{
-			{Columns: []*parquet.ColumnChunk{{
-				MetaData: &parquet.ColumnMetaData{
+	footer := &format.FileMetaData{
+		RowGroups: []*format.RowGroup{
+			{Columns: []*format.ColumnChunk{{
+				MetaData: &format.ColumnMetaData{
 					PathInSchema:   []string{"leaf"},
 					DataPageOffset: 0,
 					NumValues:      1,
-					Type:           parquet.Type_INT64,
-					Codec:          parquet.CompressionCodec_UNCOMPRESSED,
+					Type:           format.Type_INT64,
+					Codec:          format.CompressionCodec_UNCOMPRESSED,
 				},
 				FilePath: &filePath,
 			}}},
@@ -571,15 +571,15 @@ func TestNextRowGroup_OpenFailurePreservesPFile(t *testing.T) {
 	filePath := "external.parquet"
 	cbt := &ColumnBufferType{
 		PFile: mockFile,
-		Footer: &parquet.FileMetaData{
-			RowGroups: []*parquet.RowGroup{
-				{Columns: []*parquet.ColumnChunk{{
-					MetaData: &parquet.ColumnMetaData{
+		Footer: &format.FileMetaData{
+			RowGroups: []*format.RowGroup{
+				{Columns: []*format.ColumnChunk{{
+					MetaData: &format.ColumnMetaData{
 						PathInSchema:   []string{"leaf"},
 						DataPageOffset: 0,
 						NumValues:      1,
-						Type:           parquet.Type_INT64,
-						Codec:          parquet.CompressionCodec_UNCOMPRESSED,
+						Type:           format.Type_INT64,
+						Codec:          format.CompressionCodec_UNCOMPRESSED,
 					},
 					FilePath: &filePath,
 				}}},
@@ -629,12 +629,12 @@ func newDictionaryOnlyChunkBuffer(t *testing.T) *ColumnBufferType {
 
 	dictionaryBytes := fw.Bytes()[*md.DictionaryPageOffset:md.DataPageOffset]
 	dictionaryOffset := int64(0)
-	footer := &parquet.FileMetaData{
+	footer := &format.FileMetaData{
 		NumRows: 3,
 		Schema:  src.Footer.Schema,
-		RowGroups: []*parquet.RowGroup{{
+		RowGroups: []*format.RowGroup{{
 			NumRows: 3,
-			Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+			Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 				Type:                 md.Type,
 				Encodings:            md.Encodings,
 				PathInSchema:         md.PathInSchema,
@@ -654,12 +654,12 @@ func newDictionaryOnlyChunkBuffer(t *testing.T) *ColumnBufferType {
 // buildThreeRowPage writes a single uncompressed data page holding rows 0,1,2 and
 // returns just that page's bytes plus the source reader (for its schema/metadata), so
 // tests can splice the page into synthetic footers.
-func buildThreeRowPage(t *testing.T) ([]byte, *parquet.ColumnMetaData, *ParquetReader) {
+func buildThreeRowPage(t *testing.T) ([]byte, *format.ColumnMetaData, *ParquetReader) {
 	t.Helper()
 	fw := buffer.NewBufferWriter()
 	pw, err := writer.NewParquetWriterWithContext(context.Background(), fw, new(skipCountRecord),
 		writer.WithPageSize(1<<20), writer.WithRowGroupSize(1<<30),
-		writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED))
+		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(t, err)
 	for i := range int64(3) {
 		require.NoError(t, pw.WriteWithContext(context.Background(), skipCountRecord{V: i}))
@@ -673,8 +673,8 @@ func buildThreeRowPage(t *testing.T) ([]byte, *parquet.ColumnMetaData, *ParquetR
 	return fw.Bytes()[md.DataPageOffset : md.DataPageOffset+md.TotalCompressedSize], md, src
 }
 
-func chunkFor(md *parquet.ColumnMetaData, offset, numValues, totalCompressedSize int64) *parquet.ColumnChunk {
-	return &parquet.ColumnChunk{MetaData: &parquet.ColumnMetaData{
+func chunkFor(md *format.ColumnMetaData, offset, numValues, totalCompressedSize int64) *format.ColumnChunk {
+	return &format.ColumnChunk{MetaData: &format.ColumnMetaData{
 		PathInSchema:        md.PathInSchema,
 		Type:                md.Type,
 		Codec:               md.Codec,
@@ -690,11 +690,11 @@ func chunkFor(md *parquet.ColumnMetaData, offset, numValues, totalCompressedSize
 func newTruncatedChunkBuffer(t *testing.T) *ColumnBufferType {
 	t.Helper()
 	pageBytes, md, src := buildThreeRowPage(t)
-	footer := &parquet.FileMetaData{
+	footer := &format.FileMetaData{
 		NumRows: 5,
 		Schema:  src.Footer.Schema,
-		RowGroups: []*parquet.RowGroup{
-			{NumRows: 5, Columns: []*parquet.ColumnChunk{chunkFor(md, 0, 5, int64(len(pageBytes)))}},
+		RowGroups: []*format.RowGroup{
+			{NumRows: 5, Columns: []*format.ColumnChunk{chunkFor(md, 0, 5, int64(len(pageBytes)))}},
 		},
 	}
 	cb, err := NewColumnBuffer(buffer.NewBufferReaderFromBytes(pageBytes), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
@@ -706,15 +706,15 @@ func newTruncatedChunkBuffer(t *testing.T) *ColumnBufferType {
 // a footer row group containing a column chunk with no MetaData must be skipped
 // rather than dereferenced.
 func TestNextRowGroup_NilColumnMetaData(t *testing.T) {
-	sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
-		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
-		{Name: "col", Type: common.ToPtr(parquet.Type_INT32), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
+	sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+		{Name: "col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	})
 	require.NoError(t, shErr)
-	footer := &parquet.FileMetaData{
+	footer := &format.FileMetaData{
 		NumRows: 1,
-		RowGroups: []*parquet.RowGroup{
-			{NumRows: 1, Columns: []*parquet.ColumnChunk{{MetaData: nil}}},
+		RowGroups: []*format.RowGroup{
+			{NumRows: 1, Columns: []*format.ColumnChunk{{MetaData: nil}}},
 		},
 	}
 	pf := buffer.NewBufferReaderFromBytesNoAlloc([]byte("PAR1\x00\x00\x00\x00PAR1"))
@@ -733,8 +733,8 @@ func TestNewColumnBufferFirstRowGroupErrorNamesColumn(t *testing.T) {
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	footer := &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{{Columns: []*parquet.ColumnChunk{{
-		MetaData: &parquet.ColumnMetaData{PathInSchema: []string{"b"}, TotalCompressedSize: -1},
+	footer := &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{
+		MetaData: &format.ColumnMetaData{PathInSchema: []string{"b"}, TotalCompressedSize: -1},
 	}}}}}
 	_, err = NewColumnBuffer(newMockColumnBufferFileReader(nil), footer, sh, sh.ValueColumns[0], nil)
 	require.EqualError(t, err, "column b: advance to first row group: column chunk compressed size is negative: -1")
@@ -746,7 +746,7 @@ type storedPathRow struct {
 }
 
 // writeStoredPathParquet writes three rows, one row group each, then lets mutate change the footer.
-func writeStoredPathParquet(t *testing.T, mutate func(*parquet.FileMetaData)) []byte {
+func writeStoredPathParquet(t *testing.T, mutate func(*format.FileMetaData)) []byte {
 	t.Helper()
 	return rewriteFooter(t, writeStoredPathRows(t), mutate)
 }
@@ -766,15 +766,15 @@ func writeStoredPathRows(t *testing.T, opts ...writer.WriterOption) []byte {
 }
 
 // storedPathCorruptions break the stored paths of writeStoredPathRows' chunks.
-var storedPathCorruptions = map[string]func(*parquet.FileMetaData){
+var storedPathCorruptions = map[string]func(*format.FileMetaData){
 	// Like apache/parquet-testing bad_data/ARROW-GH-41317.parquet.
-	"corrupt-path": func(f *parquet.FileMetaData) {
+	"corrupt-path": func(f *format.FileMetaData) {
 		f.RowGroups[1].Columns[1].MetaData.PathInSchema = []string{"shoeWname"}
 	},
-	"corrupt-path-first-row-group": func(f *parquet.FileMetaData) {
+	"corrupt-path-first-row-group": func(f *format.FileMetaData) {
 		f.RowGroups[0].Columns[1].MetaData.PathInSchema = []string{"shoeWname"}
 	},
-	"swapped-paths": func(f *parquet.FileMetaData) {
+	"swapped-paths": func(f *format.FileMetaData) {
 		a, b := f.RowGroups[1].Columns[0].MetaData, f.RowGroups[1].Columns[1].MetaData
 		a.PathInSchema, b.PathInSchema = b.PathInSchema, a.PathInSchema
 	},
@@ -928,26 +928,26 @@ func TestColumnChunksMatchSiblingsDifferingInCase(t *testing.T) {
 func TestColumnChunksMatchByPositionErrors(t *testing.T) {
 	ctx := context.Background()
 	testCases := map[string]struct {
-		mutate func(*parquet.RowGroup)
+		mutate func(*format.RowGroup)
 		errMsg string
 	}{
 		"missing-chunk": {
-			mutate: func(rg *parquet.RowGroup) { rg.Columns = rg.Columns[:1] },
+			mutate: func(rg *format.RowGroup) { rg.Columns = rg.Columns[:1] },
 			errMsg: "has 1 column chunks for 2 leaf columns",
 		},
 		"extra-chunk": {
-			mutate: func(rg *parquet.RowGroup) { rg.Columns = append(rg.Columns, rg.Columns[1]) },
+			mutate: func(rg *format.RowGroup) { rg.Columns = append(rg.Columns, rg.Columns[1]) },
 			errMsg: "has 3 column chunks for 2 leaf columns",
 		},
 		"nil-metadata": {
-			mutate: func(rg *parquet.RowGroup) { rg.Columns[1].MetaData = nil },
+			mutate: func(rg *format.RowGroup) { rg.Columns[1].MetaData = nil },
 			errMsg: "column chunk 1 has no metadata",
 		},
 	}
 	for name, tc := range testCases {
 		for _, rowGroup := range []int{0, 1} {
 			t.Run(fmt.Sprintf("%s/row-group-%d", name, rowGroup), func(t *testing.T) {
-				data := writeStoredPathParquet(t, func(f *parquet.FileMetaData) { tc.mutate(f.RowGroups[rowGroup]) })
+				data := writeStoredPathParquet(t, func(f *format.FileMetaData) { tc.mutate(f.RowGroups[rowGroup]) })
 				errMsg := fmt.Sprintf("row group %d %s", rowGroup, tc.errMsg)
 
 				pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), nil, WithNP(1))
@@ -958,7 +958,7 @@ func TestColumnChunksMatchByPositionErrors(t *testing.T) {
 				require.ErrorContains(t, err, errMsg)
 
 				// The footer is changed after opening, so these lookups meet the bad row group first.
-				pr, err = NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(writeStoredPathParquet(t, func(*parquet.FileMetaData) {})), nil, WithNP(1))
+				pr, err = NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(writeStoredPathParquet(t, func(*format.FileMetaData) {})), nil, WithNP(1))
 				require.NoError(t, err)
 				defer func() { _ = pr.ReadStop() }()
 				tc.mutate(pr.Footer.RowGroups[rowGroup])
@@ -977,7 +977,7 @@ func TestColumnChunksMatchByPositionErrors(t *testing.T) {
 
 func TestColumnChunksMatchStoredPathsWithoutFileSchema(t *testing.T) {
 	ctx := context.Background()
-	pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(writeStoredPathParquet(t, func(*parquet.FileMetaData) {})), nil, WithNP(1))
+	pr, err := NewParquetReaderWithContext(ctx, buffer.NewBufferReaderFromBytesNoAlloc(writeStoredPathParquet(t, func(*format.FileMetaData) {})), nil, WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop() }()
 

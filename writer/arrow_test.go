@@ -13,7 +13,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
@@ -335,7 +335,7 @@ func TestArrowWriterFloat16RoundTrip(t *testing.T) {
 	expectedMax := float16FromFloat32(1)
 
 	float16Element := pr.Footer.Schema[1]
-	require.Equal(t, parquet.Type_FIXED_LEN_BYTE_ARRAY, float16Element.GetType())
+	require.Equal(t, format.Type_FIXED_LEN_BYTE_ARRAY, float16Element.GetType())
 	require.Equal(t, int32(2), float16Element.GetTypeLength())
 	require.NotNil(t, float16Element.LogicalType)
 	require.NotNil(t, float16Element.LogicalType.FLOAT16)
@@ -497,7 +497,7 @@ func TestArrowWriterFloat16MixedSchema(t *testing.T) {
 	}, actual)
 
 	fp16Element := pr.Footer.Schema[2]
-	require.Equal(t, parquet.Type_FIXED_LEN_BYTE_ARRAY, fp16Element.GetType())
+	require.Equal(t, format.Type_FIXED_LEN_BYTE_ARRAY, fp16Element.GetType())
 	require.NotNil(t, fp16Element.LogicalType)
 	require.NotNil(t, fp16Element.LogicalType.FLOAT16)
 
@@ -519,7 +519,7 @@ func TestNewArrowWriterFromWriter(t *testing.T) {
 	require.NotNil(t, aw)
 
 	// Verify GZIP compression default
-	require.Equal(t, parquet.CompressionCodec_GZIP, aw.compressionType)
+	require.Equal(t, format.CompressionCodec_GZIP, aw.compressionType)
 
 	require.NoError(t, aw.WriteStop())
 	require.Greater(t, buf.Len(), 4)

@@ -5,19 +5,19 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestApplyFixedTypeLength(t *testing.T) {
 	testCases := map[string]struct {
-		schema   parquet.SchemaElement
+		schema   format.SchemaElement
 		info     Tag
 		expected *int32
 	}{
 		"uuid-on-fixed-len": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{UUID: &parquet.UUIDType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{UUID: &format.UUIDType{}},
 			},
 			Tag{},
 			ToPtr(int32(16)),
@@ -25,38 +25,38 @@ func TestApplyFixedTypeLength(t *testing.T) {
 		// A UUID on the wrong physical type is rejected by validation, but the width
 		// must not be stamped onto the element on the way there.
 		"uuid-on-byte-array": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{UUID: &parquet.UUIDType{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{UUID: &format.UUIDType{}},
 			},
 			Tag{},
 			nil,
 		},
 		"float16-on-byte-array": {
-			parquet.SchemaElement{
-				Type:        ToPtr(parquet.Type_BYTE_ARRAY),
-				LogicalType: &parquet.LogicalType{FLOAT16: &parquet.Float16Type{}},
+			format.SchemaElement{
+				Type:        ToPtr(format.Type_BYTE_ARRAY),
+				LogicalType: &format.LogicalType{FLOAT16: &format.Float16Type{}},
 			},
 			Tag{},
 			nil,
 		},
 		"interval-on-byte-array": {
-			parquet.SchemaElement{
-				Type:          ToPtr(parquet.Type_BYTE_ARRAY),
-				ConvertedType: ToPtr(parquet.ConvertedType_INTERVAL),
+			format.SchemaElement{
+				Type:          ToPtr(format.Type_BYTE_ARRAY),
+				ConvertedType: ToPtr(format.ConvertedType_INTERVAL),
 			},
 			Tag{},
 			nil,
 		},
 		"nil-type": {
-			parquet.SchemaElement{
-				LogicalType: &parquet.LogicalType{UUID: &parquet.UUIDType{}},
+			format.SchemaElement{
+				LogicalType: &format.LogicalType{UUID: &format.UUIDType{}},
 			},
 			Tag{},
 			nil,
 		},
 		"unannotated": {
-			parquet.SchemaElement{Type: ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY)},
+			format.SchemaElement{Type: ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY)},
 			Tag{},
 			nil,
 		},

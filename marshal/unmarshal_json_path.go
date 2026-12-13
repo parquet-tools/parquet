@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -53,11 +53,11 @@ func (converter *jsonConverter) isRowBatch(val reflect.Value, schemaHandler *sch
 }
 
 // isListAnnotated reports whether the element holds a list of values rather than one.
-func isListAnnotated(element *parquet.SchemaElement) bool {
+func isListAnnotated(element *format.SchemaElement) bool {
 	switch {
 	case element == nil:
 		return false
-	case element.GetRepetitionType() == parquet.FieldRepetitionType_REPEATED:
+	case element.GetRepetitionType() == format.FieldRepetitionType_REPEATED:
 		return true
 	default:
 		return isListColumn(element)
@@ -110,7 +110,7 @@ func isPrimitiveByteSlice(val reflect.Value, schemaHandler *schema.SchemaHandler
 	// The column decides, not the Go type: a LIST carried in a []byte is still a list, and
 	// a repeated primitive names one path for the column ([][]byte) and for its values.
 	switch *element.Type {
-	case parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY, parquet.Type_INT96:
+	case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY, format.Type_INT96:
 		return true, nil
 	}
 	return false, nil
@@ -129,22 +129,22 @@ func listElementPath(schemaHandler *schema.SchemaHandler, pathPrefix string, con
 	if err != nil {
 		return "", err
 	}
-	if element != nil && element.GetRepetitionType() == parquet.FieldRepetitionType_REPEATED {
+	if element != nil && element.GetRepetitionType() == format.FieldRepetitionType_REPEATED {
 		return pathPrefix, nil
 	}
 	return pathPrefix + common.ParGoPathDelimiter + "List" + common.ParGoPathDelimiter + "Element", nil
 }
 
 // lookupSchemaElement resolves a conversion path, named from the root the data sits at.
-func lookupSchemaElement(schemaHandler *schema.SchemaHandler, path string, converter *jsonConverter) (*parquet.SchemaElement, error) {
+func lookupSchemaElement(schemaHandler *schema.SchemaHandler, path string, converter *jsonConverter) (*format.SchemaElement, error) {
 	// A nil element is normal: a handler that does not describe the value passes it
 	// through untouched, where an error means the handler itself is inconsistent.
 	if cached, ok := converter.schemaCache.Load(path); ok {
-		element, _ := cached.(*parquet.SchemaElement)
+		element, _ := cached.(*format.SchemaElement)
 		return element, nil
 	}
 
-	var element *parquet.SchemaElement
+	var element *format.SchemaElement
 	if schemaIndex, exists := schemaHandler.MapIndex[path]; exists {
 		// every index is a position in SchemaElements by construction, so a stale one means
 		// the two have been mutated apart and no lookup on this handler can be trusted
@@ -170,7 +170,7 @@ func isOldListStruct(val reflect.Value, schemaHandler *schema.SchemaHandler, pat
 	}
 	childPath := pathPrefix + common.ParGoPathDelimiter + val.Type().Field(0).Name
 	child, err := lookupSchemaElement(schemaHandler, childPath, converter)
-	if err != nil || child == nil || child.GetRepetitionType() != parquet.FieldRepetitionType_REPEATED {
+	if err != nil || child == nil || child.GetRepetitionType() != format.FieldRepetitionType_REPEATED {
 		return false, err
 	}
 	// A three-level wrapper holds the element one level down; under the spec's

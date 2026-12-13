@@ -6,7 +6,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // Comprehensive tests for NewSchemaHandlerFromArrow function
@@ -21,19 +21,19 @@ func TestNewSchemaHandlerFromArrow_TimeAnnotations(t *testing.T) {
 	require.NoError(t, err)
 
 	zoned := requireSchemaElementByName(t, sh, "Zoned")
-	require.Equal(t, parquet.ConvertedType_TIMESTAMP_MILLIS, zoned.GetConvertedType())
+	require.Equal(t, format.ConvertedType_TIMESTAMP_MILLIS, zoned.GetConvertedType())
 	require.True(t, zoned.LogicalType.TIMESTAMP.IsAdjustedToUTC)
 
 	naive := requireSchemaElementByName(t, sh, "Naive")
-	require.Equal(t, parquet.ConvertedType_TIMESTAMP_MILLIS, naive.GetConvertedType())
+	require.Equal(t, format.ConvertedType_TIMESTAMP_MILLIS, naive.GetConvertedType())
 	require.False(t, naive.LogicalType.TIMESTAMP.IsAdjustedToUTC)
 
 	tm := requireSchemaElementByName(t, sh, "Time")
-	require.Equal(t, parquet.ConvertedType_TIME_MILLIS, tm.GetConvertedType())
+	require.Equal(t, format.ConvertedType_TIME_MILLIS, tm.GetConvertedType())
 	require.False(t, tm.LogicalType.TIME.IsAdjustedToUTC)
 }
 
-func requireSchemaElementByName(t *testing.T, schemaHandler *SchemaHandler, name string) *parquet.SchemaElement {
+func requireSchemaElementByName(t *testing.T, schemaHandler *SchemaHandler, name string) *format.SchemaElement {
 	t.Helper()
 	for _, element := range schemaHandler.SchemaElements {
 		if element.GetName() == name {

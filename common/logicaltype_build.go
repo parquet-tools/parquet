@@ -5,51 +5,51 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
-func newTimeUnitFromString(unitStr string) (*parquet.TimeUnit, error) {
-	unit := parquet.NewTimeUnit()
+func newTimeUnitFromString(unitStr string) (*format.TimeUnit, error) {
+	unit := format.NewTimeUnit()
 	switch unitStr {
 	case "MILLIS":
-		unit.MILLIS = parquet.NewMilliSeconds()
+		unit.MILLIS = format.NewMilliSeconds()
 	case "MICROS":
-		unit.MICROS = parquet.NewMicroSeconds()
+		unit.MICROS = format.NewMicroSeconds()
 	case "NANOS":
-		unit.NANOS = parquet.NewNanoSeconds()
+		unit.NANOS = format.NewNanoSeconds()
 	default:
 		return nil, fmt.Errorf("logicaltype time error, unknown unit: %s", unitStr)
 	}
 	return unit, nil
 }
 
-func newEdgeInterpolationAlgorithmFromString(algoStr string) (*parquet.EdgeInterpolationAlgorithm, error) {
+func newEdgeInterpolationAlgorithmFromString(algoStr string) (*format.EdgeInterpolationAlgorithm, error) {
 	if algoStr == "" {
 		return nil, nil
 	}
 	switch strings.ToUpper(algoStr) {
 	case "SPHERICAL":
-		v := parquet.EdgeInterpolationAlgorithm_SPHERICAL
-		return parquet.EdgeInterpolationAlgorithmPtr(v), nil
+		v := format.EdgeInterpolationAlgorithm_SPHERICAL
+		return format.EdgeInterpolationAlgorithmPtr(v), nil
 	case "VINCENTY":
-		v := parquet.EdgeInterpolationAlgorithm_VINCENTY
-		return parquet.EdgeInterpolationAlgorithmPtr(v), nil
+		v := format.EdgeInterpolationAlgorithm_VINCENTY
+		return format.EdgeInterpolationAlgorithmPtr(v), nil
 	case "THOMAS":
-		v := parquet.EdgeInterpolationAlgorithm_THOMAS
-		return parquet.EdgeInterpolationAlgorithmPtr(v), nil
+		v := format.EdgeInterpolationAlgorithm_THOMAS
+		return format.EdgeInterpolationAlgorithmPtr(v), nil
 	case "ANDOYER":
-		v := parquet.EdgeInterpolationAlgorithm_ANDOYER
-		return parquet.EdgeInterpolationAlgorithmPtr(v), nil
+		v := format.EdgeInterpolationAlgorithm_ANDOYER
+		return format.EdgeInterpolationAlgorithmPtr(v), nil
 	case "KARNEY":
-		v := parquet.EdgeInterpolationAlgorithm_KARNEY
-		return parquet.EdgeInterpolationAlgorithmPtr(v), nil
+		v := format.EdgeInterpolationAlgorithm_KARNEY
+		return format.EdgeInterpolationAlgorithmPtr(v), nil
 	default:
 		return nil, fmt.Errorf("logicaltype geography error, unknown algorithm: %s", algoStr)
 	}
 }
 
-func newDecimalLogicalType(mp map[string]string) (*parquet.DecimalType, error) {
-	decimal := parquet.NewDecimalType()
+func newDecimalLogicalType(mp map[string]string) (*format.DecimalType, error) {
+	decimal := format.NewDecimalType()
 	precisionVal := mp["logicaltype.precision"]
 	valInt, err := strconv.ParseInt(precisionVal, 10, 32)
 	if err != nil {
@@ -66,8 +66,8 @@ func newDecimalLogicalType(mp map[string]string) (*parquet.DecimalType, error) {
 	return decimal, nil
 }
 
-func newTimeLogicalType(mp map[string]string) (*parquet.TimeType, error) {
-	timeType := parquet.NewTimeType()
+func newTimeLogicalType(mp map[string]string) (*format.TimeType, error) {
+	timeType := format.NewTimeType()
 	var err error
 	if timeType.IsAdjustedToUTC, err = strconv.ParseBool(mp["logicaltype.isadjustedtoutc"]); err != nil {
 		return nil, fmt.Errorf("parse logicaltype.isadjustedtoutc as boolean: %w", err)
@@ -78,8 +78,8 @@ func newTimeLogicalType(mp map[string]string) (*parquet.TimeType, error) {
 	return timeType, nil
 }
 
-func newTimestampLogicalType(mp map[string]string) (*parquet.TimestampType, error) {
-	timestampType := parquet.NewTimestampType()
+func newTimestampLogicalType(mp map[string]string) (*format.TimestampType, error) {
+	timestampType := format.NewTimestampType()
 	var err error
 	if timestampType.IsAdjustedToUTC, err = strconv.ParseBool(mp["logicaltype.isadjustedtoutc"]); err != nil {
 		return nil, fmt.Errorf("parse logicaltype.isadjustedtoutc as boolean: %w", err)
@@ -90,8 +90,8 @@ func newTimestampLogicalType(mp map[string]string) (*parquet.TimestampType, erro
 	return timestampType, nil
 }
 
-func newIntegerLogicalType(mp map[string]string) (*parquet.IntType, error) {
-	intType := parquet.NewIntType()
+func newIntegerLogicalType(mp map[string]string) (*format.IntType, error) {
+	intType := format.NewIntType()
 	valInt, err := strconv.ParseInt(mp["logicaltype.bitwidth"], 10, 8)
 	if err != nil {
 		return nil, fmt.Errorf("parse logicaltype.bitwidth as int32: %w", err)
@@ -103,8 +103,8 @@ func newIntegerLogicalType(mp map[string]string) (*parquet.IntType, error) {
 	return intType, nil
 }
 
-func newVariantLogicalType(mp map[string]string) (*parquet.VariantType, error) {
-	variantType := parquet.NewVariantType()
+func newVariantLogicalType(mp map[string]string) (*format.VariantType, error) {
+	variantType := format.NewVariantType()
 	if vStr, ok := mp["logicaltype.specification_version"]; ok && vStr != "" {
 		valInt, err := strconv.ParseInt(vStr, 10, 8)
 		if err != nil {
@@ -116,16 +116,16 @@ func newVariantLogicalType(mp map[string]string) (*parquet.VariantType, error) {
 	return variantType, nil
 }
 
-func newGeometryLogicalType(mp map[string]string) (*parquet.GeometryType, error) {
-	geometryType := parquet.NewGeometryType()
+func newGeometryLogicalType(mp map[string]string) (*format.GeometryType, error) {
+	geometryType := format.NewGeometryType()
 	if crs, ok := mp["logicaltype.crs"]; ok && crs != "" {
 		geometryType.CRS = &crs
 	}
 	return geometryType, nil
 }
 
-func newGeographyLogicalType(mp map[string]string) (*parquet.GeographyType, error) {
-	geographyType := parquet.NewGeographyType()
+func newGeographyLogicalType(mp map[string]string) (*format.GeographyType, error) {
+	geographyType := format.NewGeographyType()
 	if crs, ok := mp["logicaltype.crs"]; ok && crs != "" {
 		geographyType.CRS = &crs
 	}
@@ -139,29 +139,29 @@ func newGeographyLogicalType(mp map[string]string) (*parquet.GeographyType, erro
 	return geographyType, nil
 }
 
-func newLogicalTypeFromFieldsMap(mp map[string]string) (*parquet.LogicalType, error) {
+func newLogicalTypeFromFieldsMap(mp map[string]string) (*format.LogicalType, error) {
 	val, ok := mp["logicaltype"]
 	if !ok {
 		return nil, fmt.Errorf("missing logicaltype")
 	}
 
 	var err error
-	logicalType := parquet.NewLogicalType()
+	logicalType := format.NewLogicalType()
 	switch val {
 	case "STRING":
-		logicalType.STRING = parquet.NewStringType()
+		logicalType.STRING = format.NewStringType()
 	case "MAP":
-		logicalType.MAP = parquet.NewMapType()
+		logicalType.MAP = format.NewMapType()
 	case "LIST":
-		logicalType.LIST = parquet.NewListType()
+		logicalType.LIST = format.NewListType()
 	case "ENUM":
-		logicalType.ENUM = parquet.NewEnumType()
+		logicalType.ENUM = format.NewEnumType()
 	case "DECIMAL":
 		if logicalType.DECIMAL, err = newDecimalLogicalType(mp); err != nil {
 			return nil, fmt.Errorf("build DECIMAL logical type: %w", err)
 		}
 	case "DATE":
-		logicalType.DATE = parquet.NewDateType()
+		logicalType.DATE = format.NewDateType()
 	case "TIME":
 		if logicalType.TIME, err = newTimeLogicalType(mp); err != nil {
 			return nil, fmt.Errorf("build TIME logical type: %w", err)
@@ -175,13 +175,13 @@ func newLogicalTypeFromFieldsMap(mp map[string]string) (*parquet.LogicalType, er
 			return nil, fmt.Errorf("build INTEGER logical type: %w", err)
 		}
 	case "JSON":
-		logicalType.JSON = parquet.NewJsonType()
+		logicalType.JSON = format.NewJsonType()
 	case "BSON":
-		logicalType.BSON = parquet.NewBsonType()
+		logicalType.BSON = format.NewBsonType()
 	case "UUID":
-		logicalType.UUID = parquet.NewUUIDType()
+		logicalType.UUID = format.NewUUIDType()
 	case "FLOAT16":
-		logicalType.FLOAT16 = parquet.NewFloat16Type()
+		logicalType.FLOAT16 = format.NewFloat16Type()
 	case "VARIANT":
 		if logicalType.VARIANT, err = newVariantLogicalType(mp); err != nil {
 			return nil, fmt.Errorf("build VARIANT logical type: %w", err)
@@ -195,7 +195,7 @@ func newLogicalTypeFromFieldsMap(mp map[string]string) (*parquet.LogicalType, er
 			return nil, fmt.Errorf("build GEOGRAPHY logical type: %w", err)
 		}
 	case "UNKNOWN":
-		logicalType.UNKNOWN = parquet.NewNullType()
+		logicalType.UNKNOWN = format.NewNullType()
 	default:
 		return nil, fmt.Errorf("unknown logicaltype: %s", val)
 	}
@@ -203,16 +203,16 @@ func newLogicalTypeFromFieldsMap(mp map[string]string) (*parquet.LogicalType, er
 	return logicalType, nil
 }
 
-var intAttrMap = map[parquet.ConvertedType]struct {
+var intAttrMap = map[format.ConvertedType]struct {
 	bitWidth int8
 	isSigned bool
 }{
-	parquet.ConvertedType_INT_8:   {8, true},
-	parquet.ConvertedType_INT_16:  {16, true},
-	parquet.ConvertedType_INT_32:  {32, true},
-	parquet.ConvertedType_INT_64:  {64, true},
-	parquet.ConvertedType_UINT_8:  {8, false},
-	parquet.ConvertedType_UINT_16: {16, false},
-	parquet.ConvertedType_UINT_32: {32, false},
-	parquet.ConvertedType_UINT_64: {64, false},
+	format.ConvertedType_INT_8:   {8, true},
+	format.ConvertedType_INT_16:  {16, true},
+	format.ConvertedType_INT_32:  {32, true},
+	format.ConvertedType_INT_64:  {64, true},
+	format.ConvertedType_UINT_8:  {8, false},
+	format.ConvertedType_UINT_16: {16, false},
+	format.ConvertedType_UINT_32: {32, false},
+	format.ConvertedType_UINT_64: {64, false},
 }

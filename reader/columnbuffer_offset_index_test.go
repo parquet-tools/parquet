@@ -9,7 +9,7 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/writer"
@@ -191,11 +191,11 @@ func TestSkipRows_OffsetIndexExternalColumnChunk(t *testing.T) {
 }
 
 func TestValidateIndexedSkipTarget(t *testing.T) {
-	validMeta := func() *parquet.ColumnMetaData {
-		return &parquet.ColumnMetaData{DataPageOffset: 100, TotalCompressedSize: 60}
+	validMeta := func() *format.ColumnMetaData {
+		return &format.ColumnMetaData{DataPageOffset: 100, TotalCompressedSize: 60}
 	}
-	validIndex := func() *parquet.OffsetIndex {
-		return &parquet.OffsetIndex{PageLocations: []*parquet.PageLocation{
+	validIndex := func() *format.OffsetIndex {
+		return &format.OffsetIndex{PageLocations: []*format.PageLocation{
 			{Offset: 100, CompressedPageSize: 20, FirstRowIndex: 0},
 			{Offset: 120, CompressedPageSize: 20, FirstRowIndex: 10},
 			{Offset: 140, CompressedPageSize: 20, FirstRowIndex: 20},
@@ -204,21 +204,21 @@ func TestValidateIndexedSkipTarget(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		mutate func(*parquet.ColumnMetaData, *parquet.OffsetIndex)
+		mutate func(*format.ColumnMetaData, *format.OffsetIndex)
 		want   string
 	}{
-		{name: "nil page", mutate: func(_ *parquet.ColumnMetaData, index *parquet.OffsetIndex) { index.PageLocations[1] = nil }, want: "page location 1 is nil"},
-		{name: "nonzero first row", mutate: func(_ *parquet.ColumnMetaData, index *parquet.OffsetIndex) { index.PageLocations[0].FirstRowIndex = 1 }, want: "want 0"},
-		{name: "nonmonotonic rows", mutate: func(_ *parquet.ColumnMetaData, index *parquet.OffsetIndex) { index.PageLocations[2].FirstRowIndex = 10 }, want: "not greater"},
-		{name: "negative size", mutate: func(_ *parquet.ColumnMetaData, index *parquet.OffsetIndex) {
+		{name: "nil page", mutate: func(_ *format.ColumnMetaData, index *format.OffsetIndex) { index.PageLocations[1] = nil }, want: "page location 1 is nil"},
+		{name: "nonzero first row", mutate: func(_ *format.ColumnMetaData, index *format.OffsetIndex) { index.PageLocations[0].FirstRowIndex = 1 }, want: "want 0"},
+		{name: "nonmonotonic rows", mutate: func(_ *format.ColumnMetaData, index *format.OffsetIndex) { index.PageLocations[2].FirstRowIndex = 10 }, want: "not greater"},
+		{name: "negative size", mutate: func(_ *format.ColumnMetaData, index *format.OffsetIndex) {
 			index.PageLocations[1].CompressedPageSize = -1
 		}, want: "invalid range"},
-		{name: "inconsistent size", mutate: func(_ *parquet.ColumnMetaData, index *parquet.OffsetIndex) {
+		{name: "inconsistent size", mutate: func(_ *format.ColumnMetaData, index *format.OffsetIndex) {
 			index.PageLocations[1].CompressedPageSize = 19
 		}, want: "ends at 139"},
-		{name: "overlapping offsets", mutate: func(_ *parquet.ColumnMetaData, index *parquet.OffsetIndex) { index.PageLocations[1].Offset = 119 }, want: "next page starts at 119"},
-		{name: "outside chunk", mutate: func(_ *parquet.ColumnMetaData, index *parquet.OffsetIndex) { index.PageLocations[2].Offset = 160 }, want: "next page starts at 160"},
-		{name: "wrong first offset", mutate: func(meta *parquet.ColumnMetaData, _ *parquet.OffsetIndex) { meta.DataPageOffset = 99 }, want: "does not match"},
+		{name: "overlapping offsets", mutate: func(_ *format.ColumnMetaData, index *format.OffsetIndex) { index.PageLocations[1].Offset = 119 }, want: "next page starts at 119"},
+		{name: "outside chunk", mutate: func(_ *format.ColumnMetaData, index *format.OffsetIndex) { index.PageLocations[2].Offset = 160 }, want: "next page starts at 160"},
+		{name: "wrong first offset", mutate: func(meta *format.ColumnMetaData, _ *format.OffsetIndex) { meta.DataPageOffset = 99 }, want: "does not match"},
 	}
 
 	for _, tt := range tests {
@@ -238,7 +238,7 @@ func TestValidateIndexedSkipTarget(t *testing.T) {
 
 	_, err = validateIndexedSkipTarget(nil, validIndex(), 30, 15)
 	require.ErrorContains(t, err, "column metadata is nil")
-	_, err = validateIndexedSkipTarget(validMeta(), &parquet.OffsetIndex{}, 30, 15)
+	_, err = validateIndexedSkipTarget(validMeta(), &format.OffsetIndex{}, 30, 15)
 	require.ErrorContains(t, err, "no page locations")
 	_, err = validateIndexedSkipTarget(validMeta(), validIndex(), 30, 30)
 	require.ErrorContains(t, err, "outside row group")
@@ -284,7 +284,7 @@ func TestIndexedPageCursorErrors(t *testing.T) {
 	require.ErrorContains(t, err, "clone column file")
 
 	dictionaryOffset := int64(5)
-	cb = &ColumnBufferType{ChunkHeader: &parquet.ColumnChunk{MetaData: &parquet.ColumnMetaData{
+	cb = &ColumnBufferType{ChunkHeader: &format.ColumnChunk{MetaData: &format.ColumnMetaData{
 		DictionaryPageOffset: &dictionaryOffset,
 		DataPageOffset:       5,
 	}}}
@@ -295,8 +295,8 @@ func TestIndexedPageCursorErrors(t *testing.T) {
 	// optimization (used=false) rather than error.
 	unlocatable := &ColumnBufferType{
 		Reader:      &ParquetReader{},
-		Footer:      &parquet.FileMetaData{},
-		ChunkHeader: &parquet.ColumnChunk{MetaData: &parquet.ColumnMetaData{NumValues: 4}},
+		Footer:      &format.FileMetaData{},
+		ChunkHeader: &format.ColumnChunk{MetaData: &format.ColumnMetaData{NumValues: 4}},
 	}
 	skipped, used, err := unlocatable.skipWithOffsetIndex(1)
 	require.NoError(t, err)
@@ -307,7 +307,7 @@ func TestIndexedPageCursorErrors(t *testing.T) {
 	// the target data page cannot be reached.
 	seekErr := &ColumnBufferType{
 		PFile:       buffer.NewBufferReaderFromBytesNoAlloc([]byte{0}),
-		ChunkHeader: &parquet.ColumnChunk{MetaData: &parquet.ColumnMetaData{}},
+		ChunkHeader: &format.ColumnChunk{MetaData: &format.ColumnMetaData{}},
 	}
 	err = seekErr.seekToIndexedPage(indexedSkipTarget{offset: 8, chunkEnd: 9, pageCount: 1}, false)
 	require.ErrorContains(t, err, "seek to offset 8")
@@ -318,7 +318,7 @@ func TestIndexedPageCursorErrors(t *testing.T) {
 	ensureErr := &ColumnBufferType{
 		PFile:                    buffer.NewBufferReaderFromBytesNoAlloc([]byte{0}),
 		indexedDictionaryPending: true,
-		ChunkHeader: &parquet.ColumnChunk{MetaData: &parquet.ColumnMetaData{
+		ChunkHeader: &format.ColumnChunk{MetaData: &format.ColumnMetaData{
 			DictionaryPageOffset: &badDictOffset,
 			DataPageOffset:       8,
 		}},
@@ -463,7 +463,7 @@ func writeOffsetIndexRecords[T any](t *testing.T, schema *T, rows []T, options .
 	options = append([]writer.WriterOption{
 		writer.WithNP(1),
 		writer.WithRowGroupSize(1 << 30),
-		writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	}, options...)
 	pw, err := writer.NewParquetWriterWithContext(context.Background(), writerfile.NewWriterFile(&out), schema, options...)
 	require.NoError(t, err)
@@ -486,7 +486,7 @@ func BenchmarkSkipRowsOffsetIndex(b *testing.B) {
 		writer.WithNP(1),
 		writer.WithRowGroupSize(1<<30),
 		writer.WithPageSize(128),
-		writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	)
 	if err != nil {
 		b.Fatal(err)

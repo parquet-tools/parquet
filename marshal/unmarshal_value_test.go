@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/types"
 )
@@ -136,22 +136,22 @@ func TestSetPrimitiveValue_Errors(t *testing.T) {
 }
 
 func TestStoresUnsignedBits(t *testing.T) {
-	int32T, int64T := parquet.TypePtr(parquet.Type_INT32), parquet.TypePtr(parquet.Type_INT64)
-	integer := func(width int8, signed bool) *parquet.LogicalType {
-		return &parquet.LogicalType{INTEGER: &parquet.IntType{BitWidth: width, IsSigned: signed}}
+	int32T, int64T := format.TypePtr(format.Type_INT32), format.TypePtr(format.Type_INT64)
+	integer := func(width int8, signed bool) *format.LogicalType {
+		return &format.LogicalType{INTEGER: &format.IntType{BitWidth: width, IsSigned: signed}}
 	}
 	testCases := map[string]struct {
-		se   *parquet.SchemaElement
+		se   *format.SchemaElement
 		want bool
 	}{
-		"UINT_32":                     {se: &parquet.SchemaElement{Type: int32T, ConvertedType: parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_32)}, want: true},
-		"INTEGER(32,false)":           {se: &parquet.SchemaElement{Type: int32T, LogicalType: integer(32, false)}, want: true},
-		"INTEGER(32,true)":            {se: &parquet.SchemaElement{Type: int32T, LogicalType: integer(32, true)}},
-		"INTEGER(16,false)":           {se: &parquet.SchemaElement{Type: int32T, LogicalType: integer(16, false)}},
-		"logical wins over converted": {se: &parquet.SchemaElement{Type: int32T, ConvertedType: parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_32), LogicalType: integer(32, true)}},
-		"DATE over UINT_32":           {se: &parquet.SchemaElement{Type: int32T, ConvertedType: parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_32), LogicalType: &parquet.LogicalType{DATE: parquet.NewDateType()}}},
-		"UINT_64 on INT64":            {se: &parquet.SchemaElement{Type: int64T, ConvertedType: parquet.ConvertedTypePtr(parquet.ConvertedType_UINT_64)}, want: true},
-		"unannotated INT32":           {se: &parquet.SchemaElement{Type: int32T}},
+		"UINT_32":                     {se: &format.SchemaElement{Type: int32T, ConvertedType: format.ConvertedTypePtr(format.ConvertedType_UINT_32)}, want: true},
+		"INTEGER(32,false)":           {se: &format.SchemaElement{Type: int32T, LogicalType: integer(32, false)}, want: true},
+		"INTEGER(32,true)":            {se: &format.SchemaElement{Type: int32T, LogicalType: integer(32, true)}},
+		"INTEGER(16,false)":           {se: &format.SchemaElement{Type: int32T, LogicalType: integer(16, false)}},
+		"logical wins over converted": {se: &format.SchemaElement{Type: int32T, ConvertedType: format.ConvertedTypePtr(format.ConvertedType_UINT_32), LogicalType: integer(32, true)}},
+		"DATE over UINT_32":           {se: &format.SchemaElement{Type: int32T, ConvertedType: format.ConvertedTypePtr(format.ConvertedType_UINT_32), LogicalType: &format.LogicalType{DATE: format.NewDateType()}}},
+		"UINT_64 on INT64":            {se: &format.SchemaElement{Type: int64T, ConvertedType: format.ConvertedTypePtr(format.ConvertedType_UINT_64)}, want: true},
+		"unannotated INT32":           {se: &format.SchemaElement{Type: int32T}},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
@@ -170,26 +170,26 @@ func TestUnsignedValue(t *testing.T) {
 }
 
 func TestIsOldListFormat(t *testing.T) {
-	listGroup := &parquet.SchemaElement{Name: "array", ConvertedType: common.ToPtr(parquet.ConvertedType_LIST)}
-	logicalGroup := &parquet.SchemaElement{Name: "array", LogicalType: &parquet.LogicalType{LIST: parquet.NewListType()}}
-	plainGroup := &parquet.SchemaElement{Name: "array"}
-	leaf := &parquet.SchemaElement{Name: "array", Type: common.ToPtr(parquet.Type_INT32)}
+	listGroup := &format.SchemaElement{Name: "array", ConvertedType: common.ToPtr(format.ConvertedType_LIST)}
+	logicalGroup := &format.SchemaElement{Name: "array", LogicalType: &format.LogicalType{LIST: format.NewListType()}}
+	plainGroup := &format.SchemaElement{Name: "array"}
+	leaf := &format.SchemaElement{Name: "array", Type: common.ToPtr(format.Type_INT32)}
 	path := []string{common.ParGoRootInName, "array", "array"}
 
 	testCases := map[string]struct {
 		path     []string
 		index    int
-		elements []*parquet.SchemaElement
+		elements []*format.SchemaElement
 		expected bool
 	}{
-		"list-annotated":   {path, 2, []*parquet.SchemaElement{{}, listGroup, leaf}, true},
-		"logical-type":     {path, 2, []*parquet.SchemaElement{{}, logicalGroup, leaf}, true},
-		"no-annotation":    {path, 2, []*parquet.SchemaElement{{}, plainGroup, leaf}, false},
-		"inner-not-leaf":   {path, 2, []*parquet.SchemaElement{{}, listGroup, plainGroup}, false},
-		"other-names":      {[]string{common.ParGoRootInName, "array", "item"}, 2, []*parquet.SchemaElement{{}, listGroup, leaf}, false},
-		"case-insensitive": {[]string{common.ParGoRootInName, "Array", "ARRAY"}, 2, []*parquet.SchemaElement{{}, listGroup, leaf}, true},
-		"index-zero":       {path, 0, []*parquet.SchemaElement{{}, listGroup, leaf}, false},
-		"index-past-path":  {path, 3, []*parquet.SchemaElement{{}, listGroup, leaf}, false},
+		"list-annotated":   {path, 2, []*format.SchemaElement{{}, listGroup, leaf}, true},
+		"logical-type":     {path, 2, []*format.SchemaElement{{}, logicalGroup, leaf}, true},
+		"no-annotation":    {path, 2, []*format.SchemaElement{{}, plainGroup, leaf}, false},
+		"inner-not-leaf":   {path, 2, []*format.SchemaElement{{}, listGroup, plainGroup}, false},
+		"other-names":      {[]string{common.ParGoRootInName, "array", "item"}, 2, []*format.SchemaElement{{}, listGroup, leaf}, false},
+		"case-insensitive": {[]string{common.ParGoRootInName, "Array", "ARRAY"}, 2, []*format.SchemaElement{{}, listGroup, leaf}, true},
+		"index-zero":       {path, 0, []*format.SchemaElement{{}, listGroup, leaf}, false},
+		"index-past-path":  {path, 3, []*format.SchemaElement{{}, listGroup, leaf}, false},
 	}
 
 	for name, tc := range testCases {

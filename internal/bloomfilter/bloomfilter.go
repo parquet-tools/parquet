@@ -8,7 +8,7 @@ import (
 	"math"
 	"math/bits"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 const (
@@ -107,17 +107,17 @@ func (f *Filter) NumBytes() int32 {
 }
 
 // Header creates a BloomFilterHeader for serialization.
-func (f *Filter) Header() *parquet.BloomFilterHeader {
-	return &parquet.BloomFilterHeader{
+func (f *Filter) Header() *format.BloomFilterHeader {
+	return &format.BloomFilterHeader{
 		NumBytes: f.NumBytes(),
-		Algorithm: &parquet.BloomFilterAlgorithm{
-			BLOCK: parquet.NewSplitBlockAlgorithm(),
+		Algorithm: &format.BloomFilterAlgorithm{
+			BLOCK: format.NewSplitBlockAlgorithm(),
 		},
-		Hash: &parquet.BloomFilterHash{
-			XXHASH: parquet.NewXxHash(),
+		Hash: &format.BloomFilterHash{
+			XXHASH: format.NewXxHash(),
 		},
-		Compression: &parquet.BloomFilterCompression{
-			UNCOMPRESSED: parquet.NewUncompressed(),
+		Compression: &format.BloomFilterCompression{
+			UNCOMPRESSED: format.NewUncompressed(),
 		},
 	}
 }

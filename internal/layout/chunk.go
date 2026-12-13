@@ -4,13 +4,13 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // Chunk stores the ColumnChunk in parquet file
 type Chunk struct {
 	Pages       []*Page
-	ChunkHeader *parquet.ColumnChunk
+	ChunkHeader *format.ColumnChunk
 }
 
 // pagesToChunk is the internal implementation for converting pages to a chunk.
@@ -64,8 +64,8 @@ func pagesToChunk(pages []*Page, hasDictPage bool) (*Chunk, error) {
 
 	chunk := new(Chunk)
 	chunk.Pages = pages
-	chunk.ChunkHeader = parquet.NewColumnChunk()
-	metaData := parquet.NewColumnMetaData()
+	chunk.ChunkHeader = format.NewColumnChunk()
+	metaData := format.NewColumnMetaData()
 	metaData.Type = *pT
 	metaData.Encodings = encodings
 	metaData.Codec = pages[metadataPageIdx].CompressType
@@ -87,7 +87,7 @@ func pagesToChunk(pages []*Page, hasDictPage bool) (*Chunk, error) {
 		if bbox != nil || len(geoTypes) > 0 {
 			// Both halves are optional, so a chunk whose bounds are unknown still
 			// reports the geometry types it holds.
-			metaData.GeospatialStatistics = &parquet.GeospatialStatistics{
+			metaData.GeospatialStatistics = &format.GeospatialStatistics{
 				Bbox:            bbox,
 				GeospatialTypes: geoTypes,
 			}

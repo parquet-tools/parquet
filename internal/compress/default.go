@@ -1,11 +1,11 @@
 package compress
 
 import (
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func init() {
-	defaultCodecs[parquet.CompressionCodec_UNCOMPRESSED] = &codec{
+	defaultCodecs[format.CompressionCodec_UNCOMPRESSED] = &codec{
 		compress: func(buf []byte) ([]byte, error) {
 			return buf, nil
 		},

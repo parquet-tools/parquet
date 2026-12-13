@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/types"
 )
 
@@ -57,17 +57,17 @@ func WithBinaryMinMaxTruncateLength(length int) WriterOption {
 }
 
 // WithCompressionCodec sets the compression codec. Default is SNAPPY.
-func WithCompressionCodec(ct parquet.CompressionCodec) WriterOption {
+func WithCompressionCodec(ct format.CompressionCodec) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.compressionType = ct })
 }
 
 // WithCompressionLevel sets the compression level for a specific codec.
 // Not all codecs support compression levels; invalid codecs or levels are
 // reported when constructing the writer.
-func WithCompressionLevel(codec parquet.CompressionCodec, level int) WriterOption {
+func WithCompressionLevel(codec format.CompressionCodec, level int) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		if pw.compressionLevels == nil {
-			pw.compressionLevels = make(map[parquet.CompressionCodec]int)
+			pw.compressionLevels = make(map[format.CompressionCodec]int)
 		}
 		pw.compressionLevels[codec] = level
 	})

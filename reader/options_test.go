@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/writer"
@@ -185,7 +185,7 @@ func sizeLimitDelta(i int) string {
 }
 
 // writeSizeLimitFile writes one page per column; the delta and plain pages each decode to about 1 MiB.
-func writeSizeLimitFile(t *testing.T, footerKey []byte, codec parquet.CompressionCodec) []byte {
+func writeSizeLimitFile(t *testing.T, footerKey []byte, codec format.CompressionCodec) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
@@ -214,7 +214,7 @@ func TestReaderSizeLimits(t *testing.T) {
 	t.Parallel()
 
 	footerKey := []byte("0123456789abcdef")
-	for _, codec := range []parquet.CompressionCodec{parquet.CompressionCodec_SNAPPY, parquet.CompressionCodec_UNCOMPRESSED} {
+	for _, codec := range []format.CompressionCodec{format.CompressionCodec_SNAPPY, format.CompressionCodec_UNCOMPRESSED} {
 		for name, key := range map[string][]byte{"plaintext": nil, "encrypted": footerKey} {
 			t.Run(codec.String()+"/"+name, func(t *testing.T) {
 				t.Parallel()
@@ -264,7 +264,7 @@ func TestPageInspectionSizeLimits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			data := writeSizeLimitFile(t, key, parquet.CompressionCodec_UNCOMPRESSED)
+			data := writeSizeLimitFile(t, key, format.CompressionCodec_UNCOMPRESSED)
 			open := func(opts ...ReaderOption) *ParquetReader {
 				opts = append(opts, WithNP(1))
 				if key != nil {

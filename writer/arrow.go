@@ -8,8 +8,8 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/marshal"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/writerfile"
@@ -50,7 +50,7 @@ func NewArrowWriter(arrowSchema *arrow.Schema, pfile source.ParquetFileWriter, o
 func NewArrowWriterWithContext(ctx context.Context, arrowSchema *arrow.Schema, pfile source.ParquetFileWriter, opts ...WriterOption) (*ArrowWriter, error) {
 	res := new(ArrowWriter)
 	// ArrowWriter defaults to GZIP; user opts come after and can override.
-	allOpts := append([]WriterOption{WithCompressionCodec(parquet.CompressionCodec_GZIP)}, opts...)
+	allOpts := append([]WriterOption{WithCompressionCodec(format.CompressionCodec_GZIP)}, opts...)
 	if err := res.initBase(ctx, pfile, allOpts...); err != nil {
 		return nil, fmt.Errorf("init arrow writer base: %w", err)
 	}

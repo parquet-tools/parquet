@@ -4,15 +4,15 @@ import (
 	"fmt"
 	"math/bits"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 func usesDictionaryEncoding(table *layout.Table) bool {
-	return table.Info.Encoding == parquet.Encoding_PLAIN_DICTIONARY ||
-		table.Info.Encoding == parquet.Encoding_RLE_DICTIONARY
+	return table.Info.Encoding == format.Encoding_PLAIN_DICTIONARY ||
+		table.Info.Encoding == format.Encoding_RLE_DICTIONARY
 }
 
 func isDictionaryDataPage(page *layout.Page) bool {
@@ -20,15 +20,15 @@ func isDictionaryDataPage(page *layout.Page) bool {
 		return false
 	}
 	if page.Header.DataPageHeader != nil {
-		return page.Header.DataPageHeader.Encoding == parquet.Encoding_RLE_DICTIONARY
+		return page.Header.DataPageHeader.Encoding == format.Encoding_RLE_DICTIONARY
 	}
 	if page.Header.DataPageHeaderV2 != nil {
-		return page.Header.DataPageHeaderV2.Encoding == parquet.Encoding_RLE_DICTIONARY
+		return page.Header.DataPageHeaderV2.Encoding == format.Encoding_RLE_DICTIONARY
 	}
 	return false
 }
 
-func (pw *ParquetWriter) tableToDictPages(name string, table *layout.Table, compressionType parquet.CompressionCodec, compressor *compress.Compressor) ([]*layout.Page, error) {
+func (pw *ParquetWriter) tableToDictPages(name string, table *layout.Table, compressionType format.CompressionCodec, compressor *compress.Compressor) ([]*layout.Page, error) {
 	var dictRec *layout.DictRecType
 	if v, ok := pw.DictRecs.Load(name); ok {
 		dictRec = v.(*layout.DictRecType)
@@ -61,15 +61,15 @@ func hasDictionaryDataPage(pages []*layout.Page) bool {
 			return true
 		}
 		if page.Header == nil && page.Info != nil &&
-			(page.Info.Encoding == parquet.Encoding_PLAIN_DICTIONARY ||
-				page.Info.Encoding == parquet.Encoding_RLE_DICTIONARY) {
+			(page.Info.Encoding == format.Encoding_PLAIN_DICTIONARY ||
+				page.Info.Encoding == format.Encoding_RLE_DICTIONARY) {
 			return true
 		}
 	}
 	return false
 }
 
-func (pw *ParquetWriter) buildDictionaryChunk(name string, pages []*layout.Page, compressionType parquet.CompressionCodec) (*layout.Chunk, error) {
+func (pw *ParquetWriter) buildDictionaryChunk(name string, pages []*layout.Page, compressionType format.CompressionCodec) (*layout.Chunk, error) {
 	v, ok := pw.DictRecs.Load(name)
 	if !ok {
 		return nil, fmt.Errorf("missing dictionary recorder for column %s", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name))

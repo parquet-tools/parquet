@@ -7,8 +7,8 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source"
 )
 
@@ -86,7 +86,7 @@ func (cbt *ColumnBufferType) skipWithOffsetIndex(num int64) (int64, bool, error)
 	return target.firstRow + skipped, true, err
 }
 
-func validateIndexedSkipTarget(meta *parquet.ColumnMetaData, index *parquet.OffsetIndex, rowCount, targetRow int64) (indexedSkipTarget, error) {
+func validateIndexedSkipTarget(meta *format.ColumnMetaData, index *format.OffsetIndex, rowCount, targetRow int64) (indexedSkipTarget, error) {
 	if meta == nil {
 		return indexedSkipTarget{}, fmt.Errorf("column metadata is nil")
 	}
@@ -119,7 +119,7 @@ func validateIndexedSkipTarget(meta *parquet.ColumnMetaData, index *parquet.Offs
 	}, nil
 }
 
-func indexedChunkRange(meta *parquet.ColumnMetaData) (int64, int64, error) {
+func indexedChunkRange(meta *format.ColumnMetaData) (int64, int64, error) {
 	chunkStart := meta.GetDataPageOffset()
 	if meta.IsSetDictionaryPageOffset() && meta.GetDictionaryPageOffset() < chunkStart {
 		chunkStart = meta.GetDictionaryPageOffset()
@@ -131,7 +131,7 @@ func indexedChunkRange(meta *parquet.ColumnMetaData) (int64, int64, error) {
 	return chunkStart, chunkStart + chunkSize, nil
 }
 
-func validateIndexedPageLocations(meta *parquet.ColumnMetaData, locations []*parquet.PageLocation, rowCount, chunkStart, chunkEnd int64) error {
+func validateIndexedPageLocations(meta *format.ColumnMetaData, locations []*format.PageLocation, rowCount, chunkStart, chunkEnd int64) error {
 	for i, location := range locations {
 		if location == nil {
 			return fmt.Errorf("page location %d is nil", i)
@@ -145,7 +145,7 @@ func validateIndexedPageLocations(meta *parquet.ColumnMetaData, locations []*par
 	return nil
 }
 
-func validateIndexedPageLocation(meta *parquet.ColumnMetaData, locations []*parquet.PageLocation, pageIndex int, rowCount, chunkStart, chunkEnd int64) error {
+func validateIndexedPageLocation(meta *format.ColumnMetaData, locations []*format.PageLocation, pageIndex int, rowCount, chunkStart, chunkEnd int64) error {
 	location := locations[pageIndex]
 	if pageIndex == 0 {
 		if location.GetFirstRowIndex() != 0 {
@@ -240,7 +240,7 @@ func (cbt *ColumnBufferType) readIndexedDictionary(pageFile source.ParquetFileRe
 	if err != nil {
 		return nil, fmt.Errorf("read dictionary page: %w", err)
 	}
-	if page.Header.GetType() != parquet.PageType_DICTIONARY_PAGE {
+	if page.Header.GetType() != format.PageType_DICTIONARY_PAGE {
 		return nil, fmt.Errorf("page at dictionary offset %d has type %v", dictionaryOffset, page.Header.GetType())
 	}
 	if _, _, err := page.GetRLDLFromRawData(cbt.SchemaHandler); err != nil {

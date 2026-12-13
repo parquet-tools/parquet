@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
 	phttp "github.com/parquet-tools/parquet/source/http"
@@ -492,7 +492,7 @@ func TestBloomFilterCheckReorderedColumns(t *testing.T) {
 }
 
 func TestFileLeaf(t *testing.T) {
-	footer := &parquet.FileMetaData{Schema: []*parquet.SchemaElement{
+	footer := &format.FileMetaData{Schema: []*format.SchemaElement{
 		{Name: "root", NumChildren: common.ToPtr(int32(2))},
 		{Name: "a", TypeLength: common.ToPtr(int32(4))},
 		{Name: "g", NumChildren: common.ToPtr(int32(1))},
@@ -503,17 +503,17 @@ func TestFileLeaf(t *testing.T) {
 	require.Nil(t, fileLeaf(footer, 2))
 
 	// an ordinal past what 16 bits hold still names its own leaf rather than wrapping to another
-	wide := &parquet.FileMetaData{Schema: []*parquet.SchemaElement{{Name: "root"}}}
+	wide := &format.FileMetaData{Schema: []*format.SchemaElement{{Name: "root"}}}
 	for i := range 1<<16 + 1 {
-		wide.Schema = append(wide.Schema, &parquet.SchemaElement{Name: fmt.Sprint(i)})
+		wide.Schema = append(wide.Schema, &format.SchemaElement{Name: fmt.Sprint(i)})
 	}
 	require.Equal(t, "65536", fileLeaf(wide, 1<<16).GetName())
 }
 
 func TestCheckFixedWidthInconsistentFooter(t *testing.T) {
-	fixed := parquet.Type_FIXED_LEN_BYTE_ARRAY
-	int32Type := parquet.Type_INT32
-	pr := &ParquetReader{Footer: &parquet.FileMetaData{Schema: []*parquet.SchemaElement{
+	fixed := format.Type_FIXED_LEN_BYTE_ARRAY
+	int32Type := format.Type_INT32
+	pr := &ParquetReader{Footer: &format.FileMetaData{Schema: []*format.SchemaElement{
 		{Name: "root", NumChildren: common.ToPtr(int32(2))},
 		{Name: "code", Type: &fixed, TypeLength: common.ToPtr(int32(4))},
 		{Name: "num", Type: &int32Type},
@@ -636,7 +636,7 @@ func TestBloomFilterSize(t *testing.T) {
 		return pr
 	}
 
-	columnIndex := func(t *testing.T, rg *parquet.RowGroup, name string) int {
+	columnIndex := func(t *testing.T, rg *format.RowGroup, name string) int {
 		t.Helper()
 		for i, cc := range rg.Columns {
 			if common.PathToStr(cc.MetaData.GetPathInSchema()) == name {

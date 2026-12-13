@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 type fieldAttr struct {
@@ -14,11 +14,11 @@ type fieldAttr struct {
 	Length           int32
 	Scale            int32
 	Precision        int32
-	Encoding         parquet.Encoding
+	Encoding         format.Encoding
 	OmitStats        bool
-	RepetitionType   parquet.FieldRepetitionType
-	CompressionCodec *parquet.CompressionCodec // nil means use file-level compression
-	CompressionLevel *int                      // nil means use codec default level
+	RepetitionType   format.FieldRepetitionType
+	CompressionCodec *format.CompressionCodec // nil means use file-level compression
+	CompressionLevel *int                     // nil means use codec default level
 
 	lengthSet          bool // whether the tag carried an explicit length
 	bloomFilter        bool
@@ -82,12 +82,12 @@ func (mp *fieldAttr) update(key, val string) error {
 		}
 		mp.bloomFilterSize = int32(valInt)
 	case "repetitiontype":
-		mp.RepetitionType, err = parquet.FieldRepetitionTypeFromString(strings.ToUpper(val))
+		mp.RepetitionType, err = format.FieldRepetitionTypeFromString(strings.ToUpper(val))
 		if err != nil {
 			return fmt.Errorf("parse repetitiontype: %w", err)
 		}
 	case "encoding":
-		mp.Encoding, err = parquet.EncodingFromString(strings.ToUpper(val))
+		mp.Encoding, err = format.EncodingFromString(strings.ToUpper(val))
 		if err != nil {
 			return fmt.Errorf("parse encoding: %w", err)
 		}
@@ -124,7 +124,7 @@ func (mp *fieldAttr) SetBloomFilter(enabled bool, numBytes int32) {
 
 func (mp *fieldAttr) parseCompression(val string) error {
 	parts := strings.SplitN(val, ":", 2)
-	codec, err := parquet.CompressionCodecFromString(strings.ToUpper(parts[0]))
+	codec, err := format.CompressionCodecFromString(strings.ToUpper(parts[0]))
 	if err != nil {
 		return fmt.Errorf("parse compression: %w", err)
 	}

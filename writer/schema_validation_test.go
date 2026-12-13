@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -20,38 +20,38 @@ import (
 )
 
 // flbaSchemaList builds a one-column schema list whose FLBA column declares length.
-func flbaSchemaList(length *int32) []*parquet.SchemaElement {
-	return []*parquet.SchemaElement{
+func flbaSchemaList(length *int32) []*format.SchemaElement {
+	return []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "V",
-			Type:           common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+			Type:           common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			TypeLength:     length,
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
 }
 
 func TestWriterRejectsTypedEmptyRoot(t *testing.T) {
-	_, _, err := createTestParquetWriter([]*parquet.SchemaElement{{Name: "root", Type: common.ToPtr(parquet.Type_INT32)}})
+	_, _, err := createTestParquetWriter([]*format.SchemaElement{{Name: "root", Type: common.ToPtr(format.Type_INT32)}})
 	require.ErrorContains(t, err, "has physical type INT32")
 }
 
 func TestWriterRejectsTypedGroups(t *testing.T) {
 	for _, i := range []int{0, 1} {
-		elements := []*parquet.SchemaElement{
+		elements := []*format.SchemaElement{
 			{Name: "root", NumChildren: common.ToPtr(int32(1))},
 			{Name: "group", NumChildren: common.ToPtr(int32(1))},
-			{Name: "leaf", Type: common.ToPtr(parquet.Type_INT32)},
+			{Name: "leaf", Type: common.ToPtr(format.Type_INT32)},
 		}
 		t.Run(elements[i].Name, func(t *testing.T) {
 			sh, err := schema.NewSchemaHandlerFromSchemaListWithError(elements)
 			require.NoError(t, err)
-			elements[i].Type = common.ToPtr(parquet.Type_INT32)
+			elements[i].Type = common.ToPtr(format.Type_INT32)
 			for _, obj := range []any{elements, sh} {
 				_, _, err := createTestParquetWriter(obj)
 				require.ErrorContains(t, err, "has physical type INT32")
@@ -283,17 +283,17 @@ func TestValidateDictionaryEncodings(t *testing.T) {
 }
 
 func TestValidateDictionaryEncodings_SetSchemaHandlerFromJSON(t *testing.T) {
-	pw := &ParquetWriter{Footer: parquet.NewFileMetaData()}
+	pw := &ParquetWriter{Footer: format.NewFileMetaData()}
 	err := pw.SetSchemaHandlerFromJSON(`{"Tag": "name=parquet_go_root", "Fields": [{"Tag": "name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"}]}`)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "dictionary encoding is not supported for BOOLEAN")
 }
 
 func TestValidateDictionaryEncodings_MissingInfos(t *testing.T) {
-	elements := []*parquet.SchemaElement{
+	elements := []*format.SchemaElement{
 		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(2))},
-		{Name: "a", Type: common.ToPtr(parquet.Type_BOOLEAN)},
-		{Name: "b", Type: common.ToPtr(parquet.Type_BOOLEAN)},
+		{Name: "a", Type: common.ToPtr(format.Type_BOOLEAN)},
+		{Name: "b", Type: common.ToPtr(format.Type_BOOLEAN)},
 	}
 	pw := &ParquetWriter{SchemaHandler: &schema.SchemaHandler{
 		SchemaElements: elements,
@@ -307,10 +307,10 @@ func TestValidateSchemaForWrite_DuplicateColumnNames(t *testing.T) {
 		A int64  `parquet:"name=value, type=INT64"`
 		B string `parquet:"name=value, type=BYTE_ARRAY"`
 	}
-	schemaList := []*parquet.SchemaElement{
+	schemaList := []*format.SchemaElement{
 		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(2))},
-		{Name: "value", Type: common.ToPtr(parquet.Type_INT32), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
-		{Name: "value", Type: common.ToPtr(parquet.Type_INT64), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
+		{Name: "value", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+		{Name: "value", Type: common.ToPtr(format.Type_INT64), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	}
 
 	sh, err := schema.NewSchemaHandlerFromSchemaListWithError(schemaList)

@@ -5,7 +5,7 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func parseStructFieldTag(tag string) (*common.Tag, error) {
@@ -33,9 +33,9 @@ func variantUsesStruct(t reflect.Type) bool {
 }
 
 // Create schema handler from a object
-func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.SchemaElement, infos *[]*common.Tag) error {
+func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) error {
 	// VARIANT is a GROUP with two required BYTE_ARRAY children: Metadata and Value
-	schema := parquet.NewSchemaElement()
+	schema := format.NewSchemaElement()
 	schema.Name = item.Info.InName
 	rt := item.Info.RepetitionType
 	schema.RepetitionType = &rt
@@ -47,8 +47,8 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.
 		return fmt.Errorf("get logicaltype from tag: %w", err)
 	}
 	if logicalType == nil || logicalType.VARIANT == nil {
-		logicalType = parquet.NewLogicalType()
-		logicalType.VARIANT = parquet.NewVariantType()
+		logicalType = format.NewLogicalType()
+		logicalType.VARIANT = format.NewVariantType()
 	}
 	schema.LogicalType = logicalType
 	*schemaElements = append(*schemaElements, schema)
@@ -79,7 +79,7 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.
 			newItem.GoType = f.Type
 			if f.Type.Kind() == reflect.Pointer {
 				newItem.GoType = f.Type.Elem()
-				newItem.Info.RepetitionType = parquet.FieldRepetitionType_OPTIONAL
+				newItem.Info.RepetitionType = format.FieldRepetitionType_OPTIONAL
 			}
 			*stack = append(*stack, newItem)
 		}
@@ -91,7 +91,7 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.
 		valueItem := NewItem()
 		valueItem.Info = &common.Tag{InName: "Value", ExName: "value"}
 		valueItem.Info.Type = "BYTE_ARRAY"
-		valueItem.Info.RepetitionType = parquet.FieldRepetitionType_REQUIRED
+		valueItem.Info.RepetitionType = format.FieldRepetitionType_REQUIRED
 		valueItem.Info.Encoding = item.Info.Encoding
 		valueItem.Info.CompressionCodec = item.Info.CompressionCodec
 		valueItem.Info.CompressionLevel = item.Info.CompressionLevel
@@ -102,7 +102,7 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.
 		metadataItem := NewItem()
 		metadataItem.Info = &common.Tag{InName: "Metadata", ExName: "metadata"}
 		metadataItem.Info.Type = "BYTE_ARRAY"
-		metadataItem.Info.RepetitionType = parquet.FieldRepetitionType_REQUIRED
+		metadataItem.Info.RepetitionType = format.FieldRepetitionType_REQUIRED
 		metadataItem.Info.Encoding = item.Info.Encoding
 		metadataItem.Info.CompressionCodec = item.Info.CompressionCodec
 		metadataItem.Info.CompressionLevel = item.Info.CompressionLevel
@@ -112,8 +112,8 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.
 	return nil
 }
 
-func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.SchemaElement, infos *[]*common.Tag) error {
-	schema := parquet.NewSchemaElement()
+func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) error {
+	schema := format.NewSchemaElement()
 	schema.Name = item.Info.InName
 	schema.RepetitionType = &item.Info.RepetitionType
 	numField := int32(item.GoType.NumField())
@@ -144,30 +144,30 @@ func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.S
 		newItem.GoType = f.Type
 		if f.Type.Kind() == reflect.Pointer {
 			newItem.GoType = f.Type.Elem()
-			newItem.Info.RepetitionType = parquet.FieldRepetitionType_OPTIONAL
+			newItem.Info.RepetitionType = format.FieldRepetitionType_OPTIONAL
 		}
 		*stack = append(*stack, newItem)
 	}
 	return nil
 }
 
-func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.SchemaElement, infos *[]*common.Tag) {
-	schema := parquet.NewSchemaElement()
+func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) {
+	schema := format.NewSchemaElement()
 	schema.Name = item.Info.InName
 	rt1 := item.Info.RepetitionType
 	schema.RepetitionType = &rt1
 	var numField int32 = 1
 	schema.NumChildren = &numField
-	ct1 := parquet.ConvertedType_LIST
+	ct1 := format.ConvertedType_LIST
 	schema.ConvertedType = &ct1
 	*schemaElements = append(*schemaElements, schema)
 	newInfo := &common.Tag{}
 	common.DeepCopy(item.Info, newInfo)
 	*infos = append(*infos, newInfo)
 
-	schema = parquet.NewSchemaElement()
+	schema = format.NewSchemaElement()
 	schema.Name = "List"
-	rt2 := parquet.FieldRepetitionType_REPEATED
+	rt2 := format.FieldRepetitionType_REPEATED
 	schema.RepetitionType = &rt2
 	schema.NumChildren = &numField
 	*schemaElements = append(*schemaElements, schema)
@@ -182,35 +182,35 @@ func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.Sch
 	newItem.Info.ExName = "element"
 	newItem.GoType = item.GoType.Elem()
 	if newItem.GoType.Kind() == reflect.Pointer {
-		newItem.Info.RepetitionType = parquet.FieldRepetitionType_OPTIONAL
+		newItem.Info.RepetitionType = format.FieldRepetitionType_OPTIONAL
 		newItem.GoType = item.GoType.Elem().Elem()
 	} else {
-		newItem.Info.RepetitionType = parquet.FieldRepetitionType_REQUIRED
+		newItem.Info.RepetitionType = format.FieldRepetitionType_REQUIRED
 	}
 	*stack = append(*stack, newItem)
 }
 
-func createMapSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.SchemaElement, infos *[]*common.Tag) {
-	schema := parquet.NewSchemaElement()
+func createMapSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) {
+	schema := format.NewSchemaElement()
 	schema.Name = item.Info.InName
 	rt1 := item.Info.RepetitionType
 	schema.RepetitionType = &rt1
 	var numField1 int32 = 1
 	schema.NumChildren = &numField1
-	ct1 := parquet.ConvertedType_MAP
+	ct1 := format.ConvertedType_MAP
 	schema.ConvertedType = &ct1
 	*schemaElements = append(*schemaElements, schema)
 	newInfo := &common.Tag{}
 	common.DeepCopy(item.Info, newInfo)
 	*infos = append(*infos, newInfo)
 
-	schema = parquet.NewSchemaElement()
+	schema = format.NewSchemaElement()
 	schema.Name = "Key_value"
-	rt2 := parquet.FieldRepetitionType_REPEATED
+	rt2 := format.FieldRepetitionType_REPEATED
 	schema.RepetitionType = &rt2
 	var numField2 int32 = 2
 	schema.NumChildren = &numField2
-	ct2 := parquet.ConvertedType_MAP_KEY_VALUE
+	ct2 := format.ConvertedType_MAP_KEY_VALUE
 	schema.ConvertedType = &ct2
 	*schemaElements = append(*schemaElements, schema)
 	newInfo = &common.Tag{}
@@ -222,16 +222,16 @@ func createMapSchema(item *Item, stack *[]*Item, schemaElements *[]*parquet.Sche
 	newItem.Info = common.GetValueTagMap(item.Info)
 	newItem.GoType = item.GoType.Elem()
 	if newItem.GoType.Kind() == reflect.Pointer {
-		newItem.Info.RepetitionType = parquet.FieldRepetitionType_OPTIONAL
+		newItem.Info.RepetitionType = format.FieldRepetitionType_OPTIONAL
 		newItem.GoType = item.GoType.Elem().Elem()
 	} else {
-		newItem.Info.RepetitionType = parquet.FieldRepetitionType_REQUIRED
+		newItem.Info.RepetitionType = format.FieldRepetitionType_REQUIRED
 	}
 	*stack = append(*stack, newItem)
 
 	newItem = NewItem()
 	newItem.Info = common.GetKeyTagMap(item.Info)
 	newItem.GoType = item.GoType.Key()
-	newItem.Info.RepetitionType = parquet.FieldRepetitionType_REQUIRED
+	newItem.Info.RepetitionType = format.FieldRepetitionType_REQUIRED
 	*stack = append(*stack, newItem)
 }

@@ -6,9 +6,9 @@ import (
 	"slices"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/schematree"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -50,7 +50,7 @@ func (pw *ParquetWriter) validateSchemaForWrite() error {
 		return err
 	}
 	for idx, se := range pw.SchemaHandler.SchemaElements {
-		if se == nil || se.Type == nil || *se.Type != parquet.Type_FIXED_LEN_BYTE_ARRAY {
+		if se == nil || se.Type == nil || *se.Type != format.Type_FIXED_LEN_BYTE_ARRAY {
 			continue
 		}
 		// A zero-width column accepts no value at all: everything written to it
@@ -76,14 +76,14 @@ func (pw *ParquetWriter) columnPath(idx int) string {
 func (pw *ParquetWriter) validateDictionaryEncodings() error {
 	// Readers still accept the tag so files written before this check stay readable.
 	for idx, se := range pw.SchemaHandler.SchemaElements {
-		if se == nil || se.Type == nil || *se.Type != parquet.Type_BOOLEAN || idx >= len(pw.SchemaHandler.Infos) {
+		if se == nil || se.Type == nil || *se.Type != format.Type_BOOLEAN || idx >= len(pw.SchemaHandler.Infos) {
 			continue
 		}
 		info := pw.SchemaHandler.Infos[idx]
 		if info == nil {
 			continue
 		}
-		if info.Encoding == parquet.Encoding_PLAIN_DICTIONARY || info.Encoding == parquet.Encoding_RLE_DICTIONARY {
+		if info.Encoding == format.Encoding_PLAIN_DICTIONARY || info.Encoding == format.Encoding_RLE_DICTIONARY {
 			return fmt.Errorf("column [%s]: dictionary encoding is not supported for BOOLEAN", pw.columnPath(idx))
 		}
 	}
@@ -130,7 +130,7 @@ func validateOptionalFieldsWithin(t reflect.Type, path []string, enclosing []ref
 			return fmt.Errorf("parse tag for field %s: %w", f.Name, err)
 		}
 		fieldPath := append(path[:len(path):len(path)], tag.ExName)
-		if tag.RepetitionType == parquet.FieldRepetitionType_OPTIONAL &&
+		if tag.RepetitionType == format.FieldRepetitionType_OPTIONAL &&
 			f.Type.Kind() != reflect.Pointer &&
 			(f.Type.Kind() != reflect.Interface || tag.Type != "VARIANT") {
 			return fmt.Errorf("field [%s]: OPTIONAL requires a pointer, got %s",

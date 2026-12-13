@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
@@ -137,7 +137,7 @@ func testSkipRowsUsesOffsetIndexVersion(t *testing.T, pageVersion int) {
 	options := []writer.WriterOption{
 		writer.WithNP(1),
 		writer.WithPageSize(64),
-		writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	}
 	if pageVersion == 2 {
 		options = append(options, writer.WithDataPageVersion(2))
@@ -182,7 +182,7 @@ func testSkipRowsUsesOffsetIndexVersion(t *testing.T, pageVersion int) {
 	}
 }
 
-func testIndexedSkipReadRanges(t *testing.T, pr *ParquetReader, pf *recordingReader, index *parquet.OffsetIndex, targetPage int, skip int64) {
+func testIndexedSkipReadRanges(t *testing.T, pr *ParquetReader, pf *recordingReader, index *format.OffsetIndex, targetPage int, skip int64) {
 	require.NoError(t, pr.Reset())
 	pf.state.reset()
 
@@ -197,7 +197,7 @@ func testIndexedSkipReadRanges(t *testing.T, pr *ParquetReader, pf *recordingRea
 	}
 }
 
-func assertPageRangeUnread(t *testing.T, page *parquet.PageLocation, reads []countingReadRange, message string) {
+func assertPageRangeUnread(t *testing.T, page *format.PageLocation, reads []countingReadRange, message string) {
 	pageEnd := page.Offset + int64(page.CompressedPageSize)
 	for _, read := range reads {
 		require.False(t, read.start < pageEnd && read.end > page.Offset,
@@ -216,7 +216,7 @@ func TestSkipRows(t *testing.T) {
 		{
 			name: "zero_rows",
 			setup: func() *ColumnBufferType {
-				return &ColumnBufferType{Footer: &parquet.FileMetaData{NumRows: 10}, DataTableNumRows: -1}
+				return &ColumnBufferType{Footer: &format.FileMetaData{NumRows: 10}, DataTableNumRows: -1}
 			},
 			numRows:      0,
 			expectedRows: 0,
@@ -225,7 +225,7 @@ func TestSkipRows(t *testing.T) {
 		{
 			name: "negative_rows",
 			setup: func() *ColumnBufferType {
-				return &ColumnBufferType{Footer: &parquet.FileMetaData{NumRows: 10}, DataTableNumRows: -1}
+				return &ColumnBufferType{Footer: &format.FileMetaData{NumRows: 10}, DataTableNumRows: -1}
 			},
 			numRows:      -5,
 			expectedRows: 0,
@@ -239,7 +239,7 @@ func TestSkipRows(t *testing.T) {
 					DefinitionLevels: []int32{1, 1, 1, 1, 1},
 					RepetitionLevels: []int32{0, 0, 0, 0, 0},
 				}
-				return &ColumnBufferType{Footer: &parquet.FileMetaData{NumRows: 10}, DataTable: dt, DataTableNumRows: 4}
+				return &ColumnBufferType{Footer: &format.FileMetaData{NumRows: 10}, DataTable: dt, DataTableNumRows: 4}
 			},
 			numRows:      3,
 			expectedRows: 3,
@@ -254,7 +254,7 @@ func TestSkipRows(t *testing.T) {
 					DefinitionLevels: []int32{1, 1, 1},
 					RepetitionLevels: []int32{0, 0, 0},
 				}
-				return &ColumnBufferType{Footer: &parquet.FileMetaData{NumRows: 10}, SchemaHandler: sh, PathStr: common.PathToStr([]string{"root", "leaf"}), DataTable: dt, DataTableNumRows: 2}
+				return &ColumnBufferType{Footer: &format.FileMetaData{NumRows: 10}, SchemaHandler: sh, PathStr: common.PathToStr([]string{"root", "leaf"}), DataTable: dt, DataTableNumRows: 2}
 			},
 			numRows:      2,
 			expectedRows: 2,
@@ -272,13 +272,13 @@ func TestSkipRows(t *testing.T) {
 				mockFile := newMockColumnBufferFileReader([]byte{})
 				return &ColumnBufferType{
 					PFile: mockFile,
-					Footer: &parquet.FileMetaData{
+					Footer: &format.FileMetaData{
 						NumRows: 100,
-						RowGroups: []*parquet.RowGroup{
-							{NumRows: 50, Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+						RowGroups: []*format.RowGroup{
+							{NumRows: 50, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 								PathInSchema: []string{"leaf"}, DataPageOffset: 0, NumValues: 50,
 							}}}},
-							{NumRows: 50, Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+							{NumRows: 50, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 								PathInSchema: []string{"leaf"}, DataPageOffset: 1000, NumValues: 50,
 							}}}},
 						},
@@ -319,14 +319,14 @@ func TestSkipRows(t *testing.T) {
 
 func TestSkipRows_ReadPageForSkipErrorReturnsZero(t *testing.T) {
 	mockFile := newMockColumnBufferFileReader([]byte{})
-	footer := &parquet.FileMetaData{
-		RowGroups: []*parquet.RowGroup{
-			{Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+	footer := &format.FileMetaData{
+		RowGroups: []*format.RowGroup{
+			{Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 				PathInSchema:   []string{"leaf"},
 				DataPageOffset: 0,
 				NumValues:      3,
-				Type:           parquet.Type_INT64,
-				Codec:          parquet.CompressionCodec_UNCOMPRESSED,
+				Type:           format.Type_INT64,
+				Codec:          format.CompressionCodec_UNCOMPRESSED,
 			}}}},
 		},
 	}
@@ -353,15 +353,15 @@ func TestSkipRows_ReadRows_AgreeOnEmptyChunk(t *testing.T) {
 	// ceiling, but DataPageOffset points at its end so the first page read hits EOF.
 	data := make([]byte, 64)
 	newCB := func() *ColumnBufferType {
-		footer := &parquet.FileMetaData{
+		footer := &format.FileMetaData{
 			NumRows: numValues,
-			RowGroups: []*parquet.RowGroup{
-				{NumRows: numValues, Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+			RowGroups: []*format.RowGroup{
+				{NumRows: numValues, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 					PathInSchema:   []string{"leaf"},
 					DataPageOffset: int64(len(data)),
 					NumValues:      numValues,
-					Type:           parquet.Type_INT64,
-					Codec:          parquet.CompressionCodec_UNCOMPRESSED,
+					Type:           format.Type_INT64,
+					Codec:          format.CompressionCodec_UNCOMPRESSED,
 				}}}},
 			},
 		}
@@ -417,15 +417,15 @@ func TestSkipRows_ReadRows_AgreeOnEmptyChunk(t *testing.T) {
 // error that a caller could dereference.
 func TestReadPageForSkip_EmptyChunkReturnsCompletion(t *testing.T) {
 	data := make([]byte, 64)
-	footer := &parquet.FileMetaData{
+	footer := &format.FileMetaData{
 		NumRows: 3,
-		RowGroups: []*parquet.RowGroup{
-			{NumRows: 3, Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+		RowGroups: []*format.RowGroup{
+			{NumRows: 3, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 				PathInSchema:   []string{"leaf"},
 				DataPageOffset: int64(len(data)),
 				NumValues:      3,
-				Type:           parquet.Type_INT64,
-				Codec:          parquet.CompressionCodec_UNCOMPRESSED,
+				Type:           format.Type_INT64,
+				Codec:          format.CompressionCodec_UNCOMPRESSED,
 			}}}},
 		},
 	}
@@ -446,15 +446,15 @@ func TestSkipRows_ConsecutiveSkipsOnEmptyChunk(t *testing.T) {
 	const numValues int64 = 3
 	data := make([]byte, 64)
 	newCB := func() *ColumnBufferType {
-		footer := &parquet.FileMetaData{
+		footer := &format.FileMetaData{
 			NumRows: numValues,
-			RowGroups: []*parquet.RowGroup{
-				{NumRows: numValues, Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+			RowGroups: []*format.RowGroup{
+				{NumRows: numValues, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 					PathInSchema:   []string{"leaf"},
 					DataPageOffset: int64(len(data)),
 					NumValues:      numValues,
-					Type:           parquet.Type_INT64,
-					Codec:          parquet.CompressionCodec_UNCOMPRESSED,
+					Type:           format.Type_INT64,
+					Codec:          format.CompressionCodec_UNCOMPRESSED,
 				}}}},
 			},
 		}
@@ -513,31 +513,31 @@ func TestSkipRows_ConsecutiveSkipsOnEmptyChunk(t *testing.T) {
 // or corrupt page) yields io.EOF only after parsing has begun, and must surface as
 // an error rather than being silently turned into fabricated null rows.
 func TestSkipRows_NoFabricationOnTruncatedPage(t *testing.T) {
-	ph := parquet.NewPageHeader()
-	ph.Type = parquet.PageType_DATA_PAGE
+	ph := format.NewPageHeader()
+	ph.Type = format.PageType_DATA_PAGE
 	ph.CompressedPageSize = 10
 	ph.UncompressedPageSize = 10
-	ph.DataPageHeader = parquet.NewDataPageHeader()
+	ph.DataPageHeader = format.NewDataPageHeader()
 	ph.DataPageHeader.NumValues = 2
-	ph.DataPageHeader.DefinitionLevelEncoding = parquet.Encoding_RLE
-	ph.DataPageHeader.RepetitionLevelEncoding = parquet.Encoding_RLE
-	ph.DataPageHeader.Encoding = parquet.Encoding_PLAIN
+	ph.DataPageHeader.DefinitionLevelEncoding = format.Encoding_RLE
+	ph.DataPageHeader.RepetitionLevelEncoding = format.Encoding_RLE
+	ph.DataPageHeader.Encoding = format.Encoding_PLAIN
 	ts := thrift.NewTSerializer()
 	ts.Protocol = thrift.NewTCompactProtocolFactoryConf(&thrift.TConfiguration{}).GetProtocol(ts.Transport)
 	headerBytes, err := ts.Write(context.TODO(), ph)
 	require.NoError(t, err)
 
-	newFooter := func() *parquet.FileMetaData {
-		return &parquet.FileMetaData{
+	newFooter := func() *format.FileMetaData {
+		return &format.FileMetaData{
 			NumRows: 3,
-			RowGroups: []*parquet.RowGroup{
-				{NumRows: 3, Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+			RowGroups: []*format.RowGroup{
+				{NumRows: 3, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 					PathInSchema:        []string{"leaf"},
 					DataPageOffset:      0,
 					NumValues:           3,
 					TotalCompressedSize: int64(len(headerBytes)),
-					Type:                parquet.Type_INT64,
-					Codec:               parquet.CompressionCodec_UNCOMPRESSED,
+					Type:                format.Type_INT64,
+					Codec:               format.CompressionCodec_UNCOMPRESSED,
 				}}}},
 			},
 		}
@@ -570,12 +570,12 @@ func TestSkipRows_DictionaryOnlyChunkIsTruncated(t *testing.T) {
 
 func TestSkipRows_AfterReadRowsExhaustionReturnsZero(t *testing.T) {
 	pageBytes, md, src := buildThreeRowPage(t)
-	footer := &parquet.FileMetaData{
+	footer := &format.FileMetaData{
 		NumRows: 3,
 		Schema:  src.Footer.Schema,
-		RowGroups: []*parquet.RowGroup{{
+		RowGroups: []*format.RowGroup{{
 			NumRows: 3,
-			Columns: []*parquet.ColumnChunk{
+			Columns: []*format.ColumnChunk{
 				chunkFor(md, 0, 3, int64(len(pageBytes))),
 			},
 		}},
@@ -632,10 +632,10 @@ func TestSkipRows_ExactlyDrainsBuffer(t *testing.T) {
 		PFile:         mockFile,
 		SchemaHandler: newSchemaHandlerWithPath("leaf"),
 		PathStr:       common.PathToStr([]string{"root", "leaf"}),
-		Footer: &parquet.FileMetaData{
+		Footer: &format.FileMetaData{
 			NumRows: 3,
-			RowGroups: []*parquet.RowGroup{
-				{NumRows: 3, Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+			RowGroups: []*format.RowGroup{
+				{NumRows: 3, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 					PathInSchema: []string{"leaf"}, DataPageOffset: 0, NumValues: 3,
 				}}}},
 			},
@@ -660,12 +660,12 @@ func TestSkipRows_ExactlyDrainsBuffer(t *testing.T) {
 // silently desynchronize.
 func TestSkipRows_TruncatedChunkReportsPartialProgress(t *testing.T) {
 	pageBytes, md, src := buildThreeRowPage(t)
-	footer := &parquet.FileMetaData{
+	footer := &format.FileMetaData{
 		NumRows: 5,
 		Schema:  src.Footer.Schema,
-		RowGroups: []*parquet.RowGroup{
+		RowGroups: []*format.RowGroup{
 			// Declares 5 values but is backed by a single 3-row page, then EOF.
-			{NumRows: 5, Columns: []*parquet.ColumnChunk{chunkFor(md, 0, 5, int64(len(pageBytes)))}},
+			{NumRows: 5, Columns: []*format.ColumnChunk{chunkFor(md, 0, 5, int64(len(pageBytes)))}},
 		},
 	}
 	cb, err := NewColumnBuffer(buffer.NewBufferReaderFromBytes(pageBytes), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
@@ -685,14 +685,14 @@ func TestSkipRows_TruncatedChunkReportsPartialProgress(t *testing.T) {
 func TestSkipRows_EmptyRowGroupThenPopulated(t *testing.T) {
 	pageBytes, md, src := buildThreeRowPage(t)
 	newCB := func() *ColumnBufferType {
-		footer := &parquet.FileMetaData{
+		footer := &format.FileMetaData{
 			NumRows: 5,
 			Schema:  src.Footer.Schema,
-			RowGroups: []*parquet.RowGroup{
+			RowGroups: []*format.RowGroup{
 				// Row group 1: a zero-byte chunk whose offset points at later page bytes.
-				{NumRows: 2, Columns: []*parquet.ColumnChunk{chunkFor(md, 0, 2, 0)}},
+				{NumRows: 2, Columns: []*format.ColumnChunk{chunkFor(md, 0, 2, 0)}},
 				// Row group 2: the real 3-row page at offset 0.
-				{NumRows: 3, Columns: []*parquet.ColumnChunk{chunkFor(md, 0, 3, int64(len(pageBytes)))}},
+				{NumRows: 3, Columns: []*format.ColumnChunk{chunkFor(md, 0, 3, int64(len(pageBytes)))}},
 			},
 		}
 		cb, err := NewColumnBuffer(buffer.NewBufferReaderFromBytes(pageBytes), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
@@ -730,7 +730,7 @@ func TestReadPageForSkip_Conditions(t *testing.T) {
 			name: "chunk_header_nil",
 			setup: func() *ColumnBufferType {
 				return &ColumnBufferType{
-					Footer:           &parquet.FileMetaData{NumRows: 0},
+					Footer:           &format.FileMetaData{NumRows: 0},
 					SchemaHandler:    newSchemaHandlerWithPath("leaf"),
 					PathStr:          common.PathToStr([]string{"root", "leaf"}),
 					ChunkHeader:      nil,
@@ -743,11 +743,11 @@ func TestReadPageForSkip_Conditions(t *testing.T) {
 			name: "all_values_read",
 			setup: func() *ColumnBufferType {
 				return &ColumnBufferType{
-					Footer:        &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{}},
+					Footer:        &format.FileMetaData{RowGroups: []*format.RowGroup{}},
 					SchemaHandler: newSchemaHandlerWithPath("leaf"),
 					PathStr:       common.PathToStr([]string{"root", "leaf"}),
-					ChunkHeader: &parquet.ColumnChunk{
-						MetaData: &parquet.ColumnMetaData{
+					ChunkHeader: &format.ColumnChunk{
+						MetaData: &format.ColumnMetaData{
 							PathInSchema:   []string{"leaf"},
 							DataPageOffset: 0,
 							NumValues:      5,
@@ -795,12 +795,12 @@ func TestSkipByReadingPages_ReturnsCountPopped(t *testing.T) {
 func TestSkipRows_RowGroupSkipping(t *testing.T) {
 	// Test skipping entire row groups
 	mockFile := newMockColumnBufferFileReader([]byte{})
-	footer := &parquet.FileMetaData{
-		RowGroups: []*parquet.RowGroup{
-			{NumRows: 100, Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+	footer := &format.FileMetaData{
+		RowGroups: []*format.RowGroup{
+			{NumRows: 100, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 				PathInSchema: []string{"leaf"}, DataPageOffset: 0, NumValues: 100,
 			}}}},
-			{NumRows: 100, Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
+			{NumRows: 100, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
 				PathInSchema: []string{"leaf"}, DataPageOffset: 1000, NumValues: 100,
 			}}}},
 		},
@@ -874,7 +874,7 @@ func TestSkipRows_UnevenRowGroupsUsesCurrentSize(t *testing.T) {
 
 func TestReadPageForSkip_RecursiveCall(t *testing.T) {
 	// Test the else branch that calls NextRowGroup and recursively calls ReadPageForSkip
-	footer := &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{}}
+	footer := &format.FileMetaData{RowGroups: []*format.RowGroup{}}
 	sh := newSchemaHandlerWithPath("leaf")
 	mockFile := newMockColumnBufferFileReader([]byte{})
 
@@ -883,8 +883,8 @@ func TestReadPageForSkip_RecursiveCall(t *testing.T) {
 		Footer:        footer,
 		SchemaHandler: sh,
 		PathStr:       common.PathToStr([]string{"root", "leaf"}),
-		ChunkHeader: &parquet.ColumnChunk{
-			MetaData: &parquet.ColumnMetaData{
+		ChunkHeader: &format.ColumnChunk{
+			MetaData: &format.ColumnMetaData{
 				PathInSchema:   []string{"leaf"},
 				DataPageOffset: 0,
 				NumValues:      5,
@@ -928,7 +928,7 @@ func TestSkipRowsRejectsPageCountBeyondChunk(t *testing.T) {
 			if indexed {
 				data = writeOffsetIndexRecords(t, new(row), []row{{true}, {true}, {true}}, writer.WithPageSize(1<<20))
 			}
-			data = rewriteFooter(t, data, func(footer *parquet.FileMetaData) { footer.RowGroups[0].Columns[0].MetaData.NumValues = 1 })
+			data = rewriteFooter(t, data, func(footer *format.FileMetaData) { footer.RowGroups[0].Columns[0].MetaData.NumValues = 1 })
 			pr, err := NewParquetReaderWithContext(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(row), WithNP(1))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStopWithContext(context.Background())) }()

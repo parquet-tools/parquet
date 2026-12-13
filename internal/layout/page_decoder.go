@@ -6,8 +6,8 @@ import (
 	"math/bits"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -19,8 +19,8 @@ type pageDecoder struct {
 	definitions *encoding.IntDecoder
 	values      *valueDecoder
 	valueData   *bytes.Reader
-	method      parquet.Encoding
-	schema      *parquet.SchemaElement
+	method      format.Encoding
+	schema      *format.SchemaElement
 	template    *Table
 	left        uint64
 	count       uint64
@@ -38,14 +38,14 @@ func newLevelDecoder(reader *bytes.Reader, maxLevel int32, count uint64) (*encod
 // initDecoder reads levels from buf; values is the V2 value section, or nil when values follow the levels in buf.
 func (p *Page) initDecoder(buf, values []byte, sh *schema.SchemaHandler, chunkValues int64) error {
 	var count int32
-	var method parquet.Encoding
+	var method format.Encoding
 	switch p.Header.GetType() {
-	case parquet.PageType_DATA_PAGE:
+	case format.PageType_DATA_PAGE:
 		if p.Header.DataPageHeader == nil {
 			return fmt.Errorf("data page missing DataPageHeader")
 		}
 		count, method = p.Header.DataPageHeader.NumValues, p.Header.DataPageHeader.Encoding
-	case parquet.PageType_DATA_PAGE_V2:
+	case format.PageType_DATA_PAGE_V2:
 		if p.Header.DataPageHeaderV2 == nil {
 			return fmt.Errorf("data page v2 missing DataPageHeaderV2")
 		}

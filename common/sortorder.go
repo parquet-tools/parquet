@@ -1,24 +1,24 @@
 package common
 
-import "github.com/parquet-tools/parquet/parquet"
+import "github.com/parquet-tools/parquet/format"
 
 // IsSignedSortOrder reports whether a column's sort order is SIGNED, gating the
 // deprecated signed Statistics.Min/Max fields (PARQUET-251). It follows the
 // parquet-mr/Arrow classification and FindFuncTable's type precedence.
-func IsSignedSortOrder(pT *parquet.Type, cT *parquet.ConvertedType, logT *parquet.LogicalType) bool {
+func IsSignedSortOrder(pT *format.Type, cT *format.ConvertedType, logT *format.LogicalType) bool {
 	if cT != nil {
 		switch *cT {
-		case parquet.ConvertedType_UTF8, parquet.ConvertedType_ENUM,
-			parquet.ConvertedType_JSON, parquet.ConvertedType_BSON,
-			parquet.ConvertedType_INTERVAL,
-			parquet.ConvertedType_UINT_8, parquet.ConvertedType_UINT_16,
-			parquet.ConvertedType_UINT_32, parquet.ConvertedType_UINT_64:
+		case format.ConvertedType_UTF8, format.ConvertedType_ENUM,
+			format.ConvertedType_JSON, format.ConvertedType_BSON,
+			format.ConvertedType_INTERVAL,
+			format.ConvertedType_UINT_8, format.ConvertedType_UINT_16,
+			format.ConvertedType_UINT_32, format.ConvertedType_UINT_64:
 			return false // unsigned
-		case parquet.ConvertedType_INT_8, parquet.ConvertedType_INT_16,
-			parquet.ConvertedType_INT_32, parquet.ConvertedType_INT_64,
-			parquet.ConvertedType_DECIMAL, parquet.ConvertedType_DATE,
-			parquet.ConvertedType_TIME_MILLIS, parquet.ConvertedType_TIME_MICROS,
-			parquet.ConvertedType_TIMESTAMP_MILLIS, parquet.ConvertedType_TIMESTAMP_MICROS:
+		case format.ConvertedType_INT_8, format.ConvertedType_INT_16,
+			format.ConvertedType_INT_32, format.ConvertedType_INT_64,
+			format.ConvertedType_DECIMAL, format.ConvertedType_DATE,
+			format.ConvertedType_TIME_MILLIS, format.ConvertedType_TIME_MICROS,
+			format.ConvertedType_TIMESTAMP_MILLIS, format.ConvertedType_TIMESTAMP_MICROS:
 			return true // signed
 		}
 	}
@@ -42,13 +42,13 @@ func IsSignedSortOrder(pT *parquet.Type, cT *parquet.ConvertedType, logT *parque
 
 	if pT != nil {
 		switch *pT {
-		case parquet.Type_BOOLEAN, parquet.Type_INT32, parquet.Type_INT64,
-			parquet.Type_FLOAT, parquet.Type_DOUBLE:
+		case format.Type_BOOLEAN, format.Type_INT32, format.Type_INT64,
+			format.Type_FLOAT, format.Type_DOUBLE:
 			// BOOLEAN follows parquet-mr's defaultSortOrder (SIGNED); harmless
 			// as its single 0x00/0x01 byte orders identically either way.
 			return true // signed
-		case parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY,
-			parquet.Type_INT96:
+		case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY,
+			format.Type_INT96:
 			return false // unsigned (BYTE_ARRAY/FIXED) or unknown (INT96)
 		}
 	}

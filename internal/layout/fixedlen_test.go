@@ -7,12 +7,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
-func flbaSchema(length int32) *parquet.SchemaElement {
-	return &parquet.SchemaElement{
-		Type:       common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+func flbaSchema(length int32) *format.SchemaElement {
+	return &format.SchemaElement{
+		Type:       common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 		TypeLength: &length,
 		Name:       "flba_col",
 	}
@@ -20,16 +20,16 @@ func flbaSchema(length int32) *parquet.SchemaElement {
 
 func TestFixedLenByteArrayWidth(t *testing.T) {
 	testCases := map[string]struct {
-		schema   *parquet.SchemaElement
+		schema   *format.SchemaElement
 		expected int
 		ok       bool
 	}{
 		"nil-schema":     {nil, 0, false},
-		"nil-type":       {&parquet.SchemaElement{}, 0, false},
-		"not-fixed-len":  {&parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY)}, 0, false},
+		"nil-type":       {&format.SchemaElement{}, 0, false},
+		"not-fixed-len":  {&format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY)}, 0, false},
 		"fixed-len":      {flbaSchema(12), 12, true},
-		"fixed-len-zero": {&parquet.SchemaElement{Type: common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY)}, 0, true},
-		"int96":          {&parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT96)}, 12, true},
+		"fixed-len-zero": {&format.SchemaElement{Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY)}, 0, true},
+		"int96":          {&format.SchemaElement{Type: common.ToPtr(format.Type_INT96)}, 12, true},
 	}
 
 	for name, tc := range testCases {
@@ -43,12 +43,12 @@ func TestFixedLenByteArrayWidth(t *testing.T) {
 
 func TestCheckFixedLenByteArrayWidth(t *testing.T) {
 	testCases := map[string]struct {
-		schema *parquet.SchemaElement
+		schema *format.SchemaElement
 		val    any
 		errMsg string
 	}{
 		"non-fixed-len-column": {
-			&parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY)}, "short", "",
+			&format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY)}, "short", "",
 		},
 		"nil-schema": {
 			nil, "short", "",
@@ -78,10 +78,10 @@ func TestCheckFixedLenByteArrayWidth(t *testing.T) {
 			"FIXED_LEN_BYTE_ARRAY value of length 1 does not match column length 0",
 		},
 		"int96-exact": {
-			&parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT96)}, []byte("abcdefghijkl"), "",
+			&format.SchemaElement{Type: common.ToPtr(format.Type_INT96)}, []byte("abcdefghijkl"), "",
 		},
 		"int96-too-short": {
-			&parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT96)}, []byte("abcdefghijk"),
+			&format.SchemaElement{Type: common.ToPtr(format.Type_INT96)}, []byte("abcdefghijk"),
 			"INT96 value of length 11 does not match column length 12",
 		},
 	}
@@ -101,12 +101,12 @@ func TestCheckFixedLenByteArrayWidth(t *testing.T) {
 
 func TestCheckFixedLenByteArrayWidths(t *testing.T) {
 	testCases := map[string]struct {
-		schema *parquet.SchemaElement
+		schema *format.SchemaElement
 		values []any
 		errMsg string
 	}{
 		"non-fixed-len-column": {
-			&parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)}, []any{int32(1)}, "",
+			&format.SchemaElement{Type: common.ToPtr(format.Type_INT32)}, []any{int32(1)}, "",
 		},
 		"no-values": {
 			flbaSchema(2), nil, "",
@@ -141,22 +141,22 @@ func TestCheckFixedLenByteArrayWidths(t *testing.T) {
 
 func TestEncodingValues_FixedLenByteArrayWidth(t *testing.T) {
 	testCases := map[string]struct {
-		encoding parquet.Encoding
+		encoding format.Encoding
 		values   []any
 		errMsg   string
 	}{
-		"plain-exact":              {parquet.Encoding_PLAIN, []any{"0123456789abcdef"}, ""},
-		"plain-too-short":          {parquet.Encoding_PLAIN, []any{"abc"}, "value of length 3"},
-		"plain-too-long":           {parquet.Encoding_PLAIN, []any{"0123456789abcdefGHIJ"}, "value of length 20"},
-		"byte-stream-split-short":  {parquet.Encoding_BYTE_STREAM_SPLIT, []any{"abc"}, "value of length 3"},
-		"delta-byte-array-short":   {parquet.Encoding_DELTA_BYTE_ARRAY, []any{"abc"}, "value of length 3"},
-		"byte-stream-split-exact":  {parquet.Encoding_BYTE_STREAM_SPLIT, []any{"0123456789abcdef"}, ""},
-		"plain-second-value-short": {parquet.Encoding_PLAIN, []any{"0123456789abcdef", "abc"}, "value of length 3"},
+		"plain-exact":              {format.Encoding_PLAIN, []any{"0123456789abcdef"}, ""},
+		"plain-too-short":          {format.Encoding_PLAIN, []any{"abc"}, "value of length 3"},
+		"plain-too-long":           {format.Encoding_PLAIN, []any{"0123456789abcdefGHIJ"}, "value of length 20"},
+		"byte-stream-split-short":  {format.Encoding_BYTE_STREAM_SPLIT, []any{"abc"}, "value of length 3"},
+		"delta-byte-array-short":   {format.Encoding_DELTA_BYTE_ARRAY, []any{"abc"}, "value of length 3"},
+		"byte-stream-split-exact":  {format.Encoding_BYTE_STREAM_SPLIT, []any{"0123456789abcdef"}, ""},
+		"plain-second-value-short": {format.Encoding_PLAIN, []any{"0123456789abcdef", "abc"}, "value of length 3"},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			page := newPageWithEncoding(parquet.Type_FIXED_LEN_BYTE_ARRAY, tc.encoding)
+			page := newPageWithEncoding(format.Type_FIXED_LEN_BYTE_ARRAY, tc.encoding)
 			page.Schema.TypeLength = common.ToPtr(int32(16))
 			page.Path = []string{"root", "flba_col"}
 			_, err := page.EncodingValues(tc.values)
@@ -184,7 +184,7 @@ func TestEncodingValues_Int96Width(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			page := newPageWithEncoding(parquet.Type_INT96, parquet.Encoding_PLAIN)
+			page := newPageWithEncoding(format.Type_INT96, format.Encoding_PLAIN)
 			page.Path = []string{"root", "ts"}
 			_, err := page.EncodingValues(tc.values)
 			if tc.errMsg == "" {

@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // maxScanErrInput caps how much of a rejected value an error quotes; a float in plain
@@ -87,13 +87,13 @@ func strToINT96(s string) (string, error) {
 
 // StrToParquetType scans a string to a parquet value; length and scale are only used by
 // DECIMAL. A nil physical type is reported, since every branch below needs one.
-func StrToParquetType(s string, pT *parquet.Type, cT *parquet.ConvertedType, length, scale int) (any, error) {
+func StrToParquetType(s string, pT *format.Type, cT *format.ConvertedType, length, scale int) (any, error) {
 	if pT == nil {
 		return nil, errNoPhysicalType(s)
 	}
 	if cT == nil {
 		// INT96 is the one physical type with a text form of its own.
-		if *pT == parquet.Type_INT96 {
+		if *pT == format.Type_INT96 {
 			return strToINT96(s)
 		}
 		return physicalStrToParquetType(s, *pT, length)
@@ -109,39 +109,39 @@ func StrToParquetType(s string, pT *parquet.Type, cT *parquet.ConvertedType, len
 	}
 
 	switch *cT {
-	case parquet.ConvertedType_UTF8:
+	case format.ConvertedType_UTF8:
 		return s, nil
-	case parquet.ConvertedType_DATE:
+	case format.ConvertedType_DATE:
 		if v, err := ParseDateString(s); err == nil {
 			return v, nil
 		}
 		return strToDayCount(s, "DATE")
-	case parquet.ConvertedType_TIME_MILLIS:
+	case format.ConvertedType_TIME_MILLIS:
 		v, err := parseTimeOfDay(s, "TIME_MILLIS", time.Millisecond)
 		return int32(v), err
-	case parquet.ConvertedType_TIME_MICROS:
+	case format.ConvertedType_TIME_MICROS:
 		return parseTimeOfDay(s, "TIME_MICROS", time.Microsecond)
-	case parquet.ConvertedType_TIMESTAMP_MILLIS:
+	case format.ConvertedType_TIMESTAMP_MILLIS:
 		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
 			return t.UnixMilli(), nil
 		}
 		return strToTickCount(s, "TIMESTAMP_MILLIS")
-	case parquet.ConvertedType_TIMESTAMP_MICROS:
+	case format.ConvertedType_TIMESTAMP_MICROS:
 		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
 			return t.UnixMicro(), nil
 		}
 		return strToTickCount(s, "TIMESTAMP_MICROS")
-	case parquet.ConvertedType_INTERVAL:
+	case format.ConvertedType_INTERVAL:
 		return strToInterval(s)
-	case parquet.ConvertedType_DECIMAL:
+	case format.ConvertedType_DECIMAL:
 		// A ConvertedType DECIMAL column carries its precision in the schema element
 		// rather than here, so the digit count goes unchecked on this path.
 		return strToDecimal(s, pT, 0, length, scale)
-	case parquet.ConvertedType_BSON:
+	case format.ConvertedType_BSON:
 		// Not text on the wire, unlike the two below: the string is Extended JSON and
 		// the column holds the document it describes.
 		return strToBSON(s, pT)
-	case parquet.ConvertedType_JSON, parquet.ConvertedType_ENUM:
+	case format.ConvertedType_JSON, format.ConvertedType_ENUM:
 		// These are BYTE_ARRAY types that should preserve the string value as-is
 		return s, nil
 	default:
@@ -149,7 +149,7 @@ func StrToParquetType(s string, pT *parquet.Type, cT *parquet.ConvertedType, len
 	}
 }
 
-func strToLogicalType(s string, lT *parquet.LogicalType, pT *parquet.Type, length int) (any, bool, error) {
+func strToLogicalType(s string, lT *format.LogicalType, pT *format.Type, length int) (any, bool, error) {
 	if lT.IsSetFLOAT16() {
 		if length != common.Float16ByteLen {
 			return s, true, fmt.Errorf("FLOAT16 requires length %d, got %d", common.Float16ByteLen, length)
@@ -213,7 +213,7 @@ func strToLogicalType(s string, lT *parquet.LogicalType, pT *parquet.Type, lengt
 // canonical text, raw reads the physical value as base64 where byte-backed. Interpreted
 // mode requires length 16 for UUID and 2 for FLOAT16, and reads GEOMETRY and GEOGRAPHY in
 // the form their GeospatialJSONMode renders. See README's Value Modes for the grammar.
-func StrToParquetTypeWithLogical(s string, pT *parquet.Type, cT *parquet.ConvertedType, lT *parquet.LogicalType, length, scale int, opts ...ValueOption) (any, error) {
+func StrToParquetTypeWithLogical(s string, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length, scale int, opts ...ValueOption) (any, error) {
 	if pT == nil {
 		return nil, errNoPhysicalType(s)
 	}

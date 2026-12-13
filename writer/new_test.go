@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/writerfile"
 )
@@ -147,12 +147,12 @@ func TestNewParquetWriter_RecursiveStruct(t *testing.T) {
 func TestNewParquetWriterMalformedSchemaList(t *testing.T) {
 	tests := []struct {
 		name     string
-		elements []*parquet.SchemaElement
+		elements []*format.SchemaElement
 	}{
 		{name: "nil"},
-		{name: "nil-element", elements: []*parquet.SchemaElement{nil}},
-		{name: "missing-child", elements: []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}},
-		{name: "trailing-element", elements: []*parquet.SchemaElement{{Name: "root"}, {Name: "extra"}}},
+		{name: "nil-element", elements: []*format.SchemaElement{nil}},
+		{name: "missing-child", elements: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}},
+		{name: "trailing-element", elements: []*format.SchemaElement{{Name: "root"}, {Name: "extra"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -171,9 +171,9 @@ func TestNewParquetWriterMalformedSchemaHandler(t *testing.T) {
 	}{
 		{name: "nil"},
 		{name: "empty", handler: &schema.SchemaHandler{}},
-		{name: "missing-child", handler: &schema.SchemaHandler{SchemaElements: []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}}},
-		{name: "missing-info", handler: &schema.SchemaHandler{SchemaElements: []*parquet.SchemaElement{{Name: "root"}}}},
-		{name: "empty-names", handler: &schema.SchemaHandler{SchemaElements: []*parquet.SchemaElement{{Name: "root"}}, Infos: []*common.Tag{{}}}},
+		{name: "missing-child", handler: &schema.SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}}},
+		{name: "missing-info", handler: &schema.SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}}},
+		{name: "empty-names", handler: &schema.SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}, Infos: []*common.Tag{{}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -202,7 +202,7 @@ func testColumnCompressionLevels(t *testing.T, open func(*bytes.Buffer, []string
 	for _, level := range []int{0, 9} {
 		t.Run("codec-level-"+strconv.Itoa(level), func(t *testing.T) {
 			var buf bytes.Buffer
-			w, err := open(&buf, tags, WithCompressionLevel(parquet.CompressionCodec_GZIP, level))
+			w, err := open(&buf, tags, WithCompressionLevel(format.CompressionCodec_GZIP, level))
 			require.NoError(t, err)
 			require.NoError(t, w.WriteWithContext(t.Context(), row))
 			require.NoError(t, w.WriteStopWithContext(t.Context()))

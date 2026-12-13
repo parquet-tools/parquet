@@ -10,7 +10,7 @@ import (
 
 	"github.com/klauspost/compress/gzip"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 var gzipWriterPool sync.Pool
@@ -22,8 +22,8 @@ func init() {
 		},
 	}
 
-	codecFactories[parquet.CompressionCodec_GZIP] = newGZIPCompressor
-	defaultCodecs[parquet.CompressionCodec_GZIP] = &codec{
+	codecFactories[format.CompressionCodec_GZIP] = newGZIPCompressor
+	defaultCodecs[format.CompressionCodec_GZIP] = &codec{
 		compress:   gzipCompress(&gzipWriterPool),
 		uncompress: gzipUncompress,
 	}

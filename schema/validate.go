@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // ValidateUniqueNames rejects sibling fields sharing an external or internal name, which leaves one unaddressable.
@@ -48,7 +48,7 @@ func (sh *SchemaHandler) ValidateUniqueNames() error {
 }
 
 // ValidateGroupTypes reports a physical type on the root or an element with a positive child count.
-func ValidateGroupTypes(elements []*parquet.SchemaElement) error {
+func ValidateGroupTypes(elements []*format.SchemaElement) error {
 	for i, element := range elements {
 		if element == nil {
 			return fmt.Errorf("malformed schema: element %d is nil", i)

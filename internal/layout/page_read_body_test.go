@@ -8,15 +8,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
 func TestReadPageV2Data_InvalidLevels(t *testing.T) {
-	header := &parquet.PageHeader{
-		DataPageHeaderV2: &parquet.DataPageHeaderV2{
+	header := &format.PageHeader{
+		DataPageHeaderV2: &format.DataPageHeaderV2{
 			DefinitionLevelsByteLength: -1,
 		},
 	}
@@ -45,10 +45,10 @@ func TestReadPageV2Data_LevelLengthSumOverflow(t *testing.T) {
 		{"both halfway", math.MaxInt32 / 2, math.MaxInt32/2 + 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			header := &parquet.PageHeader{
-				Type:               parquet.PageType_DATA_PAGE_V2,
+			header := &format.PageHeader{
+				Type:               format.PageType_DATA_PAGE_V2,
 				CompressedPageSize: 64,
-				DataPageHeaderV2: &parquet.DataPageHeaderV2{
+				DataPageHeaderV2: &format.DataPageHeaderV2{
 					NumValues:                  1,
 					DefinitionLevelsByteLength: tt.dll,
 					RepetitionLevelsByteLength: tt.rll,
@@ -65,10 +65,10 @@ func TestReadPageV2Data_LevelLengthSumOverflow(t *testing.T) {
 func TestReadPageV2Data_LevelLengthSumOverflowEncrypted(t *testing.T) {
 	// The decrypted path slices the plaintext by that sum, so the wrap goes out of
 	// range instead of allocating.
-	header := &parquet.PageHeader{
-		Type:               parquet.PageType_DATA_PAGE_V2,
+	header := &format.PageHeader{
+		Type:               format.PageType_DATA_PAGE_V2,
 		CompressedPageSize: 64,
-		DataPageHeaderV2: &parquet.DataPageHeaderV2{
+		DataPageHeaderV2: &format.DataPageHeaderV2{
 			NumValues:                  1,
 			DefinitionLevelsByteLength: math.MaxInt32,
 			RepetitionLevelsByteLength: 1,
@@ -82,23 +82,23 @@ func TestReadPageV2Data_LevelLengthSumOverflowEncrypted(t *testing.T) {
 
 func TestReadPageV2Data_Compressed(t *testing.T) {
 	data := []byte{0x01, 0x00, 0x00, 0x00}
-	compressed, _ := compress.DefaultCompressor().Compress(data, parquet.CompressionCodec_SNAPPY)
+	compressed, _ := compress.DefaultCompressor().Compress(data, format.CompressionCodec_SNAPPY)
 
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE_V2,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE_V2,
 		CompressedPageSize:   int32(len(compressed)),
 		UncompressedPageSize: int32(len(data)),
-		DataPageHeaderV2: &parquet.DataPageHeaderV2{
+		DataPageHeaderV2: &format.DataPageHeaderV2{
 			NumValues:                  1,
-			Encoding:                   parquet.Encoding_PLAIN,
+			Encoding:                   format.Encoding_PLAIN,
 			IsCompressed:               true,
 			DefinitionLevelsByteLength: 0,
 			RepetitionLevelsByteLength: 0,
 		},
 	}
 
-	colMetaData := &parquet.ColumnMetaData{
-		Codec: parquet.CompressionCodec_SNAPPY,
+	colMetaData := &format.ColumnMetaData{
+		Codec: format.CompressionCodec_SNAPPY,
 	}
 
 	mem := thrift.NewTMemoryBuffer()
@@ -113,19 +113,19 @@ func TestReadPageV2Data_Compressed(t *testing.T) {
 
 func TestReadPageV2Data_DecodedSizeLimit(t *testing.T) {
 	levels, data := []byte{0x01, 0x02, 0x03}, []byte{0x0A, 0x0B, 0x0C}
-	snappy, err := compress.DefaultCompressor().Compress(data, parquet.CompressionCodec_SNAPPY)
+	snappy, err := compress.DefaultCompressor().Compress(data, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 	for name, compressed := range map[string]bool{"compressed": true, "uncompressed": false} {
 		t.Run(name, func(t *testing.T) {
-			body, codec := data, parquet.CompressionCodec_UNCOMPRESSED
+			body, codec := data, format.CompressionCodec_UNCOMPRESSED
 			if compressed {
-				body, codec = snappy, parquet.CompressionCodec_SNAPPY
+				body, codec = snappy, format.CompressionCodec_SNAPPY
 			}
-			header := &parquet.PageHeader{
-				Type:                 parquet.PageType_DATA_PAGE_V2,
+			header := &format.PageHeader{
+				Type:                 format.PageType_DATA_PAGE_V2,
 				CompressedPageSize:   int32(len(levels) + len(body)),
 				UncompressedPageSize: int32(len(levels) + len(data)),
-				DataPageHeaderV2: &parquet.DataPageHeaderV2{
+				DataPageHeaderV2: &format.DataPageHeaderV2{
 					NumValues: 1, IsCompressed: compressed,
 					RepetitionLevelsByteLength: 2, DefinitionLevelsByteLength: 1,
 				},
@@ -134,7 +134,7 @@ func TestReadPageV2Data_DecodedSizeLimit(t *testing.T) {
 				mem := thrift.NewTMemoryBuffer()
 				mem.Write(append(append([]byte(nil), levels...), body...))
 				c := compress.DefaultCompressor().WithMaxDecompressedSize(limit)
-				_, _, err := readPageV2Data(thrift.NewTBufferedTransport(mem, 1024), header, &parquet.ColumnMetaData{Codec: codec}, c, PageReadOptions{}, 1, 1)
+				_, _, err := readPageV2Data(thrift.NewTBufferedTransport(mem, 1024), header, &format.ColumnMetaData{Codec: codec}, c, PageReadOptions{}, 1, 1)
 				return err
 			}
 			// The values alone fit in 5 bytes; the level bytes push the page over.
@@ -200,13 +200,13 @@ func TestValidateV2LevelSections(t *testing.T) {
 func TestReadPageV2Data_RejectsPageContradictingSchema(t *testing.T) {
 	// Wires up validateV2LevelSections, so a dropped call site fails here. The nil
 	// reader proves the page is turned away before any body is read.
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE_V2,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE_V2,
 		CompressedPageSize:   8,
 		UncompressedPageSize: 8,
-		DataPageHeaderV2: &parquet.DataPageHeaderV2{
+		DataPageHeaderV2: &format.DataPageHeaderV2{
 			NumValues:                  1,
-			Encoding:                   parquet.Encoding_PLAIN,
+			Encoding:                   format.Encoding_PLAIN,
 			RepetitionLevelsByteLength: 0,
 			DefinitionLevelsByteLength: 2,
 		},
@@ -238,20 +238,20 @@ func TestPrefixV2Levels_LevelsAbsentFromSchema(t *testing.T) {
 
 func TestReadPageV1Data_Compressed(t *testing.T) {
 	data := []byte("some data to be compressed")
-	compressed, _ := compress.DefaultCompressor().Compress(data, parquet.CompressionCodec_SNAPPY)
+	compressed, _ := compress.DefaultCompressor().Compress(data, format.CompressionCodec_SNAPPY)
 
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE,
 		CompressedPageSize:   int32(len(compressed)),
 		UncompressedPageSize: int32(len(data)),
-		DataPageHeader: &parquet.DataPageHeader{
+		DataPageHeader: &format.DataPageHeader{
 			NumValues: 1,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 
-	colMetaData := &parquet.ColumnMetaData{
-		Codec: parquet.CompressionCodec_SNAPPY,
+	colMetaData := &format.ColumnMetaData{
+		Codec: format.CompressionCodec_SNAPPY,
 	}
 
 	mem := thrift.NewTMemoryBuffer()
@@ -267,19 +267,19 @@ func TestReadPageV1Data_WithCRC(t *testing.T) {
 	data := []byte("some data")
 	crc := common.ComputePageCRC(data)
 
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE,
 		CompressedPageSize:   int32(len(data)),
 		UncompressedPageSize: int32(len(data)),
 		Crc:                  common.ToPtr(int32(crc)),
-		DataPageHeader: &parquet.DataPageHeader{
+		DataPageHeader: &format.DataPageHeader{
 			NumValues: 1,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 
-	colMetaData := &parquet.ColumnMetaData{
-		Codec: parquet.CompressionCodec_UNCOMPRESSED,
+	colMetaData := &format.ColumnMetaData{
+		Codec: format.CompressionCodec_UNCOMPRESSED,
 	}
 
 	mem := thrift.NewTMemoryBuffer()
@@ -292,7 +292,7 @@ func TestReadPageV1Data_WithCRC(t *testing.T) {
 }
 
 func TestReadPageV1Data_ReadError(t *testing.T) {
-	header := &parquet.PageHeader{
+	header := &format.PageHeader{
 		CompressedPageSize: 10,
 	}
 	mem := thrift.NewTMemoryBuffer()
@@ -311,18 +311,18 @@ func leafPathName(sh *schema.SchemaHandler, colInName string) ([]string, string)
 
 func TestReadDictionaryPageBody(t *testing.T) {
 	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{
-			{Name: "dict_col", Type: common.ToPtr(parquet.Type_INT32)},
+		SchemaElements: []*format.SchemaElement{
+			{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)},
 		},
 		MapIndex: map[string]int32{"dict_col": 0},
 	}
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
-	pageHeader := &parquet.PageHeader{
-		Type: parquet.PageType_DICTIONARY_PAGE,
-		DictionaryPageHeader: &parquet.DictionaryPageHeader{
+	pageHeader := &format.PageHeader{
+		Type: format.PageType_DICTIONARY_PAGE,
+		DictionaryPageHeader: &format.DictionaryPageHeader{
 			NumValues: 2,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 	// Two PLAIN INT32 values: 100, 200
@@ -337,18 +337,18 @@ func TestReadDictionaryPageBody(t *testing.T) {
 
 func TestReadDictionaryPageBody_FixedLenByteArray(t *testing.T) {
 	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{
-			{Name: "flba_col", Type: common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(2))},
+		SchemaElements: []*format.SchemaElement{
+			{Name: "flba_col", Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(2))},
 		},
 		MapIndex: map[string]int32{"flba_col": 0},
 	}
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_FIXED_LEN_BYTE_ARRAY}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_FIXED_LEN_BYTE_ARRAY}
 
-	pageHeader := &parquet.PageHeader{
-		Type: parquet.PageType_DICTIONARY_PAGE,
-		DictionaryPageHeader: &parquet.DictionaryPageHeader{
+	pageHeader := &format.PageHeader{
+		Type: format.PageType_DICTIONARY_PAGE,
+		DictionaryPageHeader: &format.DictionaryPageHeader{
 			NumValues: 2,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 	// Two 2-byte fixed values: "ab", "cd"
@@ -361,18 +361,18 @@ func TestReadDictionaryPageBody_FixedLenByteArray(t *testing.T) {
 
 func TestReadDictionaryPageBody_InvalidData(t *testing.T) {
 	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{
-			{Name: "dict_col", Type: common.ToPtr(parquet.Type_INT32)},
+		SchemaElements: []*format.SchemaElement{
+			{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)},
 		},
 		MapIndex: map[string]int32{"dict_col": 0},
 	}
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
-	pageHeader := &parquet.PageHeader{
-		Type: parquet.PageType_DICTIONARY_PAGE,
-		DictionaryPageHeader: &parquet.DictionaryPageHeader{
+	pageHeader := &format.PageHeader{
+		Type: format.PageType_DICTIONARY_PAGE,
+		DictionaryPageHeader: &format.DictionaryPageHeader{
 			NumValues: 2,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 	// Only one int32 worth of bytes, but two values requested.
@@ -384,27 +384,27 @@ func TestReadDictionaryPageBody_InvalidData(t *testing.T) {
 }
 
 func TestReadDataPageBody_Required(t *testing.T) {
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "test_col",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
 	require.NoError(t, schemaHandlerErr)
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
-	pageHeader := &parquet.PageHeader{
-		Type: parquet.PageType_DATA_PAGE,
-		DataPageHeader: &parquet.DataPageHeader{
+	pageHeader := &format.PageHeader{
+		Type: format.PageType_DATA_PAGE,
+		DataPageHeader: &format.DataPageHeader{
 			NumValues: 2,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 	// REQUIRED column has maxDef/maxRep == 0, so no level bytes; just two int32s: 42, 84.
@@ -421,28 +421,28 @@ func TestReadDataPageBody_Required(t *testing.T) {
 }
 
 func TestReadDataPageBody_V2Header(t *testing.T) {
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "v2_col",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
 	require.NoError(t, schemaHandlerErr)
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
-	pageHeader := &parquet.PageHeader{
-		Type: parquet.PageType_DATA_PAGE_V2,
-		DataPageHeaderV2: &parquet.DataPageHeaderV2{
+	pageHeader := &format.PageHeader{
+		Type: format.PageType_DATA_PAGE_V2,
+		DataPageHeaderV2: &format.DataPageHeaderV2{
 			NumValues: 1,
 			NumRows:   1,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 	buf := []byte{0x07, 0x00, 0x00, 0x00} // int32(7)
@@ -456,18 +456,18 @@ func TestReadDataPageBody_V2Header(t *testing.T) {
 }
 
 func TestReadDataPageBody_NumValuesExceedsChunk(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
-		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
-		{Name: "test_col", Type: common.ToPtr(parquet.Type_INT32), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+		{Name: "test_col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	})
 	require.NoError(t, schemaHandlerErr)
 	// Page claims a billion values but the column chunk only has 2 — must be
 	// rejected before allocating, not expanded into a huge slice.
-	pageHeader := &parquet.PageHeader{
-		Type:           parquet.PageType_DATA_PAGE,
-		DataPageHeader: &parquet.DataPageHeader{NumValues: 1 << 30, Encoding: parquet.Encoding_PLAIN},
+	pageHeader := &format.PageHeader{
+		Type:           format.PageType_DATA_PAGE,
+		DataPageHeader: &format.DataPageHeader{NumValues: 1 << 30, Encoding: format.Encoding_PLAIN},
 	}
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32, NumValues: 2}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32, NumValues: 2}
 	path, name := leafPathName(schemaHandler, "Test_col")
 	_, _, _, err := readDataPageBody(pageHeader, []byte{0x01, 0x00, 0x00, 0x00}, nil, path, name, schemaHandler, colMetaData, 0)
 	require.Error(t, err)
@@ -476,81 +476,81 @@ func TestReadDataPageBody_NumValuesExceedsChunk(t *testing.T) {
 
 func TestReadDictionaryPageBody_NumValuesExceedsChunk(t *testing.T) {
 	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{{Name: "dict_col", Type: common.ToPtr(parquet.Type_INT32)}},
+		SchemaElements: []*format.SchemaElement{{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)}},
 		MapIndex:       map[string]int32{"dict_col": 0},
 	}
-	pageHeader := &parquet.PageHeader{
-		Type:                 parquet.PageType_DICTIONARY_PAGE,
-		DictionaryPageHeader: &parquet.DictionaryPageHeader{NumValues: 1 << 30, Encoding: parquet.Encoding_PLAIN},
+	pageHeader := &format.PageHeader{
+		Type:                 format.PageType_DICTIONARY_PAGE,
+		DictionaryPageHeader: &format.DictionaryPageHeader{NumValues: 1 << 30, Encoding: format.Encoding_PLAIN},
 	}
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32, NumValues: 2}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32, NumValues: 2}
 	_, err := readDictionaryPageBody(pageHeader, []byte{0x01, 0x00, 0x00, 0x00}, []string{"dict_col"}, "dict_col", schemaHandler, colMetaData)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "exceeds column chunk total")
 }
 
 func TestReadDataPageBody_NilDataPageHeader(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
-		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
-		{Name: "test_col", Type: common.ToPtr(parquet.Type_INT32), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+		{Name: "test_col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	})
 	require.NoError(t, schemaHandlerErr)
 	// Type says DATA_PAGE but DataPageHeader is absent (malformed page).
-	pageHeader := &parquet.PageHeader{Type: parquet.PageType_DATA_PAGE}
+	pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE}
 	path, name := leafPathName(schemaHandler, "Test_col")
-	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, path, name, schemaHandler, &parquet.ColumnMetaData{Type: parquet.Type_INT32}, 0)
+	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, path, name, schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32}, 0)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing DataPageHeader")
 }
 
 func TestReadDataPageBody_NilDataPageHeaderV2(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
-		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
-		{Name: "test_col", Type: common.ToPtr(parquet.Type_INT32), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+		{Name: "test_col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 	})
 	require.NoError(t, schemaHandlerErr)
-	pageHeader := &parquet.PageHeader{Type: parquet.PageType_DATA_PAGE_V2}
+	pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE_V2}
 	path, name := leafPathName(schemaHandler, "Test_col")
-	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, path, name, schemaHandler, &parquet.ColumnMetaData{Type: parquet.Type_INT32}, 0)
+	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, path, name, schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32}, 0)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing DataPageHeaderV2")
 }
 
 func TestReadDictionaryPageBody_NilHeader(t *testing.T) {
 	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*parquet.SchemaElement{{Name: "dict_col", Type: common.ToPtr(parquet.Type_INT32)}},
+		SchemaElements: []*format.SchemaElement{{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)}},
 		MapIndex:       map[string]int32{"dict_col": 0},
 	}
 	// Type says DICTIONARY_PAGE but DictionaryPageHeader is absent.
-	pageHeader := &parquet.PageHeader{Type: parquet.PageType_DICTIONARY_PAGE}
-	_, err := readDictionaryPageBody(pageHeader, []byte{}, []string{"dict_col"}, "dict_col", schemaHandler, &parquet.ColumnMetaData{Type: parquet.Type_INT32})
+	pageHeader := &format.PageHeader{Type: format.PageType_DICTIONARY_PAGE}
+	_, err := readDictionaryPageBody(pageHeader, []byte{}, []string{"dict_col"}, "dict_col", schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing DictionaryPageHeader")
 }
 
 func TestReadPageV2Data_NilHeader(t *testing.T) {
-	pageHeader := &parquet.PageHeader{Type: parquet.PageType_DATA_PAGE_V2}
-	_, _, err := readPageV2Data(nil, pageHeader, &parquet.ColumnMetaData{}, nil, PageReadOptions{}, 1, 1)
+	pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE_V2}
+	_, _, err := readPageV2Data(nil, pageHeader, &format.ColumnMetaData{}, nil, PageReadOptions{}, 1, 1)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing DataPageHeaderV2")
 }
 
 func TestReadPageV2Data_CRCFailure(t *testing.T) {
 	data := []byte{0x01, 0x00, 0x00, 0x00}
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE_V2,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE_V2,
 		CompressedPageSize:   int32(len(data)),
 		UncompressedPageSize: int32(len(data)),
 		Crc:                  common.ToPtr(int32(0x12345678)), // wrong CRC
-		DataPageHeaderV2: &parquet.DataPageHeaderV2{
+		DataPageHeaderV2: &format.DataPageHeaderV2{
 			NumValues:                  1,
-			Encoding:                   parquet.Encoding_PLAIN,
+			Encoding:                   format.Encoding_PLAIN,
 			IsCompressed:               false,
 			DefinitionLevelsByteLength: 0,
 			RepetitionLevelsByteLength: 0,
 		},
 	}
-	colMetaData := &parquet.ColumnMetaData{Codec: parquet.CompressionCodec_UNCOMPRESSED}
+	colMetaData := &format.ColumnMetaData{Codec: format.CompressionCodec_UNCOMPRESSED}
 
 	mem := thrift.NewTMemoryBuffer()
 	mem.Write(data)
@@ -562,18 +562,18 @@ func TestReadPageV2Data_CRCFailure(t *testing.T) {
 }
 
 func TestReadPageV2Data_TruncatedDefinitionLevels(t *testing.T) {
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE_V2,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE_V2,
 		CompressedPageSize:   8,
 		UncompressedPageSize: 8,
-		DataPageHeaderV2: &parquet.DataPageHeaderV2{
+		DataPageHeaderV2: &format.DataPageHeaderV2{
 			NumValues:                  1,
-			Encoding:                   parquet.Encoding_PLAIN,
+			Encoding:                   format.Encoding_PLAIN,
 			RepetitionLevelsByteLength: 2,
 			DefinitionLevelsByteLength: 2,
 		},
 	}
-	colMetaData := &parquet.ColumnMetaData{Codec: parquet.CompressionCodec_UNCOMPRESSED}
+	colMetaData := &format.ColumnMetaData{Codec: format.CompressionCodec_UNCOMPRESSED}
 
 	mem := thrift.NewTMemoryBuffer()
 	mem.Write([]byte{0x01, 0x02}) // only the 2 repetition-level bytes
@@ -585,18 +585,18 @@ func TestReadPageV2Data_TruncatedDefinitionLevels(t *testing.T) {
 }
 
 func TestReadPageV2Data_TruncatedData(t *testing.T) {
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE_V2,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE_V2,
 		CompressedPageSize:   8,
 		UncompressedPageSize: 8,
-		DataPageHeaderV2: &parquet.DataPageHeaderV2{
+		DataPageHeaderV2: &format.DataPageHeaderV2{
 			NumValues:                  1,
-			Encoding:                   parquet.Encoding_PLAIN,
+			Encoding:                   format.Encoding_PLAIN,
 			RepetitionLevelsByteLength: 2,
 			DefinitionLevelsByteLength: 2,
 		},
 	}
-	colMetaData := &parquet.ColumnMetaData{Codec: parquet.CompressionCodec_UNCOMPRESSED}
+	colMetaData := &format.ColumnMetaData{Codec: format.CompressionCodec_UNCOMPRESSED}
 
 	mem := thrift.NewTMemoryBuffer()
 	mem.Write([]byte{0x01, 0x02, 0x03, 0x04}) // rep+def levels but no data bytes
@@ -608,19 +608,19 @@ func TestReadPageV2Data_TruncatedData(t *testing.T) {
 }
 
 func TestReadPageV2Data_DecompressError(t *testing.T) {
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE_V2,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE_V2,
 		CompressedPageSize:   4,
 		UncompressedPageSize: 4,
-		DataPageHeaderV2: &parquet.DataPageHeaderV2{
+		DataPageHeaderV2: &format.DataPageHeaderV2{
 			NumValues:                  1,
-			Encoding:                   parquet.Encoding_PLAIN,
+			Encoding:                   format.Encoding_PLAIN,
 			IsCompressed:               true,
 			RepetitionLevelsByteLength: 0,
 			DefinitionLevelsByteLength: 0,
 		},
 	}
-	colMetaData := &parquet.ColumnMetaData{Codec: parquet.CompressionCodec_SNAPPY}
+	colMetaData := &format.ColumnMetaData{Codec: format.CompressionCodec_SNAPPY}
 
 	mem := thrift.NewTMemoryBuffer()
 	mem.Write([]byte{0xFF, 0xFF, 0xFF, 0xFF}) // not valid snappy data
@@ -633,17 +633,17 @@ func TestReadPageV2Data_DecompressError(t *testing.T) {
 
 func TestReadPageV1Data_CRCFailure(t *testing.T) {
 	data := []byte("some data")
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE,
 		CompressedPageSize:   int32(len(data)),
 		UncompressedPageSize: int32(len(data)),
 		Crc:                  common.ToPtr(int32(0x12345678)), // wrong CRC
-		DataPageHeader: &parquet.DataPageHeader{
+		DataPageHeader: &format.DataPageHeader{
 			NumValues: 1,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
-	colMetaData := &parquet.ColumnMetaData{Codec: parquet.CompressionCodec_UNCOMPRESSED}
+	colMetaData := &format.ColumnMetaData{Codec: format.CompressionCodec_UNCOMPRESSED}
 
 	mem := thrift.NewTMemoryBuffer()
 	mem.Write(data)
@@ -655,32 +655,32 @@ func TestReadPageV1Data_CRCFailure(t *testing.T) {
 }
 
 func TestReadDataPageBody_WithNulls(t *testing.T) {
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "opt_col",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		},
 	}
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
 	require.NoError(t, schemaHandlerErr)
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
-	pageHeader := &parquet.PageHeader{
-		Type: parquet.PageType_DATA_PAGE,
-		DataPageHeader: &parquet.DataPageHeader{
+	pageHeader := &format.PageHeader{
+		Type: format.PageType_DATA_PAGE,
+		DataPageHeader: &format.DataPageHeader{
 			NumValues: 3,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 
 	// OPTIONAL column: maxDef=1, maxRep=0. Definition levels [1,0,1] => middle is null.
-	defLevels, err := encoding.WriteRLEBitPackedHybrid([]any{int64(1), int64(0), int64(1)}, 1, parquet.Type_INT64)
+	defLevels, err := encoding.WriteRLEBitPackedHybrid([]any{int64(1), int64(0), int64(1)}, 1, format.Type_INT64)
 	require.NoError(t, err)
 	values, err := encoding.WritePlainINT32([]any{int32(11), int32(33)})
 	require.NoError(t, err)
@@ -696,28 +696,28 @@ func TestReadDataPageBody_WithNulls(t *testing.T) {
 }
 
 func TestReadDataPageBody_ConvertedType(t *testing.T) {
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "ts_col",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			ConvertedType:  common.ToPtr(parquet.ConvertedType_TIME_MILLIS),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Type:           common.ToPtr(format.Type_INT32),
+			ConvertedType:  common.ToPtr(format.ConvertedType_TIME_MILLIS),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
 	require.NoError(t, schemaHandlerErr)
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
-	pageHeader := &parquet.PageHeader{
-		Type: parquet.PageType_DATA_PAGE,
-		DataPageHeader: &parquet.DataPageHeader{
+	pageHeader := &format.PageHeader{
+		Type: format.PageType_DATA_PAGE,
+		DataPageHeader: &format.DataPageHeader{
 			NumValues: 2,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 	buf := []byte{0x10, 0x27, 0x00, 0x00, 0x20, 0x4E, 0x00, 0x00} // int32 10000, 20000
@@ -730,27 +730,27 @@ func TestReadDataPageBody_ConvertedType(t *testing.T) {
 }
 
 func TestReadDataPageBody_DefinitionLevelError(t *testing.T) {
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "opt_col",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		},
 	}
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
 	require.NoError(t, schemaHandlerErr)
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
-	pageHeader := &parquet.PageHeader{
-		Type: parquet.PageType_DATA_PAGE,
-		DataPageHeader: &parquet.DataPageHeader{
+	pageHeader := &format.PageHeader{
+		Type: format.PageType_DATA_PAGE,
+		DataPageHeader: &format.DataPageHeader{
 			NumValues: 3,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 	// OPTIONAL column needs RLE definition levels, but buffer is empty.
@@ -761,27 +761,27 @@ func TestReadDataPageBody_DefinitionLevelError(t *testing.T) {
 }
 
 func TestReadDataPageBody_ValuesError(t *testing.T) {
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "test_col",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	}
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
 	require.NoError(t, schemaHandlerErr)
-	colMetaData := &parquet.ColumnMetaData{Type: parquet.Type_INT32}
+	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
-	pageHeader := &parquet.PageHeader{
-		Type: parquet.PageType_DATA_PAGE,
-		DataPageHeader: &parquet.DataPageHeader{
+	pageHeader := &format.PageHeader{
+		Type: format.PageType_DATA_PAGE,
+		DataPageHeader: &format.DataPageHeader{
 			NumValues: 2,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 	// Two values requested but only one int32 worth of bytes.

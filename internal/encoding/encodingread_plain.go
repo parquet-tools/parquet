@@ -6,26 +6,26 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
-func ReadPlain(bytesReader *bytes.Reader, dataType parquet.Type, cnt, bitWidth uint64) ([]any, error) {
+func ReadPlain(bytesReader *bytes.Reader, dataType format.Type, cnt, bitWidth uint64) ([]any, error) {
 	switch dataType {
-	case parquet.Type_BOOLEAN:
+	case format.Type_BOOLEAN:
 		return ReadPlainBOOLEAN(bytesReader, cnt)
-	case parquet.Type_INT32:
+	case format.Type_INT32:
 		return ReadPlainINT32(bytesReader, cnt)
-	case parquet.Type_INT64:
+	case format.Type_INT64:
 		return ReadPlainINT64(bytesReader, cnt)
-	case parquet.Type_INT96:
+	case format.Type_INT96:
 		return ReadPlainINT96(bytesReader, cnt)
-	case parquet.Type_FLOAT:
+	case format.Type_FLOAT:
 		return ReadPlainFLOAT(bytesReader, cnt)
-	case parquet.Type_DOUBLE:
+	case format.Type_DOUBLE:
 		return ReadPlainDOUBLE(bytesReader, cnt)
-	case parquet.Type_BYTE_ARRAY:
+	case format.Type_BYTE_ARRAY:
 		return ReadPlainBYTE_ARRAY(bytesReader, cnt)
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		return ReadPlainFIXED_LEN_BYTE_ARRAY(bytesReader, cnt, bitWidth)
 	default:
 		return nil, fmt.Errorf("unknown parquet type: %v", dataType)

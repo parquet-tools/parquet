@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestCodec_SNAPPY(t *testing.T) {
@@ -13,15 +13,15 @@ func TestCodec_SNAPPY(t *testing.T) {
 	raw := []byte{1, 2, 3}
 	compressed := []byte{0x3, 0x8, 0x1, 0x2, 0x3}
 
-	actual, err := c.Compress(raw, parquet.CompressionCodec_SNAPPY)
+	actual, err := c.Compress(raw, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 	require.Equal(t, compressed, actual)
 
-	uncompressed, err := c.Uncompress(compressed, parquet.CompressionCodec_SNAPPY)
+	uncompressed, err := c.Uncompress(compressed, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 	require.Equal(t, raw, uncompressed)
 
-	_, err = c.Uncompress([]byte{1}, parquet.CompressionCodec_SNAPPY)
+	_, err = c.Uncompress([]byte{1}, format.CompressionCodec_SNAPPY)
 	require.Contains(t, err.Error(), "corrupt input")
 }
 
@@ -32,7 +32,7 @@ func TestSnappySizeLimitBeforeDecode(t *testing.T) {
 		input[i] = byte(i % 10)
 	}
 
-	compressed, err := DefaultCompressor().Compress(input, parquet.CompressionCodec_SNAPPY)
+	compressed, err := DefaultCompressor().Compress(input, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 
 	// Snappy header declares the uncompressed size — the check should
@@ -40,7 +40,7 @@ func TestSnappySizeLimitBeforeDecode(t *testing.T) {
 	smallLimit, err := NewCompressor(WithMaxDecompressedSize(100))
 	require.NoError(t, err)
 
-	_, err = smallLimit.Uncompress(compressed, parquet.CompressionCodec_SNAPPY)
+	_, err = smallLimit.Uncompress(compressed, format.CompressionCodec_SNAPPY)
 	require.ErrorIs(t, err, ErrDecompressedSizeExceeded)
 	require.Contains(t, err.Error(), "snappy decoded length")
 }

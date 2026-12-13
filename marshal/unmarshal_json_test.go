@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/types"
 )
@@ -29,21 +29,21 @@ func TestConvertToJSONFriendly_OldListFormat(t *testing.T) {
 	input := row{Array: []inner{{Array: []int32{1, 2}}, {Array: []int32{3}}}}
 
 	testCases := map[string]struct {
-		convertedType *parquet.ConvertedType
-		logicalType   *parquet.LogicalType
+		convertedType *format.ConvertedType
+		logicalType   *format.LogicalType
 		expected      string
 	}{
-		"converted-type": {common.ToPtr(parquet.ConvertedType_LIST), nil, `{"array":[[1,2],[3]]}`},
-		"logical-type":   {nil, &parquet.LogicalType{LIST: parquet.NewListType()}, `{"array":[[1,2],[3]]}`},
+		"converted-type": {common.ToPtr(format.ConvertedType_LIST), nil, `{"array":[[1,2],[3]]}`},
+		"logical-type":   {nil, &format.LogicalType{LIST: format.NewListType()}, `{"array":[[1,2],[3]]}`},
 		"no-annotation":  {nil, nil, `{"array":[{"array":[1,2]},{"array":[3]}]}`},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
+			sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
 				{Name: common.ParGoRootInName, NumChildren: common.ToPtr(int32(1))},
-				{Name: "array", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED), ConvertedType: tc.convertedType, LogicalType: tc.logicalType, NumChildren: common.ToPtr(int32(1))},
-				{Name: "array", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED), Type: common.ToPtr(parquet.Type_INT32)},
+				{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), ConvertedType: tc.convertedType, LogicalType: tc.logicalType, NumChildren: common.ToPtr(int32(1))},
+				{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), Type: common.ToPtr(format.Type_INT32)},
 			})
 			require.NoError(t, shErr)
 			result, err := ConvertToJSONFriendly(input, sh)
@@ -66,11 +66,11 @@ func TestConvertToJSONFriendly_NestedOldListFormat(t *testing.T) {
 	type row struct {
 		A outer `json:"a"`
 	}
-	sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
+	sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
 		{Name: common.ParGoRootInName, NumChildren: common.ToPtr(int32(1))},
-		{Name: "a", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED), ConvertedType: common.ToPtr(parquet.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
-		{Name: "array", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED), ConvertedType: common.ToPtr(parquet.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
-		{Name: "array", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED), Type: common.ToPtr(parquet.Type_INT32)},
+		{Name: "a", RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
+		{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
+		{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), Type: common.ToPtr(format.Type_INT32)},
 	})
 	require.NoError(t, shErr)
 
@@ -83,13 +83,13 @@ func TestConvertToJSONFriendly_NestedOldListFormat(t *testing.T) {
 
 // Each spec backward-compatibility rule that makes the repeated field the element renders v as a list of it.
 func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
-	repeated := common.ToPtr(parquet.FieldRepetitionType_REPEATED)
-	required := common.ToPtr(parquet.FieldRepetitionType_REQUIRED)
-	int32Type := common.ToPtr(parquet.Type_INT32)
-	listGroup := func(annotated bool, children int32) *parquet.SchemaElement {
-		group := &parquet.SchemaElement{Name: "v", RepetitionType: required, NumChildren: common.ToPtr(children)}
+	repeated := common.ToPtr(format.FieldRepetitionType_REPEATED)
+	required := common.ToPtr(format.FieldRepetitionType_REQUIRED)
+	int32Type := common.ToPtr(format.Type_INT32)
+	listGroup := func(annotated bool, children int32) *format.SchemaElement {
+		group := &format.SchemaElement{Name: "v", RepetitionType: required, NumChildren: common.ToPtr(children)}
 		if annotated {
-			group.ConvertedType = common.ToPtr(parquet.ConvertedType_LIST)
+			group.ConvertedType = common.ToPtr(format.ConvertedType_LIST)
 		}
 		return group
 	}
@@ -105,12 +105,12 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 	}
 
 	testCases := map[string]struct {
-		schema   []*parquet.SchemaElement
+		schema   []*format.SchemaElement
 		input    any
 		expected string
 	}{
 		"rule-1-repeated-leaf": {
-			schema: []*parquet.SchemaElement{
+			schema: []*format.SchemaElement{
 				listGroup(true, 1),
 				{Name: "element", RepetitionType: repeated, Type: int32Type},
 			},
@@ -124,7 +124,7 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 			expected: `{"v":[1,2]}`,
 		},
 		"rule-2-multi-field-group": {
-			schema: []*parquet.SchemaElement{
+			schema: []*format.SchemaElement{
 				listGroup(true, 1),
 				{Name: "element", RepetitionType: repeated, NumChildren: common.ToPtr(int32(2))},
 				{Name: "a", RepetitionType: required, Type: int32Type},
@@ -140,7 +140,7 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 			expected: `{"v":[{"a":1,"b":2}]}`,
 		},
 		"rule-3-repeated-only-field": {
-			schema: []*parquet.SchemaElement{
+			schema: []*format.SchemaElement{
 				listGroup(true, 1),
 				{Name: "list", RepetitionType: repeated, NumChildren: common.ToPtr(int32(1))},
 				{Name: "element", RepetitionType: repeated, Type: int32Type},
@@ -155,7 +155,7 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 			expected: `{"v":[{"element":[1,2]},{"element":[3]}]}`,
 		},
 		"rule-3-empty": {
-			schema: []*parquet.SchemaElement{
+			schema: []*format.SchemaElement{
 				listGroup(true, 1),
 				{Name: "list", RepetitionType: repeated, NumChildren: common.ToPtr(int32(1))},
 				{Name: "element", RepetitionType: repeated, Type: int32Type},
@@ -170,8 +170,8 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 			expected: `{"v":[]}`,
 		},
 		"rule-3-null": {
-			schema: []*parquet.SchemaElement{
-				{Name: "v", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL), ConvertedType: common.ToPtr(parquet.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
+			schema: []*format.SchemaElement{
+				{Name: "v", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
 				{Name: "list", RepetitionType: repeated, NumChildren: common.ToPtr(int32(1))},
 				{Name: "element", RepetitionType: repeated, Type: int32Type},
 			},
@@ -183,7 +183,7 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 			expected: `{"v":null}`,
 		},
 		"rule-4-array-name": {
-			schema: []*parquet.SchemaElement{
+			schema: []*format.SchemaElement{
 				listGroup(true, 1),
 				{Name: "array", RepetitionType: repeated, NumChildren: common.ToPtr(int32(1))},
 				{Name: "x", RepetitionType: required, Type: int32Type},
@@ -198,7 +198,7 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 			expected: `{"v":[{"x":7}]}`,
 		},
 		"rule-4-tuple-name": {
-			schema: []*parquet.SchemaElement{
+			schema: []*format.SchemaElement{
 				listGroup(true, 1),
 				{Name: "v_tuple", RepetitionType: repeated, NumChildren: common.ToPtr(int32(1))},
 				{Name: "x", RepetitionType: required, Type: int32Type},
@@ -214,10 +214,10 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 		},
 		"three-level-wrapper-keeps-key": {
 			// Only a caller-declared struct carries the wrapper; an inferred read yields a slice and renders [1,2].
-			schema: []*parquet.SchemaElement{
+			schema: []*format.SchemaElement{
 				listGroup(true, 1),
 				{Name: "list", RepetitionType: repeated, NumChildren: common.ToPtr(int32(1))},
-				{Name: "element", RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL), Type: int32Type},
+				{Name: "element", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL), Type: int32Type},
 			},
 			input: struct {
 				V struct {
@@ -235,9 +235,9 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 			expected: `{"v":{"list":[{"element":1},{"element":2}]}}`,
 		},
 		"non-repeated-child-keeps-key": {
-			schema: []*parquet.SchemaElement{
+			schema: []*format.SchemaElement{
 				listGroup(true, 1),
-				{Name: "element", RepetitionType: required, Type: common.ToPtr(parquet.Type_BYTE_ARRAY)},
+				{Name: "element", RepetitionType: required, Type: common.ToPtr(format.Type_BYTE_ARRAY)},
 			},
 			input: struct {
 				V struct {
@@ -249,7 +249,7 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 			expected: `{"v":{"element":"YWI="}}`,
 		},
 		"unannotated-group-keeps-key": {
-			schema: []*parquet.SchemaElement{
+			schema: []*format.SchemaElement{
 				listGroup(false, 1),
 				{Name: "element", RepetitionType: repeated, Type: int32Type},
 			},
@@ -266,8 +266,8 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			root := &parquet.SchemaElement{Name: common.ParGoRootInName, NumChildren: common.ToPtr(int32(1))}
-			sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError(append([]*parquet.SchemaElement{root}, tc.schema...))
+			root := &format.SchemaElement{Name: common.ParGoRootInName, NumChildren: common.ToPtr(int32(1))}
+			sh, shErr := schema.NewSchemaHandlerFromSchemaListWithError(append([]*format.SchemaElement{root}, tc.schema...))
 			require.NoError(t, shErr)
 			result, err := ConvertToJSONFriendly(tc.input, sh)
 			require.NoError(t, err)

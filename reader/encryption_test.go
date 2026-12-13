@@ -17,10 +17,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/source/writerfile"
@@ -319,8 +319,8 @@ func TestReadFooterEncryptedFooterWithSuppliedAADPrefix(t *testing.T) {
 	aadPrefix := []byte("external-prefix")
 	fileUnique := []byte("file-unique")
 	footer := minimalFileMetaData()
-	file := buildEncryptedFooterFileWithAlgorithm(t, key, aadPrefix, fileUnique, footer, &parquet.EncryptionAlgorithm{
-		AES_GCM_V1: &parquet.AesGcmV1{
+	file := buildEncryptedFooterFileWithAlgorithm(t, key, aadPrefix, fileUnique, footer, &format.EncryptionAlgorithm{
+		AES_GCM_V1: &format.AesGcmV1{
 			AadFileUnique:   fileUnique,
 			SupplyAadPrefix: boolPtr(true),
 		},
@@ -416,8 +416,8 @@ func TestReadFooterVerifiesPlaintextFooterSignature(t *testing.T) {
 	aadPrefix := []byte("table/part-0")
 	fileUnique := []byte("file-unique")
 	footer := minimalFileMetaData()
-	footer.EncryptionAlgorithm = &parquet.EncryptionAlgorithm{
-		AES_GCM_V1: &parquet.AesGcmV1{
+	footer.EncryptionAlgorithm = &format.EncryptionAlgorithm{
+		AES_GCM_V1: &format.AesGcmV1{
 			AadPrefix:     aadPrefix,
 			AadFileUnique: fileUnique,
 		},
@@ -603,11 +603,11 @@ func TestResetDoesNotRequireUnreadEncryptedColumnKey(t *testing.T) {
 func TestNextRowGroupDoesNotRequireUnreadEncryptedColumnKey(t *testing.T) {
 	t.Parallel()
 
-	footer := &parquet.FileMetaData{
+	footer := &format.FileMetaData{
 		EncryptionAlgorithm: encryptionAlgorithm([]byte("prefix"), []byte("file-unique")),
-		RowGroups: []*parquet.RowGroup{
-			{Columns: []*parquet.ColumnChunk{encryptedTestColumnChunk("leaf")}},
-			{Columns: []*parquet.ColumnChunk{encryptedTestColumnChunk("leaf")}},
+		RowGroups: []*format.RowGroup{
+			{Columns: []*format.ColumnChunk{encryptedTestColumnChunk("leaf")}},
+			{Columns: []*format.ColumnChunk{encryptedTestColumnChunk("leaf")}},
 		},
 	}
 	pr := &ParquetReader{Footer: footer}
@@ -652,14 +652,14 @@ func TestReadEncryptedColumnWithoutKeyFailsBeforePageRead(t *testing.T) {
 	t.Parallel()
 
 	cbt := &ColumnBufferType{
-		ChunkHeader: &parquet.ColumnChunk{
-			MetaData: &parquet.ColumnMetaData{
+		ChunkHeader: &format.ColumnChunk{
+			MetaData: &format.ColumnMetaData{
 				NumValues:      1,
 				PathInSchema:   []string{"leaf"},
 				DataPageOffset: 4,
 			},
-			CryptoMetadata: &parquet.ColumnCryptoMetaData{
-				ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
+			CryptoMetadata: &format.ColumnCryptoMetaData{
+				ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
 			},
 		},
 		Reader: &ParquetReader{},
@@ -672,14 +672,14 @@ func TestReadPageForSkipEncryptedColumnWithoutKeyFailsBeforePageRead(t *testing.
 	t.Parallel()
 
 	cbt := &ColumnBufferType{
-		ChunkHeader: &parquet.ColumnChunk{
-			MetaData: &parquet.ColumnMetaData{
+		ChunkHeader: &format.ColumnChunk{
+			MetaData: &format.ColumnMetaData{
 				NumValues:      1,
 				PathInSchema:   []string{"leaf"},
 				DataPageOffset: 4,
 			},
-			CryptoMetadata: &parquet.ColumnCryptoMetaData{
-				ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
+			CryptoMetadata: &format.ColumnCryptoMetaData{
+				ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
 			},
 		},
 		Reader: &ParquetReader{},
@@ -761,9 +761,9 @@ func TestKeyRetrieverCachesColumnKeyByMetadata(t *testing.T) {
 		atomic.AddInt32(&calls, 1)
 		return key, nil
 	}))
-	chunk := &parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{
+	chunk := &format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
 				PathInSchema: []string{"leaf"},
 				KeyMetadata:  keyMetadata,
 			},
@@ -793,9 +793,9 @@ func TestKeyRetrieverCacheIsConcurrentSafe(t *testing.T) {
 		atomic.AddInt32(&calls, 1)
 		return key, nil
 	}))
-	chunk := &parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{
+	chunk := &format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
 				PathInSchema: []string{"leaf"},
 				KeyMetadata:  keyMetadata,
 			},
@@ -841,9 +841,9 @@ func TestKeyRetrieverCacheDoesNotRetryError(t *testing.T) {
 		atomic.AddInt32(&calls, 1)
 		return nil, retrieverErr
 	}))
-	chunk := &parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{
+	chunk := &format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
 				PathInSchema: []string{"leaf"},
 				KeyMetadata:  []byte("shared-key"),
 			},
@@ -882,34 +882,34 @@ func TestNewColumnBufferConfiguresPageDecryptor(t *testing.T) {
 	fileUnique := []byte("file-unique")
 	pr := &ParquetReader{
 		PFile: buffer.NewBufferReaderFromBytesNoAlloc(make([]byte, 64)),
-		Footer: &parquet.FileMetaData{
-			Schema: []*parquet.SchemaElement{
+		Footer: &format.FileMetaData{
+			Schema: []*format.SchemaElement{
 				{Name: "root", NumChildren: int32Ptr(1)},
-				{Name: "leaf", Type: parquet.TypePtr(parquet.Type_INT64), RepetitionType: parquet.FieldRepetitionTypePtr(parquet.FieldRepetitionType_REQUIRED)},
+				{Name: "leaf", Type: format.TypePtr(format.Type_INT64), RepetitionType: format.FieldRepetitionTypePtr(format.FieldRepetitionType_REQUIRED)},
 			},
-			RowGroups: []*parquet.RowGroup{
+			RowGroups: []*format.RowGroup{
 				{
-					Columns: []*parquet.ColumnChunk{
+					Columns: []*format.ColumnChunk{
 						{
-							MetaData: &parquet.ColumnMetaData{
-								Type:                  parquet.Type_INT64,
+							MetaData: &format.ColumnMetaData{
+								Type:                  format.Type_INT64,
 								PathInSchema:          []string{"leaf"},
-								Codec:                 parquet.CompressionCodec_UNCOMPRESSED,
+								Codec:                 format.CompressionCodec_UNCOMPRESSED,
 								DataPageOffset:        0,
 								TotalCompressedSize:   0,
 								TotalUncompressedSize: 0,
 							},
-							CryptoMetadata: &parquet.ColumnCryptoMetaData{
-								ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
+							CryptoMetadata: &format.ColumnCryptoMetaData{
+								ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
 							},
 						},
 					},
 				},
 			},
 		},
-		FileCrypto: &parquet.FileCryptoMetaData{
-			EncryptionAlgorithm: &parquet.EncryptionAlgorithm{
-				AES_GCM_V1: &parquet.AesGcmV1{
+		FileCrypto: &format.FileCryptoMetaData{
+			EncryptionAlgorithm: &format.EncryptionAlgorithm{
+				AES_GCM_V1: &format.AesGcmV1{
 					AadPrefix:     aadPrefix,
 					AadFileUnique: fileUnique,
 				},
@@ -951,20 +951,20 @@ func TestReadDictionaryPageValuesByOffsetRejectsEncryptedOffset(t *testing.T) {
 	t.Parallel()
 
 	pr := &ParquetReader{
-		Footer: &parquet.FileMetaData{
-			RowGroups: []*parquet.RowGroup{
+		Footer: &format.FileMetaData{
+			RowGroups: []*format.RowGroup{
 				{
-					Columns: []*parquet.ColumnChunk{
+					Columns: []*format.ColumnChunk{
 						{
-							MetaData: &parquet.ColumnMetaData{
-								Type:                 parquet.Type_INT32,
+							MetaData: &format.ColumnMetaData{
+								Type:                 format.Type_INT32,
 								PathInSchema:         []string{"leaf"},
-								Codec:                parquet.CompressionCodec_UNCOMPRESSED,
+								Codec:                format.CompressionCodec_UNCOMPRESSED,
 								DataPageOffset:       8,
 								DictionaryPageOffset: int64Ptr(4),
 							},
-							CryptoMetadata: &parquet.ColumnCryptoMetaData{
-								ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+							CryptoMetadata: &format.ColumnCryptoMetaData{
+								ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 							},
 						},
 					},
@@ -973,7 +973,7 @@ func TestReadDictionaryPageValuesByOffsetRejectsEncryptedOffset(t *testing.T) {
 		},
 	}
 
-	_, err := pr.ReadDictionaryPageValues(4, parquet.CompressionCodec_UNCOMPRESSED, parquet.Type_INT32)
+	_, err := pr.ReadDictionaryPageValues(4, format.CompressionCodec_UNCOMPRESSED, format.Type_INT32)
 	require.ErrorContains(t, err, "ReadDictionaryPageValuesInColumn")
 
 	encrypted, err := (*ParquetReader)(nil).pageOffsetEncrypted(4)
@@ -1026,9 +1026,9 @@ func TestPageInspectionDecryptsEncryptedColumns(t *testing.T) {
 				require.Positive(t, h.CompressedSize)
 				require.Positive(t, h.UncompressedSize)
 				switch h.PageType {
-				case parquet.PageType_DATA_PAGE, parquet.PageType_DATA_PAGE_V2:
+				case format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2:
 					seenDataPage = true
-				case parquet.PageType_DICTIONARY_PAGE:
+				case format.PageType_DICTIONARY_PAGE:
 					seenDictPage = true
 				}
 			}
@@ -1037,7 +1037,7 @@ func TestPageInspectionDecryptsEncryptedColumns(t *testing.T) {
 
 			firstData, err := pr.GetFirstDataPageHeader(0, nameColumn)
 			require.NoError(t, err)
-			require.Contains(t, []parquet.PageType{parquet.PageType_DATA_PAGE, parquet.PageType_DATA_PAGE_V2}, firstData.PageType)
+			require.Contains(t, []format.PageType{format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2}, firstData.PageType)
 
 			values, err := pr.ReadDictionaryPageValuesInColumn(0, nameColumn)
 			require.NoError(t, err)
@@ -1058,7 +1058,7 @@ func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
 
 	t.Run("invalid row group index", func(t *testing.T) {
 		t.Parallel()
-		pr := &ParquetReader{Footer: &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{{Columns: []*parquet.ColumnChunk{{}}}}}}
+		pr := &ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}}}}
 		_, err := pr.ReadDictionaryPageValuesInColumn(-1, 0)
 		require.ErrorContains(t, err, "invalid row group index")
 		_, err = pr.ReadDictionaryPageValuesInColumn(99, 0)
@@ -1067,7 +1067,7 @@ func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
 
 	t.Run("invalid column index", func(t *testing.T) {
 		t.Parallel()
-		pr := &ParquetReader{Footer: &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{{Columns: []*parquet.ColumnChunk{{}}}}}}
+		pr := &ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}}}}
 		_, err := pr.ReadDictionaryPageValuesInColumn(0, -1)
 		require.ErrorContains(t, err, "invalid column index")
 		_, err = pr.ReadDictionaryPageValuesInColumn(0, 99)
@@ -1076,7 +1076,7 @@ func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
 
 	t.Run("nil column metadata", func(t *testing.T) {
 		t.Parallel()
-		pr := &ParquetReader{Footer: &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{{Columns: []*parquet.ColumnChunk{{}}}}}}
+		pr := &ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}}}}
 		_, err := pr.ReadDictionaryPageValuesInColumn(0, 0)
 		require.ErrorContains(t, err, "metadata is nil")
 	})
@@ -1084,9 +1084,9 @@ func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
 	t.Run("no dictionary page", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{
-			Footer: &parquet.FileMetaData{
-				RowGroups: []*parquet.RowGroup{
-					{Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{Type: parquet.Type_INT32, PathInSchema: []string{"leaf"}, DataPageOffset: 8}}}},
+			Footer: &format.FileMetaData{
+				RowGroups: []*format.RowGroup{
+					{Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{Type: format.Type_INT32, PathInSchema: []string{"leaf"}, DataPageOffset: 8}}}},
 				},
 			},
 		}
@@ -1116,9 +1116,9 @@ func TestPageInspectionDecryptorErrors(t *testing.T) {
 	t.Parallel()
 
 	pr := &ParquetReader{}
-	column := &parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+	column := &format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 		},
 	}
 
@@ -1132,18 +1132,18 @@ func TestPageInspectionDecryptorAADPrefixError(t *testing.T) {
 	// Algorithm requires the supplied AAD prefix but the reader was not
 	// configured with one, so footerAADParts returns an error.
 	pr := &ParquetReader{
-		FileCrypto: &parquet.FileCryptoMetaData{
-			EncryptionAlgorithm: &parquet.EncryptionAlgorithm{
-				AES_GCM_V1: &parquet.AesGcmV1{
+		FileCrypto: &format.FileCryptoMetaData{
+			EncryptionAlgorithm: &format.EncryptionAlgorithm{
+				AES_GCM_V1: &format.AesGcmV1{
 					AadFileUnique:   []byte("file-unique"),
 					SupplyAadPrefix: boolPtr(true),
 				},
 			},
 		},
 	}
-	column := &parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+	column := &format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 		},
 	}
 
@@ -1156,7 +1156,7 @@ func TestPageBodyDiskSize(t *testing.T) {
 
 	t.Run("plaintext returns CompressedPageSize", func(t *testing.T) {
 		t.Parallel()
-		header := &parquet.PageHeader{CompressedPageSize: 17}
+		header := &format.PageHeader{CompressedPageSize: 17}
 		size, err := pageBodyDiskSize(bytes.NewReader(nil), header, nil, layout.DefaultMaxPageSize)
 		require.NoError(t, err)
 		require.Equal(t, int64(17), size)
@@ -1170,14 +1170,14 @@ func TestPageBodyDiskSize(t *testing.T) {
 		t.Parallel()
 		var prefix [4]byte
 		binary.LittleEndian.PutUint32(prefix[:], 123)
-		size, err := pageBodyDiskSize(bytes.NewReader(prefix[:]), &parquet.PageHeader{}, &layout.PageDecryptor{}, layout.DefaultMaxPageSize)
+		size, err := pageBodyDiskSize(bytes.NewReader(prefix[:]), &format.PageHeader{}, &layout.PageDecryptor{}, layout.DefaultMaxPageSize)
 		require.NoError(t, err)
 		require.Equal(t, int64(4+123), size)
 	})
 
 	t.Run("length too short to read", func(t *testing.T) {
 		t.Parallel()
-		_, err := pageBodyDiskSize(bytes.NewReader([]byte{1, 2}), &parquet.PageHeader{}, &layout.PageDecryptor{}, layout.DefaultMaxPageSize)
+		_, err := pageBodyDiskSize(bytes.NewReader([]byte{1, 2}), &format.PageHeader{}, &layout.PageDecryptor{}, layout.DefaultMaxPageSize)
 		require.ErrorContains(t, err, "read encrypted page body length")
 	})
 
@@ -1185,7 +1185,7 @@ func TestPageBodyDiskSize(t *testing.T) {
 		t.Parallel()
 		var prefix [4]byte
 		binary.LittleEndian.PutUint32(prefix[:], 123)
-		_, err := pageBodyDiskSize(bytes.NewReader(prefix[:]), &parquet.PageHeader{}, &layout.PageDecryptor{}, 122)
+		_, err := pageBodyDiskSize(bytes.NewReader(prefix[:]), &format.PageHeader{}, &layout.PageDecryptor{}, 122)
 		require.ErrorContains(t, err, "page size 123 exceeds limit 122 (see reader.WithMaxPageSize)")
 	})
 }
@@ -1204,13 +1204,13 @@ func TestReadPageBodyErrors(t *testing.T) {
 	t.Run("read encrypted body fails", func(t *testing.T) {
 		t.Parallel()
 		// Empty buffer — encryption.ReadModule will fail reading the length.
-		_, err := readPageBody(bytes.NewReader(nil), 0, &parquet.PageHeader{Type: parquet.PageType_DICTIONARY_PAGE}, parquet.CompressionCodec_UNCOMPRESSED, layout.PageReadOptions{Decryptor: decryptor})
+		_, err := readPageBody(bytes.NewReader(nil), 0, &format.PageHeader{Type: format.PageType_DICTIONARY_PAGE}, format.CompressionCodec_UNCOMPRESSED, layout.PageReadOptions{Decryptor: decryptor})
 		require.ErrorContains(t, err, "read encrypted page body")
 	})
 
 	t.Run("decrypt fails with wrong key", func(t *testing.T) {
 		t.Parallel()
-		header := &parquet.PageHeader{Type: parquet.PageType_DICTIONARY_PAGE}
+		header := &format.PageHeader{Type: format.PageType_DICTIONARY_PAGE}
 		// Build a well-formed module encrypted with the right key, then try to
 		// decrypt with a different decryptor key so DecryptGCM fails the tag.
 		aad := encryption.AAD(decryptor.AADPrefix, decryptor.AADFileUnique, encryption.ModuleDictionaryPage, 0, 0, 0)
@@ -1221,15 +1221,15 @@ func TestReadPageBodyErrors(t *testing.T) {
 
 		wrongKeyDecryptor := *decryptor
 		wrongKeyDecryptor.Key = []byte("abcdef0123456789")
-		_, err = readPageBody(bytes.NewReader(encoded), 0, header, parquet.CompressionCodec_UNCOMPRESSED, layout.PageReadOptions{Decryptor: &wrongKeyDecryptor})
+		_, err = readPageBody(bytes.NewReader(encoded), 0, header, format.CompressionCodec_UNCOMPRESSED, layout.PageReadOptions{Decryptor: &wrongKeyDecryptor})
 		require.ErrorContains(t, err, "decrypt page body")
 	})
 
 	t.Run("plaintext body out of range", func(t *testing.T) {
 		t.Parallel()
 		for size, limit := range map[int32]int64{-1: 0, 17: 16} {
-			header := &parquet.PageHeader{CompressedPageSize: size}
-			_, err := readPageBody(bytes.NewReader(nil), 0, header, parquet.CompressionCodec_UNCOMPRESSED, layout.PageReadOptions{MaxPageSize: limit})
+			header := &format.PageHeader{CompressedPageSize: size}
+			_, err := readPageBody(bytes.NewReader(nil), 0, header, format.CompressionCodec_UNCOMPRESSED, layout.PageReadOptions{MaxPageSize: limit})
 			require.ErrorContains(t, err, "page size")
 		}
 	})
@@ -1238,20 +1238,20 @@ func TestReadPageBodyErrors(t *testing.T) {
 		t.Parallel()
 		encoded, err := encryption.EncodeModule([]byte("hello"))
 		require.NoError(t, err)
-		_, err = readPageBody(bytes.NewReader(encoded), 0, &parquet.PageHeader{}, parquet.CompressionCodec_UNCOMPRESSED, layout.PageReadOptions{Decryptor: decryptor, MaxPageSize: 4})
+		_, err = readPageBody(bytes.NewReader(encoded), 0, &format.PageHeader{}, format.CompressionCodec_UNCOMPRESSED, layout.PageReadOptions{Decryptor: decryptor, MaxPageSize: 4})
 		require.ErrorContains(t, err, "exceeds limit 4 (see reader.WithMaxPageSize)")
 	})
 
 	t.Run("decompressed size exceeds compressor limit", func(t *testing.T) {
 		t.Parallel()
-		compressed, err := compress.Compress(make([]byte, 64), parquet.CompressionCodec_GZIP)
+		compressed, err := compress.Compress(make([]byte, 64), format.CompressionCodec_GZIP)
 		require.NoError(t, err)
-		header := &parquet.PageHeader{CompressedPageSize: int32(len(compressed)), UncompressedPageSize: 64}
+		header := &format.PageHeader{CompressedPageSize: int32(len(compressed)), UncompressedPageSize: 64}
 		compressor, err := compress.NewCompressor(compress.WithMaxDecompressedSize(32))
 		require.NoError(t, err)
-		_, err = readPageBody(bytes.NewReader(compressed), 0, header, parquet.CompressionCodec_GZIP, layout.PageReadOptions{Compressor: compressor})
+		_, err = readPageBody(bytes.NewReader(compressed), 0, header, format.CompressionCodec_GZIP, layout.PageReadOptions{Compressor: compressor})
 		require.ErrorIs(t, err, compress.ErrDecompressedSizeExceeded)
-		data, err := readPageBody(bytes.NewReader(compressed), 0, header, parquet.CompressionCodec_GZIP, layout.PageReadOptions{})
+		data, err := readPageBody(bytes.NewReader(compressed), 0, header, format.CompressionCodec_GZIP, layout.PageReadOptions{})
 		require.NoError(t, err)
 		require.Len(t, data, 64)
 	})
@@ -1259,9 +1259,9 @@ func TestReadPageBodyErrors(t *testing.T) {
 	t.Run("decompress fails on bogus data", func(t *testing.T) {
 		t.Parallel()
 		// Plaintext path: feed bytes that aren't valid GZIP.
-		header := &parquet.PageHeader{CompressedPageSize: 8, UncompressedPageSize: 64}
+		header := &format.PageHeader{CompressedPageSize: 8, UncompressedPageSize: 64}
 		buf := make([]byte, 8) // not a valid gzip stream
-		_, err := readPageBody(bytes.NewReader(buf), 0, header, parquet.CompressionCodec_GZIP, layout.PageReadOptions{})
+		_, err := readPageBody(bytes.NewReader(buf), 0, header, format.CompressionCodec_GZIP, layout.PageReadOptions{})
 		require.ErrorContains(t, err, "decompress page data")
 	})
 }
@@ -1286,11 +1286,11 @@ func TestReadPageHeaderEncryptedErrors(t *testing.T) {
 		t.Parallel()
 		// Build a module encrypted with a different key so DecryptPageHeader fails.
 		aad := encryption.AAD(decryptor.AADPrefix, decryptor.AADFileUnique, encryption.ModuleDataPageHeader, 0, 0, 0)
-		header := &parquet.PageHeader{
-			Type:                 parquet.PageType_DATA_PAGE,
+		header := &format.PageHeader{
+			Type:                 format.PageType_DATA_PAGE,
 			CompressedPageSize:   4,
 			UncompressedPageSize: 4,
-			DataPageHeader:       &parquet.DataPageHeader{NumValues: 1, Encoding: parquet.Encoding_PLAIN, DefinitionLevelEncoding: parquet.Encoding_RLE, RepetitionLevelEncoding: parquet.Encoding_RLE},
+			DataPageHeader:       &format.DataPageHeader{NumValues: 1, Encoding: format.Encoding_PLAIN, DefinitionLevelEncoding: format.Encoding_RLE, RepetitionLevelEncoding: format.Encoding_RLE},
 		}
 		plain := serializeThrift(t, header)
 		mod, err := encryption.EncryptGCM([]byte("abcdef0123456789"), aad, plain)
@@ -1308,9 +1308,9 @@ func TestPageInspectionDecryptorUsesRowGroupOrdinal(t *testing.T) {
 
 	key := []byte("0123456789abcdef")
 	pr := &ParquetReader{
-		FileCrypto: &parquet.FileCryptoMetaData{
-			EncryptionAlgorithm: &parquet.EncryptionAlgorithm{
-				AES_GCM_V1: &parquet.AesGcmV1{
+		FileCrypto: &format.FileCryptoMetaData{
+			EncryptionAlgorithm: &format.EncryptionAlgorithm{
+				AES_GCM_V1: &format.AesGcmV1{
 					AadPrefix:     []byte("prefix"),
 					AadFileUnique: []byte("file-unique"),
 				},
@@ -1319,12 +1319,12 @@ func TestPageInspectionDecryptorUsesRowGroupOrdinal(t *testing.T) {
 	}
 	applyReaderOptionsForTest(t, pr, WithFooterKey(key))
 
-	column := &parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+	column := &format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 		},
 	}
-	rg := &parquet.RowGroup{Ordinal: int16Ptr(42)}
+	rg := &format.RowGroup{Ordinal: int16Ptr(42)}
 
 	dec, err := pr.pageInspectionDecryptor(rg, column, 1, 2)
 	require.NoError(t, err)
@@ -1347,7 +1347,7 @@ func buildEncryptedInspectionFile(t *testing.T, footerKey, nameKey []byte, algoO
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),
 		writer.WithPageSize(32),
-		writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		algoOpt,
 		writer.WithFooterKey(footerKey, []byte("footer-key")),
 		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte("name-key"))),
@@ -1402,9 +1402,9 @@ func TestPageOffsetEncryptedCachesAllEncryptedOffsets(t *testing.T) {
 	column.MetaData.BloomFilterOffset = int64Ptr(bloomFilterOffset)
 
 	pr := &ParquetReader{
-		Footer: &parquet.FileMetaData{
-			RowGroups: []*parquet.RowGroup{
-				{Columns: []*parquet.ColumnChunk{column}},
+		Footer: &format.FileMetaData{
+			RowGroups: []*format.RowGroup{
+				{Columns: []*format.ColumnChunk{column}},
 			},
 		},
 	}
@@ -1431,9 +1431,9 @@ func TestPageOffsetEncryptedBuildsAfterFooterSet(t *testing.T) {
 	require.False(t, encrypted)
 	require.Nil(t, pr.encryptedPageOffsets)
 
-	pr.Footer = &parquet.FileMetaData{
-		RowGroups: []*parquet.RowGroup{
-			{Columns: []*parquet.ColumnChunk{encryptedOffsetTestColumn(dictionaryPageOffset, dataPageOffset)}},
+	pr.Footer = &format.FileMetaData{
+		RowGroups: []*format.RowGroup{
+			{Columns: []*format.ColumnChunk{encryptedOffsetTestColumn(dictionaryPageOffset, dataPageOffset)}},
 		},
 	}
 	encrypted, err = pr.pageOffsetEncrypted(dictionaryPageOffset)
@@ -1449,11 +1449,11 @@ func TestPageOffsetEncryptedSkipsDeferredColumnMetadata(t *testing.T) {
 	t.Parallel()
 
 	pr := &ParquetReader{
-		Footer: &parquet.FileMetaData{
-			RowGroups: []*parquet.RowGroup{
-				{Columns: []*parquet.ColumnChunk{{
-					CryptoMetadata: &parquet.ColumnCryptoMetaData{
-						ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+		Footer: &format.FileMetaData{
+			RowGroups: []*format.RowGroup{
+				{Columns: []*format.ColumnChunk{{
+					CryptoMetadata: &format.ColumnCryptoMetaData{
+						ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 					},
 					EncryptedColumnMetadata: []byte("opaque-ciphertext"),
 				}}},
@@ -1471,11 +1471,11 @@ func TestPageOffsetEncryptedFailsOnCorruptedColumn(t *testing.T) {
 	t.Parallel()
 
 	pr := &ParquetReader{
-		Footer: &parquet.FileMetaData{
-			RowGroups: []*parquet.RowGroup{
-				{Columns: []*parquet.ColumnChunk{{
-					CryptoMetadata: &parquet.ColumnCryptoMetaData{
-						ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+		Footer: &format.FileMetaData{
+			RowGroups: []*format.RowGroup{
+				{Columns: []*format.ColumnChunk{{
+					CryptoMetadata: &format.ColumnCryptoMetaData{
+						ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 					},
 				}}},
 			},
@@ -1489,7 +1489,7 @@ func TestPageOffsetEncryptedFailsOnCorruptedColumn(t *testing.T) {
 	_, err2 := pr.pageOffsetEncrypted(123)
 	require.Equal(t, err, err2)
 
-	_, err = pr.ReadDictionaryPageValues(0, parquet.CompressionCodec_UNCOMPRESSED, parquet.Type_INT32)
+	_, err = pr.ReadDictionaryPageValues(0, format.CompressionCodec_UNCOMPRESSED, format.Type_INT32)
 	require.ErrorContains(t, err, "encrypted column is missing metadata")
 }
 
@@ -1503,20 +1503,20 @@ func BenchmarkPageOffsetEncrypted(b *testing.B) {
 		numColumns   = 100
 	)
 
-	rowGroups := make([]*parquet.RowGroup, numRowGroups)
+	rowGroups := make([]*format.RowGroup, numRowGroups)
 	offsets := make([]int64, 0, numRowGroups*numColumns*2)
 	for rg := range numRowGroups {
-		columns := make([]*parquet.ColumnChunk, numColumns)
+		columns := make([]*format.ColumnChunk, numColumns)
 		for c := range numColumns {
 			base := int64(rg*numColumns+c) * 1024
 			columns[c] = encryptedOffsetTestColumn(base, base+4)
 			offsets = append(offsets, base, base+4)
 		}
-		rowGroups[rg] = &parquet.RowGroup{Columns: columns}
+		rowGroups[rg] = &format.RowGroup{Columns: columns}
 	}
 
 	pr := &ParquetReader{
-		Footer: &parquet.FileMetaData{RowGroups: rowGroups},
+		Footer: &format.FileMetaData{RowGroups: rowGroups},
 	}
 
 	// Force the one-shot cache build before timing so the loop measures lookups only.
@@ -1537,26 +1537,26 @@ func TestEncryptionHelperErrors(t *testing.T) {
 	t.Parallel()
 
 	pr := &ParquetReader{}
-	_, err := pr.resolveColumnKey(&parquet.ColumnChunk{})
+	_, err := pr.resolveColumnKey(&format.ColumnChunk{})
 	require.ErrorContains(t, err, "column crypto metadata is required")
 
-	_, err = pr.resolveColumnKey(&parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{},
+	_, err = pr.resolveColumnKey(&format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{},
 	})
 	require.ErrorContains(t, err, "unsupported column crypto metadata")
 
-	_, err = pr.resolveColumnKey(&parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
+	_, err = pr.resolveColumnKey(&format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
 		},
 	})
 	require.ErrorContains(t, err, "decryption key required")
 	require.ErrorIs(t, err, ErrColumnKeyRequired)
 
 	// A footer-key column reports the same condition, so it carries the same sentinel.
-	_, err = pr.resolveColumnKey(&parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+	_, err = pr.resolveColumnKey(&format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 		},
 	})
 	require.ErrorContains(t, err, "decryption key required for footer")
@@ -1565,9 +1565,9 @@ func TestEncryptionHelperErrors(t *testing.T) {
 	retrieverErr := fmt.Errorf("kms failure")
 	pr = &ParquetReader{}
 	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, retrieverErr }))
-	_, err = pr.resolveColumnKey(&parquet.ColumnChunk{
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
+	_, err = pr.resolveColumnKey(&format.ColumnChunk{
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
 		},
 	})
 	require.ErrorContains(t, err, "retrieve column key")
@@ -1575,7 +1575,7 @@ func TestEncryptionHelperErrors(t *testing.T) {
 	_, _, err = pr.footerAADParts(nil)
 	require.ErrorContains(t, err, "missing encryption algorithm")
 
-	_, _, err = pr.footerAADParts(&parquet.EncryptionAlgorithm{})
+	_, _, err = pr.footerAADParts(&format.EncryptionAlgorithm{})
 	require.ErrorContains(t, err, "unsupported encryption algorithm")
 
 	require.NoError(t, (&ParquetReader{}).configurePageDecryptor(nil, nil, 0))
@@ -1585,8 +1585,8 @@ func TestEncryptionHelperErrors(t *testing.T) {
 	require.Nil(t, cbt.PageReadOptions.Decryptor)
 
 	cbt = &ColumnBufferType{
-		ChunkHeader: &parquet.ColumnChunk{
-			CryptoMetadata: &parquet.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey()},
+		ChunkHeader: &format.ColumnChunk{
+			CryptoMetadata: &format.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey()},
 		},
 	}
 	err = (&ParquetReader{}).configurePageDecryptor(cbt, nil, 0)
@@ -1594,10 +1594,10 @@ func TestEncryptionHelperErrors(t *testing.T) {
 
 	require.NoError(t, (&ParquetReader{}).reconfigureDecryptorForBuffer(nil))
 	require.NoError(t, (&ParquetReader{}).reconfigureDecryptorForBuffer(&ColumnBufferType{}))
-	require.NoError(t, (&ParquetReader{Footer: &parquet.FileMetaData{}}).reconfigureDecryptorForBuffer(&ColumnBufferType{RowGroupIndex: 1}))
+	require.NoError(t, (&ParquetReader{Footer: &format.FileMetaData{}}).reconfigureDecryptorForBuffer(&ColumnBufferType{RowGroupIndex: 1}))
 
 	require.NoError(t, (&ParquetReader{}).decryptEncryptedColumnMetadata())
-	require.NoError(t, (&ParquetReader{Footer: &parquet.FileMetaData{RowGroups: []*parquet.RowGroup{nil}}}).decryptEncryptedColumnMetadata())
+	require.NoError(t, (&ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{nil}}}).decryptEncryptedColumnMetadata())
 }
 
 func TestOptionalKeyResolutionHelpers(t *testing.T) {
@@ -1638,13 +1638,13 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 
 	t.Run("optional column key nil crypto", func(t *testing.T) {
 		t.Parallel()
-		_, err := (&ParquetReader{}).resolveOptionalColumnKey(&parquet.ColumnChunk{})
+		_, err := (&ParquetReader{}).resolveOptionalColumnKey(&format.ColumnChunk{})
 		require.ErrorContains(t, err, "column crypto metadata is required")
 	})
 
 	t.Run("optional column key unsupported", func(t *testing.T) {
 		t.Parallel()
-		chunk := &parquet.ColumnChunk{CryptoMetadata: &parquet.ColumnCryptoMetaData{}}
+		chunk := &format.ColumnChunk{CryptoMetadata: &format.ColumnCryptoMetaData{}}
 		_, err := (&ParquetReader{}).resolveOptionalColumnKey(chunk)
 		require.ErrorContains(t, err, "unsupported column crypto metadata")
 	})
@@ -1654,8 +1654,8 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 		retrieverErr := errors.New("kms unavailable")
 		pr := &ParquetReader{}
 		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, retrieverErr }))
-		chunk := &parquet.ColumnChunk{
-			CryptoMetadata: &parquet.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey()},
+		chunk := &format.ColumnChunk{
+			CryptoMetadata: &format.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey()},
 		}
 		_, err := pr.resolveOptionalColumnKey(chunk)
 		require.ErrorIs(t, err, retrieverErr)
@@ -1666,9 +1666,9 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 		key := []byte("0123456789abcdef")
 		pr := &ParquetReader{}
 		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return key, nil }))
-		chunk := &parquet.ColumnChunk{
-			CryptoMetadata: &parquet.ColumnCryptoMetaData{
-				ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{
+		chunk := &format.ColumnChunk{
+			CryptoMetadata: &format.ColumnCryptoMetaData{
+				ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
 					PathInSchema: []string{"leaf"},
 					KeyMetadata:  []byte("meta"),
 				},
@@ -1683,9 +1683,9 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{}
 		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, nil }))
-		chunk := &parquet.ColumnChunk{
-			CryptoMetadata: &parquet.ColumnCryptoMetaData{
-				ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
+		chunk := &format.ColumnChunk{
+			CryptoMetadata: &format.ColumnCryptoMetaData{
+				ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
 			},
 		}
 		got, err := pr.resolveOptionalColumnKey(chunk)
@@ -1698,9 +1698,9 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 		retrieverErr := errors.New("kms unavailable")
 		pr := &ParquetReader{}
 		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, retrieverErr }))
-		chunk := &parquet.ColumnChunk{
-			CryptoMetadata: &parquet.ColumnCryptoMetaData{
-				ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
+		chunk := &format.ColumnChunk{
+			CryptoMetadata: &format.ColumnCryptoMetaData{
+				ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
 			},
 		}
 		got, err := pr.resolveOptionalColumnKey(chunk)
@@ -1720,18 +1720,18 @@ func TestOptionalPageDecryptorHelpers(t *testing.T) {
 		t.Parallel()
 		require.NoError(t, (&ParquetReader{}).reconfigureOptionalDecryptorForBuffer(nil))
 		require.NoError(t, (&ParquetReader{}).reconfigureOptionalDecryptorForBuffer(&ColumnBufferType{}))
-		require.NoError(t, (&ParquetReader{Footer: &parquet.FileMetaData{}}).reconfigureOptionalDecryptorForBuffer(&ColumnBufferType{RowGroupIndex: 1}))
+		require.NoError(t, (&ParquetReader{Footer: &format.FileMetaData{}}).reconfigureOptionalDecryptorForBuffer(&ColumnBufferType{RowGroupIndex: 1}))
 	})
 
 	t.Run("configurePageDecryptor missing column key", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{
-			Footer: &parquet.FileMetaData{EncryptionAlgorithm: encryptionAlgorithm([]byte("prefix"), []byte("file-unique"))},
+			Footer: &format.FileMetaData{EncryptionAlgorithm: encryptionAlgorithm([]byte("prefix"), []byte("file-unique"))},
 		}
 		cbt := &ColumnBufferType{
-			ChunkHeader: &parquet.ColumnChunk{
-				CryptoMetadata: &parquet.ColumnCryptoMetaData{
-					ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
+			ChunkHeader: &format.ColumnChunk{
+				CryptoMetadata: &format.ColumnCryptoMetaData{
+					ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
 				},
 			},
 		}
@@ -1748,14 +1748,14 @@ func TestReadBloomFilterForColumnErrors(t *testing.T) {
 	_, err := pr.readBloomFilterForColumn(nil, 0, 0, nil, nil)
 	require.ErrorContains(t, err, "column metadata is nil")
 
-	chunk := &parquet.ColumnChunk{
-		MetaData:       &parquet.ColumnMetaData{},
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey()},
+	chunk := &format.ColumnChunk{
+		MetaData:       &format.ColumnMetaData{},
+		CryptoMetadata: &format.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey()},
 	}
 	_, err = pr.readBloomFilterForColumn(nil, 0, 0, nil, chunk)
 	require.ErrorContains(t, err, "encrypted bloom filter missing file encryption algorithm")
 
-	pr.Footer = &parquet.FileMetaData{EncryptionAlgorithm: encryptionAlgorithm([]byte("prefix"), []byte("file-unique"))}
+	pr.Footer = &format.FileMetaData{EncryptionAlgorithm: encryptionAlgorithm([]byte("prefix"), []byte("file-unique"))}
 	_, err = pr.readBloomFilterForColumn(nil, 0, 0, nil, chunk)
 	require.ErrorContains(t, err, "decryption key required")
 
@@ -1767,25 +1767,25 @@ func TestReadBloomFilterForColumnErrors(t *testing.T) {
 	require.ErrorContains(t, err, "decryption key required")
 }
 
-func minimalFileMetaData() *parquet.FileMetaData {
-	return &parquet.FileMetaData{
+func minimalFileMetaData() *format.FileMetaData {
+	return &format.FileMetaData{
 		Version: 2,
-		Schema: []*parquet.SchemaElement{
+		Schema: []*format.SchemaElement{
 			{Name: "schema", NumChildren: int32Ptr(0)},
 		},
 		NumRows:   0,
-		RowGroups: []*parquet.RowGroup{},
+		RowGroups: []*format.RowGroup{},
 	}
 }
 
-func fileMetaDataWithEncryptedColumnMetadata(t *testing.T, columnKey, aadPrefix, fileUnique []byte) (*parquet.FileMetaData, *parquet.ColumnMetaData) {
+func fileMetaDataWithEncryptedColumnMetadata(t *testing.T, columnKey, aadPrefix, fileUnique []byte) (*format.FileMetaData, *format.ColumnMetaData) {
 	t.Helper()
 
-	columnMeta := &parquet.ColumnMetaData{
-		Type:                  parquet.Type_INT32,
-		Encodings:             []parquet.Encoding{parquet.Encoding_PLAIN},
+	columnMeta := &format.ColumnMetaData{
+		Type:                  format.Type_INT32,
+		Encodings:             []format.Encoding{format.Encoding_PLAIN},
 		PathInSchema:          []string{"leaf"},
-		Codec:                 parquet.CompressionCodec_UNCOMPRESSED,
+		Codec:                 format.CompressionCodec_UNCOMPRESSED,
 		NumValues:             0,
 		TotalUncompressedSize: 0,
 		TotalCompressedSize:   0,
@@ -1797,19 +1797,19 @@ func fileMetaDataWithEncryptedColumnMetadata(t *testing.T, columnKey, aadPrefix,
 		encryption.AAD(aadPrefix, fileUnique, encryption.ModuleColumnMetaData, 0, 0, 0),
 		serializeThrift(t, columnMeta),
 	)
-	return &parquet.FileMetaData{
+	return &format.FileMetaData{
 		Version: 2,
-		Schema: []*parquet.SchemaElement{
+		Schema: []*format.SchemaElement{
 			{Name: "schema", NumChildren: int32Ptr(1)},
-			{Name: "leaf", Type: parquet.TypePtr(parquet.Type_INT32), RepetitionType: parquet.FieldRepetitionTypePtr(parquet.FieldRepetitionType_REQUIRED)},
+			{Name: "leaf", Type: format.TypePtr(format.Type_INT32), RepetitionType: format.FieldRepetitionTypePtr(format.FieldRepetitionType_REQUIRED)},
 		},
 		NumRows: 0,
-		RowGroups: []*parquet.RowGroup{
+		RowGroups: []*format.RowGroup{
 			{
-				Columns: []*parquet.ColumnChunk{
+				Columns: []*format.ColumnChunk{
 					{
 						FileOffset:              4,
-						CryptoMetadata:          &parquet.ColumnCryptoMetaData{ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}}},
+						CryptoMetadata:          &format.ColumnCryptoMetaData{ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}}},
 						EncryptedColumnMetadata: encryptedColumnMeta,
 					},
 				},
@@ -1821,14 +1821,14 @@ func fileMetaDataWithEncryptedColumnMetadata(t *testing.T, columnKey, aadPrefix,
 	}, columnMeta
 }
 
-func fileMetaDataWithFooterKeyEncryptedColumnMetadata(t *testing.T, footerKey, aadPrefix, fileUnique []byte) (*parquet.FileMetaData, *parquet.ColumnMetaData) {
+func fileMetaDataWithFooterKeyEncryptedColumnMetadata(t *testing.T, footerKey, aadPrefix, fileUnique []byte) (*format.FileMetaData, *format.ColumnMetaData) {
 	t.Helper()
 
-	columnMeta := &parquet.ColumnMetaData{
-		Type:                  parquet.Type_INT32,
-		Encodings:             []parquet.Encoding{parquet.Encoding_PLAIN},
+	columnMeta := &format.ColumnMetaData{
+		Type:                  format.Type_INT32,
+		Encodings:             []format.Encoding{format.Encoding_PLAIN},
 		PathInSchema:          []string{"leaf"},
-		Codec:                 parquet.CompressionCodec_UNCOMPRESSED,
+		Codec:                 format.CompressionCodec_UNCOMPRESSED,
 		NumValues:             0,
 		TotalUncompressedSize: 0,
 		TotalCompressedSize:   0,
@@ -1840,19 +1840,19 @@ func fileMetaDataWithFooterKeyEncryptedColumnMetadata(t *testing.T, footerKey, a
 		encryption.AAD(aadPrefix, fileUnique, encryption.ModuleColumnMetaData, 0, 0, 0),
 		serializeThrift(t, columnMeta),
 	)
-	return &parquet.FileMetaData{
+	return &format.FileMetaData{
 		Version: 2,
-		Schema: []*parquet.SchemaElement{
+		Schema: []*format.SchemaElement{
 			{Name: "schema", NumChildren: int32Ptr(1)},
-			{Name: "leaf", Type: parquet.TypePtr(parquet.Type_INT32), RepetitionType: parquet.FieldRepetitionTypePtr(parquet.FieldRepetitionType_REQUIRED)},
+			{Name: "leaf", Type: format.TypePtr(format.Type_INT32), RepetitionType: format.FieldRepetitionTypePtr(format.FieldRepetitionType_REQUIRED)},
 		},
 		NumRows: 0,
-		RowGroups: []*parquet.RowGroup{
+		RowGroups: []*format.RowGroup{
 			{
-				Columns: []*parquet.ColumnChunk{
+				Columns: []*format.ColumnChunk{
 					{
 						FileOffset:              4,
-						CryptoMetadata:          &parquet.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey()},
+						CryptoMetadata:          &format.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey()},
 						EncryptedColumnMetadata: encryptedColumnMeta,
 					},
 				},
@@ -1864,39 +1864,39 @@ func fileMetaDataWithFooterKeyEncryptedColumnMetadata(t *testing.T, footerKey, a
 	}, columnMeta
 }
 
-func fileMetaDataWithMixedPlainAndEncryptedColumns(t *testing.T, columnKey, aadPrefix, fileUnique []byte) (*parquet.FileMetaData, *parquet.ColumnMetaData, *parquet.ColumnMetaData, *parquet.ColumnMetaData) {
+func fileMetaDataWithMixedPlainAndEncryptedColumns(t *testing.T, columnKey, aadPrefix, fileUnique []byte) (*format.FileMetaData, *format.ColumnMetaData, *format.ColumnMetaData, *format.ColumnMetaData) {
 	t.Helper()
 
-	plaintextMeta := &parquet.ColumnMetaData{
-		Type:                  parquet.Type_INT32,
-		Encodings:             []parquet.Encoding{parquet.Encoding_PLAIN},
+	plaintextMeta := &format.ColumnMetaData{
+		Type:                  format.Type_INT32,
+		Encodings:             []format.Encoding{format.Encoding_PLAIN},
 		PathInSchema:          []string{"plain_leaf"},
-		Codec:                 parquet.CompressionCodec_UNCOMPRESSED,
+		Codec:                 format.CompressionCodec_UNCOMPRESSED,
 		NumValues:             0,
 		TotalUncompressedSize: 0,
 		TotalCompressedSize:   0,
 		DataPageOffset:        4,
 	}
-	encryptedPlaceholder := &parquet.ColumnMetaData{
-		Type:                  parquet.Type_INT32,
-		Encodings:             []parquet.Encoding{parquet.Encoding_PLAIN},
+	encryptedPlaceholder := &format.ColumnMetaData{
+		Type:                  format.Type_INT32,
+		Encodings:             []format.Encoding{format.Encoding_PLAIN},
 		PathInSchema:          []string{"encrypted_leaf"},
-		Codec:                 parquet.CompressionCodec_UNCOMPRESSED,
+		Codec:                 format.CompressionCodec_UNCOMPRESSED,
 		NumValues:             0,
 		TotalUncompressedSize: 0,
 		TotalCompressedSize:   0,
 		DataPageOffset:        4,
 	}
-	encryptedMeta := &parquet.ColumnMetaData{
-		Type:                  parquet.Type_INT32,
-		Encodings:             []parquet.Encoding{parquet.Encoding_PLAIN},
+	encryptedMeta := &format.ColumnMetaData{
+		Type:                  format.Type_INT32,
+		Encodings:             []format.Encoding{format.Encoding_PLAIN},
 		PathInSchema:          []string{"encrypted_leaf"},
-		Codec:                 parquet.CompressionCodec_UNCOMPRESSED,
+		Codec:                 format.CompressionCodec_UNCOMPRESSED,
 		NumValues:             7,
 		TotalUncompressedSize: 11,
 		TotalCompressedSize:   13,
 		DataPageOffset:        4,
-		Statistics:            &parquet.Statistics{NullCount: int64Ptr(1)},
+		Statistics:            &format.Statistics{NullCount: int64Ptr(1)},
 	}
 	encryptedColumnMeta := encryptGCMModule(
 		t,
@@ -1904,23 +1904,23 @@ func fileMetaDataWithMixedPlainAndEncryptedColumns(t *testing.T, columnKey, aadP
 		encryption.AAD(aadPrefix, fileUnique, encryption.ModuleColumnMetaData, 0, 1, 0),
 		serializeThrift(t, encryptedMeta),
 	)
-	footer := &parquet.FileMetaData{
+	footer := &format.FileMetaData{
 		Version:             2,
 		EncryptionAlgorithm: encryptionAlgorithm(aadPrefix, fileUnique),
-		Schema: []*parquet.SchemaElement{
+		Schema: []*format.SchemaElement{
 			{Name: "schema", NumChildren: int32Ptr(2)},
-			{Name: "plain_leaf", Type: parquet.TypePtr(parquet.Type_INT32), RepetitionType: parquet.FieldRepetitionTypePtr(parquet.FieldRepetitionType_REQUIRED)},
-			{Name: "encrypted_leaf", Type: parquet.TypePtr(parquet.Type_INT32), RepetitionType: parquet.FieldRepetitionTypePtr(parquet.FieldRepetitionType_REQUIRED)},
+			{Name: "plain_leaf", Type: format.TypePtr(format.Type_INT32), RepetitionType: format.FieldRepetitionTypePtr(format.FieldRepetitionType_REQUIRED)},
+			{Name: "encrypted_leaf", Type: format.TypePtr(format.Type_INT32), RepetitionType: format.FieldRepetitionTypePtr(format.FieldRepetitionType_REQUIRED)},
 		},
 		NumRows: 0,
-		RowGroups: []*parquet.RowGroup{
+		RowGroups: []*format.RowGroup{
 			{
-				Columns: []*parquet.ColumnChunk{
+				Columns: []*format.ColumnChunk{
 					{FileOffset: 4, MetaData: plaintextMeta},
 					{
 						FileOffset:              4,
 						MetaData:                encryptedPlaceholder,
-						CryptoMetadata:          &parquet.ColumnCryptoMetaData{ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{"encrypted_leaf"}}},
+						CryptoMetadata:          &format.ColumnCryptoMetaData{ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"encrypted_leaf"}}},
 						EncryptedColumnMetadata: encryptedColumnMeta,
 					},
 				},
@@ -1933,29 +1933,29 @@ func fileMetaDataWithMixedPlainAndEncryptedColumns(t *testing.T, columnKey, aadP
 	return footer, plaintextMeta, encryptedPlaceholder, encryptedMeta
 }
 
-func fileMetaDataWithFooterKeyEncryptedColumnMetadataAndPlaintextPlaceholder(t *testing.T, footerKey, aadPrefix, fileUnique []byte) (*parquet.FileMetaData, *parquet.ColumnMetaData, *parquet.ColumnMetaData) {
+func fileMetaDataWithFooterKeyEncryptedColumnMetadataAndPlaintextPlaceholder(t *testing.T, footerKey, aadPrefix, fileUnique []byte) (*format.FileMetaData, *format.ColumnMetaData, *format.ColumnMetaData) {
 	t.Helper()
 
-	placeholderMeta := &parquet.ColumnMetaData{
-		Type:                  parquet.Type_INT32,
-		Encodings:             []parquet.Encoding{parquet.Encoding_PLAIN},
+	placeholderMeta := &format.ColumnMetaData{
+		Type:                  format.Type_INT32,
+		Encodings:             []format.Encoding{format.Encoding_PLAIN},
 		PathInSchema:          []string{"leaf"},
-		Codec:                 parquet.CompressionCodec_UNCOMPRESSED,
+		Codec:                 format.CompressionCodec_UNCOMPRESSED,
 		NumValues:             0,
 		TotalUncompressedSize: 0,
 		TotalCompressedSize:   0,
 		DataPageOffset:        4,
 	}
-	columnMeta := &parquet.ColumnMetaData{
-		Type:                  parquet.Type_INT32,
-		Encodings:             []parquet.Encoding{parquet.Encoding_PLAIN},
+	columnMeta := &format.ColumnMetaData{
+		Type:                  format.Type_INT32,
+		Encodings:             []format.Encoding{format.Encoding_PLAIN},
 		PathInSchema:          []string{"leaf"},
-		Codec:                 parquet.CompressionCodec_UNCOMPRESSED,
+		Codec:                 format.CompressionCodec_UNCOMPRESSED,
 		NumValues:             3,
 		TotalUncompressedSize: 5,
 		TotalCompressedSize:   7,
 		DataPageOffset:        4,
-		Statistics:            &parquet.Statistics{NullCount: int64Ptr(1)},
+		Statistics:            &format.Statistics{NullCount: int64Ptr(1)},
 	}
 	encryptedColumnMeta := encryptGCMModule(
 		t,
@@ -1963,21 +1963,21 @@ func fileMetaDataWithFooterKeyEncryptedColumnMetadataAndPlaintextPlaceholder(t *
 		encryption.AAD(aadPrefix, fileUnique, encryption.ModuleColumnMetaData, 0, 0, 0),
 		serializeThrift(t, columnMeta),
 	)
-	return &parquet.FileMetaData{
+	return &format.FileMetaData{
 		Version:             2,
 		EncryptionAlgorithm: encryptionAlgorithm(aadPrefix, fileUnique),
-		Schema: []*parquet.SchemaElement{
+		Schema: []*format.SchemaElement{
 			{Name: "schema", NumChildren: int32Ptr(1)},
-			{Name: "leaf", Type: parquet.TypePtr(parquet.Type_INT32), RepetitionType: parquet.FieldRepetitionTypePtr(parquet.FieldRepetitionType_REQUIRED)},
+			{Name: "leaf", Type: format.TypePtr(format.Type_INT32), RepetitionType: format.FieldRepetitionTypePtr(format.FieldRepetitionType_REQUIRED)},
 		},
 		NumRows: 0,
-		RowGroups: []*parquet.RowGroup{
+		RowGroups: []*format.RowGroup{
 			{
-				Columns: []*parquet.ColumnChunk{
+				Columns: []*format.ColumnChunk{
 					{
 						FileOffset:              4,
 						MetaData:                placeholderMeta,
-						CryptoMetadata:          &parquet.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey()},
+						CryptoMetadata:          &format.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey()},
 						EncryptedColumnMetadata: encryptedColumnMeta,
 					},
 				},
@@ -2000,7 +2000,7 @@ func buildPlaintextFooterEncryptedColumnData(t *testing.T, footerKey, nameKey []
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),
 		writer.WithPageSize(32),
-		writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		writer.WithPlaintextFooter(true),
 		writer.WithFooterKey(footerKey, []byte("footer-key")),
 		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte("name-key"))),
@@ -2028,7 +2028,7 @@ func buildMixedPlaintextFooterSuppliedAADData(t *testing.T, footerKey, nameKey, 
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),
 		writer.WithPageSize(32),
-		writer.WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		writer.WithPlaintextFooter(true),
 		writer.WithFooterKey(footerKey, []byte("footer-key")),
 		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte("name-key"))),
@@ -2046,35 +2046,35 @@ func buildMixedPlaintextFooterSuppliedAADData(t *testing.T, footerKey, nameKey, 
 	return out.Bytes()
 }
 
-func encryptedTestColumnChunk(path string) *parquet.ColumnChunk {
-	return &parquet.ColumnChunk{
-		MetaData: &parquet.ColumnMetaData{
-			Type:                  parquet.Type_INT64,
-			Encodings:             []parquet.Encoding{parquet.Encoding_PLAIN},
+func encryptedTestColumnChunk(path string) *format.ColumnChunk {
+	return &format.ColumnChunk{
+		MetaData: &format.ColumnMetaData{
+			Type:                  format.Type_INT64,
+			Encodings:             []format.Encoding{format.Encoding_PLAIN},
 			PathInSchema:          []string{path},
-			Codec:                 parquet.CompressionCodec_UNCOMPRESSED,
+			Codec:                 format.CompressionCodec_UNCOMPRESSED,
 			NumValues:             0,
 			TotalUncompressedSize: 0,
 			TotalCompressedSize:   0,
 			DataPageOffset:        0,
 		},
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &parquet.EncryptionWithColumnKey{PathInSchema: []string{path}},
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{path}},
 		},
 	}
 }
 
-func encryptedOffsetTestColumn(dictionaryPageOffset, dataPageOffset int64) *parquet.ColumnChunk {
-	return &parquet.ColumnChunk{
-		MetaData: &parquet.ColumnMetaData{
-			Type:                 parquet.Type_INT32,
+func encryptedOffsetTestColumn(dictionaryPageOffset, dataPageOffset int64) *format.ColumnChunk {
+	return &format.ColumnChunk{
+		MetaData: &format.ColumnMetaData{
+			Type:                 format.Type_INT32,
 			PathInSchema:         []string{"leaf"},
-			Codec:                parquet.CompressionCodec_UNCOMPRESSED,
+			Codec:                format.CompressionCodec_UNCOMPRESSED,
 			DataPageOffset:       dataPageOffset,
 			DictionaryPageOffset: int64Ptr(dictionaryPageOffset),
 		},
-		CryptoMetadata: &parquet.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_FOOTER_KEY: parquet.NewEncryptionWithFooterKey(),
+		CryptoMetadata: &format.ColumnCryptoMetaData{
+			ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 		},
 	}
 }
@@ -2092,17 +2092,17 @@ func valueColumnPathWithLeaf(t *testing.T, pr *ParquetReader, leaf string) strin
 	return ""
 }
 
-func buildEncryptedFooterFile(t *testing.T, key, aadPrefix, fileUnique []byte, footer *parquet.FileMetaData) []byte {
+func buildEncryptedFooterFile(t *testing.T, key, aadPrefix, fileUnique []byte, footer *format.FileMetaData) []byte {
 	t.Helper()
-	return buildEncryptedFooterFileWithAlgorithm(t, key, aadPrefix, fileUnique, footer, &parquet.EncryptionAlgorithm{
-		AES_GCM_V1: &parquet.AesGcmV1{
+	return buildEncryptedFooterFileWithAlgorithm(t, key, aadPrefix, fileUnique, footer, &format.EncryptionAlgorithm{
+		AES_GCM_V1: &format.AesGcmV1{
 			AadPrefix:     aadPrefix,
 			AadFileUnique: fileUnique,
 		},
 	})
 }
 
-func buildPlainFooterFile(t *testing.T, footer *parquet.FileMetaData) []byte {
+func buildPlainFooterFile(t *testing.T, footer *format.FileMetaData) []byte {
 	t.Helper()
 
 	footerBytes := serializeThrift(t, footer)
@@ -2114,17 +2114,17 @@ func buildPlainFooterFile(t *testing.T, footer *parquet.FileMetaData) []byte {
 	return file
 }
 
-func buildEncryptedFooterFileWithKeyMetadata(t *testing.T, key, keyMetadata, aadPrefix, fileUnique []byte, footer *parquet.FileMetaData) []byte {
+func buildEncryptedFooterFileWithKeyMetadata(t *testing.T, key, keyMetadata, aadPrefix, fileUnique []byte, footer *format.FileMetaData) []byte {
 	t.Helper()
 
 	footerBytes := serializeThrift(t, footer)
-	algorithm := &parquet.EncryptionAlgorithm{
-		AES_GCM_V1: &parquet.AesGcmV1{
+	algorithm := &format.EncryptionAlgorithm{
+		AES_GCM_V1: &format.AesGcmV1{
 			AadPrefix:     aadPrefix,
 			AadFileUnique: fileUnique,
 		},
 	}
-	cryptoMeta := &parquet.FileCryptoMetaData{EncryptionAlgorithm: algorithm, KeyMetadata: keyMetadata}
+	cryptoMeta := &format.FileCryptoMetaData{EncryptionAlgorithm: algorithm, KeyMetadata: keyMetadata}
 	cryptoMetaBytes := serializeThrift(t, cryptoMeta)
 	encryptedFooter := encryptGCMModule(t, key, encryption.AAD(aadPrefix, fileUnique, encryption.ModuleFooter, 0, 0, 0), footerBytes)
 
@@ -2137,11 +2137,11 @@ func buildEncryptedFooterFileWithKeyMetadata(t *testing.T, key, keyMetadata, aad
 	return file
 }
 
-func buildEncryptedFooterFileWithAlgorithm(t *testing.T, key, aadPrefix, fileUnique []byte, footer *parquet.FileMetaData, algorithm *parquet.EncryptionAlgorithm) []byte {
+func buildEncryptedFooterFileWithAlgorithm(t *testing.T, key, aadPrefix, fileUnique []byte, footer *format.FileMetaData, algorithm *format.EncryptionAlgorithm) []byte {
 	t.Helper()
 
 	footerBytes := serializeThrift(t, footer)
-	cryptoMeta := &parquet.FileCryptoMetaData{EncryptionAlgorithm: algorithm}
+	cryptoMeta := &format.FileCryptoMetaData{EncryptionAlgorithm: algorithm}
 	cryptoMetaBytes := serializeThrift(t, cryptoMeta)
 	encryptedFooter := encryptGCMModule(t, key, encryption.AAD(aadPrefix, fileUnique, encryption.ModuleFooter, 0, 0, 0), footerBytes)
 
@@ -2154,7 +2154,7 @@ func buildEncryptedFooterFileWithAlgorithm(t *testing.T, key, aadPrefix, fileUni
 	return file
 }
 
-func buildPlaintextEncryptedFooterFile(t *testing.T, key, aadPrefix, fileUnique []byte, footer *parquet.FileMetaData) []byte {
+func buildPlaintextEncryptedFooterFile(t *testing.T, key, aadPrefix, fileUnique []byte, footer *format.FileMetaData) []byte {
 	t.Helper()
 	footerBytes := serializeThrift(t, footer)
 	signature := signPlaintextFooter(t, key, encryption.AAD(aadPrefix, fileUnique, encryption.ModuleFooter, 0, 0, 0), footerBytes)
@@ -2168,7 +2168,7 @@ func buildPlaintextEncryptedFooterFile(t *testing.T, key, aadPrefix, fileUnique 
 }
 
 // rewriteEncryptedFooter decrypts an AES-GCM encrypted footer, lets mutate change it, and encrypts it again with the same key and AAD.
-func rewriteEncryptedFooter(t *testing.T, data, footerKey []byte, mutate func(*parquet.FileMetaData)) []byte {
+func rewriteEncryptedFooter(t *testing.T, data, footerKey []byte, mutate func(*format.FileMetaData)) []byte {
 	t.Helper()
 	ctx := context.Background()
 	size := int(binary.LittleEndian.Uint32(data[len(data)-8:]))

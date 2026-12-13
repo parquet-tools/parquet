@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
@@ -33,7 +33,7 @@ func TestEncryptedWriterKeyRetriever(t *testing.T) {
 		WithNP(1),
 		WithRowGroupSize(128),
 		WithPageSize(32),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKeyMetadata([]byte(testFooterKeyID)),
 		WithColumnEncrypted("name", ColumnKeyByMetadata([]byte(testNameKeyID))),
 		WithKeyRetriever(keyRetriever),
@@ -75,7 +75,7 @@ func TestEncryptedWriterFooterKeyPrecedence(t *testing.T) {
 		WithNP(1),
 		WithRowGroupSize(128),
 		WithPageSize(32),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKey(footerKey),
 		WithFooterKeyMetadata([]byte(testFooterKeyID)),
 		WithKeyRetriever(keyRetriever),
@@ -122,7 +122,7 @@ func TestEncryptedWriterColumnKeyPrecedence(t *testing.T) {
 		WithNP(1),
 		WithRowGroupSize(128),
 		WithPageSize(32),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKey(footerKey),
 		WithColumnEncrypted("name", ColumnKey(nameKey, []byte(testNameKeyID))),
 		WithKeyRetriever(keyRetriever),

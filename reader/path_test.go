@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/writer"
@@ -214,7 +214,7 @@ func TestColumnMetaDataForRead(t *testing.T) {
 	require.Nil(t, columnMetaDataForRead(nil, common.PathToStr([]string{"Root", "ColL1"})))
 
 	// The stored path is ignored, so a corrupt one still decodes as the column read.
-	meta := &parquet.ColumnMetaData{
+	meta := &format.ColumnMetaData{
 		PathInSchema: []string{"col_l1"},
 		NumValues:    7,
 	}
@@ -236,7 +236,7 @@ type listWrapperRecord struct {
 }
 
 // writeListWrapperParquet writes each row as its own row group and applies mutate to the footer.
-func writeListWrapperParquet(t *testing.T, rows []listWrapperRecord, mutate func(*parquet.FileMetaData)) []byte {
+func writeListWrapperParquet(t *testing.T, rows []listWrapperRecord, mutate func(*format.FileMetaData)) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
@@ -251,12 +251,12 @@ func writeListWrapperParquet(t *testing.T, rows []listWrapperRecord, mutate func
 }
 
 // renameListWrappers renames every LIST wrapper and element the way Athena names them.
-func renameListWrappers(footer *parquet.FileMetaData) {
+func renameListWrappers(footer *format.FileMetaData) {
 	renameFooterNames(footer, map[string]string{"list": "bag", "element": "array_element"}, true)
 }
 
 // renameFooterNames renames footer column paths, and schema elements too when withSchema is set.
-func renameFooterNames(footer *parquet.FileMetaData, rename map[string]string, withSchema bool) {
+func renameFooterNames(footer *format.FileMetaData, rename map[string]string, withSchema bool) {
 	if withSchema {
 		for _, element := range footer.Schema {
 			if name, ok := rename[element.Name]; ok {
@@ -276,11 +276,11 @@ func renameFooterNames(footer *parquet.FileMetaData, rename map[string]string, w
 }
 
 // annotateListsByLogicalTypeOnly leaves every LIST group with only its logical type.
-func annotateListsByLogicalTypeOnly(footer *parquet.FileMetaData) {
+func annotateListsByLogicalTypeOnly(footer *format.FileMetaData) {
 	for _, element := range footer.Schema {
-		if element.GetConvertedType() == parquet.ConvertedType_LIST {
+		if element.GetConvertedType() == format.ConvertedType_LIST {
 			element.ConvertedType = nil
-			element.LogicalType = &parquet.LogicalType{LIST: parquet.NewListType()}
+			element.LogicalType = &format.LogicalType{LIST: format.NewListType()}
 		}
 	}
 }
@@ -291,18 +291,18 @@ func TestReadListWithAlternateWrapperNames(t *testing.T) {
 		{V: []int32{}, N: []listWrapperItem{}},
 	}
 
-	mixedCase := func(footer *parquet.FileMetaData) {
+	mixedCase := func(footer *format.FileMetaData) {
 		renameFooterNames(footer, map[string]string{"list": "Bag", "element": "Array_Element"}, true)
 	}
 	// A footer whose column paths disagree in case with its own schema.
-	inconsistentCase := func(footer *parquet.FileMetaData) {
+	inconsistentCase := func(footer *format.FileMetaData) {
 		renameListWrappers(footer)
 		renameFooterNames(footer, map[string]string{"bag": "Bag"}, false)
 	}
 
 	tests := []struct {
 		name            string
-		mutate          func(*parquet.FileMetaData)
+		mutate          func(*format.FileMetaData)
 		caseInsensitive bool
 	}{
 		{name: "alternate_names", mutate: renameListWrappers},
@@ -312,7 +312,7 @@ func TestReadListWithAlternateWrapperNames(t *testing.T) {
 		{name: "logical_type_only", mutate: annotateListsByLogicalTypeOnly},
 		{
 			name: "alternate_names_logical_type_only",
-			mutate: func(footer *parquet.FileMetaData) {
+			mutate: func(footer *format.FileMetaData) {
 				renameListWrappers(footer)
 				annotateListsByLogicalTypeOnly(footer)
 			},
@@ -347,7 +347,7 @@ func TestReadListWithAlternateWrapperNames(t *testing.T) {
 }
 
 // legacyArrayList renames v's wrapper to array, which the spec's legacy rules read as a list of {x} structs.
-func legacyArrayList(footer *parquet.FileMetaData) {
+func legacyArrayList(footer *format.FileMetaData) {
 	footer.Schema[2].Name, footer.Schema[3].Name = "array", "x"
 	for _, rowGroup := range footer.RowGroups {
 		path := rowGroup.Columns[0].MetaData.PathInSchema
@@ -409,11 +409,11 @@ func TestColumnResolverListAlias(t *testing.T) {
 	inPath := func(names ...string) string {
 		return common.PathToStr(append([]string{common.ParGoRootInName}, names...))
 	}
-	listType := parquet.ConvertedType_LIST
+	listType := format.ConvertedType_LIST
 	// A LIST-annotated group without List and Element children must not consume wrapper names.
 	bareList := &schema.SchemaHandler{
 		Infos:          []*common.Tag{{InName: "Root", ExName: "root"}},
-		SchemaElements: []*parquet.SchemaElement{{}, {ConvertedType: &listType}, {}},
+		SchemaElements: []*format.SchemaElement{{}, {ConvertedType: &listType}, {}},
 		MapIndex:       map[string]int32{"Root": 0, common.PathToStr([]string{"Root", "V"}): 1, common.PathToStr([]string{"Root", "V", "Bag"}): 2},
 		InPathToExPath: map[string]string{common.PathToStr([]string{"Root", "V"}): common.PathToStr([]string{"root", "v"})},
 		ExPathToInPath: map[string]string{common.PathToStr([]string{"root", "v"}): common.PathToStr([]string{"Root", "V"})},
@@ -421,11 +421,11 @@ func TestColumnResolverListAlias(t *testing.T) {
 
 	// A destination built from footer elements may carry only the logical LIST annotation.
 	one := int32(1)
-	required, repeated := parquet.FieldRepetitionType_REQUIRED, parquet.FieldRepetitionType_REPEATED
-	int32Type := parquet.Type_INT32
-	logicalOnly, logicalOnlyErr := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
+	required, repeated := format.FieldRepetitionType_REQUIRED, format.FieldRepetitionType_REPEATED
+	int32Type := format.Type_INT32
+	logicalOnly, logicalOnlyErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
 		{Name: common.ParGoRootExName, NumChildren: &one},
-		{Name: "v", RepetitionType: &required, LogicalType: &parquet.LogicalType{LIST: parquet.NewListType()}, NumChildren: &one},
+		{Name: "v", RepetitionType: &required, LogicalType: &format.LogicalType{LIST: format.NewListType()}, NumChildren: &one},
 		{Name: "list", RepetitionType: &repeated, NumChildren: &one},
 		{Name: "element", RepetitionType: &required, Type: &int32Type},
 	})
@@ -433,7 +433,7 @@ func TestColumnResolverListAlias(t *testing.T) {
 
 	rows := []listWrapperRecord{{V: []int32{1}, N: []listWrapperItem{{X: []int32{2}}}}}
 	altFile := footerSchemaHandler(t, writeListWrapperParquet(t, rows, renameListWrappers))
-	upperFile := footerSchemaHandler(t, writeListWrapperParquet(t, rows, func(footer *parquet.FileMetaData) {
+	upperFile := footerSchemaHandler(t, writeListWrapperParquet(t, rows, func(footer *format.FileMetaData) {
 		renameListWrappers(footer)
 		upper := map[string]string{"n": "N", "x": "X"}
 		for _, element := range footer.Schema {

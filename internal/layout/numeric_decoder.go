@@ -5,28 +5,28 @@ import (
 	"io"
 	"math"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
-func numericWidth(typ parquet.Type) uint64 {
+func numericWidth(typ format.Type) uint64 {
 	switch typ {
-	case parquet.Type_INT32, parquet.Type_FLOAT:
+	case format.Type_INT32, format.Type_FLOAT:
 		return 4
-	case parquet.Type_INT64, parquet.Type_DOUBLE:
+	case format.Type_INT64, format.Type_DOUBLE:
 		return 8
 	default:
 		return 0
 	}
 }
 
-func numericValue(typ parquet.Type, bits uint64) any {
+func numericValue(typ format.Type, bits uint64) any {
 	switch typ {
-	case parquet.Type_INT32:
+	case format.Type_INT32:
 		return int32(bits)
-	case parquet.Type_FLOAT:
+	case format.Type_FLOAT:
 		return math.Float32frombits(uint32(bits))
-	case parquet.Type_DOUBLE:
+	case format.Type_DOUBLE:
 		return math.Float64frombits(bits)
 	default:
 		return int64(bits)
@@ -51,7 +51,7 @@ func (d *valueDecoder) nextPlain() (any, error) {
 }
 
 func (d *valueDecoder) nextSplit() any {
-	if d.dataType == parquet.Type_FIXED_LEN_BYTE_ARRAY {
+	if d.dataType == format.Type_FIXED_LEN_BYTE_ARRAY {
 		data := make([]byte, d.width)
 		for i := range d.width {
 			data[i] = d.split[i*d.count+d.index-1]

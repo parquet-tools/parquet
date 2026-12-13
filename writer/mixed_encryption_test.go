@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
@@ -40,7 +40,7 @@ func writeMixedFile(t *testing.T, opts ...WriterOption) []byte {
 		WithNP(1),
 		WithRowGroupSize(128),
 		WithPageSize(64),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithAADPrefix([]byte("mixed-test")),
 		WithAADFileUnique([]byte("mixed-001")),
 	}
@@ -64,7 +64,7 @@ func writePlaintextDictionaryFile(t *testing.T, opts ...WriterOption) []byte {
 		WithNP(1),
 		WithRowGroupSize(128),
 		WithPageSize(64),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithAADPrefix([]byte("plain-dict-test")),
 		WithAADFileUnique([]byte("plain-dict-001")),
 	}
@@ -101,9 +101,9 @@ func readCompactStructFrom(data []byte, offset int64, out thrift.TStruct) (int, 
 	return len(buf) - int(mem.RemainingBytes()), nil
 }
 
-func rawPageHeaderAt(t *testing.T, data []byte, offset int64) (*parquet.PageHeader, int) {
+func rawPageHeaderAt(t *testing.T, data []byte, offset int64) (*format.PageHeader, int) {
 	t.Helper()
-	header := parquet.NewPageHeader()
+	header := format.NewPageHeader()
 	headerLen, err := readCompactStructFrom(data, offset, header)
 	require.NoErrorf(t, err, "could not parse raw page header at offset %d", offset)
 	require.Positive(t, headerLen)
@@ -113,7 +113,7 @@ func rawPageHeaderAt(t *testing.T, data []byte, offset int64) (*parquet.PageHead
 	return header, headerLen
 }
 
-func readPlaintextFooter(t *testing.T, data []byte) *parquet.FileMetaData {
+func readPlaintextFooter(t *testing.T, data []byte) *format.FileMetaData {
 	t.Helper()
 	require.GreaterOrEqual(t, len(data), 12)
 	require.Equal(t, common.MagicBytes, string(data[:4]))
@@ -124,7 +124,7 @@ func readPlaintextFooter(t *testing.T, data []byte) *parquet.FileMetaData {
 	require.GreaterOrEqual(t, footerStart, 4)
 	section := data[footerStart : len(data)-8]
 	footerBytes := section[:len(section)-28]
-	footer := parquet.NewFileMetaData()
+	footer := format.NewFileMetaData()
 	_, err := readCompactStructFrom(footerBytes, 0, footer)
 	require.NoError(t, err)
 	return footer
@@ -196,7 +196,7 @@ func TestMixedEncryptedFooterMetadata(t *testing.T) {
 	rg := pr.Footer.RowGroups[0]
 	require.Len(t, rg.Columns, 3)
 
-	cols := make(map[string]*parquet.ColumnChunk, 3)
+	cols := make(map[string]*format.ColumnChunk, 3)
 	for _, c := range rg.Columns {
 		require.NotNil(t, c.MetaData)
 		require.NotEmpty(t, c.MetaData.PathInSchema)
@@ -341,7 +341,7 @@ func TestMixedFooterKeyColumn(t *testing.T) {
 	}, rows)
 
 	rg := pr.Footer.RowGroups[0]
-	cols := make(map[string]*parquet.ColumnChunk, len(rg.Columns))
+	cols := make(map[string]*format.ColumnChunk, len(rg.Columns))
 	for _, c := range rg.Columns {
 		cols[c.MetaData.PathInSchema[len(c.MetaData.PathInSchema)-1]] = c
 	}
@@ -415,7 +415,7 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 	defer func() { require.NoError(t, pr.ReadStop()) }()
 
 	rg := pr.Footer.RowGroups[0]
-	cols := make(map[string]*parquet.ColumnChunk, len(rg.Columns))
+	cols := make(map[string]*format.ColumnChunk, len(rg.Columns))
 	for _, c := range rg.Columns {
 		cols[c.MetaData.PathInSchema[len(c.MetaData.PathInSchema)-1]] = c
 	}
@@ -447,7 +447,7 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 	}
 
 	rawFooter := readPlaintextFooter(t, data)
-	var rawID, rawName, rawScore *parquet.ColumnChunk
+	var rawID, rawName, rawScore *format.ColumnChunk
 	for _, c := range rawFooter.RowGroups[0].Columns {
 		leaf := c.MetaData.PathInSchema[len(c.MetaData.PathInSchema)-1]
 		switch {
@@ -497,7 +497,7 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 	defer func() { _ = pr.ReadStop() }()
 
 	rg := pr.Footer.RowGroups[0]
-	cols := make(map[string]*parquet.ColumnChunk, len(rg.Columns))
+	cols := make(map[string]*format.ColumnChunk, len(rg.Columns))
 	for _, c := range rg.Columns {
 		cols[c.MetaData.PathInSchema[len(c.MetaData.PathInSchema)-1]] = c
 	}
@@ -511,21 +511,21 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 	columnEnd := columnStart + categoryCol.MetaData.TotalCompressedSize
 
 	dictHeader, dictHeaderLen := rawPageHeaderAt(t, data, *categoryCol.MetaData.DictionaryPageOffset)
-	require.Equal(t, parquet.PageType_DICTIONARY_PAGE, dictHeader.GetType())
-	require.Equal(t, parquet.Encoding_PLAIN, dictHeader.DictionaryPageHeader.GetEncoding())
+	require.Equal(t, format.PageType_DICTIONARY_PAGE, dictHeader.GetType())
+	require.Equal(t, format.Encoding_PLAIN, dictHeader.DictionaryPageHeader.GetEncoding())
 	dictBodyEnd := *categoryCol.MetaData.DictionaryPageOffset + int64(dictHeaderLen) + int64(dictHeader.GetCompressedPageSize())
 	require.LessOrEqual(t, dictBodyEnd, categoryCol.MetaData.DataPageOffset)
 
 	dataHeader, dataHeaderLen := rawPageHeaderAt(t, data, categoryCol.MetaData.DataPageOffset)
-	require.Equal(t, parquet.PageType_DATA_PAGE, dataHeader.GetType())
-	require.Contains(t, []parquet.Encoding{parquet.Encoding_PLAIN_DICTIONARY, parquet.Encoding_RLE_DICTIONARY}, dataHeader.DataPageHeader.GetEncoding())
+	require.Equal(t, format.PageType_DATA_PAGE, dataHeader.GetType())
+	require.Contains(t, []format.Encoding{format.Encoding_PLAIN_DICTIONARY, format.Encoding_RLE_DICTIONARY}, dataHeader.DataPageHeader.GetEncoding())
 	dataBodyEnd := categoryCol.MetaData.DataPageOffset + int64(dataHeaderLen) + int64(dataHeader.GetCompressedPageSize())
 	require.LessOrEqual(t, dataBodyEnd, columnEnd)
 
 	secretCol := cols["secret"]
 	require.NotNil(t, secretCol.CryptoMetadata)
 	require.True(t, secretCol.CryptoMetadata.IsSetENCRYPTION_WITH_COLUMN_KEY())
-	encryptedHeader := parquet.NewPageHeader()
+	encryptedHeader := format.NewPageHeader()
 	_, err = readCompactStructFrom(data, secretCol.MetaData.DataPageOffset, encryptedHeader)
 	require.Error(t, err, "encrypted page bytes must not parse as a plaintext page header")
 
@@ -568,7 +568,7 @@ func writeThreeWayFile(t *testing.T, opts ...WriterOption) []byte {
 		WithNP(1),
 		WithRowGroupSize(128),
 		WithPageSize(64),
-		WithCompressionCodec(parquet.CompressionCodec_UNCOMPRESSED),
+		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithAADPrefix([]byte("three-way")),
 		WithAADFileUnique([]byte("three-way-001")),
 	}
@@ -631,7 +631,7 @@ func TestThreeWayMixRoundTrip(t *testing.T) {
 
 	// Verify the footer carries the expected CryptoMetadata variants.
 	rg := pr.Footer.RowGroups[0]
-	cols := make(map[string]*parquet.ColumnChunk, len(rg.Columns))
+	cols := make(map[string]*format.ColumnChunk, len(rg.Columns))
 	for _, c := range rg.Columns {
 		cols[c.MetaData.PathInSchema[len(c.MetaData.PathInSchema)-1]] = c
 	}

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func DECIMAL_INT_ToString(dec int64, precision, scale int) string {
@@ -60,17 +60,17 @@ func FormatDecimalBytes[T ~string | ~[]byte](raw T, precision, scale int) string
 // ConvertDecimalValue handles decimal conversion for both logical and converted types.
 // The result is a json.Number carrying the exact decimal text: float64 cannot hold a
 // DECIMAL wider than ~15.9 significant digits, and DECIMAL exists to avoid binary floats.
-func ConvertDecimalValue(val any, pT *parquet.Type, precision, scale int) any {
+func ConvertDecimalValue(val any, pT *format.Type, precision, scale int) any {
 	switch *pT {
-	case parquet.Type_INT32:
+	case format.Type_INT32:
 		if v, ok := valueInt32(val); ok {
 			return json.Number(DECIMAL_INT_ToString(int64(v), precision, scale))
 		}
-	case parquet.Type_INT64:
+	case format.Type_INT64:
 		if v, ok := valueInt64(val); ok {
 			return json.Number(DECIMAL_INT_ToString(v, precision, scale))
 		}
-	case parquet.Type_BYTE_ARRAY, parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY:
 		if v, ok := valueBytes(val); ok {
 			return json.Number(DECIMAL_BYTE_ARRAY_ToString(v, precision, scale))
 		}
@@ -146,7 +146,7 @@ func scanDigits(s string, i *int) int {
 // strToDecimal scans a decimal string into the physical value backing the column.
 // A precision of 0 leaves the declared digit count unchecked, which is all the
 // ConvertedType path can do: unlike DecimalType, it does not carry a precision.
-func strToDecimal(s string, pT *parquet.Type, precision, length, scale int) (any, error) {
+func strToDecimal(s string, pT *format.Type, precision, length, scale int) (any, error) {
 	unscaled, err := decimalStrToUnscaled(s, scale)
 	if err != nil {
 		return nil, err
@@ -159,17 +159,17 @@ func strToDecimal(s string, pT *parquet.Type, precision, length, scale int) (any
 	}
 
 	switch *pT {
-	case parquet.Type_INT32:
+	case format.Type_INT32:
 		if !unscaled.IsInt64() || unscaled.Int64() < math.MinInt32 || unscaled.Int64() > math.MaxInt32 {
 			return nil, fmt.Errorf("DECIMAL %q does not fit in INT32", s)
 		}
 		return int32(unscaled.Int64()), nil
-	case parquet.Type_INT64:
+	case format.Type_INT64:
 		if !unscaled.IsInt64() {
 			return nil, fmt.Errorf("DECIMAL %q does not fit in INT64", s)
 		}
 		return unscaled.Int64(), nil
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		// StrIntToBinary keeps the low length bytes, so an oversized value would be
 		// stored as a silently different number.
 		if length > 0 && !fitsInTwosComplement(unscaled, length) {

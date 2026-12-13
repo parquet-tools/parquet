@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -24,15 +24,15 @@ func TestReadPageRawDataEncrypted(t *testing.T) {
 	aadPrefix := []byte("prefix")
 	fileUnique := []byte("file-unique")
 	body := []byte{0x2A, 0x00, 0x00, 0x00}
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE,
 		CompressedPageSize:   int32(len(body)),
 		UncompressedPageSize: int32(len(body)),
-		DataPageHeader: &parquet.DataPageHeader{
+		DataPageHeader: &format.DataPageHeader{
 			NumValues:               1,
-			Encoding:                parquet.Encoding_PLAIN,
-			DefinitionLevelEncoding: parquet.Encoding_RLE,
-			RepetitionLevelEncoding: parquet.Encoding_RLE,
+			Encoding:                format.Encoding_PLAIN,
+			DefinitionLevelEncoding: format.Encoding_RLE,
+			RepetitionLevelEncoding: format.Encoding_RLE,
 		},
 	}
 
@@ -69,7 +69,7 @@ func TestReadPageRawDataEncrypted(t *testing.T) {
 			})
 
 			require.NoError(t, err)
-			require.Equal(t, parquet.PageType_DATA_PAGE, page.Header.GetType())
+			require.Equal(t, format.PageType_DATA_PAGE, page.Header.GetType())
 			require.Equal(t, body, page.RawData)
 		})
 	}
@@ -82,13 +82,13 @@ func TestReadPageRawDataEncryptedDictionaryHeader(t *testing.T) {
 	aadPrefix := []byte("prefix")
 	fileUnique := []byte("file-unique")
 	body := []byte{0x2A, 0x00, 0x00, 0x00}
-	header := &parquet.PageHeader{
-		Type:                 parquet.PageType_DICTIONARY_PAGE,
+	header := &format.PageHeader{
+		Type:                 format.PageType_DICTIONARY_PAGE,
 		CompressedPageSize:   int32(len(body)),
 		UncompressedPageSize: int32(len(body)),
-		DictionaryPageHeader: &parquet.DictionaryPageHeader{
+		DictionaryPageHeader: &format.DictionaryPageHeader{
 			NumValues: 1,
-			Encoding:  parquet.Encoding_PLAIN,
+			Encoding:  format.Encoding_PLAIN,
 		},
 	}
 
@@ -101,7 +101,7 @@ func TestReadPageRawDataEncryptedDictionaryHeader(t *testing.T) {
 		AADFileUnique: fileUnique,
 	})
 	require.NoError(t, err)
-	require.Equal(t, parquet.PageType_DICTIONARY_PAGE, decryptedHeader.GetType())
+	require.Equal(t, format.PageType_DICTIONARY_PAGE, decryptedHeader.GetType())
 	page, err := ReadPageRawData(encryptedPageReader(headerModule, bodyModule), testSchemaHandler(t), testColumnMetaData(), &PageReadOptions{
 		MaxPageSize: 100,
 		Decryptor: &PageDecryptor{
@@ -113,7 +113,7 @@ func TestReadPageRawDataEncryptedDictionaryHeader(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	require.Equal(t, parquet.PageType_DICTIONARY_PAGE, page.Header.GetType())
+	require.Equal(t, format.PageType_DICTIONARY_PAGE, page.Header.GetType())
 	require.Equal(t, body, page.RawData)
 }
 
@@ -136,15 +136,15 @@ func TestEncryptedPageErrors(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "read encrypted module length")
 
-	dataHeader := &parquet.PageHeader{
-		Type:                 parquet.PageType_DATA_PAGE,
+	dataHeader := &format.PageHeader{
+		Type:                 format.PageType_DATA_PAGE,
 		CompressedPageSize:   4,
 		UncompressedPageSize: 4,
-		DataPageHeader: &parquet.DataPageHeader{
+		DataPageHeader: &format.DataPageHeader{
 			NumValues:               1,
-			Encoding:                parquet.Encoding_PLAIN,
-			DefinitionLevelEncoding: parquet.Encoding_RLE,
-			RepetitionLevelEncoding: parquet.Encoding_RLE,
+			Encoding:                format.Encoding_PLAIN,
+			DefinitionLevelEncoding: format.Encoding_RLE,
+			RepetitionLevelEncoding: format.Encoding_RLE,
 		},
 	}
 	headerModule := encryptPageGCMModule(t, key, pageTestAAD(aadPrefix, fileUnique, encryption.ModuleDataPageHeader), serializePageHeader(t, dataHeader))
@@ -153,8 +153,8 @@ func TestEncryptedPageErrors(t *testing.T) {
 	_, err = decryptPageHeader(context.Background(), headerModule[4:], &badDecryptor)
 	require.ErrorContains(t, err, "decrypt page header")
 
-	indexHeader := &parquet.PageHeader{
-		Type:                 parquet.PageType_INDEX_PAGE,
+	indexHeader := &format.PageHeader{
+		Type:                 format.PageType_INDEX_PAGE,
 		CompressedPageSize:   0,
 		UncompressedPageSize: 0,
 	}
@@ -178,26 +178,26 @@ func TestEncryptedPageErrors(t *testing.T) {
 
 func testSchemaHandler(t *testing.T) *schema.SchemaHandler {
 	t.Helper()
-	sh, err := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
+	sh, err := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "test_col",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	})
 	require.NoError(t, err)
 	return sh
 }
 
-func testColumnMetaData() *parquet.ColumnMetaData {
-	return &parquet.ColumnMetaData{
-		Type:         parquet.Type_INT32,
-		Codec:        parquet.CompressionCodec_UNCOMPRESSED,
+func testColumnMetaData() *format.ColumnMetaData {
+	return &format.ColumnMetaData{
+		Type:         format.Type_INT32,
+		Codec:        format.CompressionCodec_UNCOMPRESSED,
 		PathInSchema: []string{"test_col"},
 	}
 }
@@ -214,7 +214,7 @@ func encryptedPageReader(modules ...[]byte) *thrift.TBufferedTransport {
 	return thrift.NewTBufferedTransport(mem, 1024)
 }
 
-func serializePageHeader(t *testing.T, header *parquet.PageHeader) []byte {
+func serializePageHeader(t *testing.T, header *format.PageHeader) []byte {
 	t.Helper()
 	transport := thrift.NewTMemoryBufferLen(1024)
 	protocol := thrift.NewTCompactProtocolConf(transport, &thrift.TConfiguration{})

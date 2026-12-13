@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/writer"
@@ -23,15 +23,15 @@ func tinyRunParquet(t *testing.T, count int32) []byte {
 	t.Helper()
 	run := append(encoding.WriteUnsignedVarInt(uint64(count)<<1), byte(1))
 	body := append([]byte{byte(len(run)), 0, 0, 0}, run...)
-	header := &parquet.PageHeader{Type: parquet.PageType_DATA_PAGE, CompressedPageSize: int32(len(body)), UncompressedPageSize: int32(len(body)), DataPageHeader: &parquet.DataPageHeader{NumValues: count, Encoding: parquet.Encoding_RLE}}
+	header := &format.PageHeader{Type: format.PageType_DATA_PAGE, CompressedPageSize: int32(len(body)), UncompressedPageSize: int32(len(body)), DataPageHeader: &format.DataPageHeader{NumValues: count, Encoding: format.Encoding_RLE}}
 	mem := thrift.NewTMemoryBuffer()
 	require.NoError(t, header.Write(context.Background(), thrift.NewTCompactProtocolConf(mem, nil)))
 	page := append(bytes.Clone(mem.Bytes()), body...)
-	footer := &parquet.FileMetaData{Version: 1, NumRows: int64(count), Schema: []*parquet.SchemaElement{
-		{Name: "root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
-		{Name: "value", Type: common.ToPtr(parquet.Type_BOOLEAN), RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED)},
-	}, RowGroups: []*parquet.RowGroup{{NumRows: int64(count), TotalByteSize: int64(len(page)), Columns: []*parquet.ColumnChunk{{MetaData: &parquet.ColumnMetaData{
-		Type: parquet.Type_BOOLEAN, Encodings: []parquet.Encoding{parquet.Encoding_RLE}, PathInSchema: []string{"value"}, Codec: parquet.CompressionCodec_UNCOMPRESSED, NumValues: int64(count), DataPageOffset: 4, TotalCompressedSize: int64(len(page)), TotalUncompressedSize: int64(len(page)),
+	footer := &format.FileMetaData{Version: 1, NumRows: int64(count), Schema: []*format.SchemaElement{
+		{Name: "root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+		{Name: "value", Type: common.ToPtr(format.Type_BOOLEAN), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+	}, RowGroups: []*format.RowGroup{{NumRows: int64(count), TotalByteSize: int64(len(page)), Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
+		Type: format.Type_BOOLEAN, Encodings: []format.Encoding{format.Encoding_RLE}, PathInSchema: []string{"value"}, Codec: format.CompressionCodec_UNCOMPRESSED, NumValues: int64(count), DataPageOffset: 4, TotalCompressedSize: int64(len(page)), TotalUncompressedSize: int64(len(page)),
 	}}}}}}
 	footerMem := thrift.NewTMemoryBuffer()
 	require.NoError(t, footer.Write(context.Background(), thrift.NewTCompactProtocolConf(footerMem, nil)))

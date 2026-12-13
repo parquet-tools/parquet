@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -1163,22 +1163,22 @@ func TestMarshalJSON_ListAndMapLogicalSpelling(t *testing.T) {
 		name string
 		tag  string
 		row  string
-		set  func(*parquet.SchemaElement)
+		set  func(*format.SchemaElement)
 	}{
 		{
 			name: "LIST",
 			tag:  `{"Tag": "name=col, type=LIST, convertedtype=LIST", "Fields": [{"Tag": "name=element, type=INT32"}]}`,
 			row:  `{"col": [1, 2]}`,
-			set: func(se *parquet.SchemaElement) {
-				se.LogicalType = &parquet.LogicalType{LIST: parquet.NewListType()}
+			set: func(se *format.SchemaElement) {
+				se.LogicalType = &format.LogicalType{LIST: format.NewListType()}
 			},
 		},
 		{
 			name: "MAP",
 			tag:  `{"Tag": "name=col, type=MAP, convertedtype=MAP", "Fields": [{"Tag": "name=key, type=BYTE_ARRAY, convertedtype=UTF8"}, {"Tag": "name=value, type=INT32"}]}`,
 			row:  `{"col": {"a": 1}}`,
-			set: func(se *parquet.SchemaElement) {
-				se.LogicalType = &parquet.LogicalType{MAP: parquet.NewMapType()}
+			set: func(se *format.SchemaElement) {
+				se.LogicalType = &format.LogicalType{MAP: format.NewMapType()}
 			},
 		},
 	}

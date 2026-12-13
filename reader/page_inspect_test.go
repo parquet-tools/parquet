@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/source/local"
 )
 
@@ -131,13 +131,13 @@ func TestGetAllPageHeaders_AllPageTypes(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify we have different page types
-	pageTypes := make(map[parquet.PageType]bool)
+	pageTypes := make(map[format.PageType]bool)
 	for _, header := range headers {
 		pageTypes[header.PageType] = true
 	}
 
 	// We should have at least a dictionary page and data pages
-	require.True(t, pageTypes[parquet.PageType_DICTIONARY_PAGE] || pageTypes[parquet.PageType_DATA_PAGE],
+	require.True(t, pageTypes[format.PageType_DICTIONARY_PAGE] || pageTypes[format.PageType_DATA_PAGE],
 		"Should have dictionary or data pages")
 }
 
@@ -154,8 +154,8 @@ func TestReadDictionaryPageValues_NegativeCases(t *testing.T) {
 	t.Run("invalid offset - cannot read header", func(t *testing.T) {
 		_, err := pr.ReadDictionaryPageValues(
 			999999, // Invalid offset
-			parquet.CompressionCodec_UNCOMPRESSED,
-			parquet.Type_BYTE_ARRAY,
+			format.CompressionCodec_UNCOMPRESSED,
+			format.Type_BYTE_ARRAY,
 		)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "read page header")
@@ -169,7 +169,7 @@ func TestReadDictionaryPageValues_NegativeCases(t *testing.T) {
 		_, err := pr.ReadDictionaryPageValues(
 			dataOffset,
 			col.MetaData.Codec,
-			parquet.Type_BYTE_ARRAY,
+			format.Type_BYTE_ARRAY,
 		)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "expected dictionary page")
@@ -181,9 +181,9 @@ func TestReadDictionaryPageValues_NegativeCases(t *testing.T) {
 
 		// This will fail during decoding if we use the wrong physical type
 		// Try to decode as FIXED_LEN_BYTE_ARRAY when it's actually BYTE_ARRAY
-		wrongType := parquet.Type_FIXED_LEN_BYTE_ARRAY
-		if dictCol.MetaData.Type == parquet.Type_FIXED_LEN_BYTE_ARRAY {
-			wrongType = parquet.Type_INT32
+		wrongType := format.Type_FIXED_LEN_BYTE_ARRAY
+		if dictCol.MetaData.Type == format.Type_FIXED_LEN_BYTE_ARRAY {
+			wrongType = format.Type_INT32
 		}
 
 		_, err := pr.ReadDictionaryPageValues(
@@ -216,8 +216,8 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 		// Find the first data page in all headers
 		var firstDataPageFromAll *PageHeaderInfo
 		for i := range allHeaders {
-			if allHeaders[i].PageType == parquet.PageType_DATA_PAGE ||
-				allHeaders[i].PageType == parquet.PageType_DATA_PAGE_V2 {
+			if allHeaders[i].PageType == format.PageType_DATA_PAGE ||
+				allHeaders[i].PageType == format.PageType_DATA_PAGE_V2 {
 				firstDataPageFromAll = &allHeaders[i]
 				break
 			}
@@ -252,8 +252,8 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 
 		// Verify it's actually a data page
 		require.True(t,
-			header.PageType == parquet.PageType_DATA_PAGE ||
-				header.PageType == parquet.PageType_DATA_PAGE_V2,
+			header.PageType == format.PageType_DATA_PAGE ||
+				header.PageType == format.PageType_DATA_PAGE_V2,
 			"Should return a data page type")
 
 		// Verify basic fields have sensible values
@@ -291,8 +291,8 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, header)
 			require.True(t,
-				header.PageType == parquet.PageType_DATA_PAGE ||
-					header.PageType == parquet.PageType_DATA_PAGE_V2,
+				header.PageType == format.PageType_DATA_PAGE ||
+					header.PageType == format.PageType_DATA_PAGE_V2,
 				"Column %d should have a data page", colIdx)
 		}
 	})
@@ -306,16 +306,16 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 			require.NoError(t, err)
 
 			// First page in all headers might be dictionary
-			if allHeaders[0].PageType == parquet.PageType_DICTIONARY_PAGE {
+			if allHeaders[0].PageType == format.PageType_DICTIONARY_PAGE {
 				// Get first data page header - should skip the dictionary
 				firstDataPage, err := pr.GetFirstDataPageHeader(0, 0)
 				require.NoError(t, err)
 
 				// Should not be a dictionary page
-				require.NotEqual(t, parquet.PageType_DICTIONARY_PAGE, firstDataPage.PageType)
+				require.NotEqual(t, format.PageType_DICTIONARY_PAGE, firstDataPage.PageType)
 				require.True(t,
-					firstDataPage.PageType == parquet.PageType_DATA_PAGE ||
-						firstDataPage.PageType == parquet.PageType_DATA_PAGE_V2)
+					firstDataPage.PageType == format.PageType_DATA_PAGE ||
+						firstDataPage.PageType == format.PageType_DATA_PAGE_V2)
 
 				// Offset should be different from dictionary page
 				require.NotEqual(t, allHeaders[0].Offset, firstDataPage.Offset)
@@ -328,14 +328,14 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 		require.NoError(t, err)
 
 		// Verify encoding is a valid data page encoding
-		validEncodings := []parquet.Encoding{
-			parquet.Encoding_PLAIN,
-			parquet.Encoding_RLE_DICTIONARY,
-			parquet.Encoding_PLAIN_DICTIONARY,
-			parquet.Encoding_DELTA_BINARY_PACKED,
-			parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY,
-			parquet.Encoding_DELTA_BYTE_ARRAY,
-			parquet.Encoding_BYTE_STREAM_SPLIT,
+		validEncodings := []format.Encoding{
+			format.Encoding_PLAIN,
+			format.Encoding_RLE_DICTIONARY,
+			format.Encoding_PLAIN_DICTIONARY,
+			format.Encoding_DELTA_BINARY_PACKED,
+			format.Encoding_DELTA_LENGTH_BYTE_ARRAY,
+			format.Encoding_DELTA_BYTE_ARRAY,
+			format.Encoding_BYTE_STREAM_SPLIT,
 		}
 
 		found := false

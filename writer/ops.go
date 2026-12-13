@@ -10,9 +10,9 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // WriteStop finalizes the parquet file.
@@ -115,10 +115,10 @@ func (pw *ParquetWriter) setColumnOrders() {
 	// Set ColumnOrders so readers can correctly interpret min/max statistics.
 	// One TYPE_ORDER entry per leaf column, per the Parquet spec.
 	numCols := pw.SchemaHandler.GetColumnNum()
-	pw.Footer.ColumnOrders = make([]*parquet.ColumnOrder, numCols)
+	pw.Footer.ColumnOrders = make([]*format.ColumnOrder, numCols)
 	for i := range numCols {
-		pw.Footer.ColumnOrders[i] = &parquet.ColumnOrder{
-			TYPE_ORDER: parquet.NewTypeDefinedOrder(),
+		pw.Footer.ColumnOrders[i] = &format.ColumnOrder{
+			TYPE_ORDER: format.NewTypeDefinedOrder(),
 		}
 	}
 }
@@ -233,7 +233,7 @@ func (pw *ParquetWriter) buildChunkMap() (map[string]*layout.Chunk, error) {
 
 func (pw *ParquetWriter) buildRowGroup(chunkMap map[string]*layout.Chunk) *layout.RowGroup {
 	rowGroup := layout.NewRowGroup()
-	rowGroup.RowGroupHeader.Columns = make([]*parquet.ColumnChunk, 0)
+	rowGroup.RowGroupHeader.Columns = make([]*format.ColumnChunk, 0)
 
 	for k := range len(pw.SchemaHandler.SchemaElements) {
 		se := pw.SchemaHandler.SchemaElements[k]

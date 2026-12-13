@@ -9,8 +9,8 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/source"
 )
 
@@ -58,13 +58,13 @@ func (pr *ParquetReader) readEncryptedFooter(size uint32) error {
 	return nil
 }
 
-func readFileCryptoMetaData(ctx context.Context, buf []byte) (*parquet.FileCryptoMetaData, int, error) {
+func readFileCryptoMetaData(ctx context.Context, buf []byte) (*format.FileCryptoMetaData, int, error) {
 	mem := thrift.NewTMemoryBufferLen(len(buf))
 	if _, err := mem.Write(buf); err != nil {
 		return nil, 0, fmt.Errorf("buffer file crypto metadata: %w", err)
 	}
 	protocol := thrift.NewTCompactProtocolConf(mem, &thrift.TConfiguration{})
-	meta := parquet.NewFileCryptoMetaData()
+	meta := format.NewFileCryptoMetaData()
 	if err := meta.Read(ctx, protocol); err != nil {
 		return nil, 0, fmt.Errorf("decode file crypto metadata: %w", err)
 	}
@@ -72,8 +72,8 @@ func readFileCryptoMetaData(ctx context.Context, buf []byte) (*parquet.FileCrypt
 	return meta, len(buf) - remaining, nil
 }
 
-func readFileMetaDataFromBytes(ctx context.Context, buf []byte) (*parquet.FileMetaData, error) {
-	footer := parquet.NewFileMetaData()
+func readFileMetaDataFromBytes(ctx context.Context, buf []byte) (*format.FileMetaData, error) {
+	footer := format.NewFileMetaData()
 	protocol := thrift.NewTCompactProtocolConf(thrift.NewTBufferedTransport(thrift.NewStreamTransportR(bytes.NewReader(buf)), len(buf)), &thrift.TConfiguration{})
 	if err := footer.Read(ctx, protocol); err != nil {
 		return nil, fmt.Errorf("decode file metadata: %w", err)
@@ -129,8 +129,8 @@ func (pr *ParquetReader) verifyPlaintextFooter(section []byte) error {
 	return nil
 }
 
-func readColumnMetaDataFromBytes(ctx context.Context, buf []byte) (*parquet.ColumnMetaData, error) {
-	meta := parquet.NewColumnMetaData()
+func readColumnMetaDataFromBytes(ctx context.Context, buf []byte) (*format.ColumnMetaData, error) {
+	meta := format.NewColumnMetaData()
 	protocol := thrift.NewTCompactProtocolConf(thrift.NewStreamTransportR(bytes.NewReader(buf)), &thrift.TConfiguration{})
 	if err := meta.Read(ctx, protocol); err != nil {
 		return nil, fmt.Errorf("decode column metadata: %w", err)
@@ -165,7 +165,7 @@ func (pr *ParquetReader) decryptEncryptedColumnMetadata() error {
 	return nil
 }
 
-func (pr *ParquetReader) decryptEncryptedColumnMetadataChunk(chunk *parquet.ColumnChunk, rowGroupIndex int, columnOrdinal, rowGroupOrdinal int16, aadParts footerAADResolver) error {
+func (pr *ParquetReader) decryptEncryptedColumnMetadataChunk(chunk *format.ColumnChunk, rowGroupIndex int, columnOrdinal, rowGroupOrdinal int16, aadParts footerAADResolver) error {
 	if chunk == nil || !chunk.IsSetEncryptedColumnMetadata() {
 		return nil
 	}
@@ -205,7 +205,7 @@ func (pr *ParquetReader) decryptEncryptedColumnMetadataChunk(chunk *parquet.Colu
 	return nil
 }
 
-func (pr *ParquetReader) encryptionAlgorithm() *parquet.EncryptionAlgorithm {
+func (pr *ParquetReader) encryptionAlgorithm() *format.EncryptionAlgorithm {
 	if pr.FileCrypto != nil && pr.FileCrypto.IsSetEncryptionAlgorithm() {
 		return pr.FileCrypto.GetEncryptionAlgorithm()
 	}

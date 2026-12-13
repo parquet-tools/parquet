@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestDictDataPageCompress_ReturnsCompressedData(t *testing.T) {
@@ -18,18 +18,18 @@ func TestDictDataPageCompress_ReturnsCompressedData(t *testing.T) {
 		MaxDefinitionLevel: 1,
 		MaxRepetitionLevel: 0,
 	}
-	page.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT32),
 	}
 	page.MaxVal = int32(3)
 	page.MinVal = int32(1)
 
-	compressedData, err := page.dictDataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, 2, []int32{0, 1, 2}, nil)
+	compressedData, err := page.dictDataPageCompress(format.CompressionCodec_UNCOMPRESSED, 2, []int32{0, 1, 2}, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, compressedData)
 
 	// Header populated, RawData NOT set
-	require.Equal(t, parquet.PageType_DATA_PAGE, page.Header.Type)
+	require.Equal(t, format.PageType_DATA_PAGE, page.Header.Type)
 	require.Positive(t, page.Header.CompressedPageSize)
 	require.Empty(t, page.RawData)
 }
@@ -40,37 +40,37 @@ func TestTableToDictDataPagesWithOption(t *testing.T) {
 		dataPageVersion int32
 		writeCRC        bool
 		expectCRC       bool
-		expectedType    parquet.PageType
+		expectedType    format.PageType
 	}{
 		{
 			name:         "v1_without_crc",
-			expectedType: parquet.PageType_DATA_PAGE,
+			expectedType: format.PageType_DATA_PAGE,
 		},
 		{
 			name:         "v1_with_crc",
 			writeCRC:     true,
 			expectCRC:    true,
-			expectedType: parquet.PageType_DATA_PAGE,
+			expectedType: format.PageType_DATA_PAGE,
 		},
 		{
 			name:            "v2_without_crc",
 			dataPageVersion: 2,
-			expectedType:    parquet.PageType_DATA_PAGE_V2,
+			expectedType:    format.PageType_DATA_PAGE_V2,
 		},
 		{
 			name:            "v2_with_crc",
 			dataPageVersion: 2,
 			writeCRC:        true,
 			expectCRC:       true,
-			expectedType:    parquet.PageType_DATA_PAGE_V2,
+			expectedType:    format.PageType_DATA_PAGE_V2,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			table := &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				},
 				Values:             []any{int32(1), int32(2), int32(3)},
@@ -79,11 +79,11 @@ func TestTableToDictDataPagesWithOption(t *testing.T) {
 				MaxDefinitionLevel: 1,
 				Info:               &common.Tag{},
 			}
-			dictRec := NewDictRec(parquet.Type_INT32)
+			dictRec := NewDictRec(format.Type_INT32)
 
 			opt := PageWriteOption{
 				PageSize:        1024,
-				CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType:    format.CompressionCodec_UNCOMPRESSED,
 				DataPageVersion: tc.dataPageVersion,
 				WriteCRC:        tc.writeCRC,
 			}
@@ -97,13 +97,13 @@ func TestTableToDictDataPagesWithOption(t *testing.T) {
 				require.NotEmpty(t, page.RawData)
 				require.Equal(t, tc.expectedType, page.Header.Type)
 				if tc.dataPageVersion == 2 {
-					require.Equal(t, parquet.Encoding_RLE_DICTIONARY, page.Header.DataPageHeaderV2.Encoding)
+					require.Equal(t, format.Encoding_RLE_DICTIONARY, page.Header.DataPageHeaderV2.Encoding)
 					require.Equal(t, int32(3), page.Header.DataPageHeaderV2.NumValues)
 					require.Zero(t, page.Header.DataPageHeaderV2.NumNulls)
 					require.Equal(t, int32(3), page.Header.DataPageHeaderV2.NumRows)
 					require.Positive(t, page.Header.DataPageHeaderV2.DefinitionLevelsByteLength)
 				} else {
-					require.Equal(t, parquet.Encoding_RLE_DICTIONARY, page.Header.DataPageHeader.Encoding)
+					require.Equal(t, format.Encoding_RLE_DICTIONARY, page.Header.DataPageHeader.Encoding)
 				}
 				if tc.expectCRC {
 					require.True(t, page.Header.IsSetCrc(), "expected CRC to be set")
@@ -117,10 +117,10 @@ func TestTableToDictDataPagesWithOption(t *testing.T) {
 
 func TestTableToDictDataPagesWithOption_EmptyTable(t *testing.T) {
 	table := &Table{
-		Schema: &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)},
+		Schema: &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)},
 		Values: []any{},
 	}
-	pages, totalSize, err := TableToDictDataPagesWithOption(NewDictRec(parquet.Type_INT32), table, PageWriteOption{PageSize: 1024})
+	pages, totalSize, err := TableToDictDataPagesWithOption(NewDictRec(format.Type_INT32), table, PageWriteOption{PageSize: 1024})
 	require.NoError(t, err)
 	require.Empty(t, pages)
 	require.Zero(t, totalSize)
@@ -128,18 +128,18 @@ func TestTableToDictDataPagesWithOption_EmptyTable(t *testing.T) {
 
 func TestTableToDictDataPagesWithOption_ScanError(t *testing.T) {
 	table := &Table{
-		Schema: &parquet.SchemaElement{
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+		Schema: &format.SchemaElement{
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		Values:             []any{nil}, // nil for a REQUIRED field triggers a scan error
 		DefinitionLevels:   []int32{0},
 		MaxDefinitionLevel: 0,
 		Info:               &common.Tag{},
 	}
-	_, _, err := TableToDictDataPagesWithOption(NewDictRec(parquet.Type_INT32), table, PageWriteOption{
+	_, _, err := TableToDictDataPagesWithOption(NewDictRec(format.Type_INT32), table, PageWriteOption{
 		PageSize:     1024,
-		CompressType: parquet.CompressionCodec_UNCOMPRESSED,
+		CompressType: format.CompressionCodec_UNCOMPRESSED,
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "scan dict page values")
@@ -150,9 +150,9 @@ func TestTableToDictDataPagesWithOption_PlainFallback(t *testing.T) {
 	require.NoError(t, err)
 	newTable := func() *Table {
 		return &Table{
-			Schema: &parquet.SchemaElement{
-				Type:           common.ToPtr(parquet.Type_BYTE_ARRAY),
-				RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Schema: &format.SchemaElement{
+				Type:           common.ToPtr(format.Type_BYTE_ARRAY),
+				RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 			},
 			Values:             []any{"alpha", "bravo", "charlie"},
 			DefinitionLevels:   []int32{0, 0, 0},
@@ -166,28 +166,28 @@ func TestTableToDictDataPagesWithOption_PlainFallback(t *testing.T) {
 		name          string
 		pageSize      int32
 		wantDictSize  int
-		wantEncodings []parquet.Encoding
+		wantEncodings []format.Encoding
 	}{
 		{
 			name:          "fallback_at_page_boundary",
 			pageSize:      5,
 			wantDictSize:  1,
-			wantEncodings: []parquet.Encoding{parquet.Encoding_RLE_DICTIONARY, parquet.Encoding_PLAIN, parquet.Encoding_PLAIN},
+			wantEncodings: []format.Encoding{format.Encoding_RLE_DICTIONARY, format.Encoding_PLAIN, format.Encoding_PLAIN},
 		},
 		{
 			name:          "rollback_partial_dictionary_page",
 			pageSize:      1024,
 			wantDictSize:  0,
-			wantEncodings: []parquet.Encoding{parquet.Encoding_PLAIN},
+			wantEncodings: []format.Encoding{format.Encoding_PLAIN},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dictRec := NewDictRecWithLimit(parquet.Type_BYTE_ARRAY, 10)
+			dictRec := NewDictRecWithLimit(format.Type_BYTE_ARRAY, 10)
 			pages, totalSize, err := TableToDictDataPagesWithOption(dictRec, newTable(), PageWriteOption{
 				PageSize:     tt.pageSize,
-				CompressType: parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType: format.CompressionCodec_UNCOMPRESSED,
 			})
 			require.NoError(t, err)
 			require.Positive(t, totalSize)
@@ -199,16 +199,16 @@ func TestTableToDictDataPagesWithOption_PlainFallback(t *testing.T) {
 
 			morePages, _, err := TableToDictDataPagesWithOption(dictRec, newTable(), PageWriteOption{
 				PageSize:     tt.pageSize,
-				CompressType: parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType: format.CompressionCodec_UNCOMPRESSED,
 			})
 			require.NoError(t, err)
 			for _, page := range morePages {
-				require.Equal(t, parquet.Encoding_PLAIN, page.Header.DataPageHeader.Encoding)
+				require.Equal(t, format.Encoding_PLAIN, page.Header.DataPageHeader.Encoding)
 			}
 
 			_, _, err = TableToDictDataPagesWithOption(dictRec, newTable(), PageWriteOption{
 				PageSize:     tt.pageSize,
-				CompressType: parquet.CompressionCodec(9999),
+				CompressType: format.CompressionCodec(9999),
 			})
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "build plain fallback pages")
@@ -244,9 +244,9 @@ func TestFinalizeDictDataPagesWithOption(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			table := &Table{
-				Schema: &parquet.SchemaElement{
-					Type:           common.ToPtr(parquet.Type_INT32),
-					RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+				Schema: &format.SchemaElement{
+					Type:           common.ToPtr(format.Type_INT32),
+					RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 				},
 				Values:             tt.values,
 				DefinitionLevels:   tt.defs,
@@ -254,9 +254,9 @@ func TestFinalizeDictDataPagesWithOption(t *testing.T) {
 				MaxDefinitionLevel: tt.maxDef,
 				Info:               dictTag,
 			}
-			pages, _, err := TableToDictDataPagesWithOption(NewDictRec(parquet.Type_INT32), table, PageWriteOption{
+			pages, _, err := TableToDictDataPagesWithOption(NewDictRec(format.Type_INT32), table, PageWriteOption{
 				PageSize:     1024,
-				CompressType: parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType: format.CompressionCodec_UNCOMPRESSED,
 			})
 			require.NoError(t, err)
 			require.NotNil(t, pages[0].DataTable)
@@ -264,7 +264,7 @@ func TestFinalizeDictDataPagesWithOption(t *testing.T) {
 			err = FinalizeDictDataPagesWithOption(
 				append([]*Page{nil}, pages...),
 				tt.width,
-				PageWriteOption{CompressType: parquet.CompressionCodec_UNCOMPRESSED},
+				PageWriteOption{CompressType: format.CompressionCodec_UNCOMPRESSED},
 			)
 			require.NoError(t, err)
 			require.Nil(t, pages[0].DataTable)
@@ -277,24 +277,24 @@ func TestFinalizeDictDataPagesWithOption_CompressError(t *testing.T) {
 	for _, version := range []int32{1, 2} {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
 			table := &Table{
-				Schema:             &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)},
+				Schema:             &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)},
 				Values:             []any{int32(1)},
 				DefinitionLevels:   []int32{0},
 				RepetitionLevels:   []int32{0},
 				MaxDefinitionLevel: 0,
 				MaxRepetitionLevel: 0,
 				Info:               &common.Tag{},
-				RepetitionType:     parquet.FieldRepetitionType_REQUIRED,
+				RepetitionType:     format.FieldRepetitionType_REQUIRED,
 			}
-			pages, _, err := TableToDictDataPagesWithOption(NewDictRec(parquet.Type_INT32), table, PageWriteOption{
+			pages, _, err := TableToDictDataPagesWithOption(NewDictRec(format.Type_INT32), table, PageWriteOption{
 				PageSize:        1024,
-				CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType:    format.CompressionCodec_UNCOMPRESSED,
 				DataPageVersion: version,
 			})
 			require.NoError(t, err)
 
 			err = FinalizeDictDataPagesWithOption(pages, 1, PageWriteOption{
-				CompressType:    parquet.CompressionCodec(9999),
+				CompressType:    format.CompressionCodec(9999),
 				DataPageVersion: version,
 			})
 			require.Error(t, err)
@@ -311,9 +311,9 @@ func TestDictDataPageCompress_RepetitionLevels(t *testing.T) {
 		MaxDefinitionLevel: 1,
 		MaxRepetitionLevel: 1,
 	}
-	page.Schema = &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)}
+	page.Schema = &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)}
 
-	compressedData, err := page.dictDataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, 2, []int32{0, 1}, nil)
+	compressedData, err := page.dictDataPageCompress(format.CompressionCodec_UNCOMPRESSED, 2, []int32{0, 1}, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, compressedData)
 }
@@ -325,11 +325,11 @@ func TestDictDataPageCompress_ByteArrayStats(t *testing.T) {
 		RepetitionLevels:   []int32{0, 0},
 		MaxDefinitionLevel: 1,
 	}
-	page.Schema = &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BYTE_ARRAY)}
+	page.Schema = &format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY)}
 	page.MaxVal = "zzz"
 	page.MinVal = "aaa"
 
-	compressedData, err := page.dictDataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, 1, []int32{0, 1}, nil)
+	compressedData, err := page.dictDataPageCompress(format.CompressionCodec_UNCOMPRESSED, 1, []int32{0, 1}, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, compressedData)
 	// BYTE_ARRAY stats strip the 4-byte length prefix. Its sort order is
@@ -348,22 +348,22 @@ func TestDictDataPageCompress_CompressError(t *testing.T) {
 		RepetitionLevels:   []int32{0},
 		MaxDefinitionLevel: 1,
 	}
-	page.Schema = &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)}
+	page.Schema = &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)}
 
-	_, err := page.dictDataPageCompress(parquet.CompressionCodec(9999), 1, []int32{0}, nil)
+	_, err := page.dictDataPageCompress(format.CompressionCodec(9999), 1, []int32{0}, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "compress dict data")
 }
 
 func TestTableToDictDataPagesWithOption_FixedLenByteArrayWidth(t *testing.T) {
-	flba := &parquet.SchemaElement{
-		Type:       common.ToPtr(parquet.Type_FIXED_LEN_BYTE_ARRAY),
+	flba := &format.SchemaElement{
+		Type:       common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 		TypeLength: common.ToPtr(int32(4)),
 		Name:       "flba_col",
 	}
-	int96 := &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT96), Name: "flba_col"}
+	int96 := &format.SchemaElement{Type: common.ToPtr(format.Type_INT96), Name: "flba_col"}
 	testCases := map[string]struct {
-		schema *parquet.SchemaElement
+		schema *format.SchemaElement
 		values []any
 		errMsg string
 	}{
@@ -388,7 +388,7 @@ func TestTableToDictDataPagesWithOption_FixedLenByteArrayWidth(t *testing.T) {
 			}
 			_, _, err := TableToDictDataPagesWithOption(NewDictRec(tc.schema.GetType()), table, PageWriteOption{
 				PageSize:     1024,
-				CompressType: parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType: format.CompressionCodec_UNCOMPRESSED,
 			})
 			if tc.errMsg == "" {
 				require.NoError(t, err)

@@ -7,8 +7,8 @@ import (
 
 	"github.com/apache/thrift/lib/go/thrift"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // PageEncryptionAlgorithm identifies the Parquet page encryption algorithm.
@@ -36,16 +36,16 @@ type PageDecryptor struct {
 // AAD is tried first, and for dictionary headers a 0 page ordinal is used.
 //
 // Deprecated: use DecryptPageHeaderWithContext.
-func DecryptPageHeader(module []byte, decryptor *PageDecryptor) (*parquet.PageHeader, error) {
+func DecryptPageHeader(module []byte, decryptor *PageDecryptor) (*format.PageHeader, error) {
 	return decryptPageHeader(context.Background(), module, decryptor)
 }
 
 // DecryptPageHeaderWithContext decrypts and parses a page header using ctx.
-func DecryptPageHeaderWithContext(ctx context.Context, module []byte, decryptor *PageDecryptor) (*parquet.PageHeader, error) {
+func DecryptPageHeaderWithContext(ctx context.Context, module []byte, decryptor *PageDecryptor) (*format.PageHeader, error) {
 	return decryptPageHeader(ctx, module, decryptor)
 }
 
-func decryptPageHeader(ctx context.Context, module []byte, decryptor *PageDecryptor) (*parquet.PageHeader, error) {
+func decryptPageHeader(ctx context.Context, module []byte, decryptor *PageDecryptor) (*format.PageHeader, error) {
 	tries := []encryption.ModuleType{encryption.ModuleDataPageHeader, encryption.ModuleDictionaryPageHeader}
 	var lastErr error
 	for _, moduleType := range tries {
@@ -59,10 +59,10 @@ func decryptPageHeader(ctx context.Context, module []byte, decryptor *PageDecryp
 		if err != nil {
 			return nil, fmt.Errorf("decode decrypted page header: %w", err)
 		}
-		if pageHeader.GetType() == parquet.PageType_DATA_PAGE || pageHeader.GetType() == parquet.PageType_DATA_PAGE_V2 {
+		if pageHeader.GetType() == format.PageType_DATA_PAGE || pageHeader.GetType() == format.PageType_DATA_PAGE_V2 {
 			return pageHeader, nil
 		}
-		if pageHeader.GetType() == parquet.PageType_DICTIONARY_PAGE {
+		if pageHeader.GetType() == format.PageType_DICTIONARY_PAGE {
 			return pageHeader, nil
 		}
 		return nil, fmt.Errorf("unsupported encrypted page type: %v", pageHeader.GetType())
@@ -70,16 +70,16 @@ func decryptPageHeader(ctx context.Context, module []byte, decryptor *PageDecryp
 	return nil, fmt.Errorf("decrypt page header: %w", lastErr)
 }
 
-func readPageHeaderFromBytes(ctx context.Context, buf []byte) (*parquet.PageHeader, error) {
+func readPageHeaderFromBytes(ctx context.Context, buf []byte) (*format.PageHeader, error) {
 	protocol := thrift.NewTCompactProtocolConf(thrift.NewStreamTransportR(bytes.NewReader(buf)), &thrift.TConfiguration{})
-	pageHeader := parquet.NewPageHeader()
+	pageHeader := format.NewPageHeader()
 	if err := pageHeader.Read(ctx, protocol); err != nil {
 		return nil, fmt.Errorf("decode page header: %w", err)
 	}
 	return pageHeader, nil
 }
 
-func readEncryptedPageBody(thriftReader *thrift.TBufferedTransport, pageHeader *parquet.PageHeader, opt PageReadOptions) ([]byte, error) {
+func readEncryptedPageBody(thriftReader *thrift.TBufferedTransport, pageHeader *format.PageHeader, opt PageReadOptions) ([]byte, error) {
 	module, err := ReadPageModule(thriftReader, opt.MaxPageSize)
 	if err != nil {
 		return nil, fmt.Errorf("read encrypted page module: %w", err)
@@ -92,8 +92,8 @@ func readEncryptedPageBody(thriftReader *thrift.TBufferedTransport, pageHeader *
 	return encryption.DecryptGCM(opt.Decryptor.Key, pageAAD(opt.Decryptor, moduleType), module)
 }
 
-func encryptedPageModuleType(pageHeader *parquet.PageHeader) encryption.ModuleType {
-	if pageHeader.GetType() == parquet.PageType_DICTIONARY_PAGE {
+func encryptedPageModuleType(pageHeader *format.PageHeader) encryption.ModuleType {
+	if pageHeader.GetType() == format.PageType_DICTIONARY_PAGE {
 		return encryption.ModuleDictionaryPage
 	}
 	return encryption.ModuleDataPage

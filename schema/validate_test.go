@@ -7,24 +7,24 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestValidateGroupTypes(t *testing.T) {
 	one := common.ToPtr(int32(1))
-	physical := common.ToPtr(parquet.Type_INT32)
+	physical := common.ToPtr(format.Type_INT32)
 	for _, tc := range []struct {
 		name     string
-		elements []*parquet.SchemaElement
+		elements []*format.SchemaElement
 		errMsg   string
 	}{
-		{"valid", []*parquet.SchemaElement{{Name: "root", NumChildren: one}, {Name: "group", NumChildren: one}, {Name: "leaf", Type: physical, NumChildren: common.ToPtr(int32(0))}}, ""},
-		{"untyped-empty-root", []*parquet.SchemaElement{{Name: "root"}}, ""},
-		{"typed-root-implicit-zero", []*parquet.SchemaElement{{Name: "root", Type: physical}}, "has physical type INT32"},
-		{"typed-root-explicit-zero", []*parquet.SchemaElement{{Name: "root", Type: physical, NumChildren: common.ToPtr(int32(0))}}, "has physical type INT32"},
-		{"typed-root", []*parquet.SchemaElement{{Name: "root", Type: physical, NumChildren: one}, {Name: "leaf", Type: physical}}, `element 0 ("root") has physical type INT32 and num_children 1`},
-		{"typed-group", []*parquet.SchemaElement{{Name: "root", NumChildren: one}, {Name: "group", Type: physical, NumChildren: one}, {Name: "leaf", Type: physical}}, `element 1 ("group") has physical type INT32 and num_children 1`},
-		{"nil-element", []*parquet.SchemaElement{nil}, "element 0 is nil"},
+		{"valid", []*format.SchemaElement{{Name: "root", NumChildren: one}, {Name: "group", NumChildren: one}, {Name: "leaf", Type: physical, NumChildren: common.ToPtr(int32(0))}}, ""},
+		{"untyped-empty-root", []*format.SchemaElement{{Name: "root"}}, ""},
+		{"typed-root-implicit-zero", []*format.SchemaElement{{Name: "root", Type: physical}}, "has physical type INT32"},
+		{"typed-root-explicit-zero", []*format.SchemaElement{{Name: "root", Type: physical, NumChildren: common.ToPtr(int32(0))}}, "has physical type INT32"},
+		{"typed-root", []*format.SchemaElement{{Name: "root", Type: physical, NumChildren: one}, {Name: "leaf", Type: physical}}, `element 0 ("root") has physical type INT32 and num_children 1`},
+		{"typed-group", []*format.SchemaElement{{Name: "root", NumChildren: one}, {Name: "group", Type: physical, NumChildren: one}, {Name: "leaf", Type: physical}}, `element 1 ("group") has physical type INT32 and num_children 1`},
+		{"nil-element", []*format.SchemaElement{nil}, "element 0 is nil"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ValidateGroupTypes(tc.elements)
@@ -103,7 +103,7 @@ func TestSchemaHandler_ValidateUniqueNames(t *testing.T) {
 		},
 		"no-infos-falls-back-to-element-names": {
 			build: func() (*SchemaHandler, error) {
-				sh := &SchemaHandler{SchemaElements: []*parquet.SchemaElement{
+				sh := &SchemaHandler{SchemaElements: []*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(2))},
 					{Name: "value"},
 					{Name: "value"},
@@ -114,17 +114,17 @@ func TestSchemaHandler_ValidateUniqueNames(t *testing.T) {
 		},
 		"nil-element": {
 			build: func() (*SchemaHandler, error) {
-				sh := &SchemaHandler{SchemaElements: []*parquet.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, nil}}
+				sh := &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, nil}}
 				return sh, sh.ValidateUniqueNames()
 			},
 			errMsg: "schema element 1 is nil",
 		},
 		"schema-list-sibling-duplicate": {
 			build: func() (*SchemaHandler, error) {
-				sh := NewSchemaHandlerFromSchemaList([]*parquet.SchemaElement{
+				sh := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 					{Name: "root", NumChildren: common.ToPtr(int32(2))},
-					{Name: "value", Type: common.ToPtr(parquet.Type_INT32)},
-					{Name: "value", Type: common.ToPtr(parquet.Type_INT64)},
+					{Name: "value", Type: common.ToPtr(format.Type_INT32)},
+					{Name: "value", Type: common.ToPtr(format.Type_INT64)},
 				})
 				return sh, sh.ValidateUniqueNames()
 			},

@@ -4,11 +4,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // ConvertGeometryLogicalValue converts WKB bytes to a JSON-friendly wrapper with hex and CRS.
-func ConvertGeometryLogicalValue(val any, geom *parquet.GeometryType, cfg *GeospatialConfig) any {
+func ConvertGeometryLogicalValue(val any, geom *format.GeometryType, cfg *GeospatialConfig) any {
 	rendered, _ := convertGeometryValue(val, geom, cfg)
 	return rendered
 }
@@ -16,7 +16,7 @@ func ConvertGeometryLogicalValue(val any, geom *parquet.GeometryType, cfg *Geosp
 // convertGeometryValue renders a GEOMETRY, reporting bytes the requested rendering cannot
 // be produced from. Hex and base64 render any bytes; GeoJSON and hybrid need WKB this
 // parser understands, and fall back to a wkb_hex map when it is not.
-func convertGeometryValue(val any, geom *parquet.GeometryType, cfg *GeospatialConfig) (any, error) {
+func convertGeometryValue(val any, geom *format.GeometryType, cfg *GeospatialConfig) (any, error) {
 	if val == nil {
 		return nil, nil
 	}

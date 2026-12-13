@@ -7,7 +7,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/writerfile"
 )
@@ -18,7 +18,7 @@ func TestWithSortingColumns(t *testing.T) {
 		Name string `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
 	}
 
-	columns := []*parquet.SortingColumn{
+	columns := []*format.SortingColumn{
 		{ColumnIdx: 0, Descending: false, NullsFirst: true},
 		{ColumnIdx: 1, Descending: true, NullsFirst: false},
 	}
@@ -38,7 +38,7 @@ func TestWithSortingColumns(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pf.Close()) }()
 
-	want := []*parquet.SortingColumn{
+	want := []*format.SortingColumn{
 		{ColumnIdx: 0, Descending: false, NullsFirst: true},
 		{ColumnIdx: 1, Descending: true, NullsFirst: false},
 	}
@@ -58,13 +58,13 @@ func TestWithSortingColumnsValidation(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		columns []*parquet.SortingColumn
+		columns []*format.SortingColumn
 		wantErr string
 	}{
-		{name: "nil column", columns: []*parquet.SortingColumn{nil}, wantErr: "sorting column 0 is nil"},
-		{name: "negative ordinal", columns: []*parquet.SortingColumn{{ColumnIdx: -1}}, wantErr: "column index must be non-negative"},
-		{name: "ordinal out of range", columns: []*parquet.SortingColumn{{ColumnIdx: 2}}, wantErr: "column index 2 out of range [0, 2)"},
-		{name: "duplicate ordinal", columns: []*parquet.SortingColumn{{ColumnIdx: 1}, {ColumnIdx: 1}}, wantErr: "column index 1 is duplicated"},
+		{name: "nil column", columns: []*format.SortingColumn{nil}, wantErr: "sorting column 0 is nil"},
+		{name: "negative ordinal", columns: []*format.SortingColumn{{ColumnIdx: -1}}, wantErr: "column index must be non-negative"},
+		{name: "ordinal out of range", columns: []*format.SortingColumn{{ColumnIdx: 2}}, wantErr: "column index 2 out of range [0, 2)"},
+		{name: "duplicate ordinal", columns: []*format.SortingColumn{{ColumnIdx: 1}, {ColumnIdx: 1}}, wantErr: "column index 1 is duplicated"},
 	}
 
 	for _, tt := range tests {
@@ -77,7 +77,7 @@ func TestWithSortingColumnsValidation(t *testing.T) {
 }
 
 func TestWithSortingColumnsRequiresSchema(t *testing.T) {
-	_, buf, err := createTestParquetWriter(nil, WithSortingColumns(&parquet.SortingColumn{ColumnIdx: 0}))
+	_, buf, err := createTestParquetWriter(nil, WithSortingColumns(&format.SortingColumn{ColumnIdx: 0}))
 	require.ErrorContains(t, err, "WithSortingColumns: schema handler is required")
 	require.Empty(t, buf.Bytes())
 }
@@ -85,7 +85,7 @@ func TestWithSortingColumnsRequiresSchema(t *testing.T) {
 func TestSortingColumnsValidatedByAllWriters(t *testing.T) {
 	jsonSchema := `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=INT64"}]}`
 	arrowSchema := arrow.NewSchema([]arrow.Field{{Name: "id", Type: arrow.PrimitiveTypes.Int64}}, nil)
-	invalid := WithSortingColumns(&parquet.SortingColumn{ColumnIdx: 1})
+	invalid := WithSortingColumns(&format.SortingColumn{ColumnIdx: 1})
 
 	tests := []struct {
 		name string

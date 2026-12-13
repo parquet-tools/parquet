@@ -7,7 +7,7 @@ import (
 	"math"
 	"sync"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // DefaultMaxDecompressedSize is the default maximum size for decompressed data (256 MB).
@@ -39,17 +39,17 @@ type codec struct {
 }
 
 // defaultCodecs is populated by init() functions in codec-specific files.
-var defaultCodecs = map[parquet.CompressionCodec]*codec{}
+var defaultCodecs = map[format.CompressionCodec]*codec{}
 
 // codecFactories maps codecs to functions that create a codec at a given level.
 // Each codec file registers its factory in init() if it supports levels.
-var codecFactories = map[parquet.CompressionCodec]func(level *int) (*codec, error){}
+var codecFactories = map[format.CompressionCodec]func(level *int) (*codec, error){}
 
 // Compressor provides per-instance compression and decompression for Parquet data.
 // Create instances with NewCompressor. Use DefaultCompressor for default settings.
 type Compressor struct {
 	maxDecompressedSize int64
-	codecs              map[parquet.CompressionCodec]*codec
+	codecs              map[format.CompressionCodec]*codec
 }
 
 // CompressorOption configures a Compressor.
@@ -57,7 +57,7 @@ type CompressorOption func(*compressorConfig) error
 
 type compressorConfig struct {
 	maxDecompressedSize int64
-	levels              map[parquet.CompressionCodec]*int
+	levels              map[format.CompressionCodec]*int
 }
 
 // WithMaxDecompressedSize sets the maximum decompressed data size; NoSizeLimit disables it.
@@ -74,7 +74,7 @@ func WithMaxDecompressedSize(size int64) CompressorOption {
 // WithCompressionLevel sets the compression level for a specific codec.
 // Not all codecs support compression levels. Returns an error during
 // NewCompressor if the codec does not support levels or the level is invalid.
-func WithCompressionLevel(codec parquet.CompressionCodec, level int) CompressorOption {
+func WithCompressionLevel(codec format.CompressionCodec, level int) CompressorOption {
 	return func(cfg *compressorConfig) error {
 		cfg.levels[codec] = &level
 		return nil
@@ -86,7 +86,7 @@ func WithCompressionLevel(codec parquet.CompressionCodec, level int) CompressorO
 func NewCompressor(opts ...CompressorOption) (*Compressor, error) {
 	cfg := &compressorConfig{
 		maxDecompressedSize: DefaultMaxDecompressedSize,
-		levels:              make(map[parquet.CompressionCodec]*int),
+		levels:              make(map[format.CompressionCodec]*int),
 	}
 	for _, opt := range opts {
 		if err := opt(cfg); err != nil {
@@ -94,7 +94,7 @@ func NewCompressor(opts ...CompressorOption) (*Compressor, error) {
 		}
 	}
 
-	codecs := make(map[parquet.CompressionCodec]*codec, len(defaultCodecs))
+	codecs := make(map[format.CompressionCodec]*codec, len(defaultCodecs))
 	for codec, impl := range defaultCodecs {
 		codecs[codec] = impl
 	}
@@ -155,7 +155,7 @@ func (c *Compressor) CheckSize(size int64) error {
 }
 
 // Compress compresses data using the specified codec.
-func (c *Compressor) Compress(buf []byte, codec parquet.CompressionCodec) ([]byte, error) {
+func (c *Compressor) Compress(buf []byte, codec format.CompressionCodec) ([]byte, error) {
 	if impl, ok := c.codecs[codec]; ok {
 		return impl.compress(buf)
 	}
@@ -164,7 +164,7 @@ func (c *Compressor) Compress(buf []byte, codec parquet.CompressionCodec) ([]byt
 
 // Uncompress decompresses data using the specified codec.
 // It validates the output size against the configured maximum.
-func (c *Compressor) Uncompress(buf []byte, codec parquet.CompressionCodec) ([]byte, error) {
+func (c *Compressor) Uncompress(buf []byte, codec format.CompressionCodec) ([]byte, error) {
 	if impl, ok := c.codecs[codec]; ok {
 		return impl.uncompress(buf, c.maxDecompressedSize)
 	}
@@ -172,7 +172,7 @@ func (c *Compressor) Uncompress(buf []byte, codec parquet.CompressionCodec) ([]b
 }
 
 // UncompressWithExpectedSize bounds decompression by the declared size and checks for an exact match.
-func (c *Compressor) UncompressWithExpectedSize(buf []byte, codec parquet.CompressionCodec, expectedSize int64) ([]byte, error) {
+func (c *Compressor) UncompressWithExpectedSize(buf []byte, codec format.CompressionCodec, expectedSize int64) ([]byte, error) {
 	if c.maxDecompressedSize >= 0 && expectedSize > c.maxDecompressedSize {
 		return nil, fmt.Errorf("expected decompressed size %d exceeds maximum allowed size %d: %w",
 			expectedSize, c.maxDecompressedSize, ErrDecompressedSizeExceeded)
@@ -199,19 +199,19 @@ func (c *Compressor) UncompressWithExpectedSize(buf []byte, codec parquet.Compre
 
 // Compress compresses data using the specified compression method
 // with the default compressor.
-func Compress(buf []byte, compressMethod parquet.CompressionCodec) ([]byte, error) {
+func Compress(buf []byte, compressMethod format.CompressionCodec) ([]byte, error) {
 	return DefaultCompressor().Compress(buf, compressMethod)
 }
 
 // Uncompress decompresses data using the specified compression method
 // with the default compressor.
-func Uncompress(buf []byte, compressMethod parquet.CompressionCodec) ([]byte, error) {
+func Uncompress(buf []byte, compressMethod format.CompressionCodec) ([]byte, error) {
 	return DefaultCompressor().Uncompress(buf, compressMethod)
 }
 
 // UncompressWithExpectedSize decompresses data and validates the result size
 // with the default compressor.
-func UncompressWithExpectedSize(buf []byte, compressMethod parquet.CompressionCodec, expectedSize int64) ([]byte, error) {
+func UncompressWithExpectedSize(buf []byte, compressMethod format.CompressionCodec, expectedSize int64) ([]byte, error) {
 	return DefaultCompressor().UncompressWithExpectedSize(buf, compressMethod, expectedSize)
 }
 

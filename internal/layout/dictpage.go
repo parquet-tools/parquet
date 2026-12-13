@@ -5,21 +5,21 @@ import (
 	"math"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 type DictRecType struct {
 	DictMap   map[any]int32
 	DictSlice []any
-	Type      parquet.Type
+	Type      format.Type
 	size      int64
 	maxSize   int64
 	full      bool
 }
 
-func NewDictRec(pT parquet.Type) *DictRecType {
+func NewDictRec(pT format.Type) *DictRecType {
 	res := new(DictRecType)
 	res.DictMap = make(map[any]int32)
 	res.Type = pT
@@ -27,7 +27,7 @@ func NewDictRec(pT parquet.Type) *DictRecType {
 }
 
 // NewDictRecWithLimit creates a size-limited dictionary recorder.
-func NewDictRecWithLimit(pT parquet.Type, maxSize int64) *DictRecType {
+func NewDictRecWithLimit(pT format.Type, maxSize int64) *DictRecType {
 	res := NewDictRec(pT)
 	res.maxSize = maxSize
 	return res
@@ -40,12 +40,12 @@ func DictRecToDictPageWithOption(dictRec *DictRecType, opt PageWriteOption) (*Pa
 	page := NewDataPage()
 	page.PageSize = opt.PageSize
 	page.Header.DataPageHeader.NumValues = int32(len(dictRec.DictSlice))
-	page.Header.Type = parquet.PageType_DICTIONARY_PAGE
+	page.Header.Type = format.PageType_DICTIONARY_PAGE
 
 	page.DataTable = new(Table)
 	page.DataTable.Values = dictRec.DictSlice
-	dataType := parquet.Type_INT32
-	page.Schema = &parquet.SchemaElement{
+	dataType := format.Type_INT32
+	page.Schema = &format.SchemaElement{
 		Type: &dataType,
 	}
 	page.CompressType = opt.CompressType
@@ -61,7 +61,7 @@ func DictRecToDictPageWithOption(dictRec *DictRecType, opt PageWriteOption) (*Pa
 	return page, totSize, nil
 }
 
-func (page *Page) dictPageCompress(compressType parquet.CompressionCodec, pT parquet.Type, c *compress.Compressor) ([]byte, error) {
+func (page *Page) dictPageCompress(compressType format.CompressionCodec, pT format.Type, c *compress.Compressor) ([]byte, error) {
 	dataBuf, err := encoding.WritePlain(page.DataTable.Values, pT)
 	if err != nil {
 		return nil, fmt.Errorf("encode dictionary values: %w", err)
@@ -72,13 +72,13 @@ func (page *Page) dictPageCompress(compressType parquet.CompressionCodec, pT par
 	}
 
 	var h headerInt32s
-	page.Header = parquet.NewPageHeader()
-	page.Header.Type = parquet.PageType_DICTIONARY_PAGE
+	page.Header = format.NewPageHeader()
+	page.Header.Type = format.PageType_DICTIONARY_PAGE
 	page.Header.CompressedPageSize = h.narrow(len(dataEncodeBuf), "compressed page size")
 	page.Header.UncompressedPageSize = h.narrow(len(dataBuf), "uncompressed page size")
-	page.Header.DictionaryPageHeader = parquet.NewDictionaryPageHeader()
+	page.Header.DictionaryPageHeader = format.NewDictionaryPageHeader()
 	page.Header.DictionaryPageHeader.NumValues = h.narrow(len(page.DataTable.Values), "value count")
-	page.Header.DictionaryPageHeader.Encoding = parquet.Encoding_PLAIN
+	page.Header.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
 	if h.err != nil {
 		return nil, h.err
 	}

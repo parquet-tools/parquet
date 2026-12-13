@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestWriteBitPacked(t *testing.T) {
@@ -116,7 +116,7 @@ func TestWriteRLEHybridRunSelection(t *testing.T) {
 				vals[i] = int32(tc.vals[i])
 			}
 
-			res, err := WriteRLE(vals, tc.bitWidth, parquet.Type_INT32)
+			res, err := WriteRLE(vals, tc.bitWidth, format.Type_INT32)
 			require.NoError(t, err)
 			require.Equal(t, tc.expected, res)
 			require.Equal(t, tc.expected, WriteRLEInt32(tc.vals, tc.bitWidth))
@@ -162,7 +162,7 @@ func TestWriteRLEHybridRoundTripRandomized(t *testing.T) {
 					genericVals[i] = vals[i]
 				}
 
-				genericEncoded, err := WriteRLE(genericVals, bitWidth, parquet.Type_INT32)
+				genericEncoded, err := WriteRLE(genericVals, bitWidth, format.Type_INT32)
 				require.NoError(t, err)
 				int32Encoded := WriteRLEInt32(vals, bitWidth)
 				require.Equal(t, genericEncoded, int32Encoded)
@@ -208,59 +208,59 @@ func TestWriteRLE(t *testing.T) {
 			name        string
 			vals        []any
 			bitWidths   int32
-			pt          parquet.Type
+			pt          format.Type
 			expectError bool
 		}{
 			{
 				name:      "valid_int64",
 				vals:      []any{int64(1), int64(2), int64(3)},
 				bitWidths: 2,
-				pt:        parquet.Type_INT64,
+				pt:        format.Type_INT64,
 			},
 			{
 				name:      "valid_int32",
 				vals:      []any{int32(1), int32(2), int32(3)},
 				bitWidths: 2,
-				pt:        parquet.Type_INT32,
+				pt:        format.Type_INT32,
 			},
 			{
 				name:      "valid_boolean",
 				vals:      []any{false, true, false},
 				bitWidths: 1,
-				pt:        parquet.Type_BOOLEAN,
+				pt:        format.Type_BOOLEAN,
 			},
 			{
 				name:      "empty_input",
 				vals:      []any{},
 				bitWidths: 1,
-				pt:        parquet.Type_INT64,
+				pt:        format.Type_INT64,
 			},
 			{
 				name:        "invalid_boolean_value",
 				vals:        []any{int32(1)},
 				bitWidths:   1,
-				pt:          parquet.Type_BOOLEAN,
+				pt:          format.Type_BOOLEAN,
 				expectError: true,
 			},
 			{
 				name:        "invalid_int32_value",
 				vals:        []any{int64(1)},
 				bitWidths:   1,
-				pt:          parquet.Type_INT32,
+				pt:          format.Type_INT32,
 				expectError: true,
 			},
 			{
 				name:        "invalid_int64_value",
 				vals:        []any{int32(1)},
 				bitWidths:   1,
-				pt:          parquet.Type_INT64,
+				pt:          format.Type_INT64,
 				expectError: true,
 			},
 			{
 				name:        "unsupported_type",
 				vals:        []any{"string1", "string2"},
 				bitWidths:   2,
-				pt:          parquet.Type_BYTE_ARRAY,
+				pt:          format.Type_BYTE_ARRAY,
 				expectError: true,
 			},
 		}
@@ -415,7 +415,7 @@ func TestWriteLengthOverflow(t *testing.T) {
 		},
 		"rle-hybrid": {
 			write: func() ([]byte, error) {
-				return WriteRLEBitPackedHybrid([]any{int64(1), int64(2), int64(3)}, 2, parquet.Type_INT64)
+				return WriteRLEBitPackedHybrid([]any{int64(1), int64(2), int64(3)}, 2, format.Type_INT64)
 			},
 			errMsg: "RLE length",
 		},

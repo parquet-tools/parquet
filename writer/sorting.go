@@ -3,15 +3,15 @@ package writer
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 // WithSortingColumns declares the ordering of rows within every row group.
 // ColumnIdx is the zero-based leaf-column ordinal. The writer records this
 // metadata but does not sort or verify the rows supplied by the caller.
-func WithSortingColumns(columns ...*parquet.SortingColumn) WriterOption {
+func WithSortingColumns(columns ...*format.SortingColumn) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
-		pw.sortingColumns = make([]*parquet.SortingColumn, len(columns))
+		pw.sortingColumns = make([]*format.SortingColumn, len(columns))
 		seen := make(map[int32]struct{}, len(columns))
 		for i, column := range columns {
 			if column == nil {
@@ -47,11 +47,11 @@ func (pw *ParquetWriter) validateSortingColumns() error {
 	return nil
 }
 
-func cloneSortingColumns(columns []*parquet.SortingColumn) []*parquet.SortingColumn {
+func cloneSortingColumns(columns []*format.SortingColumn) []*format.SortingColumn {
 	if len(columns) == 0 {
 		return nil
 	}
-	cloned := make([]*parquet.SortingColumn, len(columns))
+	cloned := make([]*format.SortingColumn, len(columns))
 	for i, column := range columns {
 		clonedColumn := *column
 		cloned[i] = &clonedColumn

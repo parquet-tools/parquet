@@ -7,29 +7,29 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 )
 
 func TestGetRLDLFromRawData(t *testing.T) {
 	// Create schema handler
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(2)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "required_field",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "optional_field",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		},
 	}
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
@@ -46,17 +46,17 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			name: "data_page_v2_required_field",
 			setupPage: func() *Page {
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE_V2
-				page.Header.DataPageHeaderV2 = &parquet.DataPageHeaderV2{
+				page.Header.Type = format.PageType_DATA_PAGE_V2
+				page.Header.DataPageHeaderV2 = &format.DataPageHeaderV2{
 					NumValues:                  2,
 					NumNulls:                   0,
 					NumRows:                    2,
-					Encoding:                   parquet.Encoding_PLAIN,
+					Encoding:                   format.Encoding_PLAIN,
 					DefinitionLevelsByteLength: 0,
 					RepetitionLevelsByteLength: 0,
 				}
 				page.Path = []string{"parquet_go_root", "required_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// Create raw data for DATA_PAGE_V2 (empty RL and DL, then data)
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08}
@@ -69,17 +69,17 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			name: "data_page_v2_with_repetition_and_definition_levels",
 			setupPage: func() *Page {
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE_V2
-				page.Header.DataPageHeaderV2 = &parquet.DataPageHeaderV2{
+				page.Header.Type = format.PageType_DATA_PAGE_V2
+				page.Header.DataPageHeaderV2 = &format.DataPageHeaderV2{
 					NumValues:                  3,
 					NumNulls:                   0,
 					NumRows:                    3,
-					Encoding:                   parquet.Encoding_PLAIN,
+					Encoding:                   format.Encoding_PLAIN,
 					DefinitionLevelsByteLength: 4,
 					RepetitionLevelsByteLength: 4,
 				}
 				page.Path = []string{"parquet_go_root", "optional_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// Create raw data: RL (4 bytes) + DL (4 bytes) + data (4 bytes)
 				page.RawData = []byte{
@@ -96,17 +96,17 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			name: "data_page_v2_with_levels",
 			setupPage: func() *Page {
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE_V2
-				page.Header.DataPageHeaderV2 = &parquet.DataPageHeaderV2{
+				page.Header.Type = format.PageType_DATA_PAGE_V2
+				page.Header.DataPageHeaderV2 = &format.DataPageHeaderV2{
 					NumValues:                  1,
 					NumNulls:                   0,
 					NumRows:                    1,
-					Encoding:                   parquet.Encoding_PLAIN,
+					Encoding:                   format.Encoding_PLAIN,
 					DefinitionLevelsByteLength: 1,
 					RepetitionLevelsByteLength: 2,
 				}
 				page.Path = []string{"parquet_go_root", "required_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// Provide exactly enough data: 2 bytes RL + 1 byte DL + 1 byte data = 4 bytes
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04}
@@ -119,15 +119,15 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			name: "data_page_uncompressed",
 			setupPage: func() *Page {
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE
-				page.Header.DataPageHeader = &parquet.DataPageHeader{
+				page.Header.Type = format.PageType_DATA_PAGE
+				page.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues:               2,
-					Encoding:                parquet.Encoding_PLAIN,
-					DefinitionLevelEncoding: parquet.Encoding_RLE,
-					RepetitionLevelEncoding: parquet.Encoding_RLE,
+					Encoding:                format.Encoding_PLAIN,
+					DefinitionLevelEncoding: format.Encoding_RLE,
+					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
 				page.Path = []string{"parquet_go_root", "required_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// Simple data that should pass through uncompressed
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08}
@@ -140,13 +140,13 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			name: "dictionary_page",
 			setupPage: func() *Page {
 				page := NewDictPage()
-				page.Header.Type = parquet.PageType_DICTIONARY_PAGE
-				page.Header.DictionaryPageHeader = &parquet.DictionaryPageHeader{
+				page.Header.Type = format.PageType_DICTIONARY_PAGE
+				page.Header.DictionaryPageHeader = &format.DictionaryPageHeader{
 					NumValues: 2,
-					Encoding:  parquet.Encoding_PLAIN,
+					Encoding:  format.Encoding_PLAIN,
 				}
 				page.Path = []string{"parquet_go_root", "required_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04}
 				return page
@@ -158,9 +158,9 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			name: "unsupported_page_type",
 			setupPage: func() *Page {
 				page := NewPage()
-				page.Header.Type = parquet.PageType_INDEX_PAGE
+				page.Header.Type = format.PageType_INDEX_PAGE
 				page.Path = []string{"parquet_go_root", "required_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04}
 				return page
@@ -172,22 +172,22 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			setupPage: func() *Page {
 				// Compress known data and set matching UncompressedPageSize
 				rawData := []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08}
-				compressedData, err := compress.Compress(rawData, parquet.CompressionCodec_SNAPPY)
+				compressedData, err := compress.Compress(rawData, format.CompressionCodec_SNAPPY)
 				if err != nil {
 					t.Fatalf("compress test data: %v", err)
 				}
 
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE
+				page.Header.Type = format.PageType_DATA_PAGE
 				page.Header.UncompressedPageSize = int32(len(rawData))
-				page.Header.DataPageHeader = &parquet.DataPageHeader{
+				page.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues:               2,
-					Encoding:                parquet.Encoding_PLAIN,
-					DefinitionLevelEncoding: parquet.Encoding_RLE,
-					RepetitionLevelEncoding: parquet.Encoding_RLE,
+					Encoding:                format.Encoding_PLAIN,
+					DefinitionLevelEncoding: format.Encoding_RLE,
+					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
 				page.Path = []string{"parquet_go_root", "required_field"}
-				page.CompressType = parquet.CompressionCodec_SNAPPY
+				page.CompressType = format.CompressionCodec_SNAPPY
 				page.RawData = compressedData
 				return page
 			},
@@ -199,22 +199,22 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			setupPage: func() *Page {
 				// Compress data but set wrong UncompressedPageSize
 				rawData := []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08}
-				compressedData, err := compress.Compress(rawData, parquet.CompressionCodec_SNAPPY)
+				compressedData, err := compress.Compress(rawData, format.CompressionCodec_SNAPPY)
 				if err != nil {
 					t.Fatalf("compress test data: %v", err)
 				}
 
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE
+				page.Header.Type = format.PageType_DATA_PAGE
 				page.Header.UncompressedPageSize = int32(len(rawData)) + 10 // wrong size
-				page.Header.DataPageHeader = &parquet.DataPageHeader{
+				page.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues:               2,
-					Encoding:                parquet.Encoding_PLAIN,
-					DefinitionLevelEncoding: parquet.Encoding_RLE,
-					RepetitionLevelEncoding: parquet.Encoding_RLE,
+					Encoding:                format.Encoding_PLAIN,
+					DefinitionLevelEncoding: format.Encoding_RLE,
+					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
 				page.Path = []string{"parquet_go_root", "required_field"}
-				page.CompressType = parquet.CompressionCodec_SNAPPY
+				page.CompressType = format.CompressionCodec_SNAPPY
 				page.RawData = compressedData
 				return page
 			},
@@ -224,15 +224,15 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			name: "data_page_compressed_invalid",
 			setupPage: func() *Page {
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE
-				page.Header.DataPageHeader = &parquet.DataPageHeader{
+				page.Header.Type = format.PageType_DATA_PAGE
+				page.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues:               1,
-					Encoding:                parquet.Encoding_PLAIN,
-					DefinitionLevelEncoding: parquet.Encoding_RLE,
-					RepetitionLevelEncoding: parquet.Encoding_RLE,
+					Encoding:                format.Encoding_PLAIN,
+					DefinitionLevelEncoding: format.Encoding_RLE,
+					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
 				page.Path = []string{"parquet_go_root", "required_field"}
-				page.CompressType = parquet.CompressionCodec_SNAPPY // Use compression with invalid data
+				page.CompressType = format.CompressionCodec_SNAPPY // Use compression with invalid data
 
 				// Invalid compressed data
 				page.RawData = []byte{0xFF, 0xFF, 0xFF, 0xFF}
@@ -265,26 +265,26 @@ func TestGetRLDLFromRawData(t *testing.T) {
 
 func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 	// Create schema handler with nested/repeated fields
-	schemaElements := []*parquet.SchemaElement{
+	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(3)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "required_field",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "optional_field",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		},
 		{
 			Name:           "repeated_field",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REPEATED),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
 		},
 	}
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError(schemaElements)
@@ -299,15 +299,15 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 			name: "optional_field_with_nulls",
 			setupPage: func() *Page {
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE
-				page.Header.DataPageHeader = &parquet.DataPageHeader{
+				page.Header.Type = format.PageType_DATA_PAGE
+				page.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues:               3,
-					Encoding:                parquet.Encoding_PLAIN,
-					DefinitionLevelEncoding: parquet.Encoding_RLE,
-					RepetitionLevelEncoding: parquet.Encoding_RLE,
+					Encoding:                format.Encoding_PLAIN,
+					DefinitionLevelEncoding: format.Encoding_RLE,
+					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
 				page.Path = []string{"parquet_go_root", "optional_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// Create RLE encoded data for definition levels (some nulls)
 				// Format: bit_width(1) + length(4) + data
@@ -324,15 +324,15 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 			name: "repeated_field_with_multiple_repetition_levels",
 			setupPage: func() *Page {
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE
-				page.Header.DataPageHeader = &parquet.DataPageHeader{
+				page.Header.Type = format.PageType_DATA_PAGE
+				page.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues:               4,
-					Encoding:                parquet.Encoding_PLAIN,
-					DefinitionLevelEncoding: parquet.Encoding_RLE,
-					RepetitionLevelEncoding: parquet.Encoding_RLE,
+					Encoding:                format.Encoding_PLAIN,
+					DefinitionLevelEncoding: format.Encoding_RLE,
+					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
 				page.Path = []string{"parquet_go_root", "repeated_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// RLE encoded repetition and definition levels
 				page.RawData = []byte{
@@ -348,17 +348,17 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 			name: "data_page_v2_with_empty_levels",
 			setupPage: func() *Page {
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE_V2
-				page.Header.DataPageHeaderV2 = &parquet.DataPageHeaderV2{
+				page.Header.Type = format.PageType_DATA_PAGE_V2
+				page.Header.DataPageHeaderV2 = &format.DataPageHeaderV2{
 					NumValues:                  2,
 					NumNulls:                   0,
 					NumRows:                    2,
-					Encoding:                   parquet.Encoding_PLAIN,
+					Encoding:                   format.Encoding_PLAIN,
 					DefinitionLevelsByteLength: 0, // No definition levels
 					RepetitionLevelsByteLength: 0, // No repetition levels
 				}
 				page.Path = []string{"parquet_go_root", "required_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// Only data, no level data
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04}
@@ -370,15 +370,15 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 			name: "data_page_with_truncated_levels",
 			setupPage: func() *Page {
 				page := NewDataPage()
-				page.Header.Type = parquet.PageType_DATA_PAGE
-				page.Header.DataPageHeader = &parquet.DataPageHeader{
+				page.Header.Type = format.PageType_DATA_PAGE
+				page.Header.DataPageHeader = &format.DataPageHeader{
 					NumValues:               10, // More values than actual data
-					Encoding:                parquet.Encoding_PLAIN,
-					DefinitionLevelEncoding: parquet.Encoding_RLE,
-					RepetitionLevelEncoding: parquet.Encoding_RLE,
+					Encoding:                format.Encoding_PLAIN,
+					DefinitionLevelEncoding: format.Encoding_RLE,
+					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
 				page.Path = []string{"parquet_go_root", "optional_field"}
-				page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// RLE data that would provide more values than numValues
 				page.RawData = []byte{
@@ -431,8 +431,8 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 
 func TestExtractV2LevelBuffers_Errors(t *testing.T) {
 	page := &Page{
-		Header: &parquet.PageHeader{
-			DataPageHeaderV2: &parquet.DataPageHeaderV2{
+		Header: &format.PageHeader{
+			DataPageHeaderV2: &format.DataPageHeaderV2{
 				DefinitionLevelsByteLength: -1,
 			},
 		},
@@ -461,8 +461,8 @@ func TestExtractV2LevelBuffers_LevelLengthSumOverflow(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			page := &Page{
-				Header: &parquet.PageHeader{
-					DataPageHeaderV2: &parquet.DataPageHeaderV2{
+				Header: &format.PageHeader{
+					DataPageHeaderV2: &format.DataPageHeaderV2{
 						NumValues:                  1,
 						DefinitionLevelsByteLength: tt.dll,
 						RepetitionLevelsByteLength: tt.rll,
@@ -482,8 +482,8 @@ func TestExtractV2LevelBuffers(t *testing.T) {
 	// sections survive depends on the schema's max levels.
 	newPage := func() *Page {
 		return &Page{
-			Header: &parquet.PageHeader{
-				DataPageHeaderV2: &parquet.DataPageHeaderV2{
+			Header: &format.PageHeader{
+				DataPageHeaderV2: &format.DataPageHeaderV2{
 					NumValues:                  1,
 					RepetitionLevelsByteLength: 2,
 					DefinitionLevelsByteLength: 1,
@@ -541,28 +541,28 @@ func TestExtractV2LevelBuffers(t *testing.T) {
 }
 
 func TestGetRLDLFromRawData_V2InvalidLevels(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "col",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 	})
 	require.NoError(t, schemaHandlerErr)
 
 	page := NewDataPage()
-	page.Header.Type = parquet.PageType_DATA_PAGE_V2
-	page.Header.DataPageHeaderV2 = &parquet.DataPageHeaderV2{
+	page.Header.Type = format.PageType_DATA_PAGE_V2
+	page.Header.DataPageHeaderV2 = &format.DataPageHeaderV2{
 		NumValues:                  1,
 		DefinitionLevelsByteLength: -1,
 	}
 	page.Path = []string{"parquet_go_root", "col"}
-	page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+	page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 	_, _, err := page.GetRLDLFromRawData(schemaHandler)
 	require.Error(t, err)
@@ -570,28 +570,28 @@ func TestGetRLDLFromRawData_V2InvalidLevels(t *testing.T) {
 }
 
 func TestDecodeDataPageLevels_DefinitionLevelError(t *testing.T) {
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*parquet.SchemaElement{
+	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
 			Name:           "opt_col",
-			Type:           common.ToPtr(parquet.Type_INT32),
-			RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		},
 	})
 	require.NoError(t, schemaHandlerErr)
 
 	page := NewDataPage()
-	page.Header.Type = parquet.PageType_DATA_PAGE
-	page.Header.DataPageHeader = &parquet.DataPageHeader{
+	page.Header.Type = format.PageType_DATA_PAGE
+	page.Header.DataPageHeader = &format.DataPageHeader{
 		NumValues: 3,
-		Encoding:  parquet.Encoding_PLAIN,
+		Encoding:  format.Encoding_PLAIN,
 	}
 	page.Path = []string{schemaHandler.GetRootInName(), "Opt_col"}
-	page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+	page.CompressType = format.CompressionCodec_UNCOMPRESSED
 	page.RawData = []byte{} // no definition-level bytes for an OPTIONAL column
 
 	_, _, err := page.GetRLDLFromRawData(schemaHandler)
@@ -607,14 +607,14 @@ func TestGetRLDLFromRawDataCompressedV2Batches(t *testing.T) {
 	}
 	raw, err := encoding.WritePlainINT32(values)
 	require.NoError(t, err)
-	compressed, err := compress.DefaultCompressor().Compress(raw, parquet.CompressionCodec_SNAPPY)
+	compressed, err := compress.DefaultCompressor().Compress(raw, format.CompressionCodec_SNAPPY)
 	require.NoError(t, err)
 	p := NewDataPage()
 	p.Path = common.StrToPath(sh.IndexMap[1])
 	p.Schema = sh.SchemaElements[1]
-	p.CompressType = parquet.CompressionCodec_SNAPPY
+	p.CompressType = format.CompressionCodec_SNAPPY
 	p.RawData = compressed
-	p.Header = &parquet.PageHeader{Type: parquet.PageType_DATA_PAGE_V2, UncompressedPageSize: int32(len(raw)), DataPageHeaderV2: &parquet.DataPageHeaderV2{NumValues: int32(len(values)), Encoding: parquet.Encoding_PLAIN, IsCompressed: true}}
+	p.Header = &format.PageHeader{Type: format.PageType_DATA_PAGE_V2, UncompressedPageSize: int32(len(raw)), DataPageHeaderV2: &format.DataPageHeaderV2{NumValues: int32(len(values)), Encoding: format.Encoding_PLAIN, IsCompressed: true}}
 	n, _, err := p.GetRLDLFromRawData(sh)
 	require.NoError(t, err)
 	require.Equal(t, int64(PageBatchSize), n)
@@ -631,7 +631,7 @@ func TestGetRLDLFromRawDataCompressedV2Batches(t *testing.T) {
 
 func TestGetRLDLFromRawData_UncompressedSizeLimit(t *testing.T) {
 	page := NewDataPage()
-	page.CompressType = parquet.CompressionCodec_UNCOMPRESSED
+	page.CompressType = format.CompressionCodec_UNCOMPRESSED
 	page.RawData = make([]byte, 8)
 	page.compressor = compress.DefaultCompressor().WithMaxDecompressedSize(7)
 	_, _, err := page.GetRLDLFromRawData(nil)

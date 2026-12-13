@@ -6,7 +6,7 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestWriteOffsetIndexes(t *testing.T) {
@@ -20,17 +20,17 @@ func TestWriteOffsetIndexes(t *testing.T) {
 	t.Run("write_error", func(t *testing.T) {
 		pw := &ParquetWriter{
 			PFile: &invalidFileWriter{},
-			Footer: &parquet.FileMetaData{
-				RowGroups: []*parquet.RowGroup{
+			Footer: &format.FileMetaData{
+				RowGroups: []*format.RowGroup{
 					{
-						Columns: []*parquet.ColumnChunk{
-							parquet.NewColumnChunk(),
+						Columns: []*format.ColumnChunk{
+							format.NewColumnChunk(),
 						},
 					},
 				},
 			},
-			offsetIndexes: []*parquet.OffsetIndex{
-				parquet.NewOffsetIndex(),
+			offsetIndexes: []*format.OffsetIndex{
+				format.NewOffsetIndex(),
 			},
 		}
 		ts := thrift.NewTSerializer()
@@ -53,17 +53,17 @@ func TestWriteColumnIndexes(t *testing.T) {
 	t.Run("write_error", func(t *testing.T) {
 		pw := &ParquetWriter{
 			PFile: &invalidFileWriter{},
-			Footer: &parquet.FileMetaData{
-				RowGroups: []*parquet.RowGroup{
+			Footer: &format.FileMetaData{
+				RowGroups: []*format.RowGroup{
 					{
-						Columns: []*parquet.ColumnChunk{
-							parquet.NewColumnChunk(),
+						Columns: []*format.ColumnChunk{
+							format.NewColumnChunk(),
 						},
 					},
 				},
 			},
-			columnIndexes: []*parquet.ColumnIndex{
-				parquet.NewColumnIndex(),
+			columnIndexes: []*format.ColumnIndex{
+				format.NewColumnIndex(),
 			},
 		}
 		ts := thrift.NewTSerializer()

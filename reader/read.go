@@ -7,9 +7,9 @@ import (
 	"sync"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/marshal"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 // Read reads rows of the parquet file and unmarshals them into dst.
@@ -152,7 +152,7 @@ func (pr *ParquetReader) resolvePartialPrefix(prefixPath string) (string, error)
 		if err != nil {
 			return "", fmt.Errorf("get repetition type: %w", err)
 		}
-		if rt == parquet.FieldRepetitionType_REPEATED {
+		if rt == format.FieldRepetitionType_REPEATED {
 			return "", fmt.Errorf("read partial: %s is below repeated field %s: read that field or an ancestor instead",
 				columnDisplayName(pr.SchemaHandler, inPath), columnDisplayName(pr.SchemaHandler, common.PathToStr(path[:i])))
 		}

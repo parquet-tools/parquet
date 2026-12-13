@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 //nolint:gocognit
@@ -15,55 +15,55 @@ func TestReadPlain(t *testing.T) {
 	t.Run("generic", func(t *testing.T) {
 		testCases := []struct {
 			name      string
-			dataType  parquet.Type
+			dataType  format.Type
 			data      []any
 			bitWidth  uint64
 			expectErr bool
 		}{
 			{
 				name:     "boolean_type",
-				dataType: parquet.Type_BOOLEAN,
+				dataType: format.Type_BOOLEAN,
 				data:     []any{true, false, true},
 			},
 			{
 				name:     "int32_type",
-				dataType: parquet.Type_INT32,
+				dataType: format.Type_INT32,
 				data:     []any{int32(1), int32(2), int32(3)},
 			},
 			{
 				name:     "int64_type",
-				dataType: parquet.Type_INT64,
+				dataType: format.Type_INT64,
 				data:     []any{int64(100), int64(200), int64(300)},
 			},
 			{
 				name:     "int96_type",
-				dataType: parquet.Type_INT96,
+				dataType: format.Type_INT96,
 				data:     []any{"helloworldab", "abcdefghijkl"},
 			},
 			{
 				name:     "float_type",
-				dataType: parquet.Type_FLOAT,
+				dataType: format.Type_FLOAT,
 				data:     []any{float32(1.1), float32(2.2), float32(3.3)},
 			},
 			{
 				name:     "double_type",
-				dataType: parquet.Type_DOUBLE,
+				dataType: format.Type_DOUBLE,
 				data:     []any{float64(1.1), float64(2.2), float64(3.3)},
 			},
 			{
 				name:     "byte_array_type",
-				dataType: parquet.Type_BYTE_ARRAY,
+				dataType: format.Type_BYTE_ARRAY,
 				data:     []any{"hello", "world"},
 			},
 			{
 				name:     "fixed_len_byte_array_type",
-				dataType: parquet.Type_FIXED_LEN_BYTE_ARRAY,
+				dataType: format.Type_FIXED_LEN_BYTE_ARRAY,
 				data:     []any{"hello", "world"},
 				bitWidth: 5,
 			},
 			{
 				name:      "unknown_type",
-				dataType:  parquet.Type(-1),
+				dataType:  format.Type(-1),
 				data:      []any{},
 				expectErr: true,
 			},
@@ -84,21 +84,21 @@ func TestReadPlain(t *testing.T) {
 				var err error
 
 				switch tc.dataType {
-				case parquet.Type_BOOLEAN:
+				case format.Type_BOOLEAN:
 					buf, err = WritePlainBOOLEAN(tc.data)
-				case parquet.Type_INT32:
+				case format.Type_INT32:
 					buf, err = WritePlainINT32(tc.data)
-				case parquet.Type_INT64:
+				case format.Type_INT64:
 					buf, err = WritePlainINT64(tc.data)
-				case parquet.Type_INT96:
+				case format.Type_INT96:
 					buf, err = WritePlainINT96(tc.data)
-				case parquet.Type_FLOAT:
+				case format.Type_FLOAT:
 					buf, err = WritePlainFLOAT(tc.data)
-				case parquet.Type_DOUBLE:
+				case format.Type_DOUBLE:
 					buf, err = WritePlainDOUBLE(tc.data)
-				case parquet.Type_BYTE_ARRAY:
+				case format.Type_BYTE_ARRAY:
 					buf, err = WritePlainBYTE_ARRAY(tc.data)
-				case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+				case format.Type_FIXED_LEN_BYTE_ARRAY:
 					buf, err = WritePlainFIXED_LEN_BYTE_ARRAY(tc.data)
 				}
 
@@ -111,7 +111,7 @@ func TestReadPlain(t *testing.T) {
 				require.Equal(t, len(tc.data), len(result))
 
 				// For most types we can compare directly, but INT96 is special
-				if tc.dataType != parquet.Type_INT96 {
+				if tc.dataType != format.Type_INT96 {
 					for i, expected := range tc.data {
 						if i < len(result) {
 							require.Equal(t, expected, result[i], "Value mismatch at index %d", i)
@@ -520,55 +520,55 @@ func TestReadPlain(t *testing.T) {
 	t.Run("invalid_count", func(t *testing.T) {
 		tests := []struct {
 			name      string
-			dataType  parquet.Type
+			dataType  format.Type
 			count     uint64
 			expectErr bool
 		}{
 			{
 				name:      "boolean_invalid_count",
-				dataType:  parquet.Type_BOOLEAN,
+				dataType:  format.Type_BOOLEAN,
 				count:     maxAllowedCount + 1,
 				expectErr: true,
 			},
 			{
 				name:      "int32_invalid_count",
-				dataType:  parquet.Type_INT32,
+				dataType:  format.Type_INT32,
 				count:     maxAllowedCount + 1,
 				expectErr: true,
 			},
 			{
 				name:      "int64_invalid_count",
-				dataType:  parquet.Type_INT64,
+				dataType:  format.Type_INT64,
 				count:     maxAllowedCount + 1,
 				expectErr: true,
 			},
 			{
 				name:      "int96_invalid_count",
-				dataType:  parquet.Type_INT96,
+				dataType:  format.Type_INT96,
 				count:     maxAllowedCount + 1,
 				expectErr: true,
 			},
 			{
 				name:      "float_invalid_count",
-				dataType:  parquet.Type_FLOAT,
+				dataType:  format.Type_FLOAT,
 				count:     maxAllowedCount + 1,
 				expectErr: true,
 			},
 			{
 				name:      "double_invalid_count",
-				dataType:  parquet.Type_DOUBLE,
+				dataType:  format.Type_DOUBLE,
 				count:     maxAllowedCount + 1,
 				expectErr: true,
 			},
 			{
 				name:      "byte_array_invalid_count",
-				dataType:  parquet.Type_BYTE_ARRAY,
+				dataType:  format.Type_BYTE_ARRAY,
 				count:     maxAllowedCount + 1,
 				expectErr: true,
 			},
 			{
 				name:      "fixed_len_byte_array_invalid_count",
-				dataType:  parquet.Type_FIXED_LEN_BYTE_ARRAY,
+				dataType:  format.Type_FIXED_LEN_BYTE_ARRAY,
 				count:     maxAllowedCount + 1,
 				expectErr: true,
 			},

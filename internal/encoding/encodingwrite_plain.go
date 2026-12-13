@@ -7,7 +7,7 @@ import (
 	"math/bits"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func ToInt64(nums []any) []int64 { // convert bool/int values to int64 values
@@ -31,23 +31,23 @@ func ToInt64(nums []any) []int64 { // convert bool/int values to int64 values
 	return res
 }
 
-func WritePlain(src []any, pt parquet.Type) ([]byte, error) {
+func WritePlain(src []any, pt format.Type) ([]byte, error) {
 	switch pt {
-	case parquet.Type_BOOLEAN:
+	case format.Type_BOOLEAN:
 		return WritePlainBOOLEAN(src)
-	case parquet.Type_INT32:
+	case format.Type_INT32:
 		return WritePlainINT32(src)
-	case parquet.Type_INT64:
+	case format.Type_INT64:
 		return WritePlainINT64(src)
-	case parquet.Type_INT96:
+	case format.Type_INT96:
 		return WritePlainINT96(src)
-	case parquet.Type_FLOAT:
+	case format.Type_FLOAT:
 		return WritePlainFLOAT(src)
-	case parquet.Type_DOUBLE:
+	case format.Type_DOUBLE:
 		return WritePlainDOUBLE(src)
-	case parquet.Type_BYTE_ARRAY:
+	case format.Type_BYTE_ARRAY:
 		return WritePlainBYTE_ARRAY(src)
-	case parquet.Type_FIXED_LEN_BYTE_ARRAY:
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
 		return WritePlainFIXED_LEN_BYTE_ARRAY(src)
 	default:
 		return nil, fmt.Errorf("unsupported parquet type: %v", pt)

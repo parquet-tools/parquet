@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestByteSliceType(t *testing.T) {
@@ -20,9 +20,9 @@ func TestByteSliceType(t *testing.T) {
 }
 
 func TestDecodeStatisticsMinMaxByteSlices(t *testing.T) {
-	pt := parquet.Type_BYTE_ARRAY
-	se := &parquet.SchemaElement{Type: &pt}
-	stats := &parquet.Statistics{MinValue: []byte{}, MaxValue: []byte{255}}
+	pt := format.Type_BYTE_ARRAY
+	se := &format.SchemaElement{Type: &pt}
+	stats := &format.Statistics{MinValue: []byte{}, MaxValue: []byte{255}}
 	r := &ParquetReader{byteSlices: true}
 	minimum, maximum, err := r.DecodeStatisticsMinMax(se, stats)
 	require.NoError(t, err)

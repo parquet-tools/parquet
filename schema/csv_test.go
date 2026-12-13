@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/parquet"
+	"github.com/parquet-tools/parquet/format"
 )
 
 func TestNewSchemaHandlerFromMetadata(t *testing.T) {
@@ -27,7 +27,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				require.Equal(t, common.ParGoRootInName, schema.SchemaElements[0].Name)
 				require.Equal(t, "Id", schema.SchemaElements[1].Name)
-				require.Equal(t, parquet.Type_INT64, *schema.SchemaElements[1].Type)
+				require.Equal(t, format.Type_INT64, *schema.SchemaElements[1].Type)
 			},
 		},
 		{
@@ -66,15 +66,15 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 				// Test specific fields
 				idField := schema.SchemaElements[1]
 				require.Equal(t, "Id", idField.Name)
-				require.Equal(t, parquet.Type_INT64, *idField.Type)
+				require.Equal(t, format.Type_INT64, *idField.Type)
 
 				emailField := schema.SchemaElements[3]
 				require.Equal(t, "Email", emailField.Name)
-				require.Equal(t, parquet.FieldRepetitionType_OPTIONAL, *emailField.RepetitionType)
+				require.Equal(t, format.FieldRepetitionType_OPTIONAL, *emailField.RepetitionType)
 
 				tagsField := schema.SchemaElements[7]
 				require.Equal(t, "Tags", tagsField.Name)
-				require.Equal(t, parquet.FieldRepetitionType_REPEATED, *tagsField.RepetitionType)
+				require.Equal(t, format.FieldRepetitionType_REPEATED, *tagsField.RepetitionType)
 
 				scoreField := schema.SchemaElements[8]
 				require.Equal(t, "Score", scoreField.Name)
@@ -95,7 +95,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.ConvertedType_UTF8, *field.ConvertedType)
+				require.Equal(t, format.ConvertedType_UTF8, *field.ConvertedType)
 			},
 		},
 		{
@@ -105,7 +105,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.ConvertedType_DECIMAL, *field.ConvertedType)
+				require.Equal(t, format.ConvertedType_DECIMAL, *field.ConvertedType)
 				require.Equal(t, int32(2), *field.Scale)
 				require.Equal(t, int32(10), *field.Precision)
 			},
@@ -117,7 +117,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.ConvertedType_TIMESTAMP_MILLIS, *field.ConvertedType)
+				require.Equal(t, format.ConvertedType_TIMESTAMP_MILLIS, *field.ConvertedType)
 			},
 		},
 		// Field Types
@@ -128,7 +128,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.Type_BOOLEAN, *field.Type)
+				require.Equal(t, format.Type_BOOLEAN, *field.Type)
 			},
 		},
 		{
@@ -138,7 +138,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.Type_INT32, *field.Type)
+				require.Equal(t, format.Type_INT32, *field.Type)
 			},
 		},
 		{
@@ -148,7 +148,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.Type_FLOAT, *field.Type)
+				require.Equal(t, format.Type_FLOAT, *field.Type)
 			},
 		},
 		{
@@ -158,7 +158,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.Type_DOUBLE, *field.Type)
+				require.Equal(t, format.Type_DOUBLE, *field.Type)
 			},
 		},
 		{
@@ -168,7 +168,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.Type_BYTE_ARRAY, *field.Type)
+				require.Equal(t, format.Type_BYTE_ARRAY, *field.Type)
 			},
 		},
 		// Repetition Types
@@ -179,7 +179,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.FieldRepetitionType_REQUIRED, *field.RepetitionType)
+				require.Equal(t, format.FieldRepetitionType_REQUIRED, *field.RepetitionType)
 			},
 		},
 		{
@@ -189,7 +189,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.FieldRepetitionType_OPTIONAL, *field.RepetitionType)
+				require.Equal(t, format.FieldRepetitionType_OPTIONAL, *field.RepetitionType)
 			},
 		},
 		{
@@ -199,7 +199,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
-				require.Equal(t, parquet.FieldRepetitionType_REPEATED, *field.RepetitionType)
+				require.Equal(t, format.FieldRepetitionType_REPEATED, *field.RepetitionType)
 			},
 		},
 		// Edge Cases
@@ -211,9 +211,9 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				field := schema.SchemaElements[1]
 				require.Equal(t, "Complex_field", field.Name)
-				require.Equal(t, parquet.Type_BYTE_ARRAY, *field.Type)
-				require.Equal(t, parquet.ConvertedType_DECIMAL, *field.ConvertedType)
-				require.Equal(t, parquet.FieldRepetitionType_OPTIONAL, *field.RepetitionType)
+				require.Equal(t, format.Type_BYTE_ARRAY, *field.Type)
+				require.Equal(t, format.ConvertedType_DECIMAL, *field.ConvertedType)
+				require.Equal(t, format.FieldRepetitionType_OPTIONAL, *field.RepetitionType)
 				require.Equal(t, int32(2), *field.Scale)
 				require.Equal(t, int32(10), *field.Precision)
 				require.Equal(t, int32(16), *field.TypeLength)

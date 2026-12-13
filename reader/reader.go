@@ -8,9 +8,9 @@ import (
 	"sync"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 )
@@ -27,9 +27,9 @@ type ParquetReader struct {
 	SchemaHandler *schema.SchemaHandler
 	// Footer is loaded once by ReadFooter and then treated as immutable for the
 	// reader lifetime. Direct mutation or reassignment by callers is unsupported.
-	Footer     *parquet.FileMetaData
+	Footer     *format.FileMetaData
 	PFile      source.ParquetFileReader
-	FileCrypto *parquet.FileCryptoMetaData
+	FileCrypto *format.FileCryptoMetaData
 
 	ColumnBuffers map[string]*ColumnBufferType
 
@@ -131,7 +131,7 @@ func (pr *ParquetReader) initSchema(obj any) error {
 				return fmt.Errorf("set schema from JSON: %w", err)
 			}
 			return nil
-		} else if sa, ok := obj.([]*parquet.SchemaElement); ok {
+		} else if sa, ok := obj.([]*format.SchemaElement); ok {
 			if sh, err = schema.NewSchemaHandlerFromSchemaListWithError(sa); err != nil {
 				return fmt.Errorf("build schema handler: %w", err)
 			}
@@ -230,9 +230,9 @@ func (pr *ParquetReader) fileSchemaHandler() *schema.SchemaHandler {
 }
 
 // newFileSchemaHandler builds a validated handler over a copy of the footer schema.
-func newFileSchemaHandler(footer *parquet.FileMetaData) (*schema.SchemaHandler, error) {
+func newFileSchemaHandler(footer *format.FileMetaData) (*schema.SchemaHandler, error) {
 	// The copy keeps RenameSchema, which rewrites Footer names in place, from changing it.
-	elements := make([]*parquet.SchemaElement, len(footer.GetSchema()))
+	elements := make([]*format.SchemaElement, len(footer.GetSchema()))
 	for i, element := range footer.GetSchema() {
 		if element == nil {
 			return nil, fmt.Errorf("malformed schema: element %d is nil", i)

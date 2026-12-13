@@ -10,15 +10,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/parquet"
 )
 
 func TestDataPageCompressWithStatistics(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_BYTE_ARRAY),
+	page.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_BYTE_ARRAY),
 		Name: "test_col",
 	}
 	page.Info = &common.Tag{}
@@ -36,7 +36,7 @@ func TestDataPageCompressWithStatistics(t *testing.T) {
 		MaxRepetitionLevel: 0,
 	}
 
-	data, err := page.dataPageCompress(parquet.CompressionCodec_SNAPPY, nil)
+	data, err := page.dataPageCompress(format.CompressionCodec_SNAPPY, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 
@@ -61,8 +61,8 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 	tests := []struct {
 		name                string
-		logicalType         *parquet.LogicalType
-		convertedType       *parquet.ConvertedType
+		logicalType         *format.LogicalType
+		convertedType       *format.ConvertedType
 		expectMinMaxStats   bool
 		expectDeprecatedMin bool
 		expectNullCountStat bool
@@ -79,8 +79,8 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 		},
 		{
 			name: "geometry_field",
-			logicalType: &parquet.LogicalType{
-				GEOMETRY: &parquet.GeometryType{},
+			logicalType: &format.LogicalType{
+				GEOMETRY: &format.GeometryType{},
 			},
 			convertedType:       nil,
 			expectMinMaxStats:   false,
@@ -89,8 +89,8 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 		},
 		{
 			name: "geography_field",
-			logicalType: &parquet.LogicalType{
-				GEOGRAPHY: &parquet.GeographyType{},
+			logicalType: &format.LogicalType{
+				GEOGRAPHY: &format.GeographyType{},
 			},
 			convertedType:       nil,
 			expectMinMaxStats:   false,
@@ -100,7 +100,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 		{
 			name:                "interval_field",
 			logicalType:         nil,
-			convertedType:       common.ToPtr(parquet.ConvertedType_INTERVAL),
+			convertedType:       common.ToPtr(format.ConvertedType_INTERVAL),
 			expectMinMaxStats:   false,
 			expectDeprecatedMin: false,
 			expectNullCountStat: true,
@@ -111,8 +111,8 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Run("data_page_v1", func(t *testing.T) {
 				page := NewDataPage()
-				page.Schema = &parquet.SchemaElement{
-					Type:          common.ToPtr(parquet.Type_BYTE_ARRAY),
+				page.Schema = &format.SchemaElement{
+					Type:          common.ToPtr(format.Type_BYTE_ARRAY),
 					Name:          "test_col",
 					LogicalType:   tt.logicalType,
 					ConvertedType: tt.convertedType,
@@ -121,7 +121,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 				// Only set min/max values for types that should have them
 				isGeospatial := tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY())
-				isInterval := tt.convertedType != nil && *tt.convertedType == parquet.ConvertedType_INTERVAL
+				isInterval := tt.convertedType != nil && *tt.convertedType == format.ConvertedType_INTERVAL
 
 				if !isGeospatial && !isInterval {
 					page.MaxVal = string(wkbPoint)
@@ -141,7 +141,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 				// Add geospatial statistics if it's a geospatial type
 				if tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY()) {
-					page.GeospatialBBox = &parquet.BoundingBox{
+					page.GeospatialBBox = &format.BoundingBox{
 						Xmin: 10.5,
 						Xmax: 10.5,
 						Ymin: 20.3,
@@ -150,7 +150,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 					page.GeospatialTypes = []int32{1} // WKB Point type
 				}
 
-				data, err := page.dataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+				data, err := page.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 				require.NoError(t, err)
 				require.NotEmpty(t, data)
 
@@ -187,8 +187,8 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 			t.Run("data_page_v2", func(t *testing.T) {
 				page := NewDataPage()
-				page.Schema = &parquet.SchemaElement{
-					Type:          common.ToPtr(parquet.Type_BYTE_ARRAY),
+				page.Schema = &format.SchemaElement{
+					Type:          common.ToPtr(format.Type_BYTE_ARRAY),
 					Name:          "test_col",
 					LogicalType:   tt.logicalType,
 					ConvertedType: tt.convertedType,
@@ -197,7 +197,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 				// Only set min/max values for types that should have them
 				isGeospatial := tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY())
-				isInterval := tt.convertedType != nil && *tt.convertedType == parquet.ConvertedType_INTERVAL
+				isInterval := tt.convertedType != nil && *tt.convertedType == format.ConvertedType_INTERVAL
 
 				if !isGeospatial && !isInterval {
 					page.MaxVal = string(wkbPoint)
@@ -217,7 +217,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 				// Add geospatial statistics if it's a geospatial type
 				if tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY()) {
-					page.GeospatialBBox = &parquet.BoundingBox{
+					page.GeospatialBBox = &format.BoundingBox{
 						Xmin: 10.5,
 						Xmax: 10.5,
 						Ymin: 20.3,
@@ -226,7 +226,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 					page.GeospatialTypes = []int32{1} // WKB Point type
 				}
 
-				_, _, data, err := page.dataPageV2Compress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+				_, _, data, err := page.dataPageV2Compress(format.CompressionCodec_UNCOMPRESSED, nil)
 				require.NoError(t, err)
 				require.NotEmpty(t, data)
 
@@ -266,8 +266,8 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 func TestDataPageV2CompressWithComplexData(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT64),
+	page.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT64),
 		Name: "test_col",
 	}
 	page.Info = &common.Tag{}
@@ -285,20 +285,20 @@ func TestDataPageV2CompressWithComplexData(t *testing.T) {
 		MaxRepetitionLevel: 1,
 	}
 
-	_, _, data, err := page.dataPageV2Compress(parquet.CompressionCodec_GZIP, nil)
+	_, _, data, err := page.dataPageV2Compress(format.CompressionCodec_GZIP, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 
 	// Verify header values for v2
-	require.Equal(t, parquet.PageType_DATA_PAGE_V2, page.Header.Type)
+	require.Equal(t, format.PageType_DATA_PAGE_V2, page.Header.Type)
 	require.NotZero(t, page.Header.DataPageHeaderV2.NumRows)
 	require.NotNil(t, page.Header.DataPageHeaderV2.Statistics)
 }
 
 func TestPageDataPageCompress(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
 	page.Info = &common.Tag{}
@@ -310,15 +310,15 @@ func TestPageDataPageCompress(t *testing.T) {
 		RepetitionLevels: []int32{0, 0},
 	}
 
-	data, err := page.dataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	data, err := page.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 }
 
 func TestPageDataPageV2Compress(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
 	page.Info = &common.Tag{}
@@ -330,15 +330,15 @@ func TestPageDataPageV2Compress(t *testing.T) {
 		RepetitionLevels: []int32{0, 0},
 	}
 
-	_, _, data, err := page.dataPageV2Compress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	_, _, data, err := page.dataPageV2Compress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 }
 
 func TestPageEncodingValues(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
 	page.Info = &common.Tag{}
@@ -352,16 +352,16 @@ func TestPageEncodingValues(t *testing.T) {
 func TestPageEncodingValuesErrorCases(t *testing.T) {
 	testCases := []struct {
 		name     string
-		encoding parquet.Encoding
-		dataType parquet.Type
+		encoding format.Encoding
+		dataType format.Type
 		values   []any
 		setup    func(*Page)
 		hasError bool
 	}{
 		{
 			name:     "rle_encoding_with_length",
-			encoding: parquet.Encoding_RLE,
-			dataType: parquet.Type_INT32,
+			encoding: format.Encoding_RLE,
+			dataType: format.Type_INT32,
 			values:   []any{int32(1)},
 			setup: func(page *Page) {
 				page.Info.Length = 4 // Valid bit width
@@ -373,7 +373,7 @@ func TestPageEncodingValuesErrorCases(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			page := NewDataPage()
-			page.Schema = &parquet.SchemaElement{
+			page.Schema = &format.SchemaElement{
 				Type: &tc.dataType,
 				Name: "test_col",
 			}
@@ -397,52 +397,52 @@ func TestPageEncodingValuesErrorCases(t *testing.T) {
 func TestPageEncodingValuesWithDifferentEncodings(t *testing.T) {
 	testCases := []struct {
 		name     string
-		encoding parquet.Encoding
-		dataType parquet.Type
+		encoding format.Encoding
+		dataType format.Type
 		values   []any
 		bitWidth int32
 		hasError bool
 	}{
 		{
 			name:     "rle_encoding",
-			encoding: parquet.Encoding_RLE,
-			dataType: parquet.Type_INT32,
+			encoding: format.Encoding_RLE,
+			dataType: format.Type_INT32,
 			values:   []any{int32(1), int32(1), int32(2)},
 			bitWidth: 2,
 			hasError: false,
 		},
 		{
 			name:     "delta_binary_packed",
-			encoding: parquet.Encoding_DELTA_BINARY_PACKED,
-			dataType: parquet.Type_INT32,
+			encoding: format.Encoding_DELTA_BINARY_PACKED,
+			dataType: format.Type_INT32,
 			values:   []any{int32(1), int32(2), int32(3)},
 			hasError: false,
 		},
 		{
 			name:     "delta_byte_array",
-			encoding: parquet.Encoding_DELTA_BYTE_ARRAY,
-			dataType: parquet.Type_BYTE_ARRAY,
+			encoding: format.Encoding_DELTA_BYTE_ARRAY,
+			dataType: format.Type_BYTE_ARRAY,
 			values:   []any{"hello", "world"},
 			hasError: false,
 		},
 		{
 			name:     "delta_length_byte_array",
-			encoding: parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY,
-			dataType: parquet.Type_BYTE_ARRAY,
+			encoding: format.Encoding_DELTA_LENGTH_BYTE_ARRAY,
+			dataType: format.Type_BYTE_ARRAY,
 			values:   []any{"test", "data"},
 			hasError: false,
 		},
 		{
 			name:     "byte_stream_split",
-			encoding: parquet.Encoding_BYTE_STREAM_SPLIT,
-			dataType: parquet.Type_FLOAT,
+			encoding: format.Encoding_BYTE_STREAM_SPLIT,
+			dataType: format.Type_FLOAT,
 			values:   []any{float32(1.0), float32(2.0)},
 			hasError: false,
 		},
 		{
 			name:     "plain_encoding_default",
-			encoding: parquet.Encoding_PLAIN,
-			dataType: parquet.Type_INT64,
+			encoding: format.Encoding_PLAIN,
+			dataType: format.Type_INT64,
 			values:   []any{int64(100), int64(200)},
 			hasError: false,
 		},
@@ -451,7 +451,7 @@ func TestPageEncodingValuesWithDifferentEncodings(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			page := NewDataPage()
-			page.Schema = &parquet.SchemaElement{
+			page.Schema = &format.SchemaElement{
 				Type: &tc.dataType,
 				Name: "test_col",
 			}
@@ -476,8 +476,8 @@ func TestPageEncodingValuesWithDifferentEncodings(t *testing.T) {
 
 func TestPageEncodingValuesWithEmptyValues(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
 	page.Info = &common.Tag{}
@@ -494,12 +494,12 @@ func TestPageEncodingValues_BooleanRLE(t *testing.T) {
 		// Test that Page.EncodingValues correctly defaults to bitWidth=1 for BOOLEAN type
 		// when page.Info.Length is 0 (not specified in struct tag)
 		page := NewPage()
-		boolType := parquet.Type_BOOLEAN
-		page.Schema = &parquet.SchemaElement{
+		boolType := format.Type_BOOLEAN
+		page.Schema = &format.SchemaElement{
 			Type: &boolType,
 		}
 		page.Info = &common.Tag{}
-		page.Info.Encoding = parquet.Encoding_RLE
+		page.Info.Encoding = format.Encoding_RLE
 		page.Info.Length = 0 // Not set in struct tag
 
 		boolVals := []any{true, false, true, true, false}
@@ -509,11 +509,11 @@ func TestPageEncodingValues_BooleanRLE(t *testing.T) {
 		require.NoError(t, err)
 
 		// Compare with expected encoding (bitWidth=1)
-		expected, _ := encoding.WriteRLEBitPackedHybrid(boolVals, 1, parquet.Type_BOOLEAN)
+		expected, _ := encoding.WriteRLEBitPackedHybrid(boolVals, 1, format.Type_BOOLEAN)
 		require.Equal(t, expected, encoded)
 
 		// Verify it can be decoded correctly
-		decoder, err := newValueDecoder(bytes.NewReader(encoded), parquet.Encoding_RLE, parquet.Type_BOOLEAN, 5, 0)
+		decoder, err := newValueDecoder(bytes.NewReader(encoded), format.Encoding_RLE, format.Type_BOOLEAN, 5, 0)
 		require.NoError(t, err)
 		for _, want := range boolVals {
 			got, err := decoder.next()
@@ -526,8 +526,8 @@ func TestPageEncodingValues_BooleanRLE(t *testing.T) {
 func TestTableToDataPages(t *testing.T) {
 	// Create a simple table with INT32 values
 	table := &Table{
-		Schema: &parquet.SchemaElement{
-			Type: common.ToPtr(parquet.Type_INT32),
+		Schema: &format.SchemaElement{
+			Type: common.ToPtr(format.Type_INT32),
 			Name: "test_col",
 		},
 		Values:           []any{int32(1), int32(2), int32(3)},
@@ -538,7 +538,7 @@ func TestTableToDataPages(t *testing.T) {
 
 	pages, totalSize, err := TableToDataPagesWithOption(table, PageWriteOption{
 		PageSize:        1024,
-		CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+		CompressType:    format.CompressionCodec_UNCOMPRESSED,
 		DataPageVersion: 1,
 	})
 	require.NoError(t, err)
@@ -570,10 +570,10 @@ func TestTableToDataPagesRowAligned(t *testing.T) {
 	for _, version := range []int32{1, 2} {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
 			table := &Table{
-				Schema: &parquet.SchemaElement{
-					Type:           common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type:           common.ToPtr(format.Type_INT32),
 					Name:           "vals",
-					RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+					RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 				},
 				Values:             values,
 				DefinitionLevels:   defLevels,
@@ -586,7 +586,7 @@ func TestTableToDataPagesRowAligned(t *testing.T) {
 			// Page size of 6 bytes forces a break partway through each 4-value row.
 			pages, _, err := TableToDataPagesWithOption(table, PageWriteOption{
 				PageSize:        6,
-				CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType:    format.CompressionCodec_UNCOMPRESSED,
 				DataPageVersion: version,
 			})
 			require.NoError(t, err)
@@ -598,10 +598,10 @@ func TestTableToDataPagesRowAligned(t *testing.T) {
 
 	t.Run("dict", func(t *testing.T) {
 		table := &Table{
-			Schema: &parquet.SchemaElement{
-				Type:           common.ToPtr(parquet.Type_INT32),
+			Schema: &format.SchemaElement{
+				Type:           common.ToPtr(format.Type_INT32),
 				Name:           "vals",
-				RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
+				RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 			},
 			Values:             values,
 			DefinitionLevels:   defLevels,
@@ -611,9 +611,9 @@ func TestTableToDataPagesRowAligned(t *testing.T) {
 			Info:               &common.Tag{},
 		}
 
-		pages, _, err := TableToDictDataPagesWithOption(NewDictRec(parquet.Type_INT32), table, PageWriteOption{
+		pages, _, err := TableToDictDataPagesWithOption(NewDictRec(format.Type_INT32), table, PageWriteOption{
 			PageSize:     6,
-			CompressType: parquet.CompressionCodec_UNCOMPRESSED,
+			CompressType: format.CompressionCodec_UNCOMPRESSED,
 		})
 		require.NoError(t, err)
 		require.Greater(t, len(pages), 1)
@@ -640,15 +640,15 @@ func TestTableToDataPagesComplexScenarios(t *testing.T) {
 		name              string
 		table             *Table
 		pageSize          int32
-		compressionCodec  parquet.CompressionCodec
+		compressionCodec  format.CompressionCodec
 		expectError       bool
 		expectedPageCount int
 	}{
 		{
 			name: "table_with_nulls",
 			table: &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				},
 				Values:             []any{int32(1), nil, int32(3), int32(4)},
@@ -658,15 +658,15 @@ func TestTableToDataPagesComplexScenarios(t *testing.T) {
 				Info:               &common.Tag{},
 			},
 			pageSize:          1024,
-			compressionCodec:  parquet.CompressionCodec_UNCOMPRESSED,
+			compressionCodec:  format.CompressionCodec_UNCOMPRESSED,
 			expectError:       false,
 			expectedPageCount: 1,
 		},
 		{
 			name: "table_with_stats_omitted",
 			table: &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT64),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT64),
 					Name: "test_col",
 				},
 				Values:             []any{int64(100), int64(200), int64(300)},
@@ -680,15 +680,15 @@ func TestTableToDataPagesComplexScenarios(t *testing.T) {
 				}(),
 			},
 			pageSize:          1024,
-			compressionCodec:  parquet.CompressionCodec_SNAPPY,
+			compressionCodec:  format.CompressionCodec_SNAPPY,
 			expectError:       false,
 			expectedPageCount: 1,
 		},
 		{
 			name: "small_page_size_multiple_pages",
 			table: &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				},
 				Values:             []any{int32(1), int32(2), int32(3), int32(4), int32(5)},
@@ -698,7 +698,7 @@ func TestTableToDataPagesComplexScenarios(t *testing.T) {
 				Info:               &common.Tag{},
 			},
 			pageSize:          8, // Very small page size to force multiple pages
-			compressionCodec:  parquet.CompressionCodec_UNCOMPRESSED,
+			compressionCodec:  format.CompressionCodec_UNCOMPRESSED,
 			expectError:       false,
 			expectedPageCount: 3, // Actual page splitting behavior produces 3 pages
 		},
@@ -735,8 +735,8 @@ func TestTableToDataPagesComplexScenarios(t *testing.T) {
 func TestTableToDataPagesWithEmptyTable(t *testing.T) {
 	// Create an empty table
 	table := &Table{
-		Schema: &parquet.SchemaElement{
-			Type: common.ToPtr(parquet.Type_INT32),
+		Schema: &format.SchemaElement{
+			Type: common.ToPtr(format.Type_INT32),
 			Name: "test_col",
 		},
 		Values:           []any{},
@@ -747,7 +747,7 @@ func TestTableToDataPagesWithEmptyTable(t *testing.T) {
 
 	pages, totalSize, err := TableToDataPagesWithOption(table, PageWriteOption{
 		PageSize:        1024,
-		CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+		CompressType:    format.CompressionCodec_UNCOMPRESSED,
 		DataPageVersion: 1,
 	})
 	require.NoError(t, err)
@@ -758,7 +758,7 @@ func TestTableToDataPagesWithEmptyTable(t *testing.T) {
 func TestTableToDataPagesWithInvalidType(t *testing.T) {
 	// Create a table with invalid schema type
 	table := &Table{
-		Schema: &parquet.SchemaElement{
+		Schema: &format.SchemaElement{
 			Name: "test_col",
 			// No Type set - this should cause an error
 		},
@@ -770,7 +770,7 @@ func TestTableToDataPagesWithInvalidType(t *testing.T) {
 
 	_, _, err := TableToDataPagesWithOption(table, PageWriteOption{
 		PageSize:        1024,
-		CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+		CompressType:    format.CompressionCodec_UNCOMPRESSED,
 		DataPageVersion: 1,
 	})
 	require.Error(t, err)
@@ -787,8 +787,8 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 		{
 			name: "version_1_creates_data_page_v1",
 			table: &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				},
 				Values:             []any{int32(1), int32(2), int32(3)},
@@ -803,8 +803,8 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 		{
 			name: "version_2_creates_data_page_v2",
 			table: &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				},
 				Values:             []any{int32(10), int32(20), int32(30)},
@@ -819,8 +819,8 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 		{
 			name: "version_2_with_nulls",
 			table: &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT64),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT64),
 					Name: "test_col",
 				},
 				Values:             []any{int64(100), nil, int64(300), int64(400)},
@@ -835,8 +835,8 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 		{
 			name: "version_2_with_compression",
 			table: &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_BYTE_ARRAY),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_BYTE_ARRAY),
 					Name: "test_col",
 				},
 				Values:             []any{"hello", "world", "test"},
@@ -851,11 +851,11 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 		{
 			name: "geometry_with_geospatial_statistics",
 			table: &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_BYTE_ARRAY),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_BYTE_ARRAY),
 					Name: "geometry_col",
-					LogicalType: &parquet.LogicalType{
-						GEOMETRY: &parquet.GeometryType{},
+					LogicalType: &format.LogicalType{
+						GEOMETRY: &format.GeometryType{},
 					},
 				},
 				// WKB point data: point at (10.5, 20.3)
@@ -874,11 +874,11 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 		{
 			name: "geography_with_geospatial_statistics",
 			table: &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_BYTE_ARRAY),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_BYTE_ARRAY),
 					Name: "geography_col",
-					LogicalType: &parquet.LogicalType{
-						GEOGRAPHY: &parquet.GeographyType{},
+					LogicalType: &format.LogicalType{
+						GEOGRAPHY: &format.GeographyType{},
 					},
 				},
 				// WKB point data
@@ -901,7 +901,7 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 				tc.table,
 				PageWriteOption{
 					PageSize:        1024,
-					CompressType:    parquet.CompressionCodec_SNAPPY,
+					CompressType:    format.CompressionCodec_SNAPPY,
 					DataPageVersion: tc.pageVersion,
 				},
 			)
@@ -914,11 +914,11 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 			for _, page := range pages {
 				require.NotNil(t, page.Header)
 				if tc.expectV2 {
-					require.Equal(t, parquet.PageType_DATA_PAGE_V2, page.Header.Type)
+					require.Equal(t, format.PageType_DATA_PAGE_V2, page.Header.Type)
 					require.NotNil(t, page.Header.DataPageHeaderV2)
 					require.Nil(t, page.Header.DataPageHeader)
 				} else {
-					require.Equal(t, parquet.PageType_DATA_PAGE, page.Header.Type)
+					require.Equal(t, format.PageType_DATA_PAGE, page.Header.Type)
 					require.NotNil(t, page.Header.DataPageHeader)
 					require.Nil(t, page.Header.DataPageHeaderV2)
 				}
@@ -1291,8 +1291,8 @@ func TestTableToDataPagesWithVersion_EmptyTable(t *testing.T) {
 		RepetitionLevels:   []int32{},
 		MaxDefinitionLevel: 1,
 		MaxRepetitionLevel: 0,
-		Schema: &parquet.SchemaElement{
-			Type: common.ToPtr(parquet.Type_INT32),
+		Schema: &format.SchemaElement{
+			Type: common.ToPtr(format.Type_INT32),
 			Name: "test_col",
 		},
 		Info: &common.Tag{},
@@ -1300,7 +1300,7 @@ func TestTableToDataPagesWithVersion_EmptyTable(t *testing.T) {
 
 	pages, size, err := TableToDataPagesWithOption(table, PageWriteOption{
 		PageSize:        1024,
-		CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+		CompressType:    format.CompressionCodec_UNCOMPRESSED,
 		DataPageVersion: 1,
 	})
 	require.NoError(t, err)
@@ -1310,7 +1310,7 @@ func TestTableToDataPagesWithVersion_EmptyTable(t *testing.T) {
 	// Also test with v2 pages
 	pages, size, err = TableToDataPagesWithOption(table, PageWriteOption{
 		PageSize:        1024,
-		CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+		CompressType:    format.CompressionCodec_UNCOMPRESSED,
 		DataPageVersion: 2,
 	})
 	require.NoError(t, err)
@@ -1320,59 +1320,59 @@ func TestTableToDataPagesWithVersion_EmptyTable(t *testing.T) {
 
 func TestEncodingValues_ErrorPaths(t *testing.T) {
 	tests := map[string]struct {
-		pType    parquet.Type
-		encoding parquet.Encoding
+		pType    format.Type
+		encoding format.Encoding
 		values   []any
 		errMsg   string
 	}{
 		"RLE_with_BYTE_ARRAY": {
-			pType:    parquet.Type_BYTE_ARRAY,
-			encoding: parquet.Encoding_RLE,
+			pType:    format.Type_BYTE_ARRAY,
+			encoding: format.Encoding_RLE,
 			values:   []any{"hello"},
 			errMsg:   "RLE encoding is not supported for",
 		},
 		"DELTA_BINARY_PACKED_with_BYTE_ARRAY": {
-			pType:    parquet.Type_BYTE_ARRAY,
-			encoding: parquet.Encoding_DELTA_BINARY_PACKED,
+			pType:    format.Type_BYTE_ARRAY,
+			encoding: format.Encoding_DELTA_BINARY_PACKED,
 			values:   []any{"hello"},
 			errMsg:   "DELTA_BINARY_PACKED encoding is only supported for INT32 and INT64",
 		},
 		"DELTA_BYTE_ARRAY_with_INT32": {
-			pType:    parquet.Type_INT32,
-			encoding: parquet.Encoding_DELTA_BYTE_ARRAY,
+			pType:    format.Type_INT32,
+			encoding: format.Encoding_DELTA_BYTE_ARRAY,
 			values:   []any{int32(1)},
 			errMsg:   "DELTA_BYTE_ARRAY encoding is only supported for BYTE_ARRAY",
 		},
 		"DELTA_LENGTH_BYTE_ARRAY_with_INT32": {
-			pType:    parquet.Type_INT32,
-			encoding: parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY,
+			pType:    format.Type_INT32,
+			encoding: format.Encoding_DELTA_LENGTH_BYTE_ARRAY,
 			values:   []any{int32(1)},
 			errMsg:   "DELTA_LENGTH_BYTE_ARRAY encoding is only supported for BYTE_ARRAY",
 		},
 		"BYTE_STREAM_SPLIT_with_BYTE_ARRAY": {
-			pType:    parquet.Type_BYTE_ARRAY,
-			encoding: parquet.Encoding_BYTE_STREAM_SPLIT,
+			pType:    format.Type_BYTE_ARRAY,
+			encoding: format.Encoding_BYTE_STREAM_SPLIT,
 			values:   []any{"hello"},
 			errMsg:   "BYTE_STREAM_SPLIT encoding is only supported for",
 		},
 		"DELTA_BINARY_PACKED_with_INT32_success": {
-			pType:    parquet.Type_INT32,
-			encoding: parquet.Encoding_DELTA_BINARY_PACKED,
+			pType:    format.Type_INT32,
+			encoding: format.Encoding_DELTA_BINARY_PACKED,
 			values:   []any{int32(1), int32(2), int32(3)},
 		},
 		"DELTA_BYTE_ARRAY_with_BYTE_ARRAY_success": {
-			pType:    parquet.Type_BYTE_ARRAY,
-			encoding: parquet.Encoding_DELTA_BYTE_ARRAY,
+			pType:    format.Type_BYTE_ARRAY,
+			encoding: format.Encoding_DELTA_BYTE_ARRAY,
 			values:   []any{"abc", "def"},
 		},
 		"DELTA_LENGTH_BYTE_ARRAY_with_BYTE_ARRAY_success": {
-			pType:    parquet.Type_BYTE_ARRAY,
-			encoding: parquet.Encoding_DELTA_LENGTH_BYTE_ARRAY,
+			pType:    format.Type_BYTE_ARRAY,
+			encoding: format.Encoding_DELTA_LENGTH_BYTE_ARRAY,
 			values:   []any{"abc", "def"},
 		},
 		"BYTE_STREAM_SPLIT_with_FLOAT_success": {
-			pType:    parquet.Type_FLOAT,
-			encoding: parquet.Encoding_BYTE_STREAM_SPLIT,
+			pType:    format.Type_FLOAT,
+			encoding: format.Encoding_BYTE_STREAM_SPLIT,
 			values:   []any{float32(1.5), float32(2.5)},
 		},
 	}
@@ -1380,7 +1380,7 @@ func TestEncodingValues_ErrorPaths(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			page := NewDataPage()
-			page.Schema = &parquet.SchemaElement{
+			page.Schema = &format.SchemaElement{
 				Type: common.ToPtr(tt.pType),
 				Name: "test_col",
 			}
@@ -1402,10 +1402,10 @@ func TestEncodingValues_ErrorPaths(t *testing.T) {
 
 func TestDataPageCompress_ZeroLevels(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		Type:           common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		Type:           common.ToPtr(format.Type_INT32),
 		Name:           "required_col",
-		RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+		RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 	}
 	page.Info = &common.Tag{}
 	page.MaxVal = int32(100)
@@ -1421,11 +1421,11 @@ func TestDataPageCompress_ZeroLevels(t *testing.T) {
 		MaxRepetitionLevel: 0,
 	}
 
-	data, err := page.dataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	data, err := page.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 
-	require.Equal(t, parquet.PageType_DATA_PAGE, page.Header.Type)
+	require.Equal(t, format.PageType_DATA_PAGE, page.Header.Type)
 	require.NotNil(t, page.Header.DataPageHeader.Statistics)
 	require.NotNil(t, page.Header.DataPageHeader.Statistics.Max)
 	require.NotNil(t, page.Header.DataPageHeader.Statistics.Min)
@@ -1450,8 +1450,8 @@ func TestComputeLevelHistograms(t *testing.T) {
 		},
 		"definition_level_histogram_only": {
 			page: &Page{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 				},
 				DataTable: &Table{
 					Values:             []any{int32(1), nil, int32(3)},
@@ -1468,8 +1468,8 @@ func TestComputeLevelHistograms(t *testing.T) {
 		},
 		"repetition_level_histogram_only": {
 			page: &Page{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 				},
 				DataTable: &Table{
 					Values:             []any{int32(1), int32(2), int32(3), int32(4)},
@@ -1486,8 +1486,8 @@ func TestComputeLevelHistograms(t *testing.T) {
 		},
 		"both_def_and_rep_histograms": {
 			page: &Page{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 				},
 				DataTable: &Table{
 					Values:             []any{int32(1), nil, int32(3), int32(4)},
@@ -1504,8 +1504,8 @@ func TestComputeLevelHistograms(t *testing.T) {
 		},
 		"repeated_multiple_rows": {
 			page: &Page{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 				},
 				DataTable: &Table{
 					Values:             []any{int32(1), int32(2), int32(3)},
@@ -1522,8 +1522,8 @@ func TestComputeLevelHistograms(t *testing.T) {
 		},
 		"byte_array_string_values": {
 			page: &Page{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_BYTE_ARRAY),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_BYTE_ARRAY),
 				},
 				DataTable: &Table{
 					Values:             []any{"hello", nil, "world"},
@@ -1540,8 +1540,8 @@ func TestComputeLevelHistograms(t *testing.T) {
 		},
 		"byte_array_byte_slice_values": {
 			page: &Page{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_BYTE_ARRAY),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_BYTE_ARRAY),
 				},
 				DataTable: &Table{
 					Values:             []any{[]byte{1, 2, 3}, nil, []byte{4, 5}},
@@ -1558,8 +1558,8 @@ func TestComputeLevelHistograms(t *testing.T) {
 		},
 		"required_field_no_histograms": {
 			page: &Page{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT64),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT64),
 				},
 				DataTable: &Table{
 					Values:             []any{int64(1), int64(2)},
@@ -1598,8 +1598,8 @@ func TestComputeLevelHistograms(t *testing.T) {
 
 func TestDataPageCompress_OmitStats(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		Type: common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
 	page.Info = &common.Tag{}
@@ -1613,7 +1613,7 @@ func TestDataPageCompress_OmitStats(t *testing.T) {
 		MaxRepetitionLevel: 0,
 	}
 
-	data, err := page.dataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	data, err := page.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 
@@ -1627,8 +1627,8 @@ func TestDataPageCompress_OmitStats(t *testing.T) {
 
 func TestDataPageCompress_ReturnsCompressedData(t *testing.T) {
 	table := &Table{
-		Schema: &parquet.SchemaElement{
-			Type: common.ToPtr(parquet.Type_INT32),
+		Schema: &format.SchemaElement{
+			Type: common.ToPtr(format.Type_INT32),
 			Name: "test_col",
 		},
 		Values:             []any{int32(1), int32(2), int32(3)},
@@ -1644,20 +1644,20 @@ func TestDataPageCompress_ReturnsCompressedData(t *testing.T) {
 	page.Schema = table.Schema
 	page.Info = &common.Tag{}
 
-	compressedData, err := page.dataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	compressedData, err := page.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, compressedData)
 
 	// Header should be populated but RawData should NOT be set
-	require.Equal(t, parquet.PageType_DATA_PAGE, page.Header.Type)
+	require.Equal(t, format.PageType_DATA_PAGE, page.Header.Type)
 	require.Positive(t, page.Header.CompressedPageSize)
 	require.Empty(t, page.RawData)
 }
 
 func TestDataPageV2Compress_ReturnsCompressedBuffers(t *testing.T) {
 	table := &Table{
-		Schema: &parquet.SchemaElement{
-			Type: common.ToPtr(parquet.Type_INT32),
+		Schema: &format.SchemaElement{
+			Type: common.ToPtr(format.Type_INT32),
 			Name: "test_col",
 		},
 		Values:             []any{int32(10), int32(20), int32(30)},
@@ -1673,13 +1673,13 @@ func TestDataPageV2Compress_ReturnsCompressedBuffers(t *testing.T) {
 	page.Schema = table.Schema
 	page.Info = &common.Tag{}
 
-	repLevels, defLevels, compressedValues, err := page.dataPageV2Compress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	repLevels, defLevels, compressedValues, err := page.dataPageV2Compress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, compressedValues)
 	_ = repLevels
 	_ = defLevels
 
-	require.Equal(t, parquet.PageType_DATA_PAGE_V2, page.Header.Type)
+	require.Equal(t, format.PageType_DATA_PAGE_V2, page.Header.Type)
 	require.Positive(t, page.Header.CompressedPageSize)
 	require.Empty(t, page.RawData)
 }
@@ -1689,8 +1689,8 @@ func TestDataPageV2Compress_SkipsCompressionWhenNoGain(t *testing.T) {
 	// uncompressed and set is_compressed=false. This is standard practice in
 	// other Parquet implementations (e.g., PyArrow).
 	table := &Table{
-		Schema: &parquet.SchemaElement{
-			Type: common.ToPtr(parquet.Type_INT32),
+		Schema: &format.SchemaElement{
+			Type: common.ToPtr(format.Type_INT32),
 			Name: "test_col",
 		},
 		Values:             []any{int32(10), int32(20), int32(30)},
@@ -1706,7 +1706,7 @@ func TestDataPageV2Compress_SkipsCompressionWhenNoGain(t *testing.T) {
 	page.Schema = table.Schema
 	page.Info = &common.Tag{}
 
-	_, _, _, err := page.dataPageV2Compress(parquet.CompressionCodec_SNAPPY, nil)
+	_, _, _, err := page.dataPageV2Compress(format.CompressionCodec_SNAPPY, nil)
 	require.NoError(t, err)
 
 	// With only 3 small INT32 values, Snappy compression won't reduce size.
@@ -1747,7 +1747,7 @@ func TestSerializePage(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			page := NewPage()
-			page.Header.Type = parquet.PageType_DATA_PAGE
+			page.Header.Type = format.PageType_DATA_PAGE
 			page.Header.CompressedPageSize = 15
 			page.Header.UncompressedPageSize = 15
 
@@ -1780,7 +1780,7 @@ func TestTableToDataPagesWithOption(t *testing.T) {
 			name: "v1_without_crc",
 			opt: PageWriteOption{
 				PageSize:        1024,
-				CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType:    format.CompressionCodec_UNCOMPRESSED,
 				DataPageVersion: 1,
 				WriteCRC:        false,
 			},
@@ -1790,7 +1790,7 @@ func TestTableToDataPagesWithOption(t *testing.T) {
 			name: "v1_with_crc",
 			opt: PageWriteOption{
 				PageSize:        1024,
-				CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType:    format.CompressionCodec_UNCOMPRESSED,
 				DataPageVersion: 1,
 				WriteCRC:        true,
 			},
@@ -1800,7 +1800,7 @@ func TestTableToDataPagesWithOption(t *testing.T) {
 			name: "v2_with_crc",
 			opt: PageWriteOption{
 				PageSize:        1024,
-				CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+				CompressType:    format.CompressionCodec_UNCOMPRESSED,
 				DataPageVersion: 2,
 				WriteCRC:        true,
 			},
@@ -1810,7 +1810,7 @@ func TestTableToDataPagesWithOption(t *testing.T) {
 			name: "v1_with_snappy_and_crc",
 			opt: PageWriteOption{
 				PageSize:        1024,
-				CompressType:    parquet.CompressionCodec_SNAPPY,
+				CompressType:    format.CompressionCodec_SNAPPY,
 				DataPageVersion: 1,
 				WriteCRC:        true,
 			},
@@ -1821,8 +1821,8 @@ func TestTableToDataPagesWithOption(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			table := &Table{
-				Schema: &parquet.SchemaElement{
-					Type: common.ToPtr(parquet.Type_INT32),
+				Schema: &format.SchemaElement{
+					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				},
 				Values:             []any{int32(1), int32(2), int32(3)},
@@ -1852,8 +1852,8 @@ func TestTableToDataPagesWithOption(t *testing.T) {
 func TestCompressAndSerializePage_ErrorPaths(t *testing.T) {
 	t.Run("v1_compress_error", func(t *testing.T) {
 		page := NewDataPage()
-		page.Schema = &parquet.SchemaElement{
-			Type: common.ToPtr(parquet.Type_INT32),
+		page.Schema = &format.SchemaElement{
+			Type: common.ToPtr(format.Type_INT32),
 		}
 		page.Info = &common.Tag{}
 		page.DataTable = &Table{
@@ -1862,10 +1862,10 @@ func TestCompressAndSerializePage_ErrorPaths(t *testing.T) {
 		// Codec level error
 		opt := PageWriteOption{
 			DataPageVersion: 1,
-			CompressType:    parquet.CompressionCodec_GZIP,
+			CompressType:    format.CompressionCodec_GZIP,
 		}
 		// Force error by setting an unsupported compression level
-		c, _ := compress.NewCompressor(compress.WithCompressionLevel(parquet.CompressionCodec_GZIP, 1))
+		c, _ := compress.NewCompressor(compress.WithCompressionLevel(format.CompressionCodec_GZIP, 1))
 		opt.Compressor = c
 		// Actually it is hard to force error here without mocking.
 		// Let's try to use a codec that does not support levels with a level
@@ -1878,9 +1878,9 @@ func TestCompressAndSerializePage_ErrorPaths(t *testing.T) {
 func TestTableToDataPagesWithOption_ErrorPaths(t *testing.T) {
 	t.Run("scan_required_nil", func(t *testing.T) {
 		table := &Table{
-			Schema: &parquet.SchemaElement{
-				Type:           common.ToPtr(parquet.Type_INT32),
-				RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+			Schema: &format.SchemaElement{
+				Type:           common.ToPtr(format.Type_INT32),
+				RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 				Name:           "test_col",
 			},
 			Values:             []any{nil}, // nil at REQUIRED max DL triggers checkRequiredNil
@@ -1892,7 +1892,7 @@ func TestTableToDataPagesWithOption_ErrorPaths(t *testing.T) {
 		}
 		_, _, err := TableToDataPagesWithOption(table, PageWriteOption{
 			PageSize:        1024,
-			CompressType:    parquet.CompressionCodec_UNCOMPRESSED,
+			CompressType:    format.CompressionCodec_UNCOMPRESSED,
 			DataPageVersion: 1,
 		})
 		require.Error(t, err)
@@ -1903,8 +1903,8 @@ func TestTableToDataPagesWithOption_ErrorPaths(t *testing.T) {
 
 func TestDataPageCompress_RequiredNilError(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+	page.Schema = &format.SchemaElement{
+		RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 	}
 	page.DataTable = &Table{
 		Values:             []any{nil},
@@ -1912,15 +1912,15 @@ func TestDataPageCompress_RequiredNilError(t *testing.T) {
 		MaxDefinitionLevel: 0,
 		Path:               []string{"test"},
 	}
-	_, err := page.dataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	_, err := page.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "nil value encountered for REQUIRED field")
 }
 
 func TestDataPageV2Compress_RequiredNilError(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		RepetitionType: common.ToPtr(parquet.FieldRepetitionType_REQUIRED),
+	page.Schema = &format.SchemaElement{
+		RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 	}
 	page.DataTable = &Table{
 		Values:             []any{nil},
@@ -1928,16 +1928,16 @@ func TestDataPageV2Compress_RequiredNilError(t *testing.T) {
 		MaxDefinitionLevel: 0,
 		Path:               []string{"test"},
 	}
-	_, _, _, err := page.dataPageV2Compress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	_, _, _, err := page.dataPageV2Compress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "nil value encountered for REQUIRED field")
 }
 
 func TestDataPageCompress_WithNulls(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
-		Type:           common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
+		Type:           common.ToPtr(format.Type_INT32),
 	}
 	page.Info = &common.Tag{}
 	page.DataTable = &Table{
@@ -1946,16 +1946,16 @@ func TestDataPageCompress_WithNulls(t *testing.T) {
 		MaxDefinitionLevel: 1,
 		Path:               []string{"test"},
 	}
-	data, err := page.dataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	data, err := page.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 }
 
 func TestDataPageCompress_WithRepeatedValues(t *testing.T) {
 	page := NewDataPage()
-	page.Schema = &parquet.SchemaElement{
-		RepetitionType: common.ToPtr(parquet.FieldRepetitionType_OPTIONAL),
-		Type:           common.ToPtr(parquet.Type_INT32),
+	page.Schema = &format.SchemaElement{
+		RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
+		Type:           common.ToPtr(format.Type_INT32),
 	}
 	page.Info = &common.Tag{}
 	page.DataTable = &Table{
@@ -1964,7 +1964,7 @@ func TestDataPageCompress_WithRepeatedValues(t *testing.T) {
 		MaxDefinitionLevel: 1,
 		Path:               []string{"test"},
 	}
-	data, err := page.dataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+	data, err := page.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 }
@@ -2002,13 +2002,13 @@ func TestPageGeospatialStatisticsEmptyValue(t *testing.T) {
 		0xcc, 0xcc, 0x4c, 0x34, 0x40,
 	})
 
-	pointBBox := &parquet.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
+	pointBBox := &format.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
 
 	tests := []struct {
 		name            string
 		values          []any
 		defLevels       []int32
-		wantBBox        *parquet.BoundingBox
+		wantBBox        *format.BoundingBox
 		wantTypes       []int32
 		wantBothUnknown bool
 	}{
@@ -2108,7 +2108,7 @@ func TestPageHeaderInt32Overflow(t *testing.T) {
 	// Eight booleans pack into one byte, so a limit of 4 rejects only the value count.
 	newPage := func() *Page {
 		page := NewDataPage()
-		page.Schema = &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_BOOLEAN), Name: "col"}
+		page.Schema = &format.SchemaElement{Type: common.ToPtr(format.Type_BOOLEAN), Name: "col"}
 		page.Info = &common.Tag{}
 		page.DataTable = &Table{
 			Values:           []any{true, false, true, false, true, false, true, false},
@@ -2120,23 +2120,23 @@ func TestPageHeaderInt32Overflow(t *testing.T) {
 	indices := make([]int32, 8)
 	testCases := map[string]func(*Page) error{
 		"data-page-v1": func(p *Page) error {
-			_, err := p.dataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+			_, err := p.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 			return err
 		},
 		"data-page-v2": func(p *Page) error {
-			_, _, _, err := p.dataPageV2Compress(parquet.CompressionCodec_UNCOMPRESSED, nil)
+			_, _, _, err := p.dataPageV2Compress(format.CompressionCodec_UNCOMPRESSED, nil)
 			return err
 		},
 		"dict-data-page-v1": func(p *Page) error {
-			_, err := p.dictDataPageCompress(parquet.CompressionCodec_UNCOMPRESSED, 1, indices, nil)
+			_, err := p.dictDataPageCompress(format.CompressionCodec_UNCOMPRESSED, 1, indices, nil)
 			return err
 		},
 		"dict-data-page-v2": func(p *Page) error {
-			_, _, _, err := p.dictDataPageV2Compress(parquet.CompressionCodec_UNCOMPRESSED, 1, indices, nil)
+			_, _, _, err := p.dictDataPageV2Compress(format.CompressionCodec_UNCOMPRESSED, 1, indices, nil)
 			return err
 		},
 		"dict-page": func(p *Page) error {
-			_, err := p.dictPageCompress(parquet.CompressionCodec_UNCOMPRESSED, parquet.Type_BOOLEAN, nil)
+			_, err := p.dictPageCompress(format.CompressionCodec_UNCOMPRESSED, format.Type_BOOLEAN, nil)
 			return err
 		},
 	}
@@ -2162,7 +2162,7 @@ func TestScanPageValues_LargeElement(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			table := &Table{
-				Schema:           &parquet.SchemaElement{Type: common.ToPtr(parquet.Type_INT32)},
+				Schema:           &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)},
 				Values:           []any{int32(1), int32(2)},
 				DefinitionLevels: []int32{0, 0},
 				RepetitionLevels: []int32{0, 0},
