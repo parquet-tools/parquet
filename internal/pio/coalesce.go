@@ -1,0 +1,434 @@
+package pio
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"sort"
+	"sync"
+
+	"github.com/parquet-tools/parquet"
+)
+
+const (
+	// DefaultTailPrefetchSize is the default number of trailing bytes fetched on open.
+	DefaultTailPrefetchSize int64 = 64 * 1024
+	// DefaultCoalesceGap is the default maximum gap merged between adjacent byte ranges.
+	DefaultCoalesceGap int64 = 64 * 1024
+	// DefaultMaxReadSpan is the default maximum size of a coalesced range fetch.
+	DefaultMaxReadSpan int64 = 8 * 1024 * 1024
+	// DefaultReadMemoryLimit is the default byte budget for cached prefetch spans.
+	DefaultReadMemoryLimit int64 = 64 * 1024 * 1024
+	// DefaultReadParallelism is the default concurrent range fetch limit.
+	DefaultReadParallelism = 4
+)
+
+// ByteRange represents a half-open byte interval [Offset, Offset+Length).
+type ByteRange struct {
+	Offset int64
+	Length int64
+}
+
+// CoalesceOptions configures tail prefetch, range coalescing, and cache memory limits.
+type CoalesceOptions struct {
+	// TailPrefetchSize sets how many trailing bytes PrefetchTail reads; 0 uses default, <0 disables.
+	TailPrefetchSize int64
+	// CoalesceGap sets the maximum gap merged between ranges; 0 uses default, <0 disables coalescing.
+	CoalesceGap int64
+	// MaxReadSpan sets the maximum size of one merged range; <=0 uses default.
+	MaxReadSpan int64
+	// MemoryLimit bounds total cached prefetch bytes; 0 uses default, <0 means unlimited.
+	MemoryLimit int64
+	// Parallelism bounds concurrent range fetches; <=0 uses default.
+	Parallelism int
+}
+
+type cachedSpan struct {
+	group  int64
+	offset int64
+	data   []byte
+}
+
+func (s cachedSpan) end() int64 {
+	return s.offset + int64(len(s.data))
+}
+
+// CoalescedReader caches a tail prefetch and coalesced row-group ranges over an io.ReaderAt.
+type CoalescedReader struct {
+	base io.ReaderAt
+	size int64
+	opts CoalesceOptions
+
+	mu        sync.RWMutex
+	tailStart int64
+	tailBuf   []byte
+	spans     []cachedSpan
+	usedBytes int64
+}
+
+var (
+	_ io.ReaderAt             = (*CoalescedReader)(nil)
+	_ parquet.ReaderAtContext = (*CoalescedReader)(nil)
+)
+
+// NewCoalescedReader wraps base with tail prefetch and coalesced range caching.
+func NewCoalescedReader(base io.ReaderAt, size int64, opts CoalesceOptions) (*CoalescedReader, error) {
+	if base == nil {
+		return nil, fmt.Errorf("reader is nil")
+	}
+	if size < 0 {
+		return nil, fmt.Errorf("negative file size %d", size)
+	}
+	normalized := normalizeCoalesceOptions(opts)
+	return &CoalescedReader{
+		base: base,
+		size: size,
+		opts: normalized,
+	}, nil
+}
+
+func normalizeCoalesceOptions(opts CoalesceOptions) CoalesceOptions {
+	if opts.TailPrefetchSize == 0 {
+		opts.TailPrefetchSize = DefaultTailPrefetchSize
+	}
+	if opts.CoalesceGap == 0 {
+		opts.CoalesceGap = DefaultCoalesceGap
+	}
+	if opts.MaxReadSpan <= 0 {
+		opts.MaxReadSpan = DefaultMaxReadSpan
+	}
+	if opts.MemoryLimit == 0 {
+		opts.MemoryLimit = DefaultReadMemoryLimit
+	}
+	if opts.Parallelism <= 0 {
+		opts.Parallelism = DefaultReadParallelism
+	}
+	return opts
+}
+
+// Size returns the declared size of the underlying file.
+func (c *CoalescedReader) Size() int64 {
+	return c.size
+}
+
+// UsedBytes returns the bytes currently held in cached prefetch buffers (excluding tail).
+func (c *CoalescedReader) UsedBytes() int64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.usedBytes
+}
+
+// PrefetchTail reads and caches the trailing TailPrefetchSize bytes of the file once.
+func (c *CoalescedReader) PrefetchTail(ctx context.Context) error {
+	if err := contextError(ctx); err != nil {
+		return err
+	}
+	if c.size == 0 || c.opts.TailPrefetchSize < 0 {
+		return nil
+	}
+	c.mu.RLock()
+	loaded := c.tailBuf != nil
+	c.mu.RUnlock()
+	if loaded {
+		return nil
+	}
+
+	n := min(c.size, c.opts.TailPrefetchSize)
+	if c.opts.MemoryLimit > 0 && n > c.opts.MemoryLimit {
+		n = c.opts.MemoryLimit
+	}
+	start := c.size - n
+	buf := make([]byte, n)
+	if _, err := ReadFullAt(ctx, c.base, buf, start); err != nil {
+		return err
+	}
+
+	c.mu.Lock()
+	if c.tailBuf == nil {
+		c.tailStart = start
+		c.tailBuf = buf
+	}
+	c.mu.Unlock()
+	return nil
+}
+
+// PlanSpans sorts and merges ranges separated by at most gap bytes up to maxSpan bytes each.
+func PlanSpans(ranges []ByteRange, fileSize, gap, maxSpan int64) []ByteRange {
+	if len(ranges) == 0 || fileSize <= 0 || gap < 0 || maxSpan <= 0 {
+		return nil
+	}
+	valid := make([]ByteRange, 0, len(ranges))
+	for _, r := range ranges {
+		if r.Length <= 0 || r.Offset >= fileSize {
+			continue
+		}
+		start := max(r.Offset, 0)
+		end := min(r.Offset+r.Length, fileSize)
+		if end <= start {
+			continue
+		}
+		valid = append(valid, ByteRange{Offset: start, Length: end - start})
+	}
+	if len(valid) == 0 {
+		return nil
+	}
+	slices.SortFunc(valid, func(a, b ByteRange) int {
+		if a.Offset < b.Offset {
+			return -1
+		}
+		if a.Offset > b.Offset {
+			return 1
+		}
+		if a.Length < b.Length {
+			return -1
+		}
+		if a.Length > b.Length {
+			return 1
+		}
+		return 0
+	})
+
+	merged := make([]ByteRange, 0, len(valid))
+	cur := valid[0]
+	for _, next := range valid[1:] {
+		curEnd := cur.Offset + cur.Length
+		nextEnd := next.Offset + next.Length
+		mergedEnd := max(curEnd, nextEnd)
+		if next.Offset-curEnd <= gap && mergedEnd-cur.Offset <= maxSpan {
+			cur.Length = mergedEnd - cur.Offset
+			continue
+		}
+		merged = append(merged, cur)
+		cur = next
+	}
+	merged = append(merged, cur)
+	return merged
+}
+
+// PrefetchGroup coalesces and fetches ranges for group within MemoryLimit.
+// Ranges exceeding MemoryLimit are skipped and served on demand via direct ReadAt.
+func (c *CoalescedReader) PrefetchGroup(ctx context.Context, group int64, ranges []ByteRange) error {
+	if err := contextError(ctx); err != nil {
+		return err
+	}
+	planned := PlanSpans(ranges, c.size, c.opts.CoalesceGap, c.opts.MaxReadSpan)
+	if len(planned) == 0 {
+		return nil
+	}
+
+	toFetch := c.reserveSpans(planned)
+	if len(toFetch) == 0 {
+		return nil
+	}
+
+	fetched, err := c.fetchSpans(ctx, group, toFetch)
+	if err != nil {
+		c.releaseReserved(toFetch)
+		return err
+	}
+
+	c.mu.Lock()
+	c.spans = append(c.spans, fetched...)
+	slices.SortFunc(c.spans, func(a, b cachedSpan) int {
+		if a.offset < b.offset {
+			return -1
+		}
+		if a.offset > b.offset {
+			return 1
+		}
+		return 0
+	})
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *CoalescedReader) reserveSpans(planned []ByteRange) []ByteRange {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	toFetch := make([]ByteRange, 0, len(planned))
+	for _, r := range planned {
+		if c.isCoveredLocked(r.Offset, r.Offset+r.Length) {
+			continue
+		}
+		if c.opts.MemoryLimit > 0 && c.usedBytes+r.Length > c.opts.MemoryLimit {
+			continue
+		}
+		c.usedBytes += r.Length
+		toFetch = append(toFetch, r)
+	}
+	return toFetch
+}
+
+func (c *CoalescedReader) releaseReserved(spans []ByteRange) {
+	var total int64
+	for _, r := range spans {
+		total += r.Length
+	}
+	c.mu.Lock()
+	c.usedBytes = max(0, c.usedBytes-total)
+	c.mu.Unlock()
+}
+
+func (c *CoalescedReader) fetchSpans(ctx context.Context, group int64, ranges []ByteRange) ([]cachedSpan, error) {
+	results := make([]cachedSpan, len(ranges))
+	workers := min(c.opts.Parallelism, len(ranges))
+	if workers <= 1 {
+		for i, r := range ranges {
+			buf := make([]byte, r.Length)
+			if _, err := ReadFullAt(ctx, c.base, buf, r.Offset); err != nil {
+				return nil, err
+			}
+			results[i] = cachedSpan{group: group, offset: r.Offset, data: buf}
+		}
+		return results, nil
+	}
+
+	fetchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		wg       sync.WaitGroup
+		errOnce  sync.Once
+		firstErr error
+	)
+	jobs := make(chan int, len(ranges))
+	for i := range ranges {
+		jobs <- i
+	}
+	close(jobs)
+
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				if fetchCtx.Err() != nil {
+					return
+				}
+				r := ranges[idx]
+				buf := make([]byte, r.Length)
+				if _, err := ReadFullAt(fetchCtx, c.base, buf, r.Offset); err != nil {
+					errOnce.Do(func() {
+						firstErr = err
+						cancel()
+					})
+					return
+				}
+				results[idx] = cachedSpan{group: group, offset: r.Offset, data: buf}
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return results, nil
+}
+
+// ReleaseGroup drops all cached spans tagged with group.
+func (c *CoalescedReader) ReleaseGroup(group int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	kept := c.spans[:0]
+	for _, s := range c.spans {
+		if s.group == group {
+			c.usedBytes = max(0, c.usedBytes-int64(len(s.data)))
+			continue
+		}
+		kept = append(kept, s)
+	}
+	clear(c.spans[len(kept):])
+	c.spans = kept
+}
+
+// ReleaseAll drops all cached spans and the tail buffer.
+func (c *CoalescedReader) ReleaseAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.tailBuf = nil
+	c.tailStart = 0
+	c.spans = nil
+	c.usedBytes = 0
+}
+
+// ReadAt implements io.ReaderAt using context.Background().
+func (c *CoalescedReader) ReadAt(p []byte, off int64) (int, error) {
+	return c.ReadAtContext(context.Background(), p, off)
+}
+
+// ReadAtContext serves reads from the tail or span cache when covered, else delegates to base.
+func (c *CoalescedReader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error) {
+	if err := contextError(ctx); err != nil {
+		return 0, err
+	}
+	if off < 0 {
+		return 0, fmt.Errorf("negative offset %d", off)
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= c.size {
+		return 0, io.EOF
+	}
+	if n, err, hit := c.readCached(p, off); hit {
+		return n, err
+	}
+	return ReadAt(ctx, c.base, p, off)
+}
+
+func (c *CoalescedReader) readCached(p []byte, off int64) (int, error, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if c.tailBuf != nil && off >= c.tailStart {
+		return copyFromSpan(p, off, c.tailStart, c.tailBuf, c.size)
+	}
+	if len(c.spans) == 0 {
+		return 0, nil, false
+	}
+	idx := sort.Search(len(c.spans), func(i int) bool {
+		return c.spans[i].offset > off
+	}) - 1
+	for i := idx; i >= 0; i-- {
+		s := c.spans[i]
+		if s.end() <= off {
+			break
+		}
+		if n, err, ok := copyFromSpan(p, off, s.offset, s.data, c.size); ok {
+			return n, err, true
+		}
+	}
+	return 0, nil, false
+}
+
+func copyFromSpan(p []byte, off, spanStart int64, data []byte, fileSize int64) (int, error, bool) {
+	spanEnd := spanStart + int64(len(data))
+	if off < spanStart || off >= spanEnd {
+		return 0, nil, false
+	}
+	reqEnd := off + int64(len(p))
+	if reqEnd <= spanEnd {
+		n := copy(p, data[off-spanStart:])
+		return n, nil, true
+	}
+	if spanEnd == fileSize {
+		n := copy(p, data[off-spanStart:])
+		return n, io.EOF, true
+	}
+	return 0, nil, false
+}
+
+func (c *CoalescedReader) isCoveredLocked(start, end int64) bool {
+	if c.tailBuf != nil && start >= c.tailStart && end <= c.size {
+		return true
+	}
+	for _, s := range c.spans {
+		if s.offset <= start && end <= s.end() {
+			return true
+		}
+	}
+	return false
+}
