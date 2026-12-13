@@ -5,11 +5,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 func TestExtractPageStats(t *testing.T) {
@@ -226,7 +227,7 @@ func TestChunkOmitsStats(t *testing.T) {
 	newPage := func(pageType format.PageType, omitStats bool) *layout.Page {
 		page := layout.NewDataPage()
 		page.Header.Type = pageType
-		info := &common.Tag{}
+		info := &schema.Tag{}
 		info.OmitStats = omitStats
 		page.Info = info
 		return page

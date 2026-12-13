@@ -9,9 +9,9 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
@@ -20,13 +20,13 @@ import (
 )
 
 func makeBloomPW(size int32) *ParquetWriter {
-	info := &common.Tag{}
+	info := &schema.Tag{}
 	info.SetBloomFilter(true, size)
 	return &ParquetWriter{
 		SchemaHandler: &schema.SchemaHandler{
 			SchemaElements: []*format.SchemaElement{{}, {}},
 			IndexMap:       map[int32]string{0: "root", 1: "root.col"},
-			Infos:          []*common.Tag{nil, info},
+			Infos:          []*schema.Tag{nil, info},
 		},
 	}
 }
@@ -58,13 +58,13 @@ func TestInitBloomFilters(t *testing.T) {
 	})
 
 	t.Run("bloom_filter_false_skipped", func(t *testing.T) {
-		info := &common.Tag{}
+		info := &schema.Tag{}
 		info.SetBloomFilter(false, 0)
 		pw := &ParquetWriter{
 			SchemaHandler: &schema.SchemaHandler{
 				SchemaElements: []*format.SchemaElement{{}, {}},
 				IndexMap:       map[int32]string{0: "root", 1: "root.col"},
-				Infos:          []*common.Tag{nil, info},
+				Infos:          []*schema.Tag{nil, info},
 			},
 		}
 		require.NoError(t, pw.initBloomFilters())
@@ -120,7 +120,7 @@ func TestSerializeBloomFilters(t *testing.T) {
 		// Use BloomFilter=false so initBloomFilters (called at the end of
 		// serializeBloomFilters) does not re-add an entry; that lets us
 		// verify the map is reset to an empty (but non-nil) map.
-		info := &common.Tag{}
+		info := &schema.Tag{}
 		info.SetBloomFilter(false, 0)
 
 		bf := bloomfilter.New(bloomfilter.DefaultNumBytes)
@@ -140,7 +140,7 @@ func TestSerializeBloomFilters(t *testing.T) {
 				IndexMap: map[int32]string{
 					0: internalPath,
 				},
-				Infos: []*common.Tag{info},
+				Infos: []*schema.Tag{info},
 			},
 			bloomFilters: map[string]*bloomfilter.Filter{
 				internalPath: bf,

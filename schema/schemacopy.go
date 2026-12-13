@@ -3,7 +3,7 @@ package schema
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schematree"
 )
 
@@ -50,10 +50,10 @@ func newSchemaHandlerFromSchemaHandler(sh *SchemaHandler) *SchemaHandler {
 	schemaHandler.ExPathToInPath = make(map[string]string)
 	schemaHandler.SchemaElements = sh.SchemaElements
 
-	schemaHandler.Infos = make([]*common.Tag, len(sh.SchemaElements))
+	schemaHandler.Infos = make([]*Tag, len(sh.SchemaElements))
 	for i := range len(sh.SchemaElements) {
 		InName, ExName := sh.GetInName(i), sh.GetExName(i)
-		schemaHandler.Infos[i] = &common.Tag{
+		schemaHandler.Infos[i] = &Tag{
 			InName: InName,
 			ExName: ExName,
 		}

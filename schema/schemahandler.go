@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 /*
@@ -49,7 +49,7 @@ type SchemaHandler struct {
 	MapIndex       map[string]int32
 	IndexMap       map[int32]string
 	PathMap        *PathMapType
-	Infos          []*common.Tag
+	Infos          []*Tag
 
 	InPathToExPath map[string]string
 	ExPathToInPath map[string]string
@@ -100,7 +100,7 @@ func (sh *SchemaHandler) ValidateEncodingsForDataPageVersion(version int32) erro
 		if sh.SchemaElements[i].GetNumChildren() > 0 {
 			continue
 		}
-		if err := common.ValidateEncodingForDataPageVersion(info.InName, info.Encoding, version); err != nil {
+		if err := ValidateEncodingForDataPageVersion(info.InName, info.Encoding, version); err != nil {
 			return fmt.Errorf("validate encoding for %s: %w", info.InName, err)
 		}
 	}

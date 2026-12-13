@@ -3,9 +3,9 @@ package schema
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 // ValidateUniqueNames rejects sibling fields sharing an external or internal name, which leaves one unaddressable.

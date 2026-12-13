@@ -6,7 +6,7 @@ import (
 	"io"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/writerfile"

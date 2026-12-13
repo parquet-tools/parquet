@@ -6,10 +6,10 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/internal/marshal"
 )
 
 // Read reads rows of the parquet file and unmarshals them into dst.

@@ -10,8 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -35,7 +35,7 @@ func TestApplyReaderDefaults_AppliesOptions(t *testing.T) {
 	opts := []ReaderOption{
 		WithNP(8),
 		WithCaseInsensitive(true),
-		WithCRCMode(common.CRCStrict),
+		WithCRCMode(CRCStrict),
 		WithFooterKey([]byte("footer-key")),
 		WithAADPrefix([]byte("aad")),
 		WithRequireEncryption(true),
@@ -45,7 +45,7 @@ func TestApplyReaderDefaults_AppliesOptions(t *testing.T) {
 
 	require.Equal(t, int64(8), pr.np)
 	require.True(t, pr.caseInsensitive)
-	require.Equal(t, common.CRCStrict, pr.crcMode)
+	require.Equal(t, CRCStrict, pr.crcMode)
 	require.Equal(t, []byte("footer-key"), pr.footerKey)
 	require.Equal(t, []byte("aad"), pr.aadPrefix)
 	require.True(t, pr.requireEncryption)
@@ -67,7 +67,7 @@ func TestApplyReaderDefaults_InvalidCRCMode(t *testing.T) {
 	t.Parallel()
 
 	pr := &ParquetReader{}
-	err := applyReaderDefaults(pr, []ReaderOption{WithCRCMode(common.CRCMode(99))})
+	err := applyReaderDefaults(pr, []ReaderOption{WithCRCMode(CRCMode(99))})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "WithCRCMode: unsupported mode")
 }
@@ -75,7 +75,7 @@ func TestApplyReaderDefaults_InvalidCRCMode(t *testing.T) {
 func TestApplyReaderDefaults_ValidCRCModes(t *testing.T) {
 	t.Parallel()
 
-	for _, mode := range []common.CRCMode{common.CRCIgnore, common.CRCAuto, common.CRCStrict} {
+	for _, mode := range []CRCMode{CRCIgnore, CRCAuto, CRCStrict} {
 		pr := &ParquetReader{}
 		require.NoError(t, applyReaderDefaults(pr, []ReaderOption{WithCRCMode(mode)}))
 		require.Equal(t, mode, pr.crcMode)

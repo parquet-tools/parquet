@@ -5,7 +5,6 @@ package main
 import (
 	"log"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
@@ -36,8 +35,8 @@ func main() {
 	// write
 	pw, err := writer.NewParquetWriter(
 		fw, new(Student),
-		writer.WithRowGroupSize(common.DefaultRowGroupSize),
-		writer.WithPageSize(common.DefaultPageSize),
+		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
+		writer.WithPageSize(writer.DefaultPageSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {

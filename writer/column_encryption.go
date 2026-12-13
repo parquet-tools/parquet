@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 // ColumnEncryptionOption selects how a column is encrypted by

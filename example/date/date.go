@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
@@ -31,7 +30,7 @@ func main() {
 	pw, err := writer.NewParquetWriter(
 		fw, new(DateItem),
 		writer.WithNP(2),
-		writer.WithRowGroupSize(common.DefaultRowGroupSize),
+		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {

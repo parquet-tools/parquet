@@ -10,8 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -86,7 +86,7 @@ func newMockSchemaHandler() *schema.SchemaHandler {
 				Name: "root",
 			},
 		},
-		Infos: []*common.Tag{
+		Infos: []*schema.Tag{
 			{
 				InName: "root",
 				ExName: "root",
@@ -111,7 +111,7 @@ func newSchemaHandlerWithPath(path string) *schema.SchemaHandler {
 				Type: common.ToPtr(format.Type_INT64),
 			},
 		},
-		Infos:          []*common.Tag{{InName: "root", ExName: "root"}},
+		Infos:          []*schema.Tag{{InName: "root", ExName: "root"}},
 		MapIndex:       make(map[string]int32),
 		IndexMap:       make(map[int32]string),
 		InPathToExPath: make(map[string]string),

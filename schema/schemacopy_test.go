@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 func TestNewSchemaHandlerFromSchemaHandlerWithError(t *testing.T) {
@@ -21,7 +21,7 @@ func TestNewSchemaHandlerFromSchemaHandlerWithError(t *testing.T) {
 		{name: "missing-child", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}}, errMsg: "unfulfilled child"},
 		{name: "trailing-element", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}, {Name: "extra"}}}, errMsg: "outside the root subtree"},
 		{name: "missing-infos", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}}, errMsg: "schema info count"},
-		{name: "nil-info", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}, Infos: []*common.Tag{nil}}, errMsg: "schema info 0 is nil"},
+		{name: "nil-info", handler: &SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}, Infos: []*Tag{nil}}, errMsg: "schema info 0 is nil"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -73,17 +73,17 @@ func TestNewSchemaHandlerFromSchemaHandler(t *testing.T) {
 func TestNewSchemaHandlerFromSchemaHandlerWithErrorNames(t *testing.T) {
 	tests := []struct {
 		name   string
-		infos  []*common.Tag
+		infos  []*Tag
 		errMsg string
 	}{
-		{name: "empty-column-names", infos: []*common.Tag{{InName: "Root", ExName: "root"}, {}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 1 has empty InName"},
-		{name: "empty-column-internal", infos: []*common.Tag{{InName: "Root", ExName: "root"}, {ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 1 has empty InName"},
-		{name: "empty-column-external", infos: []*common.Tag{{InName: "Root", ExName: "root"}, {InName: "Value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 1 has empty ExName"},
-		{name: "empty-root-internal", infos: []*common.Tag{{ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 0 has empty InName"},
-		{name: "empty-root-external", infos: []*common.Tag{{InName: "Root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 0 has empty ExName"},
-		{name: "duplicate-internal", infos: []*common.Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Value", ExName: "other"}}, errMsg: "duplicate column name"},
-		{name: "duplicate-external", infos: []*common.Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "value"}}, errMsg: "duplicate column name"},
-		{name: "valid", infos: []*common.Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}},
+		{name: "empty-column-names", infos: []*Tag{{InName: "Root", ExName: "root"}, {}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 1 has empty InName"},
+		{name: "empty-column-internal", infos: []*Tag{{InName: "Root", ExName: "root"}, {ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 1 has empty InName"},
+		{name: "empty-column-external", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 1 has empty ExName"},
+		{name: "empty-root-internal", infos: []*Tag{{ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 0 has empty InName"},
+		{name: "empty-root-external", infos: []*Tag{{InName: "Root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 0 has empty ExName"},
+		{name: "duplicate-internal", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Value", ExName: "other"}}, errMsg: "duplicate column name"},
+		{name: "duplicate-external", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "value"}}, errMsg: "duplicate column name"},
+		{name: "valid", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

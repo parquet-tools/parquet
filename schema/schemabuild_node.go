@@ -4,16 +4,15 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 )
 
-func parseStructFieldTag(tag string) (*common.Tag, error) {
-	info, err := common.StringToTag(tag)
+func parseStructFieldTag(tag string) (*Tag, error) {
+	info, err := StringToTag(tag)
 	if err != nil {
 		return nil, fmt.Errorf("parse tag: %w", err)
 	}
-	if err := common.ValidateTagAnnotations(info); err != nil {
+	if err := ValidateTagAnnotations(info); err != nil {
 		return nil, fmt.Errorf("validate tag annotations: %w", err)
 	}
 	return info, nil
@@ -33,7 +32,7 @@ func variantUsesStruct(t reflect.Type) bool {
 }
 
 // Create schema handler from a object
-func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) error {
+func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) error {
 	// VARIANT is a GROUP with two required BYTE_ARRAY children: Metadata and Value
 	schema := format.NewSchemaElement()
 	schema.Name = item.Info.InName
@@ -42,7 +41,7 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 
 	// Get the LogicalType from the Tag (handles specification_version)
 	// Always ensure VARIANT LogicalType is set
-	logicalType, err := common.GetLogicalTypeFromTag(item.Info)
+	logicalType, err := GetLogicalTypeFromTag(item.Info)
 	if err != nil {
 		return fmt.Errorf("get logicaltype from tag: %w", err)
 	}
@@ -52,8 +51,8 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 	}
 	schema.LogicalType = logicalType
 	*schemaElements = append(*schemaElements, schema)
-	newInfo := &common.Tag{}
-	common.DeepCopy(item.Info, newInfo)
+	newInfo := &Tag{}
+	DeepCopy(item.Info, newInfo)
 	*infos = append(*infos, newInfo)
 
 	if variantUsesStruct(item.GoType) {
@@ -89,7 +88,7 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 
 		// Add Value child (required binary)
 		valueItem := NewItem()
-		valueItem.Info = &common.Tag{InName: "Value", ExName: "value"}
+		valueItem.Info = &Tag{InName: "Value", ExName: "value"}
 		valueItem.Info.Type = "BYTE_ARRAY"
 		valueItem.Info.RepetitionType = format.FieldRepetitionType_REQUIRED
 		valueItem.Info.Encoding = item.Info.Encoding
@@ -100,7 +99,7 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 
 		// Add Metadata child (required binary)
 		metadataItem := NewItem()
-		metadataItem.Info = &common.Tag{InName: "Metadata", ExName: "metadata"}
+		metadataItem.Info = &Tag{InName: "Metadata", ExName: "metadata"}
 		metadataItem.Info.Type = "BYTE_ARRAY"
 		metadataItem.Info.RepetitionType = format.FieldRepetitionType_REQUIRED
 		metadataItem.Info.Encoding = item.Info.Encoding
@@ -112,7 +111,7 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 	return nil
 }
 
-func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) error {
+func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) error {
 	schema := format.NewSchemaElement()
 	schema.Name = item.Info.InName
 	schema.RepetitionType = &item.Info.RepetitionType
@@ -120,8 +119,8 @@ func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Sc
 	schema.NumChildren = &numField
 	*schemaElements = append(*schemaElements, schema)
 
-	newInfo := &common.Tag{}
-	common.DeepCopy(item.Info, newInfo)
+	newInfo := &Tag{}
+	DeepCopy(item.Info, newInfo)
 	*infos = append(*infos, newInfo)
 
 	for i := int(numField - 1); i >= 0; i-- {
@@ -151,7 +150,7 @@ func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Sc
 	return nil
 }
 
-func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) {
+func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) {
 	schema := format.NewSchemaElement()
 	schema.Name = item.Info.InName
 	rt1 := item.Info.RepetitionType
@@ -161,8 +160,8 @@ func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Sche
 	ct1 := format.ConvertedType_LIST
 	schema.ConvertedType = &ct1
 	*schemaElements = append(*schemaElements, schema)
-	newInfo := &common.Tag{}
-	common.DeepCopy(item.Info, newInfo)
+	newInfo := &Tag{}
+	DeepCopy(item.Info, newInfo)
 	*infos = append(*infos, newInfo)
 
 	schema = format.NewSchemaElement()
@@ -171,13 +170,13 @@ func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Sche
 	schema.RepetitionType = &rt2
 	schema.NumChildren = &numField
 	*schemaElements = append(*schemaElements, schema)
-	newInfo = &common.Tag{}
-	common.DeepCopy(item.Info, newInfo)
+	newInfo = &Tag{}
+	DeepCopy(item.Info, newInfo)
 	newInfo.InName, newInfo.ExName = "List", "list"
 	*infos = append(*infos, newInfo)
 
 	newItem := NewItem()
-	newItem.Info = common.GetValueTagMap(item.Info)
+	newItem.Info = GetValueTagMap(item.Info)
 	newItem.Info.InName = "Element"
 	newItem.Info.ExName = "element"
 	newItem.GoType = item.GoType.Elem()
@@ -190,7 +189,7 @@ func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Sche
 	*stack = append(*stack, newItem)
 }
 
-func createMapSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) {
+func createMapSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) {
 	schema := format.NewSchemaElement()
 	schema.Name = item.Info.InName
 	rt1 := item.Info.RepetitionType
@@ -200,8 +199,8 @@ func createMapSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Schem
 	ct1 := format.ConvertedType_MAP
 	schema.ConvertedType = &ct1
 	*schemaElements = append(*schemaElements, schema)
-	newInfo := &common.Tag{}
-	common.DeepCopy(item.Info, newInfo)
+	newInfo := &Tag{}
+	DeepCopy(item.Info, newInfo)
 	*infos = append(*infos, newInfo)
 
 	schema = format.NewSchemaElement()
@@ -213,13 +212,13 @@ func createMapSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Schem
 	ct2 := format.ConvertedType_MAP_KEY_VALUE
 	schema.ConvertedType = &ct2
 	*schemaElements = append(*schemaElements, schema)
-	newInfo = &common.Tag{}
-	common.DeepCopy(item.Info, newInfo)
+	newInfo = &Tag{}
+	DeepCopy(item.Info, newInfo)
 	newInfo.InName, newInfo.ExName = "Key_value", "key_value"
 	*infos = append(*infos, newInfo)
 
 	newItem := NewItem()
-	newItem.Info = common.GetValueTagMap(item.Info)
+	newItem.Info = GetValueTagMap(item.Info)
 	newItem.GoType = item.GoType.Elem()
 	if newItem.GoType.Kind() == reflect.Pointer {
 		newItem.Info.RepetitionType = format.FieldRepetitionType_OPTIONAL
@@ -230,7 +229,7 @@ func createMapSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Schem
 	*stack = append(*stack, newItem)
 
 	newItem = NewItem()
-	newItem.Info = common.GetKeyTagMap(item.Info)
+	newItem.Info = GetKeyTagMap(item.Info)
 	newItem.GoType = item.GoType.Key()
 	newItem.Info.RepetitionType = format.FieldRepetitionType_REQUIRED
 	*stack = append(*stack, newItem)

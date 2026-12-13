@@ -7,9 +7,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
 )
 

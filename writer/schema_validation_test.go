@@ -11,8 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -297,7 +297,7 @@ func TestValidateDictionaryEncodings_MissingInfos(t *testing.T) {
 	}
 	pw := &ParquetWriter{SchemaHandler: &schema.SchemaHandler{
 		SchemaElements: elements,
-		Infos:          []*common.Tag{{}, nil},
+		Infos:          []*schema.Tag{{}, nil},
 	}}
 	require.NoError(t, pw.validateDictionaryEncodings())
 }

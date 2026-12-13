@@ -6,8 +6,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 func TestDictDataPageCompress_ReturnsCompressedData(t *testing.T) {
@@ -77,7 +78,7 @@ func TestTableToDictDataPagesWithOption(t *testing.T) {
 				DefinitionLevels:   []int32{1, 1, 1},
 				RepetitionLevels:   []int32{0, 0, 0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			}
 			dictRec := NewDictRec(format.Type_INT32)
 
@@ -135,7 +136,7 @@ func TestTableToDictDataPagesWithOption_ScanError(t *testing.T) {
 		Values:             []any{nil}, // nil for a REQUIRED field triggers a scan error
 		DefinitionLevels:   []int32{0},
 		MaxDefinitionLevel: 0,
-		Info:               &common.Tag{},
+		Info:               &schema.Tag{},
 	}
 	_, _, err := TableToDictDataPagesWithOption(NewDictRec(format.Type_INT32), table, PageWriteOption{
 		PageSize:     1024,
@@ -146,7 +147,7 @@ func TestTableToDictDataPagesWithOption_ScanError(t *testing.T) {
 }
 
 func TestTableToDictDataPagesWithOption_PlainFallback(t *testing.T) {
-	dictTag, err := common.StringToTag("name=value, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY")
+	dictTag, err := schema.StringToTag("name=value, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY")
 	require.NoError(t, err)
 	newTable := func() *Table {
 		return &Table{
@@ -217,7 +218,7 @@ func TestTableToDictDataPagesWithOption_PlainFallback(t *testing.T) {
 }
 
 func TestFinalizeDictDataPagesWithOption(t *testing.T) {
-	dictTag, err := common.StringToTag("name=value, type=INT32, encoding=PLAIN_DICTIONARY")
+	dictTag, err := schema.StringToTag("name=value, type=INT32, encoding=PLAIN_DICTIONARY")
 	require.NoError(t, err)
 	tests := []struct {
 		name   string
@@ -283,7 +284,7 @@ func TestFinalizeDictDataPagesWithOption_CompressError(t *testing.T) {
 				RepetitionLevels:   []int32{0},
 				MaxDefinitionLevel: 0,
 				MaxRepetitionLevel: 0,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 				RepetitionType:     format.FieldRepetitionType_REQUIRED,
 			}
 			pages, _, err := TableToDictDataPagesWithOption(NewDictRec(format.Type_INT32), table, PageWriteOption{
@@ -384,7 +385,7 @@ func TestTableToDictDataPagesWithOption_FixedLenByteArrayWidth(t *testing.T) {
 				Values:           tc.values,
 				DefinitionLevels: []int32{0, 0},
 				RepetitionLevels: []int32{0, 0},
-				Info:             &common.Tag{},
+				Info:             &schema.Tag{},
 			}
 			_, _, err := TableToDictDataPagesWithOption(NewDictRec(tc.schema.GetType()), table, PageWriteOption{
 				PageSize:     1024,

@@ -227,7 +227,7 @@ func TestNewSchemaHandlerFromArrow(t *testing.T) {
 	})
 
 	t.Run("schema_element_creation_error", func(t *testing.T) {
-		// This test is harder to trigger since common.NewSchemaElementFromTagMap
+		// This test is harder to trigger since NewSchemaElementFromTagMap
 		// would need to fail, but we can at least test the path exists
 		validSchema := arrow.NewSchema([]arrow.Field{
 			{Name: "test_field", Type: arrow.PrimitiveTypes.Int32, Nullable: false},

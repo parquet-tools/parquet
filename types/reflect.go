@@ -3,8 +3,8 @@ package types
 import (
 	"reflect"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 func ParquetTypeToGoReflectType(pT *format.Type, rT *format.FieldRepetitionType) reflect.Type {

@@ -8,11 +8,11 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/writerfile"

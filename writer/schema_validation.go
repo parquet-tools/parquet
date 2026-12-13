@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/schematree"
@@ -125,7 +124,7 @@ func validateOptionalFieldsWithin(t reflect.Type, path []string, enclosing []ref
 		if tagStr == "" {
 			continue
 		}
-		tag, err := common.StringToTag(tagStr)
+		tag, err := schema.StringToTag(tagStr)
 		if err != nil {
 			return fmt.Errorf("parse tag for field %s: %w", f.Name, err)
 		}

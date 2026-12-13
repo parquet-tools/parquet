@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/writerfile"
 )
@@ -173,7 +173,7 @@ func TestNewParquetWriterMalformedSchemaHandler(t *testing.T) {
 		{name: "empty", handler: &schema.SchemaHandler{}},
 		{name: "missing-child", handler: &schema.SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}}}},
 		{name: "missing-info", handler: &schema.SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}}},
-		{name: "empty-names", handler: &schema.SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}, Infos: []*common.Tag{{}}}},
+		{name: "empty-names", handler: &schema.SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}}, Infos: []*schema.Tag{{}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

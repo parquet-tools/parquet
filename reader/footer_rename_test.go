@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/writer"
@@ -42,7 +42,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos: []*common.Tag{{}},
+						Infos: []*schema.Tag{{}},
 					},
 					Footer: nil,
 				}
@@ -53,7 +53,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos: []*common.Tag{{}},
+						Infos: []*schema.Tag{{}},
 					},
 					Footer: &format.FileMetaData{
 						Schema: nil,
@@ -66,7 +66,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos: []*common.Tag{nil, {InName: "test"}},
+						Infos: []*schema.Tag{nil, {InName: "test"}},
 					},
 					Footer: &format.FileMetaData{
 						Schema: []*format.SchemaElement{nil, {Name: "old_name"}},
@@ -79,7 +79,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos:          []*common.Tag{{InName: "test"}},
+						Infos:          []*schema.Tag{{InName: "test"}},
 						ExPathToInPath: map[string]string{"test": "test"},
 						SchemaElements: []*format.SchemaElement{{Name: "test"}},
 					},
@@ -95,7 +95,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos:          []*common.Tag{{InName: "test"}},
+						Infos:          []*schema.Tag{{InName: "test"}},
 						ExPathToInPath: map[string]string{"test": "test"},
 					},
 					Footer: &format.FileMetaData{
@@ -110,7 +110,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos:          []*common.Tag{{InName: "test"}},
+						Infos:          []*schema.Tag{{InName: "test"}},
 						ExPathToInPath: map[string]string{"test": "test"},
 					},
 					Footer: &format.FileMetaData{
@@ -126,7 +126,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			name: "empty_infos",
 			setup: func() *ParquetReader {
 				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{Infos: []*common.Tag{}},
+					SchemaHandler: &schema.SchemaHandler{Infos: []*schema.Tag{}},
 					Footer:        &format.FileMetaData{Schema: []*format.SchemaElement{{Name: "old_name"}}},
 				}
 			},
@@ -136,7 +136,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos:          []*common.Tag{{InName: "test"}},
+						Infos:          []*schema.Tag{{InName: "test"}},
 						ExPathToInPath: map[string]string{"test": "test"},
 					},
 					Footer: &format.FileMetaData{
@@ -603,7 +603,7 @@ func TestParquetReaderInternalFooterErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pr := &ParquetReader{SchemaHandler: &schema.SchemaHandler{Infos: []*common.Tag{{InName: "Root"}}}, Footer: tt.footer}
+			pr := &ParquetReader{SchemaHandler: &schema.SchemaHandler{Infos: []*schema.Tag{{InName: "Root"}}}, Footer: tt.footer}
 			_, err := pr.InternalFooter()
 			require.ErrorContains(t, err, tt.wantErr)
 		})
@@ -611,7 +611,7 @@ func TestParquetReaderInternalFooterErrors(t *testing.T) {
 }
 
 func TestInternalSchemaNamesElementOutsideRoot(t *testing.T) {
-	sh := &schema.SchemaHandler{Infos: []*common.Tag{{InName: "Root"}}}
+	sh := &schema.SchemaHandler{Infos: []*schema.Tag{{InName: "Root"}}}
 	fileSH := &schema.SchemaHandler{SchemaElements: []*format.SchemaElement{{Name: "root"}, {Name: "a"}}}
 	_, _, err := internalSchemaNames(sh, fileSH, false)
 	require.ErrorContains(t, err, "schema element 1 is outside the root")

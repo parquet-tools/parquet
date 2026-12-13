@@ -8,7 +8,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
@@ -522,11 +521,11 @@ func TestDecodeDictionaryPage_NegativeCases(t *testing.T) {
 
 func TestCRCValidation_ValidFile(t *testing.T) {
 	testCases := map[string]struct {
-		mode common.CRCMode
+		mode CRCMode
 	}{
-		"ignore": {common.CRCIgnore},
-		"auto":   {common.CRCAuto},
-		"strict": {common.CRCStrict},
+		"ignore": {CRCIgnore},
+		"auto":   {CRCAuto},
+		"strict": {CRCStrict},
 	}
 
 	for name, tc := range testCases {
@@ -551,12 +550,12 @@ func TestCRCValidation_ValidFile(t *testing.T) {
 
 func TestCRCValidation_CorruptFile(t *testing.T) {
 	testCases := map[string]struct {
-		mode   common.CRCMode
+		mode   CRCMode
 		errMsg string
 	}{
-		"ignore": {common.CRCIgnore, ""},
-		"auto":   {common.CRCAuto, "CRC mismatch"},
-		"strict": {common.CRCStrict, "CRC mismatch"},
+		"ignore": {CRCIgnore, ""},
+		"auto":   {CRCAuto, "CRC mismatch"},
+		"strict": {CRCStrict, "CRC mismatch"},
 	}
 
 	for name, tc := range testCases {

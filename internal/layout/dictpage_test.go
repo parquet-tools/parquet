@@ -7,8 +7,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 func TestDictPageCompress_ReturnsCompressedData(t *testing.T) {
@@ -258,7 +259,7 @@ func geospatialTable(values []any) *Table {
 		DefinitionLevels:   defLevels,
 		RepetitionLevels:   repLevels,
 		MaxDefinitionLevel: 1,
-		Info:               &common.Tag{},
+		Info:               &schema.Tag{},
 	}
 }
 
@@ -357,7 +358,7 @@ func TestDictPageIntervalHasNoMinMax(t *testing.T) {
 		DefinitionLevels:   []int32{1, 1, 1},
 		RepetitionLevels:   []int32{0, 0, 0},
 		MaxDefinitionLevel: 1,
-		Info:               &common.Tag{},
+		Info:               &schema.Tag{},
 	}
 	opt := PageWriteOption{PageSize: 1024, CompressType: format.CompressionCodec_UNCOMPRESSED}
 
@@ -385,7 +386,7 @@ func dictByteArrayTable(values []any) *Table {
 		DefinitionLevels:   defLevels,
 		RepetitionLevels:   make([]int32, len(values)),
 		MaxDefinitionLevel: 1,
-		Info:               &common.Tag{},
+		Info:               &schema.Tag{},
 	}
 }
 
@@ -496,7 +497,7 @@ func TestDictPageUnencodedByteArrayDataBytesRepeated(t *testing.T) {
 			RepetitionLevels:   []int32{0, 1, 0},
 			MaxDefinitionLevel: 1,
 			MaxRepetitionLevel: 1,
-			Info:               &common.Tag{},
+			Info:               &schema.Tag{},
 		}
 	}
 	opt := PageWriteOption{PageSize: 1, CompressType: format.CompressionCodec_UNCOMPRESSED}

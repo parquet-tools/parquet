@@ -18,9 +18,8 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -799,11 +798,11 @@ func TestGeospatialConfigRoundTrip(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var opts []marshal.JSONConvertOption
+			var opts []JSONConvertOption
 			if tt.cfg != nil {
-				opts = append(opts, marshal.WithGeospatialConfig(tt.cfg))
+				opts = append(opts, WithGeospatialConfig(tt.cfg))
 			}
-			out, err := marshal.ConvertToJSONFriendly(data, pr.SchemaHandler, opts...)
+			out, err := ConvertToJSONFriendly(data, pr.SchemaHandler, opts...)
 			require.NoError(t, err)
 			slice, ok := out.([]any)
 			require.True(t, ok)
@@ -817,7 +816,7 @@ func TestGeospatialConfigRoundTrip(t *testing.T) {
 
 // TestNonFiniteFloatJSONRoundTrip verifies that non-finite FLOAT, DOUBLE, and FLOAT16 values
 // written through JSONWriter using the Go-style "+Inf"/"-Inf" input tokens come back out of
-// marshal.ConvertToJSONFriendly as the portable "Infinity"/"-Infinity" spellings, and that the
+// ConvertToJSONFriendly as the portable "Infinity"/"-Infinity" spellings, and that the
 // converted result can always be passed to encoding/json.Marshal.
 func TestNonFiniteFloatJSONRoundTrip(t *testing.T) {
 	jsonSchema := `{
@@ -854,7 +853,7 @@ func TestNonFiniteFloatJSONRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, pr.ReadStop())
 
-	out, err := marshal.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	out, err := ConvertToJSONFriendly(data, pr.SchemaHandler)
 	require.NoError(t, err)
 
 	rowsOut, ok := out.([]any)
@@ -884,7 +883,7 @@ func TestNonFiniteFloatJSONRoundTrip(t *testing.T) {
 
 // TestLegacyRepeatedJSONRoundTrip verifies that legacy REPEATED columns, which are repeated in
 // place instead of being wrapped in a three-level LIST, still get their logical type conversions
-// applied by marshal.ConvertToJSONFriendly.
+// applied by ConvertToJSONFriendly.
 func TestLegacyRepeatedJSONRoundTrip(t *testing.T) {
 	jsonSchema := `{
 		"Tag": "name=parquet-go-root",
@@ -911,7 +910,7 @@ func TestLegacyRepeatedJSONRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, pr.ReadStop())
 
-	out, err := marshal.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	out, err := ConvertToJSONFriendly(data, pr.SchemaHandler)
 	require.NoError(t, err)
 
 	rowsOut, ok := out.([]any)
@@ -996,7 +995,7 @@ func TestRoundTrip_NestedRepeatedNamedArray(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, `[{"array":[{"array":[1,2]},{"array":[3,4]}]},{"array":[{"array":[5]},{"array":null},{"array":[6,7,8]}]}]`, string(raw))
 
-		friendly, err := marshal.ConvertToJSONFriendly(got, pr.SchemaHandler)
+		friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
 		require.NoError(t, err)
 		raw, err = json.Marshal(friendly)
 		require.NoError(t, err)
@@ -1035,7 +1034,7 @@ func TestRoundTrip_TwoLevelList(t *testing.T) {
 			require.NoError(t, err)
 			got, err := pr.ReadByNumberWithContext(ctx, len(src))
 			require.NoError(t, err)
-			friendly, err := marshal.ConvertToJSONFriendly(got, pr.SchemaHandler)
+			friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
 			require.NoError(t, err)
 			raw, err := json.Marshal(friendly)
 			require.NoError(t, err)
@@ -1055,7 +1054,7 @@ func TestRead_OldListStructure(t *testing.T) {
 	require.NoError(t, err)
 	got, err := pr.ReadByNumberWithContext(ctx, int(pr.GetNumRows()))
 	require.NoError(t, err)
-	friendly, err := marshal.ConvertToJSONFriendly(got, pr.SchemaHandler)
+	friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
 	require.NoError(t, err)
 	raw, err := json.Marshal(friendly)
 	require.NoError(t, err)
@@ -1124,7 +1123,7 @@ func TestRead_FixedLenByteArrayDeltaByteArray(t *testing.T) {
 			}
 			got, err := pr.ReadByNumberWithContext(ctx, int(pr.GetNumRows()))
 			require.NoError(t, err)
-			friendly, err := marshal.ConvertToJSONFriendly(got, pr.SchemaHandler)
+			friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
 			require.NoError(t, err)
 			raw, err := json.Marshal(friendly)
 			require.NoError(t, err)
@@ -1270,7 +1269,7 @@ func TestReadListWithRepeatedElementField(t *testing.T) {
 	defer func() { require.NoError(t, pr.ReadStop()) }()
 	got, err := pr.ReadByNumberWithContext(context.Background(), 1)
 	require.NoError(t, err)
-	friendly, err := marshal.ConvertToJSONFriendly(got, pr.SchemaHandler)
+	friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
 	require.NoError(t, err)
 	jsonBytes, err := json.Marshal(friendly)
 	require.NoError(t, err)
@@ -1729,8 +1728,8 @@ func TestRoundTrip_NamedTypesMatchBuiltins(t *testing.T) {
 	t.Run("convert to JSON friendly", func(t *testing.T) {
 		for _, enforceUTF8 := range []bool{false, true} {
 			for i := range builtinRows {
-				want, wantErr := marshal.ConvertToJSONFriendly(builtinAny[i], sh, marshal.WithEnforceUTF8(enforceUTF8))
-				got, gotErr := marshal.ConvertToJSONFriendly(namedRows[i], sh, marshal.WithEnforceUTF8(enforceUTF8))
+				want, wantErr := ConvertToJSONFriendly(builtinAny[i], sh, WithEnforceUTF8(enforceUTF8))
+				got, gotErr := ConvertToJSONFriendly(namedRows[i], sh, WithEnforceUTF8(enforceUTF8))
 				requireSameRendering(t, want, got, wantErr, gotErr, fmt.Sprintf("row %d, enforceUTF8=%v", i, enforceUTF8))
 			}
 		}
@@ -1831,9 +1830,9 @@ func TestRoundTrip_IntegerKindsMatchColumnTypes(t *testing.T) {
 		sh, err := schema.NewSchemaHandlerFromStruct(new(integerKindRow))
 		require.NoError(t, err)
 		for i := range columnAny {
-			want, err := marshal.ConvertToJSONFriendly(columnAny[i], sh)
+			want, err := ConvertToJSONFriendly(columnAny[i], sh)
 			require.NoError(t, err)
-			got, err := marshal.ConvertToJSONFriendly(kindAny[i], sh)
+			got, err := ConvertToJSONFriendly(kindAny[i], sh)
 			require.NoError(t, err)
 			wantJSON, err := json.Marshal(want)
 			require.NoError(t, err)

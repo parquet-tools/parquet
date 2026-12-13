@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 func TestSchemaHandler_GetColumnNum(t *testing.T) {
@@ -196,7 +196,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Test_field", ExName: "test_field"},
 					},
@@ -240,7 +240,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 					},
 					MapIndex: map[string]int32{
@@ -285,7 +285,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "List_field", ExName: "list_field"},
 						{InName: "List", ExName: "list"},
@@ -396,7 +396,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{Name: "Element", NumChildren: common.ToPtr(int32(1)), RepetitionType: &reqRep},
 						{Name: "", Type: &int32Type, RepetitionType: &reqRep, NumChildren: common.ToPtr(int32(0))},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Tags", ExName: "tags"},
 						{InName: "List", ExName: "list"},
@@ -424,7 +424,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
 					SchemaElements: []*format.SchemaElement{},
-					Infos:          []*common.Tag{},
+					Infos:          []*Tag{},
 					MapIndex:       map[string]int32{},
 					InPathToExPath: map[string]string{
 						"MyField": "my_field",
@@ -453,7 +453,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 							NumChildren: common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Unknown_leaf", ExName: "unknown_leaf"},
 					},
@@ -488,7 +488,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "", ExName: ""},
 					},
@@ -757,7 +757,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Bool_field", ExName: "bool_field"},
 						{InName: "Int32_field", ExName: "int32_field"},
@@ -815,7 +815,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "List_field", ExName: "list_field"},
 						{InName: "List", ExName: "list"},
@@ -866,7 +866,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Map_field", ExName: "map_field"},
 						{InName: "Key_value", ExName: "key_value"},
@@ -918,7 +918,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Map_field", ExName: "map_field"},
 						{InName: "Key_value", ExName: "key_value"},
@@ -965,7 +965,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Nested_struct", ExName: "nested_struct"},
 						{InName: "Field1", ExName: "field1"},
@@ -1009,7 +1009,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Nested_struct", ExName: "nested_struct"},
 						{InName: "Field1", ExName: "field1"},
@@ -1046,7 +1046,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Nested_struct", ExName: "nested_struct"},
 						{InName: "Field1", ExName: "field1"},
@@ -1073,7 +1073,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Single_field", ExName: "single_field"},
 					},
 				}
@@ -1112,7 +1112,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Fake_list", ExName: "fake_list"},
 						{InName: "NotList", ExName: "notlist"},
@@ -1161,7 +1161,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Fake_map", ExName: "fake_map"},
 						{InName: "NotKeyValue", ExName: "notkeyvalue"},
@@ -1204,7 +1204,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Level1", ExName: "level1"},
 						{InName: "Level2", ExName: "level2"},
@@ -1258,7 +1258,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "List_field", ExName: "list_field"},
 						{InName: "List", ExName: "list"},
@@ -1291,7 +1291,7 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Field1", ExName: "field1"},
 					},
@@ -1364,7 +1364,7 @@ func TestSchemaHandler_Caching(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Field1", ExName: "field1"},
 						{InName: "Field2", ExName: "field2"},
@@ -1406,7 +1406,7 @@ func TestSchemaHandler_Caching(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Field1", ExName: "field1"},
 					},
@@ -1447,7 +1447,7 @@ func TestSchemaHandler_Caching(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Test_field", ExName: "test_field"},
 					},
@@ -1512,7 +1512,7 @@ func TestSchemaHandler_Caching(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Parent1", ExName: "parent1"},
 						{InName: "Child1", ExName: "child1"},
@@ -1574,7 +1574,7 @@ func TestSchemaHandler_Caching(t *testing.T) {
 							NumChildren:    common.ToPtr(int32(0)),
 						},
 					},
-					Infos: []*common.Tag{
+					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 						{InName: "Field1", ExName: "field1"},
 						{InName: "Field2", ExName: "field2"},

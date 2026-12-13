@@ -19,7 +19,7 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/marshal"
+
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/types"
@@ -264,7 +264,7 @@ func read(path string) ([]byte, error) {
 
 	// Without this step the rows still hold native NaN/Inf floats, which
 	// encoding/json refuses to marshal.
-	friendly, err := marshal.ConvertToJSONFriendly(rows, pr.SchemaHandler)
+	friendly, err := reader.ConvertToJSONFriendly(rows, pr.SchemaHandler)
 	if err != nil {
 		return nil, fmt.Errorf("convert to JSON friendly: %w", err)
 	}

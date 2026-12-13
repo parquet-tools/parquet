@@ -5,11 +5,18 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/types"
 )
 
-// DefaultMaxDictionarySize is the default encoded dictionary value-byte limit.
-const DefaultMaxDictionarySize = 1024 * 1024
+const (
+	// DefaultPageSize is the default target page size in bytes.
+	DefaultPageSize = common.DefaultPageSize
+	// DefaultRowGroupSize is the default target row group size in bytes.
+	DefaultRowGroupSize = common.DefaultRowGroupSize
+	// DefaultMaxDictionarySize is the default encoded dictionary value-byte limit.
+	DefaultMaxDictionarySize = 1024 * 1024
+)
 
 // WriterOption configures a ParquetWriter when passed to constructors such as
 // NewParquetWriter. WriterOption values are opaque; callers should not use them

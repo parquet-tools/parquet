@@ -10,8 +10,8 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
@@ -571,7 +571,7 @@ func (w *failOnWriteN) Create(string) (source.ParquetFileWriter, error) {
 }
 
 func TestBuildChunkMapMissingDictionaryRecorder(t *testing.T) {
-	tag, err := common.StringToTag("name=dict_col, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY")
+	tag, err := schema.StringToTag("name=dict_col, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY")
 	require.NoError(t, err)
 
 	pw := &ParquetWriter{
@@ -610,7 +610,7 @@ func TestBuildChunkMapPagesToChunkError(t *testing.T) {
 }
 
 func TestFlushBuildChunkMapError(t *testing.T) {
-	tag, err := common.StringToTag("name=dict_col, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY")
+	tag, err := schema.StringToTag("name=dict_col, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY")
 	require.NoError(t, err)
 	tag.Encoding = format.Encoding_RLE_DICTIONARY
 

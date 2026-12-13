@@ -9,7 +9,7 @@ import (
 	"math"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/marshal"
+
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
@@ -73,7 +73,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	converted, err := marshal.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	converted, err := reader.ConvertToJSONFriendly(data, pr.SchemaHandler)
 	if err != nil {
 		log.Fatal(err)
 	}

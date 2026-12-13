@@ -7,8 +7,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 func TestDecodeDictChunk(t *testing.T) {
@@ -18,14 +19,14 @@ func TestDecodeDictChunk(t *testing.T) {
 		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
-	dictPage.Info = &common.Tag{}
+	dictPage.Info = &schema.Tag{}
 	dictPage.DataTable = &Table{
 		Values: []any{int32(10), int32(20), int32(30)},
 	}
 
 	dataPage := NewDataPage()
 	dataPage.Schema = dictPage.Schema
-	dataPage.Info = &common.Tag{}
+	dataPage.Info = &schema.Tag{}
 	dataPage.DataTable = &Table{
 		Values: []any{int64(0), int64(2), int64(1)}, // indices into dictionary
 	}
@@ -59,7 +60,7 @@ func TestPagesToChunk(t *testing.T) {
 					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				}
-				page1.Info = &common.Tag{}
+				page1.Info = &schema.Tag{}
 				page1.MaxVal = int32(10)
 				page1.MinVal = int32(1)
 				nullCount := int64(0)
@@ -75,7 +76,7 @@ func TestPagesToChunk(t *testing.T) {
 
 				page2 := NewDataPage()
 				page2.Schema = page1.Schema
-				page2.Info = &common.Tag{}
+				page2.Info = &schema.Tag{}
 				page2.MaxVal = int32(20)
 				page2.MinVal = int32(5)
 				nullCount2 := int64(1)
@@ -104,7 +105,7 @@ func TestPagesToChunk(t *testing.T) {
 					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				}
-				page.Info = &common.Tag{}
+				page.Info = &schema.Tag{}
 				page.MaxVal = int32(10)
 				page.MinVal = int32(1)
 				nullCount := int64(0)
@@ -131,7 +132,7 @@ func TestPagesToChunk(t *testing.T) {
 					Name: "test_col",
 					// No Type set
 				}
-				page.Info = &common.Tag{}
+				page.Info = &schema.Tag{}
 				page.MaxVal = int32(10)
 				page.MinVal = int32(1)
 				nullCount := int64(0)
@@ -154,7 +155,7 @@ func TestPagesToChunk(t *testing.T) {
 					Type: common.ToPtr(format.Type_INT32),
 					Name: "test_col",
 				}
-				page.Info = &common.Tag{}
+				page.Info = &schema.Tag{}
 				page.Info.OmitStats = true // Enable omit stats
 				page.MaxVal = int32(10)
 				page.MinVal = int32(1)
@@ -205,7 +206,7 @@ func TestPagesToDictChunk(t *testing.T) {
 		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
-	dictPage.Info = &common.Tag{}
+	dictPage.Info = &schema.Tag{}
 	dictPage.MaxVal = int32(10)
 	dictPage.MinVal = int32(1)
 	nullCount := int64(0)
@@ -221,7 +222,7 @@ func TestPagesToDictChunk(t *testing.T) {
 	// Create data page
 	dataPage := NewDataPage()
 	dataPage.Schema = dictPage.Schema
-	dataPage.Info = &common.Tag{}
+	dataPage.Info = &schema.Tag{}
 	dataPage.MaxVal = int32(10)
 	dataPage.MinVal = int32(1)
 	nullCount2 := int64(0)
@@ -247,7 +248,7 @@ func TestPagesToDictChunkWithInvalidSchema(t *testing.T) {
 	dictPage.Schema = &format.SchemaElement{
 		Name: "dict_col",
 	}
-	dictPage.Info = &common.Tag{}
+	dictPage.Info = &schema.Tag{}
 
 	// Create data page with invalid schema (no Type set)
 	dataPage := NewDataPage()
@@ -255,7 +256,7 @@ func TestPagesToDictChunkWithInvalidSchema(t *testing.T) {
 		Name: "test_col",
 		// No Type set
 	}
-	dataPage.Info = &common.Tag{}
+	dataPage.Info = &schema.Tag{}
 
 	pages := []*Page{dictPage, dataPage}
 	_, err := PagesToDictChunk(pages)
@@ -499,7 +500,7 @@ func TestDecodeDictChunk_NilChecks(t *testing.T) {
 func TestPagesToChunk_NullCountNilChecks(t *testing.T) {
 	// Test the specific case where NullCount might be nil
 	pageType := format.Type_INT32
-	info := &common.Tag{}
+	info := &schema.Tag{}
 	info.OmitStats = false
 
 	tests := []struct {
@@ -547,7 +548,7 @@ func TestPagesToChunk_NullCountNilChecks(t *testing.T) {
 func TestPagesToDictChunk_NullCountNilChecks(t *testing.T) {
 	// Test the specific case where NullCount might be nil in dict chunks
 	pageType := format.Type_INT32
-	info := &common.Tag{}
+	info := &schema.Tag{}
 	info.OmitStats = false
 
 	pages := []*Page{
@@ -585,7 +586,7 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 				Type:        format.TypePtr(format.Type_BYTE_ARRAY),
 				LogicalType: geometryLogicalType,
 			}
-			page.Info = &common.Tag{}
+			page.Info = &schema.Tag{}
 		}
 
 		chunk, err := PagesToChunk(pages)
@@ -620,7 +621,7 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 			Type:        format.TypePtr(format.Type_BYTE_ARRAY),
 			LogicalType: geographyLogicalType,
 		}
-		page.Info = &common.Tag{}
+		page.Info = &schema.Tag{}
 
 		chunk, err := PagesToChunk(pages)
 
@@ -652,7 +653,7 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 			Type:        format.TypePtr(format.Type_BYTE_ARRAY),
 			LogicalType: stringLogicalType,
 		}
-		page.Info = &common.Tag{}
+		page.Info = &schema.Tag{}
 
 		chunk, err := PagesToChunk(pages)
 
@@ -672,7 +673,7 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 			Type:        format.TypePtr(format.Type_BYTE_ARRAY),
 			LogicalType: nil,
 		}
-		page.Info = &common.Tag{}
+		page.Info = &schema.Tag{}
 
 		chunk, err := PagesToChunk(pages)
 
@@ -691,7 +692,7 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 					GEOMETRY: &format.GeometryType{},
 				},
 			},
-			Info:            &common.Tag{},
+			Info:            &schema.Tag{},
 			GeospatialBBox:  nil, // No geospatial stats
 			GeospatialTypes: nil,
 		}
@@ -714,7 +715,7 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 					GEOMETRY: &format.GeometryType{},
 				},
 			},
-			Info:            &common.Tag{},
+			Info:            &schema.Tag{},
 			GeospatialBBox:  nil, // No stats
 			GeospatialTypes: nil,
 		}
@@ -725,7 +726,7 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 				GEOMETRY: &format.GeometryType{},
 			},
 		}
-		page2.Info = &common.Tag{}
+		page2.Info = &schema.Tag{}
 
 		pages := []*Page{page1, page2}
 
@@ -758,7 +759,7 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 					GEOMETRY: &format.GeometryType{},
 				},
 			},
-			Info: &common.Tag{},
+			Info: &schema.Tag{},
 		}
 
 		// Create data page with geospatial statistics (second page)
@@ -769,7 +770,7 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 				GEOMETRY: &format.GeometryType{},
 			},
 		}
-		dataPage.Info = &common.Tag{}
+		dataPage.Info = &schema.Tag{}
 
 		pages := []*Page{dictPage, dataPage}
 
@@ -804,7 +805,7 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 					GEOGRAPHY: &format.GeographyType{},
 				},
 			},
-			Info: &common.Tag{},
+			Info: &schema.Tag{},
 		}
 
 		// Create data page with geography statistics
@@ -815,7 +816,7 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 				GEOGRAPHY: &format.GeographyType{},
 			},
 		}
-		dataPage.Info = &common.Tag{}
+		dataPage.Info = &schema.Tag{}
 
 		pages := []*Page{dictPage, dataPage}
 
@@ -844,7 +845,7 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 					STRING: &format.StringType{},
 				},
 			},
-			Info: &common.Tag{},
+			Info: &schema.Tag{},
 		}
 
 		// Create data page (even with geospatial stats, should be ignored)
@@ -855,7 +856,7 @@ func TestPagesToDictChunk_GeospatialStatistics(t *testing.T) {
 				STRING: &format.StringType{},
 			},
 		}
-		dataPage.Info = &common.Tag{}
+		dataPage.Info = &schema.Tag{}
 
 		pages := []*Page{dictPage, dataPage}
 
@@ -949,7 +950,7 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 						LogicalType:   tt.logicalType,
 						ConvertedType: tt.convertedType,
 					},
-					Info:      &common.Tag{},
+					Info:      &schema.Tag{},
 					NullCount: common.ToPtr(int64(0)),
 					RawData:   []byte{0x01, 0x02, 0x03, 0x04}, // dummy data
 				}
@@ -975,7 +976,7 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 						LogicalType:   tt.logicalType,
 						ConvertedType: tt.convertedType,
 					},
-					Info:      &common.Tag{},
+					Info:      &schema.Tag{},
 					NullCount: common.ToPtr(int64(0)),
 					RawData:   []byte{0x05, 0x06, 0x07, 0x08}, // dummy data
 				}
@@ -1041,7 +1042,7 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 						LogicalType:   tt.logicalType,
 						ConvertedType: tt.convertedType,
 					},
-					Info:    &common.Tag{},
+					Info:    &schema.Tag{},
 					RawData: []byte{0x01, 0x02, 0x03, 0x04}, // dummy data
 				}
 
@@ -1058,7 +1059,7 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 						LogicalType:   tt.logicalType,
 						ConvertedType: tt.convertedType,
 					},
-					Info:      &common.Tag{},
+					Info:      &schema.Tag{},
 					NullCount: common.ToPtr(int64(0)),
 					RawData:   []byte{0x05, 0x06, 0x07, 0x08}, // dummy data
 				}
@@ -1135,20 +1136,20 @@ func createTestPage(xmin, xmax, ymin, ymax float64, geoTypes []int32) *Page {
 
 func TestPagesToDictChunk_DistinctCount(t *testing.T) {
 	newPages := func(dataPageEncoding format.Encoding, omitStats bool) []*Page {
-		schema := &format.SchemaElement{
+		elem := &format.SchemaElement{
 			Type: common.ToPtr(format.Type_INT32),
 			Name: "test_col",
 		}
-		info := &common.Tag{}
+		info := &schema.Tag{}
 		info.OmitStats = omitStats
 
 		dictPage := NewDictPage()
-		dictPage.Schema = schema
+		dictPage.Schema = elem
 		dictPage.Info = info
 		dictPage.Header.DictionaryPageHeader.NumValues = 4
 
 		dataPage := NewDataPage()
-		dataPage.Schema = schema
+		dataPage.Schema = elem
 		dataPage.Info = info
 		dataPage.MinVal, dataPage.MaxVal = int32(1), int32(10)
 		dataPage.NullCount = common.ToPtr(int64(0))
@@ -1202,7 +1203,7 @@ func TestPagesToChunk_NoDistinctCount(t *testing.T) {
 		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 	page.MinVal, page.MaxVal = int32(1), int32(10)
 	page.NullCount = common.ToPtr(int64(0))
 	page.Header.DataPageHeader.NumValues = 6
@@ -1239,7 +1240,7 @@ func TestChunkGeospatialStatisticsUnknownBounds(t *testing.T) {
 			Values:           make([]any, 0, len(values)),
 			DefinitionLevels: make([]int32, len(values)),
 			RepetitionLevels: make([]int32, len(values)),
-			Info:             &common.Tag{},
+			Info:             &schema.Tag{},
 		}
 		for _, v := range values {
 			table.Values = append(table.Values, v)
@@ -1302,15 +1303,15 @@ func TestAggregateGeospatialTypesAreSorted(t *testing.T) {
 // counts, and the size statistics whose byte-array total is the cost it exists to avoid.
 func TestPagesToChunk_OmitStats(t *testing.T) {
 	newPages := func(omitStats bool) []*Page {
-		schema := &format.SchemaElement{
+		elem := &format.SchemaElement{
 			Type: common.ToPtr(format.Type_BYTE_ARRAY),
 			Name: "test_col",
 		}
-		info := &common.Tag{}
+		info := &schema.Tag{}
 		info.OmitStats = omitStats
 
 		page := NewDataPage()
-		page.Schema = schema
+		page.Schema = elem
 		page.Info = info
 		page.MinVal, page.MaxVal = "a", "z"
 		page.NullCount = common.ToPtr(int64(0))

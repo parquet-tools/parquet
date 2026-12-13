@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/writer"
@@ -19,7 +19,7 @@ func testPathSchemaHandler() *schema.SchemaHandler {
 	inPath := common.PathToStr([]string{common.ParGoRootInName, "ColL1"})
 	exPath := common.PathToStr([]string{common.ParGoRootExName, "col_l1"})
 	return &schema.SchemaHandler{
-		Infos: []*common.Tag{
+		Infos: []*schema.Tag{
 			{InName: common.ParGoRootInName, ExName: common.ParGoRootExName},
 			{InName: "ColL1", ExName: "col_l1"},
 		},
@@ -33,7 +33,7 @@ func unnamedRootSchemaHandler() *schema.SchemaHandler {
 	inPath := common.PathToStr([]string{"", "C0"})
 	exPath := common.PathToStr([]string{"", "c0"})
 	return &schema.SchemaHandler{
-		Infos: []*common.Tag{
+		Infos: []*schema.Tag{
 			{InName: "", ExName: ""},
 			{InName: "C0", ExName: "c0"},
 		},
@@ -52,11 +52,11 @@ func TestSchemaRootNames(t *testing.T) {
 	}{
 		{name: "nil_handler"},
 		{name: "empty_infos", handler: &schema.SchemaHandler{}},
-		{name: "nil_root_info", handler: &schema.SchemaHandler{Infos: []*common.Tag{nil}}},
+		{name: "nil_root_info", handler: &schema.SchemaHandler{Infos: []*schema.Tag{nil}}},
 		{
 			name: "root_names",
 			handler: &schema.SchemaHandler{
-				Infos: []*common.Tag{{InName: "RootIn", ExName: "root_ex"}},
+				Infos: []*schema.Tag{{InName: "RootIn", ExName: "root_ex"}},
 			},
 			wantInName: "RootIn",
 			wantExName: "root_ex",
@@ -64,7 +64,7 @@ func TestSchemaRootNames(t *testing.T) {
 		},
 		{
 			name:    "empty_root_names_still_present",
-			handler: &schema.SchemaHandler{Infos: []*common.Tag{{}}},
+			handler: &schema.SchemaHandler{Infos: []*schema.Tag{{}}},
 			wantOK:  true,
 		},
 	}
@@ -119,7 +119,7 @@ func crossedNamesSchemaHandler() *schema.SchemaHandler {
 	in := func(name string) string { return common.PathToStr([]string{common.ParGoRootInName, name}) }
 	ex := func(name string) string { return common.PathToStr([]string{common.ParGoRootExName, name}) }
 	return &schema.SchemaHandler{
-		Infos:          []*common.Tag{{InName: common.ParGoRootInName, ExName: common.ParGoRootExName}},
+		Infos:          []*schema.Tag{{InName: common.ParGoRootInName, ExName: common.ParGoRootExName}},
 		MapIndex:       map[string]int32{in("A"): 1, in("B"): 2, in("Dd"): 3, in("DD"): 4},
 		ExPathToInPath: map[string]string{ex("B"): in("A"), ex("C"): in("B"), ex("dd"): in("Dd"), ex("DD"): in("DD")},
 	}
@@ -189,7 +189,7 @@ func TestColumnPathToInPath(t *testing.T) {
 			// An empty external root name still builds a path; this falls back to
 			// the internal one because nothing maps it.
 			name:    "unmapped_external_path_falls_back",
-			handler: &schema.SchemaHandler{Infos: []*common.Tag{{InName: "Root"}}, MapIndex: map[string]int32{}},
+			handler: &schema.SchemaHandler{Infos: []*schema.Tag{{InName: "Root"}}, MapIndex: map[string]int32{}},
 			path:    []string{"leaf"},
 			want:    common.PathToStr([]string{"Root", "leaf"}),
 		},
@@ -412,7 +412,7 @@ func TestColumnResolverListAlias(t *testing.T) {
 	listType := format.ConvertedType_LIST
 	// A LIST-annotated group without List and Element children must not consume wrapper names.
 	bareList := &schema.SchemaHandler{
-		Infos:          []*common.Tag{{InName: "Root", ExName: "root"}},
+		Infos:          []*schema.Tag{{InName: "Root", ExName: "root"}},
 		SchemaElements: []*format.SchemaElement{{}, {ConvertedType: &listType}, {}},
 		MapIndex:       map[string]int32{"Root": 0, common.PathToStr([]string{"Root", "V"}): 1, common.PathToStr([]string{"Root", "V", "Bag"}): 2},
 		InPathToExPath: map[string]string{common.PathToStr([]string{"Root", "V"}): common.PathToStr([]string{"root", "v"})},

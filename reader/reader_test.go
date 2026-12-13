@@ -18,8 +18,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
@@ -721,9 +721,9 @@ func TestNewParquetReader_WithOptions(t *testing.T) {
 
 	// Test with CRCMode option
 	parquetBuffer3 := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-	pr3, err := NewParquetReader(parquetBuffer3, new(Record), WithNP(1), WithCRCMode(common.CRCStrict))
+	pr3, err := NewParquetReader(parquetBuffer3, new(Record), WithNP(1), WithCRCMode(CRCStrict))
 	require.NoError(t, err)
-	require.Equal(t, common.CRCStrict, pr3.crcMode)
+	require.Equal(t, CRCStrict, pr3.crcMode)
 	_ = pr3.ReadStop()
 }
 
@@ -800,7 +800,7 @@ func TestNewParquetReader_OptionValidation(t *testing.T) {
 		},
 		{
 			name:   "crc_mode_invalid",
-			opts:   []ReaderOption{WithCRCMode(common.CRCMode(99))},
+			opts:   []ReaderOption{WithCRCMode(CRCMode(99))},
 			errMsg: "WithCRCMode: unsupported mode 99",
 		},
 	}
@@ -838,7 +838,7 @@ func TestNewParquetColumnReader_OptionValidation(t *testing.T) {
 		},
 		{
 			name:   "crc_mode_invalid",
-			opts:   []ReaderOption{WithCRCMode(common.CRCMode(99))},
+			opts:   []ReaderOption{WithCRCMode(CRCMode(99))},
 			errMsg: "WithCRCMode: unsupported mode 99",
 		},
 	}

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 // lookupColumnKey returns the configured key for a metadata PathInSchema.

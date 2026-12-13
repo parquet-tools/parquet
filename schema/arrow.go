@@ -5,7 +5,6 @@ import (
 
 	"github.com/apache/arrow-go/v18/arrow"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 )
 
@@ -110,7 +109,7 @@ func NewSchemaHandlerFromArrow(arrowSchema *arrow.Schema) (
 	*SchemaHandler, error,
 ) {
 	schemaList := make([]*format.SchemaElement, 0)
-	infos := make([]*common.Tag, 0)
+	infos := make([]*Tag, 0)
 
 	fields, err := ConvertArrowToParquetSchema(arrowSchema)
 	if err != nil {
@@ -125,19 +124,19 @@ func NewSchemaHandlerFromArrow(arrowSchema *arrow.Schema) (
 	rootSchema.RepetitionType = &rt
 	schemaList = append(schemaList, rootSchema)
 
-	rootInfo := &common.Tag{}
+	rootInfo := &Tag{}
 	rootInfo.InName = rootNodeName
 	rootInfo.ExName = rootNodeName
 	rootInfo.RepetitionType = format.FieldRepetitionType_REQUIRED
 	infos = append(infos, rootInfo)
 
 	for _, field := range fields {
-		info, err := common.StringToTag(field)
+		info, err := StringToTag(field)
 		if err != nil {
 			return nil, fmt.Errorf("parse tag %q: %w", field, err)
 		}
 		infos = append(infos, info)
-		schema, err := common.NewSchemaElementFromTagMap(info)
+		schema, err := NewSchemaElementFromTagMap(info)
 		if err != nil {
 			return nil, fmt.Errorf("build schema element for %s: %w", info.InName, err)
 		}

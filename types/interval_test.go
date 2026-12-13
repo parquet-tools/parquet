@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 func TestParseIntervalString(t *testing.T) {

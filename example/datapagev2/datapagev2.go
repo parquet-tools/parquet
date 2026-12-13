@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
@@ -22,6 +21,8 @@ type User struct {
 	Salary   *int64 `parquet:"name=salary, type=INT64"`
 	Location string `parquet:"name=location, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
+
+func int64Ptr(v int64) *int64 { return &v }
 
 func main() {
 	filename := "/tmp/datapagev2_example.parquet"
@@ -54,16 +55,16 @@ func writeDataPageV2(filename string) error {
 
 	// Generate and write sample data
 	users := []User{
-		{ID: 1, Name: "Alice Johnson", Age: 28, Email: "alice@example.com", Active: true, Salary: common.ToPtr(int64(75000)), Location: "New York"},
-		{ID: 2, Name: "Bob Smith", Age: 35, Email: "bob@example.com", Active: true, Salary: common.ToPtr(int64(95000)), Location: "San Francisco"},
+		{ID: 1, Name: "Alice Johnson", Age: 28, Email: "alice@example.com", Active: true, Salary: int64Ptr(75000), Location: "New York"},
+		{ID: 2, Name: "Bob Smith", Age: 35, Email: "bob@example.com", Active: true, Salary: int64Ptr(95000), Location: "San Francisco"},
 		{ID: 3, Name: "Charlie Brown", Age: 42, Email: "charlie@example.com", Active: false, Salary: nil, Location: "Chicago"},
-		{ID: 4, Name: "Diana Prince", Age: 31, Email: "diana@example.com", Active: true, Salary: common.ToPtr(int64(105000)), Location: "Seattle"},
-		{ID: 5, Name: "Eve Wilson", Age: 29, Email: "eve@example.com", Active: true, Salary: common.ToPtr(int64(82000)), Location: "Boston"},
-		{ID: 6, Name: "Frank Miller", Age: 38, Email: "frank@example.com", Active: false, Salary: common.ToPtr(int64(67000)), Location: "Austin"},
-		{ID: 7, Name: "Grace Lee", Age: 26, Email: "grace@example.com", Active: true, Salary: common.ToPtr(int64(71000)), Location: "Denver"},
-		{ID: 8, Name: "Henry Davis", Age: 45, Email: "henry@example.com", Active: true, Salary: common.ToPtr(int64(110000)), Location: "Portland"},
+		{ID: 4, Name: "Diana Prince", Age: 31, Email: "diana@example.com", Active: true, Salary: int64Ptr(105000), Location: "Seattle"},
+		{ID: 5, Name: "Eve Wilson", Age: 29, Email: "eve@example.com", Active: true, Salary: int64Ptr(82000), Location: "Boston"},
+		{ID: 6, Name: "Frank Miller", Age: 38, Email: "frank@example.com", Active: false, Salary: int64Ptr(67000), Location: "Austin"},
+		{ID: 7, Name: "Grace Lee", Age: 26, Email: "grace@example.com", Active: true, Salary: int64Ptr(71000), Location: "Denver"},
+		{ID: 8, Name: "Henry Davis", Age: 45, Email: "henry@example.com", Active: true, Salary: int64Ptr(110000), Location: "Portland"},
 		{ID: 9, Name: "Iris Taylor", Age: 33, Email: "iris@example.com", Active: false, Salary: nil, Location: "Miami"},
-		{ID: 10, Name: "Jack Anderson", Age: 40, Email: "jack@example.com", Active: true, Salary: common.ToPtr(int64(98000)), Location: "Atlanta"},
+		{ID: 10, Name: "Jack Anderson", Age: 40, Email: "jack@example.com", Active: true, Salary: int64Ptr(98000), Location: "Atlanta"},
 	}
 
 	for _, user := range users {

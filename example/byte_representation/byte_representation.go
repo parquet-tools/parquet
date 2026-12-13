@@ -2,14 +2,13 @@
 
 // Demonstrates how string and []byte relate on byte-backed columns: which Go
 // representations a typed struct may use, what a schema-inferred read produces, and
-// how marshal.ConvertToJSONFriendly renders each column.
+// how reader.ConvertToJSONFriendly renders each column.
 package main
 
 import (
 	"encoding/json"
 	"log"
 
-	"github.com/parquet-tools/parquet/marshal"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
@@ -101,7 +100,7 @@ func main() {
 
 	// JSON-friendly conversion renders by the column, not by the Go type: text columns as
 	// strings, unannotated byte-backed ones as base64, the UUID in its dashed form.
-	friendly, err := marshal.ConvertToJSONFriendly(records, pr.SchemaHandler)
+	friendly, err := reader.ConvertToJSONFriendly(records, pr.SchemaHandler)
 	if err != nil {
 		log.Println("ConvertToJSONFriendly error", err)
 		return

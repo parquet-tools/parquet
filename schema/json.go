@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 )
 
@@ -17,12 +16,12 @@ func NewJSONSchemaItem() *JSONSchemaItemType {
 	return new(JSONSchemaItemType)
 }
 
-func parseJSONSchemaTag(tag string) (*common.Tag, error) {
-	info, err := common.StringToTag(tag)
+func parseJSONSchemaTag(tag string) (*Tag, error) {
+	info, err := StringToTag(tag)
 	if err != nil {
 		return nil, fmt.Errorf("parse tag: %w", err)
 	}
-	if err := common.ValidateTagAnnotations(info); err != nil {
+	if err := ValidateTagAnnotations(info); err != nil {
 		return nil, fmt.Errorf("validate tag annotations: %w", err)
 	}
 	return info, nil
@@ -37,7 +36,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 	stack := make([]*JSONSchemaItemType, 0)
 	stack = append(stack, schema)
 	schemaElements := make([]*format.SchemaElement, 0)
-	infos := make([]*common.Tag, 0)
+	infos := make([]*Tag, 0)
 
 	for len(stack) > 0 {
 		ln := len(stack)
@@ -47,7 +46,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse JSON schema tag: %w", err)
 		}
-		var newInfo *common.Tag
+		var newInfo *Tag
 		switch info.Type {
 		case "": // struct
 			schema := format.NewSchemaElement()
@@ -58,8 +57,8 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			schema.NumChildren = &numField
 			schemaElements = append(schemaElements, schema)
 
-			newInfo = &common.Tag{}
-			common.DeepCopy(info, newInfo)
+			newInfo = &Tag{}
+			DeepCopy(info, newInfo)
 			infos = append(infos, newInfo)
 
 			for i := int(numField - 1); i >= 0; i-- {
@@ -77,8 +76,8 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			schema.ConvertedType = &ct1
 			schemaElements = append(schemaElements, schema)
 
-			newInfo = &common.Tag{}
-			common.DeepCopy(info, newInfo)
+			newInfo = &Tag{}
+			DeepCopy(info, newInfo)
 			infos = append(infos, newInfo)
 
 			schema = format.NewSchemaElement()
@@ -89,8 +88,8 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			schema.NumChildren = &numField2
 			schemaElements = append(schemaElements, schema)
 
-			newInfo = &common.Tag{}
-			common.DeepCopy(info, newInfo)
+			newInfo = &Tag{}
+			DeepCopy(info, newInfo)
 			newInfo.InName, newInfo.ExName = "List", "list"
 			infos = append(infos, newInfo)
 
@@ -109,8 +108,8 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			schema.ConvertedType = &ct1
 			schemaElements = append(schemaElements, schema)
 
-			newInfo = &common.Tag{}
-			common.DeepCopy(info, newInfo)
+			newInfo = &Tag{}
+			DeepCopy(info, newInfo)
 			infos = append(infos, newInfo)
 
 			schema = format.NewSchemaElement()
@@ -123,8 +122,8 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			schema.NumChildren = &numField2
 			schemaElements = append(schemaElements, schema)
 
-			newInfo = &common.Tag{}
-			common.DeepCopy(info, newInfo)
+			newInfo = &Tag{}
+			DeepCopy(info, newInfo)
 			newInfo.InName, newInfo.ExName = "Key_value", "key_value"
 			infos = append(infos, newInfo)
 
@@ -141,7 +140,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			var numChildren int32 = 2
 			schema.NumChildren = &numChildren
 			// Set LogicalType for VARIANT
-			logicalType, err := common.GetLogicalTypeFromTag(info)
+			logicalType, err := GetLogicalTypeFromTag(info)
 			if err != nil {
 				return nil, fmt.Errorf("get logicaltype from tag: %w", err)
 			}
@@ -152,8 +151,8 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			schema.LogicalType = logicalType
 			schemaElements = append(schemaElements, schema)
 
-			newInfo = &common.Tag{}
-			common.DeepCopy(info, newInfo)
+			newInfo = &Tag{}
+			DeepCopy(info, newInfo)
 			infos = append(infos, newInfo)
 
 			// Add metadata child (required binary)
@@ -164,7 +163,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			metadataRt := format.FieldRepetitionType_REQUIRED
 			metadataSchema.RepetitionType = &metadataRt
 			schemaElements = append(schemaElements, metadataSchema)
-			metadataInfo := &common.Tag{InName: "Metadata", ExName: "metadata"}
+			metadataInfo := &Tag{InName: "Metadata", ExName: "metadata"}
 			metadataInfo.Type = "BYTE_ARRAY"
 			metadataInfo.RepetitionType = format.FieldRepetitionType_REQUIRED
 			metadataInfo.Encoding = info.Encoding
@@ -180,7 +179,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			valueRt := format.FieldRepetitionType_REQUIRED
 			valueSchema.RepetitionType = &valueRt
 			schemaElements = append(schemaElements, valueSchema)
-			valueInfo := &common.Tag{InName: "Value", ExName: "value"}
+			valueInfo := &Tag{InName: "Value", ExName: "value"}
 			valueInfo.Type = "BYTE_ARRAY"
 			valueInfo.RepetitionType = format.FieldRepetitionType_REQUIRED
 			valueInfo.Encoding = info.Encoding
@@ -188,14 +187,14 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			valueInfo.CompressionLevel = info.CompressionLevel
 			infos = append(infos, valueInfo)
 		default: // normal variable
-			schema, err := common.NewSchemaElementFromTagMap(info)
+			schema, err := NewSchemaElementFromTagMap(info)
 			if err != nil {
 				return nil, fmt.Errorf("create schema from tag map: %w", err)
 			}
 			schemaElements = append(schemaElements, schema)
 
-			newInfo = &common.Tag{}
-			common.DeepCopy(info, newInfo)
+			newInfo = &Tag{}
+			DeepCopy(info, newInfo)
 			infos = append(infos, newInfo)
 		}
 	}

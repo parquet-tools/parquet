@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 func TestSchemaHandler_GetRepetitionLevelIndex(t *testing.T) {
@@ -69,7 +69,7 @@ func TestSchemaHandler_GetRootName(t *testing.T) {
 	// A handler carrying only Infos is enough to name the root, and one carrying
 	// only SchemaElements must not index into an empty Infos.
 	infosOnly := &SchemaHandler{
-		Infos: []*common.Tag{{InName: "Custom_root", ExName: "custom_root"}},
+		Infos: []*Tag{{InName: "Custom_root", ExName: "custom_root"}},
 	}
 	elementsOnly := &SchemaHandler{
 		SchemaElements: []*format.SchemaElement{{Name: "custom_root"}},
@@ -78,7 +78,7 @@ func TestSchemaHandler_GetRootName(t *testing.T) {
 	// short-circuited by an emptiness check on the wrong slice.
 	nilInfo := &SchemaHandler{
 		SchemaElements: []*format.SchemaElement{{Name: "custom_root"}},
-		Infos:          []*common.Tag{nil},
+		Infos:          []*Tag{nil},
 	}
 
 	testCases := []struct {

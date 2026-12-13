@@ -11,8 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source"
@@ -1442,22 +1442,22 @@ func TestWriteCRC_RoundTrip(t *testing.T) {
 	testCases := []struct {
 		name     string
 		writeCRC bool
-		crcMode  common.CRCMode
+		crcMode  reader.CRCMode
 	}{
 		{
 			name:     "crc_enabled_strict_read",
 			writeCRC: true,
-			crcMode:  common.CRCStrict,
+			crcMode:  reader.CRCStrict,
 		},
 		{
 			name:     "crc_enabled_auto_read",
 			writeCRC: true,
-			crcMode:  common.CRCAuto,
+			crcMode:  reader.CRCAuto,
 		},
 		{
 			name:     "crc_disabled_auto_read",
 			writeCRC: false,
-			crcMode:  common.CRCAuto,
+			crcMode:  reader.CRCAuto,
 		},
 	}
 
@@ -1518,7 +1518,7 @@ func TestWriteCRC_DictEncoding_RoundTrip(t *testing.T) {
 	pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(pf, new(testRecord),
-		reader.WithNP(1), reader.WithCRCMode(common.CRCStrict))
+		reader.WithNP(1), reader.WithCRCMode(reader.CRCStrict))
 	require.NoError(t, err)
 
 	results := make([]testRecord, 20)

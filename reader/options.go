@@ -3,7 +3,6 @@ package reader
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 )
@@ -40,7 +39,7 @@ func WithCaseInsensitive(enabled bool) ReaderOption {
 }
 
 // WithCRCMode sets the CRC validation mode when reading pages.
-func WithCRCMode(mode common.CRCMode) ReaderOption {
+func WithCRCMode(mode CRCMode) ReaderOption {
 	return readerOptionFunc(func(pr *ParquetReader) { pr.crcMode = mode })
 }
 
@@ -133,7 +132,7 @@ func applyReaderDefaults(pr *ParquetReader, opts []ReaderOption) error {
 		pr.compressor = compress.DefaultCompressor().WithMaxDecompressedSize(pr.maxDecompressedSize)
 	}
 	switch pr.crcMode {
-	case common.CRCIgnore, common.CRCAuto, common.CRCStrict:
+	case CRCIgnore, CRCAuto, CRCStrict:
 		// valid
 	default:
 		return fmt.Errorf("WithCRCMode: unsupported mode %d", pr.crcMode)

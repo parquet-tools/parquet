@@ -6,14 +6,14 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schematree"
 )
 
 type Item struct {
 	GoType reflect.Type
-	Info   *common.Tag
+	Info   *Tag
 }
 
 // expandsGoType reports an item whose Go fields or elements become further schema items, rather than one column or a whole VARIANT.
@@ -33,7 +33,7 @@ func expandsGoType(item *Item) bool {
 
 func NewItem() *Item {
 	item := new(Item)
-	item.Info = &common.Tag{}
+	item.Info = &Tag{}
 	return item
 }
 
@@ -59,7 +59,7 @@ func enterItem(path []reflect.Type, item *Item) ([]reflect.Type, error) {
 }
 
 // expandItem adds item's schema elements and pushes the items it contains onto stack.
-func expandItem(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) error {
+func expandItem(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) error {
 	switch {
 	case item.Info.Type == "VARIANT":
 		if err := createVariantSchema(item, stack, schemaElements, infos); err != nil {
@@ -94,7 +94,7 @@ func newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, error) {
 	stack := make([]*Item, 1)
 	stack[0] = item
 	schemaElements := make([]*format.SchemaElement, 0)
-	infos := make([]*common.Tag, 0)
+	infos := make([]*Tag, 0)
 	// enclosing[i] holds the types expanded around stack[i], so a type that contains itself is caught.
 	enclosing := make([][]reflect.Type, 1)
 
@@ -160,7 +160,7 @@ func newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, error) {
 }
 
 // createLeafSchema adds a primitive column, refusing a pointer type that points to itself.
-func createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos *[]*common.Tag) error {
+func createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) error {
 	// A repeated field's elements reach here still behind their pointer, and type P *P never stops being one.
 	leaf := item.GoType
 	for seen := map[reflect.Type]bool{}; leaf.Kind() == reflect.Pointer; leaf = leaf.Elem() {
@@ -169,13 +169,13 @@ func createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos
 		}
 		seen[leaf] = true
 	}
-	schema, err := common.NewSchemaElementFromTagMap(item.Info)
+	schema, err := NewSchemaElementFromTagMap(item.Info)
 	if err != nil {
 		return fmt.Errorf("create schema from tag map: %w", err)
 	}
 	*schemaElements = append(*schemaElements, schema)
-	newInfo := &common.Tag{}
-	common.DeepCopy(item.Info, newInfo)
+	newInfo := &Tag{}
+	DeepCopy(item.Info, newInfo)
 	*infos = append(*infos, newInfo)
 	return nil
 }
@@ -201,11 +201,11 @@ func newSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHand
 	schemaHandler.IndexMap = make(map[int32]string)
 	schemaHandler.SchemaElements = schemas
 
-	schemaHandler.Infos = make([]*common.Tag, len(schemas))
+	schemaHandler.Infos = make([]*Tag, len(schemas))
 	for i, element := range schemas {
 		name := element.GetName()
-		schemaHandler.Infos[i] = &common.Tag{
-			InName: common.StringToVariableName(name),
+		schemaHandler.Infos[i] = &Tag{
+			InName: StringToVariableName(name),
 			ExName: name,
 		}
 	}

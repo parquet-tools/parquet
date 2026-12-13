@@ -6,8 +6,8 @@ import (
 	"errors"
 	"log"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/schema"
 	sourcehttp "github.com/parquet-tools/parquet/source/http"
 )
 
@@ -22,7 +22,7 @@ const fileURL = "https://raw.githubusercontent.com/apache/parquet-testing/master
 
 // plaintextColumns lists schema paths the reader will touch in the positive
 // demo. None of them are encrypted, so no encryption key is required. Each path
-// is given as its components; join them with common.PathToStr for the API.
+// is given as its components; join them with schema.PathToStr for the API.
 var plaintextColumns = [][]string{
 	{"Schema", "Boolean_field"},
 	{"Schema", "Int32_field"},
@@ -64,7 +64,7 @@ func readPlaintextColumnsNoKeys() error {
 	numRows := pr.GetNumRows()
 	log.Printf("opened %d-row file without any encryption key", numRows)
 	for _, path := range plaintextColumns {
-		values, _, _, err := pr.ReadColumnByPath(common.PathToStr(path), numRows)
+		values, _, _, err := pr.ReadColumnByPath(schema.PathToStr(path), numRows)
 		if err != nil {
 			return err
 		}
@@ -90,7 +90,7 @@ func confirmEncryptedColumnReadFails() error {
 	}
 	defer func() { _ = pr.ReadStop() }()
 
-	if _, _, _, err := pr.ReadColumnByPath(common.PathToStr(encryptedColumn), pr.GetNumRows()); err != nil {
+	if _, _, _, err := pr.ReadColumnByPath(schema.PathToStr(encryptedColumn), pr.GetNumRows()); err != nil {
 		log.Printf("expected failure reading encrypted column without key: %v", err)
 		return nil
 	}

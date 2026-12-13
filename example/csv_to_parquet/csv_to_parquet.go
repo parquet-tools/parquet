@@ -9,7 +9,6 @@ import (
 	"log"
 	"os"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
@@ -32,7 +31,7 @@ func main() {
 	pw, err := writer.NewParquetWriter(
 		fw, new(Shoe),
 		writer.WithNP(2),
-		writer.WithRowGroupSize(common.DefaultRowGroupSize),
+		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {

@@ -12,8 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/marshal"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
@@ -1005,7 +1004,7 @@ func TestJSONWriterStructMapKeyRoundTrip(t *testing.T) {
 	var buf bytes.Buffer
 	w, err := NewJSONWriterFromWriter(schemaJSON, &buf)
 	require.NoError(t, err)
-	exported, err := marshal.ConvertToJSONFriendly(input, w.SchemaHandler)
+	exported, err := reader.ConvertToJSONFriendly(input, w.SchemaHandler)
 	require.NoError(t, err)
 	data, err := json.Marshal(exported)
 	require.NoError(t, err)
@@ -1018,7 +1017,7 @@ func TestJSONWriterStructMapKeyRoundTrip(t *testing.T) {
 	rows, err := r.ReadByNumberWithContext(t.Context(), 1)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	got, err := marshal.ConvertToJSONFriendly(rows[0], r.SchemaHandler)
+	got, err := reader.ConvertToJSONFriendly(rows[0], r.SchemaHandler)
 	require.NoError(t, err)
 	require.Equal(t, exported, got)
 }
@@ -1066,7 +1065,7 @@ func TestJSONWriterScalarMapKeyRoundTrip(t *testing.T) {
 			defer func() { require.NoError(t, r.ReadStopWithContext(t.Context())) }()
 			rows, err := r.ReadByNumberWithContext(t.Context(), 1)
 			require.NoError(t, err)
-			got, err := marshal.ConvertToJSONFriendly(rows[0], r.SchemaHandler)
+			got, err := reader.ConvertToJSONFriendly(rows[0], r.SchemaHandler)
 			require.NoError(t, err)
 			data, err := json.Marshal(got)
 			require.NoError(t, err)

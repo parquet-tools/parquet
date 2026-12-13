@@ -9,8 +9,8 @@ import (
 	"log"
 	"os"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -78,7 +78,7 @@ func main() {
 	for rowGroupIndex, rowGroup := range pr.Footer.GetRowGroups() {
 		for _, columnChunk := range rowGroup.GetColumns() {
 			metaData := columnChunk.GetMetaData()
-			column := common.PathToStr(metaData.GetPathInSchema())
+			column := schema.PathToStr(metaData.GetPathInSchema())
 			if !metaData.IsSetBloomFilterOffset() {
 				fmt.Printf("Row group %d | Column: %-10s | BloomFilter: Disabled\n", rowGroupIndex, column)
 				continue

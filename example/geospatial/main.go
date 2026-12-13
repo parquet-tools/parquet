@@ -9,7 +9,7 @@ import (
 	"math"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/marshal"
+
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/types"
@@ -28,7 +28,7 @@ type Row struct {
 func main() {
 	// Geospatial JSON rendering is configured per-instance via GeospatialConfig.
 	// The default config uses Hex mode for GEOMETRY and GeoJSON for GEOGRAPHY.
-	// Custom configs can be passed to ConvertToJSONFriendly via marshal.WithGeospatialConfig(...).
+	// Custom configs can be passed to ConvertToJSONFriendly via reader.WithGeospatialConfig(...).
 
 	// Write a few rows
 	fw, err := local.NewLocalFileWriter("/tmp/geospatial.parquet")
@@ -77,7 +77,7 @@ func main() {
 		log.Fatal(err)
 	}
 	// Default config: Hex for GEOMETRY, GeoJSON for GEOGRAPHY
-	out, err := marshal.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	out, err := reader.ConvertToJSONFriendly(data, pr.SchemaHandler)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -88,9 +88,9 @@ func main() {
 		types.WithGeometryJSONMode(types.GeospatialModeGeoJSON),
 		types.WithGeographyJSONMode(types.GeospatialModeGeoJSON),
 	)
-	out2, err := marshal.ConvertToJSONFriendly(
+	out2, err := reader.ConvertToJSONFriendly(
 		data, pr.SchemaHandler,
-		marshal.WithGeospatialConfig(geoCfg),
+		reader.WithGeospatialConfig(geoCfg),
 	)
 	if err != nil {
 		log.Fatal(err)

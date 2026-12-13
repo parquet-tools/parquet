@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/schema"
@@ -41,9 +41,9 @@ type ParquetReader struct {
 	ObjPartialType reflect.Type
 
 	// Reader options.
-	np              int64          // parallel number
-	caseInsensitive bool           // case-insensitive schema matching
-	crcMode         common.CRCMode // CRC validation when reading pages
+	np              int64   // parallel number
+	caseInsensitive bool    // case-insensitive schema matching
+	crcMode         CRCMode // CRC validation when reading pages
 
 	// Page size limits; -1 means unlimited.
 	maxPageSize          int64
@@ -247,7 +247,7 @@ func newFileSchemaHandler(footer *format.FileMetaData) (*schema.SchemaHandler, e
 func (pr *ParquetReader) pageReadOptions(ctx context.Context, decryptor *layout.PageDecryptor) *layout.PageReadOptions {
 	return &layout.PageReadOptions{
 		Context:              ctx,
-		CRCMode:              pr.crcMode,
+		CRCMode:              common.CRCMode(pr.crcMode),
 		Compressor:           pr.compressor,
 		MaxPageSize:          pr.maxPageSize,
 		MaxDecodedBatchBytes: pr.maxDecodedBatchBytes,

@@ -3,8 +3,8 @@ package layout
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 // Chunk stores the ColumnChunk in parquet file
