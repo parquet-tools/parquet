@@ -9,7 +9,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestWithSortingColumns(t *testing.T) {
@@ -94,7 +93,7 @@ func TestSortingColumnsValidatedByAllWriters(t *testing.T) {
 			name: "ParquetWriter JSON schema",
 			new: func() (*bytes.Buffer, error) {
 				buf := new(bytes.Buffer)
-				_, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(buf), jsonSchema, invalid)
+				_, err := NewParquetWriter(context.Background(), buf, jsonSchema, invalid)
 				return buf, err
 			},
 		},
@@ -102,7 +101,7 @@ func TestSortingColumnsValidatedByAllWriters(t *testing.T) {
 			name: "JSONWriter",
 			new: func() (*bytes.Buffer, error) {
 				buf := new(bytes.Buffer)
-				_, err := NewJSONWriter(context.Background(), jsonSchema, writerfile.NewWriterFile(buf), invalid)
+				_, err := NewJSONWriter(context.Background(), jsonSchema, buf, invalid)
 				return buf, err
 			},
 		},
@@ -110,7 +109,7 @@ func TestSortingColumnsValidatedByAllWriters(t *testing.T) {
 			name: "CSVWriter",
 			new: func() (*bytes.Buffer, error) {
 				buf := new(bytes.Buffer)
-				_, err := NewCSVWriter(context.Background(), []string{"name=id, type=INT64"}, writerfile.NewWriterFile(buf), invalid)
+				_, err := NewCSVWriter(context.Background(), []string{"name=id, type=INT64"}, buf, invalid)
 				return buf, err
 			},
 		},

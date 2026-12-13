@@ -20,7 +20,6 @@ import (
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/types"
 )
 
@@ -38,7 +37,7 @@ func TestCSVWriter(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				var buf bytes.Buffer
 				bw := bufio.NewWriter(&buf)
-				wf := writerfile.NewWriterFile(bw)
+				wf := bw
 				cw, err := NewCSVWriter(context.Background(), tc.schema, wf)
 				if tc.errMsg == "" {
 					require.NoError(t, err)
@@ -61,7 +60,7 @@ func TestCSVWriter(t *testing.T) {
 		}
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		cw, err := NewCSVWriterFromWriter(context.Background(), schema, bw)
+		cw, err := NewCSVWriter(context.Background(), schema, bw)
 		require.NoError(t, err)
 		require.Equal(t, cw.np, int64(4))
 		require.Equal(t, cw.pageSize, int64(8*1024))
@@ -75,7 +74,7 @@ func TestCSVWriter(t *testing.T) {
 		}
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		cw, err := NewCSVWriterFromWriter(
+		cw, err := NewCSVWriter(
 			context.Background(), schema, bw,
 			WithNP(2),
 			WithPageSize(4096),
@@ -90,7 +89,7 @@ func TestCSVWriter(t *testing.T) {
 	t.Run("new_csv_writer_invalid_option", func(t *testing.T) {
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		_, err := NewCSVWriterFromWriter(context.Background(), nil, bw, WithNP(0))
+		_, err := NewCSVWriter(context.Background(), nil, bw, WithNP(0))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "init CSV writer base")
 	})
@@ -102,7 +101,7 @@ func TestCSVWriter(t *testing.T) {
 		}
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		_, err := NewCSVWriterFromWriter(
+		_, err := NewCSVWriter(
 			context.Background(), schema,
 			bw,
 			WithFooterKey([]byte("0123456789abcdef")),
@@ -128,7 +127,7 @@ func TestCSVWriter(t *testing.T) {
 		}
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		cw, _ := NewCSVWriterFromWriter(context.Background(), schema, bw)
+		cw, _ := NewCSVWriter(context.Background(), schema, bw)
 
 		for name, tc := range testCases {
 			t.Run(name, func(t *testing.T) {
@@ -163,7 +162,7 @@ func TestCSVWriter(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				var buf bytes.Buffer
 				bw := bufio.NewWriter(&buf)
-				cw, err := NewCSVWriterFromWriter(context.Background(), schema, bw)
+				cw, err := NewCSVWriter(context.Background(), schema, bw)
 				require.NoError(t, err)
 
 				err = cw.WriteString(context.Background(), []*string{common.ToPtr(tc.value)})
@@ -181,7 +180,7 @@ func TestCSVWriter(t *testing.T) {
 	t.Run("uuid_column_length_omitted", func(t *testing.T) {
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		cw, err := NewCSVWriterFromWriter(context.Background(), []string{"Name=Id, Type=FIXED_LEN_BYTE_ARRAY, LogicalType=UUID"}, bw)
+		cw, err := NewCSVWriter(context.Background(), []string{"Name=Id, Type=FIXED_LEN_BYTE_ARRAY, LogicalType=UUID"}, bw)
 		require.NoError(t, err)
 		require.Equal(t, int32(16), cw.SchemaHandler.SchemaElements[1].GetTypeLength())
 
@@ -192,7 +191,7 @@ func TestCSVWriter(t *testing.T) {
 	t.Run("uuid_column_wrong_length", func(t *testing.T) {
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		_, err := NewCSVWriterFromWriter(context.Background(), []string{"Name=Id, Type=FIXED_LEN_BYTE_ARRAY, Length=8, LogicalType=UUID"}, bw)
+		_, err := NewCSVWriter(context.Background(), []string{"Name=Id, Type=FIXED_LEN_BYTE_ARRAY, Length=8, LogicalType=UUID"}, bw)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "LogicalType UUID requires FIXED_LEN_BYTE_ARRAY with length 16")
 	})
@@ -214,7 +213,7 @@ func TestCSVWriter(t *testing.T) {
 		}
 		var buf bytes.Buffer
 		bw := bufio.NewWriter(&buf)
-		cw, err := NewCSVWriterFromWriter(context.Background(), schema, bw)
+		cw, err := NewCSVWriter(context.Background(), schema, bw)
 		require.NoError(t, err)
 
 		for name, tc := range testCases {
@@ -261,7 +260,7 @@ func TestCSVWriterByteSliceValues(t *testing.T) {
 	for _, version := range []int32{1, 2} {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
 			var buf bytes.Buffer
-			cw, err := NewCSVWriter(context.Background(), md, writerfile.NewWriterFile(&buf), WithNP(1), WithDataPageVersion(version))
+			cw, err := NewCSVWriter(context.Background(), md, &buf, WithNP(1), WithDataPageVersion(version))
 			require.NoError(t, err)
 
 			const rows = 6
@@ -303,7 +302,7 @@ func TestCSVWriterCopiesReusedRows(t *testing.T) {
 		N int32  `parquet:"name=n, type=INT32"`
 	}
 	var buf bytes.Buffer
-	cw, err := NewCSVWriter(context.Background(), []string{"name=b, type=BYTE_ARRAY", "name=n, type=INT32"}, writerfile.NewWriterFile(&buf), WithNP(1))
+	cw, err := NewCSVWriter(context.Background(), []string{"name=b, type=BYTE_ARRAY", "name=n, type=INT32"}, &buf, WithNP(1))
 	require.NoError(t, err)
 	// Both the row and the bytes in it are reused for every Write.
 	value := make([]byte, 1)
@@ -336,7 +335,7 @@ func TestCSVWriterNilByteSlice(t *testing.T) {
 	want := []record{{nil}, {common.ToPtr("")}, {common.ToPtr("")}, {common.ToPtr("a")}}
 
 	var buf bytes.Buffer
-	cw, err := NewCSVWriter(context.Background(), []string{"name=v, type=BYTE_ARRAY, repetitiontype=OPTIONAL"}, writerfile.NewWriterFile(&buf), WithNP(1))
+	cw, err := NewCSVWriter(context.Background(), []string{"name=v, type=BYTE_ARRAY, repetitiontype=OPTIONAL"}, &buf, WithNP(1))
 	require.NoError(t, err)
 	for _, v := range rows {
 		require.NoError(t, cw.Write(context.Background(), []any{v}))
@@ -377,7 +376,7 @@ func TestCSVWriterFixedLenByteArrayWidth(t *testing.T) {
 			var buf bytes.Buffer
 			cw, err := NewCSVWriter(
 				context.Background(), []string{"name=V, type=FIXED_LEN_BYTE_ARRAY, length=16"},
-				writerfile.NewWriterFile(&buf), WithNP(1),
+				&buf, WithNP(1),
 			)
 			require.NoError(t, err)
 
@@ -425,7 +424,7 @@ func csvCell(rendered any) (string, error) {
 // writeCSVColumn writes one column of CSV cells and reads the physical values back.
 func writeCSVColumn(tag string, cells []string, opts ...WriterOption) ([]any, error) {
 	var buf bytes.Buffer
-	cw, err := NewCSVWriterFromWriter(context.Background(), []string{tag}, &buf, append([]WriterOption{WithNP(1)}, opts...)...)
+	cw, err := NewCSVWriter(context.Background(), []string{tag}, &buf, append([]WriterOption{WithNP(1)}, opts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("create CSV writer: %w", err)
 	}
@@ -444,7 +443,7 @@ func writeCSVColumn(tag string, cells []string, opts ...WriterOption) ([]any, er
 func writeJSONColumn(tag string, rendered []any, opts ...WriterOption) ([]any, error) {
 	schemaJSON := fmt.Sprintf(`{"Tag":"name=parquet-go-root","Fields":[{"Tag":%q}]}`, tag)
 	var buf bytes.Buffer
-	jw, err := NewJSONWriterFromWriter(context.Background(), schemaJSON, &buf, append([]WriterOption{WithNP(1)}, opts...)...)
+	jw, err := NewJSONWriter(context.Background(), schemaJSON, &buf, append([]WriterOption{WithNP(1)}, opts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("create JSON writer: %w", err)
 	}
@@ -893,7 +892,7 @@ func TestInterpretedModeRefusesWKT(t *testing.T) {
 // when the writer is built, rather than quietly taking the interpreted grammar.
 func TestValueModeOptionValidation(t *testing.T) {
 	var buf bytes.Buffer
-	_, err := NewCSVWriterFromWriter(context.Background(), []string{"name=V, type=INT32"}, &buf,
+	_, err := NewCSVWriter(context.Background(), []string{"name=V, type=INT32"}, &buf,
 		WithValueMode(types.ValueMode(7)))
 	require.ErrorIs(t, err, types.ErrUnsupportedValueMode)
 	require.ErrorContains(t, err, "WithValueMode: unsupported value mode 7")
@@ -947,13 +946,13 @@ func TestCSVWriterEnforceUTF8(t *testing.T) {
 func TestCSVWriterColumnCompressionLevels(t *testing.T) {
 	value := strings.Repeat("parquet", 512)
 	testColumnCompressionLevels(t, func(buf *bytes.Buffer, tags []string, opts ...WriterOption) (compressionTestWriter, error) {
-		return NewCSVWriterFromWriter(t.Context(), tags, buf, opts...)
+		return NewCSVWriter(t.Context(), tags, buf, opts...)
 	}, []any{value, value, value}, value)
 }
 
 func TestCSVWriterRejectsInvalidRow(t *testing.T) {
 	require.ErrorContains(t, new(CSVWriter).WriteString(context.Background(), []*string{}), "schema handler not initialized")
-	w, err := NewCSVWriterFromWriter(context.Background(), []string{"name=id, type=INT32"}, new(bytes.Buffer))
+	w, err := NewCSVWriter(context.Background(), []string{"name=id, type=INT32"}, new(bytes.Buffer))
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		name  string

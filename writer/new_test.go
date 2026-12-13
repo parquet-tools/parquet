@@ -11,7 +11,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestNewParquetWriter_SchemaVariants(t *testing.T) {
@@ -42,7 +41,7 @@ func TestNewParquetWriter_SchemaVariants(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			fw := writerfile.NewWriterFile(&buf)
+			fw := &buf
 			pw, err := NewParquetWriter(context.Background(), fw, tt.obj, WithNP(1))
 			if tt.wantErr {
 				require.Error(t, err)
@@ -55,7 +54,7 @@ func TestNewParquetWriter_SchemaVariants(t *testing.T) {
 	}
 }
 
-func TestNewParquetWriterFromWriter(t *testing.T) {
+func TestNewParquetWriter(t *testing.T) {
 	type TestStruct struct {
 		Name string `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
 		Age  int32  `parquet:"name=age, type=INT32"`
@@ -63,7 +62,7 @@ func TestNewParquetWriterFromWriter(t *testing.T) {
 
 	t.Run("successful_creation", func(t *testing.T) {
 		var buf bytes.Buffer
-		pw, err := NewParquetWriterFromWriter(context.Background(), &buf, new(TestStruct), WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), &buf, new(TestStruct), WithNP(1))
 		require.NoError(t, err)
 		require.NotNil(t, pw)
 
@@ -79,7 +78,7 @@ func TestNewParquetWriterFromWriter(t *testing.T) {
 
 	t.Run("invalid_object", func(t *testing.T) {
 		var buf bytes.Buffer
-		pw, err := NewParquetWriterFromWriter(context.Background(), &buf, nil, WithNP(1))
+		pw, err := NewParquetWriter(context.Background(), &buf, nil, WithNP(1))
 		if err != nil {
 			require.Error(t, err)
 			require.Nil(t, pw)
@@ -98,7 +97,7 @@ func TestNewParquetWriter_SchemaHandlerInput(t *testing.T) {
 	require.NoError(t, err)
 
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	pw, err := NewParquetWriter(context.Background(), fw, sh, WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, pw)
@@ -114,7 +113,7 @@ func TestNewParquetWriter_SchemaElementsInput(t *testing.T) {
 	require.NoError(t, err)
 
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	pw, err := NewParquetWriter(context.Background(), fw, sh.SchemaElements, WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, pw)
@@ -127,7 +126,7 @@ func TestNewParquetWriter_InvalidStructInput(t *testing.T) {
 		ID int32 `parquet:"name=id, type=INVALID_TYPE"`
 	}
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	_, err := NewParquetWriter(context.Background(), fw, new(BadStruct), WithNP(1))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "build schema handler")
@@ -140,7 +139,7 @@ type recursiveRow struct {
 }
 
 func TestNewParquetWriter_RecursiveStruct(t *testing.T) {
-	_, err := NewParquetWriter(t.Context(), writerfile.NewWriterFile(new(bytes.Buffer)), new(recursiveRow), WithNP(1))
+	_, err := NewParquetWriter(t.Context(), new(bytes.Buffer), new(recursiveRow), WithNP(1))
 	require.ErrorContains(t, err, "recursive type writer.recursiveRow")
 }
 
@@ -157,7 +156,7 @@ func TestNewParquetWriterMalformedSchemaList(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&buf), tt.elements)
+			pw, err := NewParquetWriter(context.Background(), &buf, tt.elements)
 			require.ErrorContains(t, err, "build schema handler: malformed schema")
 			require.Nil(t, pw)
 		})
@@ -178,7 +177,7 @@ func TestNewParquetWriterMalformedSchemaHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&buf), tt.handler)
+			pw, err := NewParquetWriter(context.Background(), &buf, tt.handler)
 			require.ErrorContains(t, err, "build schema handler")
 			require.Nil(t, pw)
 		})
@@ -230,4 +229,91 @@ func testColumnCompressionLevels(t *testing.T, open func(*bytes.Buffer, []string
 	_, err := open(&buf, []string{"name=invalid" + tag + ":99"})
 	require.ErrorContains(t, err, "GZIP level 99")
 	require.Zero(t, buf.Len())
+}
+
+type closeTrackingWriter struct {
+	bytes.Buffer
+	closeCalls int
+}
+
+func (w *closeTrackingWriter) Close() error {
+	w.closeCalls++
+	return nil
+}
+
+func TestCreateFileAndOwnership(t *testing.T) {
+	type row struct {
+		ID int32 `parquet:"name=id, type=INT32"`
+	}
+
+	t.Run("nil_writer_rejected", func(t *testing.T) {
+		_, err := NewParquetWriter(context.Background(), nil, new(row))
+		require.ErrorContains(t, err, "writer is nil")
+	})
+
+	t.Run("caller_owned_writer_not_closed", func(t *testing.T) {
+		cw := &closeTrackingWriter{}
+		pw, err := NewParquetWriter(context.Background(), cw, new(row), WithNP(1))
+		require.NoError(t, err)
+		require.NoError(t, pw.Write(context.Background(), row{ID: 7}))
+		require.NoError(t, pw.WriteStop(context.Background()))
+		require.Zero(t, cw.closeCalls)
+		require.Greater(t, cw.Len(), 0)
+	})
+
+	t.Run("create_file_lifecycle", func(t *testing.T) {
+		var nilCtx context.Context
+		_, err := CreateFile(nilCtx, t.TempDir()+"/nil.parquet", new(row))
+		require.ErrorContains(t, err, "context is nil")
+
+		canceled, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err = CreateFile(canceled, t.TempDir()+"/canceled.parquet", new(row))
+		require.ErrorIs(t, err, context.Canceled)
+
+		_, err = CreateFile(context.Background(), t.TempDir()+"/missing/dir/out.parquet", new(row))
+		require.ErrorContains(t, err, "create file")
+
+		badPath := t.TempDir() + "/bad.parquet"
+		_, err = CreateFile(context.Background(), badPath, `{invalid json}`)
+		require.Error(t, err)
+
+		goodPath := t.TempDir() + "/good.parquet"
+		pw, err := CreateFile(context.Background(), goodPath, new(row), WithNP(1))
+		require.NoError(t, err)
+		require.NoError(t, pw.Write(context.Background(), row{ID: 42}))
+		require.NoError(t, pw.WriteStop(context.Background()))
+		// Repeated WriteStop is idempotent and does not double-close the file.
+		require.NoError(t, pw.WriteStop(context.Background()))
+	})
+}
+
+func TestWithWriteMemoryLimit(t *testing.T) {
+	type row struct {
+		Payload string `parquet:"name=payload, type=BYTE_ARRAY, convertedtype=UTF8"`
+	}
+
+	for _, bad := range []int64{0, -10} {
+		var buf bytes.Buffer
+		_, err := NewParquetWriter(context.Background(), &buf, new(row), WithWriteMemoryLimit(bad))
+		require.ErrorContains(t, err, "WithWriteMemoryLimit")
+		require.Zero(t, buf.Len())
+	}
+
+	var buf bytes.Buffer
+	pw, err := NewParquetWriter(
+		context.Background(),
+		&buf,
+		new(row),
+		WithNP(1),
+		WithPageSize(512),
+		WithRowGroupSize(128*1024*1024),
+		WithWriteMemoryLimit(256),
+	)
+	require.NoError(t, err)
+	for i := range 50 {
+		require.NoError(t, pw.Write(context.Background(), row{Payload: strconv.Itoa(i) + "_0123456789abcdef"}))
+	}
+	require.NoError(t, pw.WriteStop(context.Background()))
+	require.Greater(t, len(pw.Footer.RowGroups), 1)
 }

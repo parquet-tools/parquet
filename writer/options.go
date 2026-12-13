@@ -46,6 +46,14 @@ func WithRowGroupSize(size int64) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.rowGroupSize = size })
 }
 
+// WithWriteMemoryLimit bounds buffered row and page bytes before flushing.
+func WithWriteMemoryLimit(size int64) WriterOption {
+	return writerOptionFunc(func(pw *ParquetWriter) {
+		pw.writeMemoryLimit = size
+		pw.writeMemoryLimitSet = true
+	})
+}
+
 // WithMaxDictionarySize limits encoded dictionary value bytes per column and row group.
 func WithMaxDictionarySize(size int64) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.maxDictionarySize = size })

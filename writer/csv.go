@@ -8,8 +8,6 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/types"
 )
 
@@ -22,16 +20,10 @@ type CSVWriter struct {
 	ParquetWriter
 }
 
-// NewCSVWriterFromWriter creates a CSVWriter from an io.Writer using ctx.
-func NewCSVWriterFromWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error) {
-	wf := writerfile.NewWriterFile(w)
-	return NewCSVWriter(ctx, md, wf, opts...)
-}
-
-// NewCSVWriter creates a CSVWriter from a schema metadata list using ctx.
-func NewCSVWriter(ctx context.Context, md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error) {
+// NewCSVWriter creates a CSVWriter from a schema metadata list over w using ctx; the caller retains ownership of w.
+func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error) {
 	res := new(CSVWriter)
-	if err := res.initBase(ctx, pfile, opts...); err != nil {
+	if err := res.initBase(ctx, w, opts...); err != nil {
 		return nil, fmt.Errorf("init CSV writer base: %w", err)
 	}
 

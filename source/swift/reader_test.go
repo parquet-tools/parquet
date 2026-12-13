@@ -174,7 +174,7 @@ func TestSwiftWideParquetReader(t *testing.T) {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64", i)
 		row[i] = int64(i)
 	}
-	pw, err := writer.NewCSVWriterFromWriter(ctx, metadata, &data)
+	pw, err := writer.NewCSVWriter(ctx, metadata, &data)
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, row))
 	require.NoError(t, pw.WriteStop(ctx))

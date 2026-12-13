@@ -828,7 +828,7 @@ func TestReadFixedLenByteArrayTagWithoutLength(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(writeRow), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(writeRow), writer.WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(context.Background(), writeRow{V: "abcd"}))
 	require.NoError(t, pw.WriteStop(context.Background()))
@@ -863,7 +863,7 @@ func writeLegacyBoolDictParquet(t *testing.T) []byte {
 		Value bool `parquet:"name=value, type=BOOLEAN"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(plainBool), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(plainBool), writer.WithNP(1))
 	require.NoError(t, err)
 	pw.SchemaHandler.Infos[1].Encoding = format.Encoding_RLE_DICTIONARY
 	for _, v := range []bool{true, false, true} {
@@ -1305,7 +1305,7 @@ func TestWideLocalReaderHandleLimit(t *testing.T) {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64", i)
 		row[i] = int64(i)
 	}
-	pw, err := writer.NewCSVWriterFromWriter(context.Background(), metadata, &data)
+	pw, err := writer.NewCSVWriter(context.Background(), metadata, &data)
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(context.Background(), row))
 	require.NoError(t, pw.WriteStop(context.Background()))
@@ -1330,7 +1330,7 @@ func TestReaderClosesColumnBuffersOnSchemaMismatch(t *testing.T) {
 	}
 	ctx := context.Background()
 	var data bytes.Buffer
-	w, err := writer.NewParquetWriterFromWriter(ctx, &data, new(stored))
+	w, err := writer.NewParquetWriter(ctx, &data, new(stored))
 	require.NoError(t, err)
 	require.NoError(t, w.Write(ctx, stored{1, 2}))
 	require.NoError(t, w.WriteStop(ctx))
@@ -1376,7 +1376,7 @@ func TestSetSchemaHandlerFromJSONReplacesBuffers(t *testing.T) {
 	}
 	ctx := context.Background()
 	var data bytes.Buffer
-	w, err := writer.NewParquetWriterFromWriter(ctx, &data, new(stored))
+	w, err := writer.NewParquetWriter(ctx, &data, new(stored))
 	require.NoError(t, err)
 	require.NoError(t, w.Write(ctx, stored{1, 2}))
 	require.NoError(t, w.WriteStop(ctx))
@@ -1597,7 +1597,7 @@ func TestRoundTripVariantCollections(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	ctx := t.Context()
-	pw, err := writer.NewParquetWriterFromWriter(ctx, &buf, new(row))
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(row))
 	require.NoError(t, err)
 	for _, r := range rows {
 		require.NoError(t, pw.Write(ctx, r))

@@ -3,6 +3,7 @@ package writer
 import (
 	"context"
 	"fmt"
+	"io"
 	"sync"
 
 	"github.com/parquet-tools/parquet/format"
@@ -10,8 +11,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/types"
 )
 
@@ -24,11 +25,14 @@ import (
 type ParquetWriter struct {
 	SchemaHandler *schema.SchemaHandler
 	Footer        *format.FileMetaData
-	PFile         source.ParquetFileWriter
+	w             io.Writer
+	ownedCloser   io.Closer
 
 	np                            int64 // parallel number
 	pageSize                      int64
 	rowGroupSize                  int64
+	writeMemoryLimit              int64
+	writeMemoryLimitSet           bool
 	maxDictionarySize             int64
 	binaryMinMaxTruncateLength    int
 	binaryMinMaxTruncateLengthSet bool
@@ -98,7 +102,7 @@ func (pw *ParquetWriter) setContext(ctx context.Context) error {
 }
 
 func (pw *ParquetWriter) write(p []byte) (int, error) {
-	return source.WriteWithContext(pw.context(), pw.PFile, p)
+	return pio.Write(pw.context(), pw.w, p)
 }
 
 // SetSchemaHandlerFromJSON replaces the schema before any row is written; a rejected schema leaves the writer unchanged.

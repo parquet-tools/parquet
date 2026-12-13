@@ -28,7 +28,7 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 	ctx := context.Background()
 	for _, count := range []int{0, 1} {
 		var buf bytes.Buffer
-		pw, err := writer.NewParquetWriterFromWriter(ctx, &buf, new(row))
+		pw, err := writer.NewParquetWriter(ctx, &buf, new(row))
 		require.NoError(t, err)
 		if count > 0 {
 			require.NoError(t, pw.Write(ctx, row{Items: []group{{Value: 1}, {Value: 2}}, Group: &group{Value: 1 << 33}, Code: "abcd"}))
@@ -174,7 +174,7 @@ func TestStandaloneColumnAfterRenameProjection(t *testing.T) {
 		t.Run(fmt.Sprintf("%d-rows", rows), func(t *testing.T) {
 			ctx := context.Background()
 			var data bytes.Buffer
-			w, err := writer.NewParquetWriterFromWriter(ctx, &data, new(stored))
+			w, err := writer.NewParquetWriter(ctx, &data, new(stored))
 			require.NoError(t, err)
 			if rows > 0 {
 				require.NoError(t, w.Write(ctx, stored{Code: "abcd", Label: "x"}))
@@ -285,7 +285,7 @@ func TestReaderMatchesFileColumns(t *testing.T) {
 				row[i] = int32(i + 1)
 			}
 			var buf bytes.Buffer
-			pw, err := writer.NewCSVWriterFromWriter(ctx, md, &buf, writer.WithNP(1))
+			pw, err := writer.NewCSVWriter(ctx, md, &buf, writer.WithNP(1))
 			require.NoError(t, err)
 			require.NoError(t, pw.Write(ctx, row))
 			require.NoError(t, pw.WriteStop(ctx))
@@ -339,7 +339,7 @@ func TestStandaloneColumnTriesGoNamesFirst(t *testing.T) {
 	}
 	ctx := context.Background()
 	var buf bytes.Buffer
-	pw, err := writer.NewCSVWriterFromWriter(ctx, []string{"name=A, type=INT32", "name=x, type=INT32"}, &buf, writer.WithNP(1))
+	pw, err := writer.NewCSVWriter(ctx, []string{"name=A, type=INT32", "name=x, type=INT32"}, &buf, writer.WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, []any{int32(1), int32(2)}))
 	require.NoError(t, pw.WriteStop(ctx))

@@ -229,7 +229,7 @@ func TestReadFooterTypedGroups(t *testing.T) {
 	var row record
 	row.Outer.Inner.Value = 42
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(ctx, &buf, new(record))
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(record))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, row))
 	require.NoError(t, pw.WriteStop(ctx))

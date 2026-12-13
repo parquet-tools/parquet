@@ -322,7 +322,7 @@ func TestWithByteSlices(t *testing.T) {
 	}
 	ctx := t.Context()
 	var buf bytes.Buffer
-	w, err := writer.NewParquetWriterFromWriter(ctx, &buf, new(row))
+	w, err := writer.NewParquetWriter(ctx, &buf, new(row))
 	require.NoError(t, err)
 	ts := "abcdefghijkl"
 	require.NoError(t, w.Write(ctx, row{Raw: "abc", Ts: &ts, Items: map[string]string{"key": "xy"}}))

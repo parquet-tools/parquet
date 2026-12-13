@@ -15,7 +15,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 // mixedRecord schema: id (plaintext), name (column-key), score (plaintext).
@@ -45,7 +44,7 @@ func writeMixedFile(t *testing.T, opts ...WriterOption) []byte {
 		WithAADFileUnique([]byte("mixed-001")),
 	}
 	pw, err := NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(mixedRecord),
 		append(base, opts...)...,
 	)
@@ -69,7 +68,7 @@ func writePlaintextDictionaryFile(t *testing.T, opts ...WriterOption) []byte {
 		WithAADFileUnique([]byte("plain-dict-001")),
 	}
 	pw, err := NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(plaintextDictionaryRecord),
 		append(base, opts...)...,
 	)
@@ -573,7 +572,7 @@ func writeThreeWayFile(t *testing.T, opts ...WriterOption) []byte {
 		WithAADFileUnique([]byte("three-way-001")),
 	}
 	pw, err := NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(threeWayRecord),
 		append(base, opts...)...,
 	)

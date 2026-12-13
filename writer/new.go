@@ -2,9 +2,11 @@ package writer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"reflect"
 	"slices"
 
@@ -14,8 +16,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 // columnCompressorKey uniquely identifies a (codec, level) combination for sharing compressor instances.
@@ -24,10 +24,24 @@ type columnCompressorKey struct {
 	level int
 }
 
-// NewParquetWriterFromWriter creates a ParquetWriter from an io.Writer using ctx.
-func NewParquetWriterFromWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error) {
-	wf := writerfile.NewWriterFile(w)
-	return NewParquetWriter(ctx, wf, obj, opts...)
+// CreateFile creates the local file at path and returns a ParquetWriter that owns and closes it on WriteStop.
+func CreateFile(ctx context.Context, path string, obj any, opts ...WriterOption) (*ParquetWriter, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, fmt.Errorf("create file %q: %w", path, err)
+	}
+	pw, err := NewParquetWriter(ctx, f, obj, opts...)
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	pw.ownedCloser = f
+	return pw, nil
 }
 
 // initBase sets up the ParquetWriter with defaults and applies and validates
@@ -35,13 +49,18 @@ func NewParquetWriterFromWriter(ctx context.Context, w io.Writer, obj any, opts 
 // schema-dependent validation before writing the magic header.
 //
 // Callers set marshalFunc and any available schema before calling start.
-func (pw *ParquetWriter) initBase(ctx context.Context, pFile source.ParquetFileWriter, opts ...WriterOption) error {
+func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...WriterOption) error {
 	if err := pw.setContext(ctx); err != nil {
 		return err
+	}
+	if w == nil {
+		return fmt.Errorf("writer is nil")
 	}
 	pw.np = 4                                    // default parallel number
 	pw.pageSize = common.DefaultPageSize         // 8K
 	pw.rowGroupSize = common.DefaultRowGroupSize // 128M
+	pw.writeMemoryLimit = 0
+	pw.writeMemoryLimitSet = false
 	pw.maxDictionarySize = DefaultMaxDictionarySize
 	pw.binaryMinMaxTruncateLength = 0
 	pw.binaryMinMaxTruncateLengthSet = false
@@ -54,7 +73,7 @@ func (pw *ParquetWriter) initBase(ctx context.Context, pFile source.ParquetFileW
 	pw.encryptionConfig = nil
 	pw.encryptionState = nil
 	pw.optionErrors = nil
-	pw.PFile = pFile
+	pw.w = w
 	pw.pagesMapBuf = make(map[string][]*layout.Page)
 	// DictRecs sync.Map zero value is ready to use
 	pw.Footer = format.NewFileMetaData()
@@ -94,6 +113,9 @@ func (pw *ParquetWriter) initBase(ctx context.Context, pFile source.ParquetFileW
 	}
 	if pw.rowGroupSize <= 0 {
 		return fmt.Errorf("WithRowGroupSize: value must be positive, got %d", pw.rowGroupSize)
+	}
+	if pw.writeMemoryLimitSet && pw.writeMemoryLimit <= 0 {
+		return fmt.Errorf("WithWriteMemoryLimit: value must be positive, got %d", pw.writeMemoryLimit)
 	}
 	if pw.maxDictionarySize <= 0 {
 		return fmt.Errorf("WithMaxDictionarySize: value must be positive, got %d", pw.maxDictionarySize)
@@ -176,10 +198,10 @@ func (pw *ParquetWriter) compressorForColumn(name string) *compress.Compressor {
 	return pw.compressor
 }
 
-// NewParquetWriter creates a parquet writer and uses ctx for initialization, including writing the magic header.
-func NewParquetWriter(ctx context.Context, pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error) {
+// NewParquetWriter creates a parquet writer over w using ctx; the caller retains ownership of w.
+func NewParquetWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error) {
 	res := new(ParquetWriter)
-	if err := res.initBase(ctx, pFile, opts...); err != nil {
+	if err := res.initBase(ctx, w, opts...); err != nil {
 		return nil, fmt.Errorf("init writer base: %w", err)
 	}
 	res.marshalFunc = marshal.Marshal

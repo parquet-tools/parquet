@@ -13,6 +13,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/pio"
 )
 
 // WriteStop flushes pending rows and writes the footer using ctx.
@@ -113,6 +114,13 @@ func (pw *ParquetWriter) setColumnOrders() {
 }
 
 func (pw *ParquetWriter) finishWriteStop(ctx context.Context, err error) error {
+	var closeErr error
+	if pw.ownedCloser != nil {
+		closer := pw.ownedCloser
+		pw.ownedCloser = nil
+		closeErr = pio.Close(context.WithoutCancel(ctx), closer)
+	}
+	err = errors.Join(err, closeErr)
 	if pw.stopped && err != nil {
 		pw.stopErr = fmt.Errorf("previous WriteStop failed; file is incomplete: %w", err)
 	}
@@ -167,6 +175,9 @@ func (pw *ParquetWriter) bufferRow(ctx context.Context, src any, shared bool) er
 
 	// Without columns the threshold would be zero and every row would flush
 	criSize := pw.np * pw.pageSize * max(pw.SchemaHandler.GetColumnNum(), 1)
+	if pw.writeMemoryLimit > 0 && criSize > pw.writeMemoryLimit {
+		criSize = pw.writeMemoryLimit
+	}
 
 	// Pages split only between rows. This batch can add at most one page per row to each column.
 	if pw.objsSize >= criSize || len(pw.objs) >= pw.remainingEncryptedDataPages() {
@@ -252,7 +263,11 @@ func (pw *ParquetWriter) Flush(ctx context.Context, flag bool) error {
 		pw.objsSize = 0
 	}
 	hasRows := len(pw.pagesMapBuf) > 0 || (noColumns && pw.numRows > 0)
-	flushGroup := hasRows && (flag || pw.size+pw.objsSize >= pw.rowGroupSize || pw.remainingEncryptedDataPages() <= 0)
+	rgLimit := pw.rowGroupSize
+	if pw.writeMemoryLimit > 0 && pw.writeMemoryLimit < rgLimit {
+		rgLimit = pw.writeMemoryLimit
+	}
+	flushGroup := hasRows && (flag || pw.size+pw.objsSize >= rgLimit || pw.remainingEncryptedDataPages() <= 0)
 	if len(pw.objs) > 0 {
 		// The pages now own these rows. Release them before attempting the row group write.
 		pw.Footer.NumRows += int64(len(pw.objs))

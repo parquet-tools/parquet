@@ -58,7 +58,7 @@ func TestReadPageData_V2(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(
+	pw, err := writer.NewParquetWriter(
 		context.Background(), &buf, new(Record),
 		writer.WithNP(1),
 		writer.WithDataPageVersion(2),

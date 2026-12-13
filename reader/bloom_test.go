@@ -399,7 +399,7 @@ func TestBloomFilterCheckByteSlice(t *testing.T) {
 	value := func(i int) []byte { return fmt.Appendf(nil, "%012d", i) }
 
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(BloomRecord), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(BloomRecord), writer.WithNP(1))
 	require.NoError(t, err)
 	for i := range 100 {
 		require.NoError(t, pw.Write(context.Background(), BloomRecord{value(i), value(i), value(i)}))
@@ -436,7 +436,7 @@ func TestBloomFilterCheckRejectsWrongWidth(t *testing.T) {
 	}
 	v := []byte("abcdefghijkl")
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(record), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(record), writer.WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(context.Background(), record{v, v, "0123456789abcdef", v, v, string(v)}))
 	require.NoError(t, pw.WriteStop(context.Background()))
@@ -474,7 +474,7 @@ func TestBloomFilterCheckReorderedColumns(t *testing.T) {
 		Code  string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(stored), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(stored), writer.WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(context.Background(), stored{"abcd", "x"}))
 	require.NoError(t, pw.WriteStop(context.Background()))

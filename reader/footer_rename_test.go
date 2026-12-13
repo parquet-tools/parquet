@@ -593,7 +593,7 @@ func writeFooterTestParquet(t *testing.T, obj any, rows ...any) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, obj, writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, obj, writer.WithNP(1))
 	require.NoError(t, err)
 	for _, row := range rows {
 		require.NoError(t, pw.Write(context.Background(), row))

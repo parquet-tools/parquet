@@ -33,7 +33,7 @@ func main() {
 	}
 
 	// write
-	pw, err := writer.NewParquetWriterFromWriter(
+	pw, err := writer.NewParquetWriter(
 		context.Background(), w, new(Student),
 		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
 		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),

@@ -8,8 +8,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 // JSONWriter writes JSON-schema-defined data to parquet files.
@@ -21,16 +19,10 @@ type JSONWriter struct {
 	ParquetWriter
 }
 
-// NewJSONWriterFromWriter creates a JSONWriter from an io.Writer using ctx.
-func NewJSONWriterFromWriter(ctx context.Context, jsonSchema string, w io.Writer, opts ...WriterOption) (*JSONWriter, error) {
-	wf := writerfile.NewWriterFile(w)
-	return NewJSONWriter(ctx, jsonSchema, wf, opts...)
-}
-
-// NewJSONWriter creates a JSONWriter from a JSON schema string using ctx.
-func NewJSONWriter(ctx context.Context, jsonSchema string, pfile source.ParquetFileWriter, opts ...WriterOption) (*JSONWriter, error) {
+// NewJSONWriter creates a JSONWriter from a JSON schema string over w using ctx; the caller retains ownership of w.
+func NewJSONWriter(ctx context.Context, jsonSchema string, w io.Writer, opts ...WriterOption) (*JSONWriter, error) {
 	res := new(JSONWriter)
-	if err := res.initBase(ctx, pfile, opts...); err != nil {
+	if err := res.initBase(ctx, w, opts...); err != nil {
 		return nil, fmt.Errorf("init JSON writer base: %w", err)
 	}
 

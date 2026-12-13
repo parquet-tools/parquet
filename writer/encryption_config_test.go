@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestEncryptedWriterKeyRetriever(t *testing.T) {
@@ -28,7 +27,7 @@ func TestEncryptedWriterKeyRetriever(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -70,7 +69,7 @@ func TestEncryptedWriterFooterKeyPrecedence(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -117,7 +116,7 @@ func TestEncryptedWriterColumnKeyPrecedence(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -291,7 +290,7 @@ func TestWithColumnEncryptedValidatesPathAgainstSchema(t *testing.T) {
 		t.Parallel()
 		var buf bytes.Buffer
 		pw, err := NewParquetWriter(
-			context.Background(), writerfile.NewWriterFile(&buf),
+			context.Background(), &buf,
 			nil,
 			WithFooterKey([]byte("0123456789abcdef")),
 			WithColumnEncrypted("invalid_name", ColumnKey([]byte("abcdef0123456789"))),

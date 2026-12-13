@@ -17,7 +17,6 @@ import (
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 	"github.com/parquet-tools/parquet/types"
 )
 
@@ -350,7 +349,7 @@ func TestColumnIndex(t *testing.T) {
 		}
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 		require.NoError(t, err)
 
@@ -411,7 +410,7 @@ func TestColumnIndex(t *testing.T) {
 		}
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 		require.NoError(t, err)
 
@@ -458,7 +457,7 @@ func TestColumnIndex(t *testing.T) {
 		}
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 		require.NoError(t, err)
 
@@ -520,7 +519,7 @@ func TestColumnIndex(t *testing.T) {
 		}
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		pw, err := NewParquetWriter(context.Background(), fw, new(Entry), WithNP(1))
 		require.NoError(t, err)
 
@@ -1057,7 +1056,7 @@ func TestDataPageVersion(t *testing.T) {
 	t.Run("json_writer_variant", func(t *testing.T) {
 		jsonSchema := `{"Tag":"name=parquet-go-root","Fields":[{"Tag":"name=val, type=VARIANT, repetitiontype=OPTIONAL"}]}`
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		jw, err := NewJSONWriter(context.Background(), jsonSchema, fw, WithNP(1))
 		require.NoError(t, err)
 
@@ -1549,7 +1548,7 @@ func TestOmitStats_SerializedMetadata(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), new(row), WithNP(1))
+	pw, err := NewParquetWriter(context.Background(), &out, new(row), WithNP(1))
 	require.NoError(t, err)
 	for i := range 8 {
 		value := fmt.Sprintf("value-%d", i)
@@ -1600,7 +1599,7 @@ func TestOffsetIndex_UnencodedByteArrayDataBytes(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), new(row),
+	pw, err := NewParquetWriter(context.Background(), &out, new(row),
 		WithNP(1), WithPageSize(64), WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(t, err)
 	for i, text := range texts {
@@ -1675,7 +1674,7 @@ func TestOffsetIndex_UnencodedByteArrayDataBytes_NullPage(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	pw, err := NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), new(row),
+	pw, err := NewParquetWriter(context.Background(), &out, new(row),
 		WithNP(1), WithPageSize(64), WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(t, err)
 	for i := range 128 {
