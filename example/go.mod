@@ -22,7 +22,6 @@ require (
 	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/ncw/swift v1.0.53
 	github.com/pierrec/lz4/v4 v4.1.34 // indirect
-	github.com/spf13/afero v1.15.0
 	go.mongodb.org/mongo-driver/v2 v2.10.1 // indirect
 	gocloud.dev v0.46.0
 	golang.org/x/sync v0.22.0 // indirect
@@ -116,7 +115,6 @@ require (
 	github.com/parquet-tools/parquet/source/gcs v0.0.0
 	github.com/parquet-tools/parquet/source/gocloud v0.0.0
 	github.com/parquet-tools/parquet/source/hdfs v0.0.0
-	github.com/parquet-tools/parquet/source/mem v0.0.0
 	github.com/parquet-tools/parquet/source/s3 v0.0.0
 	github.com/parquet-tools/parquet/source/swift v0.0.0
 )
@@ -128,7 +126,6 @@ replace (
 	github.com/parquet-tools/parquet/source/gcs => ../source/gcs
 	github.com/parquet-tools/parquet/source/gocloud => ../source/gocloud
 	github.com/parquet-tools/parquet/source/hdfs => ../source/hdfs
-	github.com/parquet-tools/parquet/source/mem => ../source/mem
 	github.com/parquet-tools/parquet/source/s3 => ../source/s3
 	github.com/parquet-tools/parquet/source/swift => ../source/swift
 )

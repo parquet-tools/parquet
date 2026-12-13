@@ -32,7 +32,7 @@ GOBIN       = $(shell go env GOPATH)/bin
 GOFLAGS     := -trimpath
 GOSOURCES   := $(shell find . -type f -name '*.go')
 LDFLAGS     := -w -s
-SUBMODULES  := arrow source/azblob source/gcs source/gocloud source/hdfs source/mem source/s3 source/swift
+SUBMODULES  := arrow source/azblob source/gcs source/gocloud source/hdfs source/s3 source/swift
 ALL_MODULES := . $(SUBMODULES)
 
 .EXPORT_ALL_VARIABLES:
