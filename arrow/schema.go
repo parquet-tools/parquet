@@ -1,4 +1,4 @@
-package schema
+package arrow
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 // Schema metadata used to parse the native and converted types and
@@ -106,10 +107,10 @@ func ConvertArrowToParquetSchema(schema *arrow.Schema) ([]string, error) {
 // arrow schema and we need to translate it to the native format which the
 // parquet-go library understands.
 func NewSchemaHandlerFromArrow(arrowSchema *arrow.Schema) (
-	*SchemaHandler, error,
+	*schema.SchemaHandler, error,
 ) {
 	schemaList := make([]*format.SchemaElement, 0)
-	infos := make([]*Tag, 0)
+	infos := make([]*schema.Tag, 0)
 
 	fields, err := ConvertArrowToParquetSchema(arrowSchema)
 	if err != nil {
@@ -124,25 +125,25 @@ func NewSchemaHandlerFromArrow(arrowSchema *arrow.Schema) (
 	rootSchema.RepetitionType = &rt
 	schemaList = append(schemaList, rootSchema)
 
-	rootInfo := &Tag{}
+	rootInfo := &schema.Tag{}
 	rootInfo.InName = rootNodeName
 	rootInfo.ExName = rootNodeName
 	rootInfo.RepetitionType = format.FieldRepetitionType_REQUIRED
 	infos = append(infos, rootInfo)
 
 	for _, field := range fields {
-		info, err := StringToTag(field)
+		info, err := schema.StringToTag(field)
 		if err != nil {
 			return nil, fmt.Errorf("parse tag %q: %w", field, err)
 		}
 		infos = append(infos, info)
-		schema, err := NewSchemaElementFromTagMap(info)
+		elem, err := schema.NewSchemaElementFromTagMap(info)
 		if err != nil {
 			return nil, fmt.Errorf("build schema element for %s: %w", info.InName, err)
 		}
-		schemaList = append(schemaList, schema)
+		schemaList = append(schemaList, elem)
 	}
-	res, err := NewSchemaHandlerFromSchemaList(schemaList)
+	res, err := schema.NewSchemaHandlerFromSchemaList(schemaList)
 	if err != nil {
 		return nil, fmt.Errorf("build schema handler: %w", err)
 	}

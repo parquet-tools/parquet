@@ -1,4 +1,4 @@
-package schema
+package arrow
 
 import (
 	"testing"
@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/schema"
 )
 
 // Comprehensive tests for NewSchemaHandlerFromArrow function
@@ -33,7 +34,7 @@ func TestNewSchemaHandlerFromArrow_TimeAnnotations(t *testing.T) {
 	require.False(t, tm.LogicalType.TIME.IsAdjustedToUTC)
 }
 
-func requireSchemaElementByName(t *testing.T, schemaHandler *SchemaHandler, name string) *format.SchemaElement {
+func requireSchemaElementByName(t *testing.T, schemaHandler *schema.SchemaHandler, name string) *format.SchemaElement {
 	t.Helper()
 	for _, element := range schemaHandler.SchemaElements {
 		if element.GetName() == name {
@@ -563,4 +564,12 @@ func TestTypeConversion(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNewSchemaHandlerFromArrow_DuplicateSiblingName(t *testing.T) {
+	_, err := NewSchemaHandlerFromArrow(arrow.NewSchema([]arrow.Field{
+		{Name: "value", Type: arrow.PrimitiveTypes.Int32},
+		{Name: "value", Type: arrow.PrimitiveTypes.Int64},
+	}, nil))
+	require.ErrorContains(t, err, `duplicate column name "value" under `)
 }

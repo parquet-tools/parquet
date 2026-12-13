@@ -5,7 +5,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
@@ -85,7 +84,6 @@ func TestWithSortingColumnsRequiresSchema(t *testing.T) {
 
 func TestSortingColumnsValidatedByAllWriters(t *testing.T) {
 	jsonSchema := `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=INT64"}]}`
-	arrowSchema := arrow.NewSchema([]arrow.Field{{Name: "id", Type: arrow.PrimitiveTypes.Int64}}, nil)
 	invalid := WithSortingColumns(&format.SortingColumn{ColumnIdx: 1})
 
 	tests := []struct {
@@ -113,14 +111,6 @@ func TestSortingColumnsValidatedByAllWriters(t *testing.T) {
 			new: func() (*bytes.Buffer, error) {
 				buf := new(bytes.Buffer)
 				_, err := NewCSVWriter(context.Background(), []string{"name=id, type=INT64"}, writerfile.NewWriterFile(buf), invalid)
-				return buf, err
-			},
-		},
-		{
-			name: "ArrowWriter",
-			new: func() (*bytes.Buffer, error) {
-				buf := new(bytes.Buffer)
-				_, err := NewArrowWriter(context.Background(), arrowSchema, writerfile.NewWriterFile(buf), invalid)
 				return buf, err
 			},
 		},

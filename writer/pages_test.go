@@ -18,6 +18,7 @@ import (
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
+	"github.com/parquet-tools/parquet/types"
 )
 
 // TestNaNExcludedFromBounds verifies the Parquet spec rule that min/max statistics must be
@@ -1723,7 +1724,7 @@ func TestSignedZeroBounds(t *testing.T) {
 				pw, buf, err := createTestParquetWriter(new(entry), WithNP(1), WithDataPageVersion(version))
 				require.NoError(t, err)
 				for _, value := range tc.values {
-					f, half := float32(value), string(float16FromFloat32(float32(value)))
+					f, half := float32(value), types.Float32ToFloat16(float32(value))
 					require.NoError(t, pw.Write(context.Background(), entry{f, value, half, f, value, half}))
 				}
 				require.NoError(t, pw.WriteStop(context.Background()))
@@ -1759,8 +1760,8 @@ func checkSignedZeroColumn(t *testing.T, data []byte, pf source.ParquetFileReade
 		minBound = binary.LittleEndian.AppendUint64(nil, math.Float64bits(wantMin))
 		maxBound = binary.LittleEndian.AppendUint64(nil, math.Float64bits(wantMax))
 	case format.Type_FIXED_LEN_BYTE_ARRAY:
-		minBound = float16FromFloat32(float32(wantMin))
-		maxBound = float16FromFloat32(float32(wantMax))
+		minBound = []byte(types.Float32ToFloat16(float32(wantMin)))
+		maxBound = []byte(types.Float32ToFloat16(float32(wantMax)))
 	default:
 		t.Fatalf("unexpected physical type %v", chunk.MetaData.Type)
 	}

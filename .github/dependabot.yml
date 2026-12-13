@@ -3,7 +3,17 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directory: /
+    directories:
+      - /
+      - /arrow
+      - /example
+      - /source/azblob
+      - /source/gcs
+      - /source/gocloud
+      - /source/hdfs
+      - /source/mem
+      - /source/s3
+      - /source/swift
     cooldown:
       default-days: 7
     schedule:

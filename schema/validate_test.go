@@ -3,7 +3,6 @@ package schema
 import (
 	"testing"
 
-	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
@@ -91,15 +90,6 @@ func TestSchemaHandler_ValidateUniqueNames(t *testing.T) {
 				return NewSchemaHandlerFromMetadata([]string{"name=value, type=INT32", "name=value, type=INT64"})
 			},
 			errMsg: `duplicate column name "value" under parquet_go_root`,
-		},
-		"arrow-sibling-duplicate": {
-			build: func() (*SchemaHandler, error) {
-				return NewSchemaHandlerFromArrow(arrow.NewSchema([]arrow.Field{
-					{Name: "value", Type: arrow.PrimitiveTypes.Int32},
-					{Name: "value", Type: arrow.PrimitiveTypes.Int64},
-				}, nil))
-			},
-			errMsg: `duplicate column name "value" under `,
 		},
 		"no-infos-falls-back-to-element-names": {
 			build: func() (*SchemaHandler, error) {

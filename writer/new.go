@@ -215,6 +215,23 @@ func NewParquetWriter(ctx context.Context, pFile source.ParquetFileWriter, obj a
 	return res, nil
 }
 
+// NewSliceWriter creates a ParquetWriter that writes flat []any rows against sh using ctx.
+func NewSliceWriter(ctx context.Context, sh *schema.SchemaHandler, pFile source.ParquetFileWriter, opts ...WriterOption) (*ParquetWriter, error) {
+	if sh == nil {
+		return nil, fmt.Errorf("schema handler is nil")
+	}
+	res := new(ParquetWriter)
+	if err := res.initBase(ctx, pFile, opts...); err != nil {
+		return nil, fmt.Errorf("init slice writer base: %w", err)
+	}
+	res.SchemaHandler = sh
+	res.marshalFunc = marshal.MarshalArrow
+	if err := res.start(); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
 // start writes the header and enables writes after schema setup succeeds.
 func (pw *ParquetWriter) start() error {
 	if err := pw.initSchema(); err != nil {

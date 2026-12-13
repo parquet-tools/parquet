@@ -139,20 +139,39 @@ def run_coverage(root, build_dir):
     # A stale profile from the previous commit must not stand in for this one.
     tmp.unlink(missing_ok=True)
 
-    result = subprocess.run(
-        ["go", "test", "-parallel", "4", "-count", "1", "-trimpath",
-         f"-coverprofile={tmp}", "./..."],
-        cwd=str(root), env=env, capture_output=True, text=True,
-    )
-    broken = [
-        line.split()[1] for line in result.stdout.splitlines()
-        if line.startswith("FAIL")
-        and line.rstrip().endswith(("[build failed]", "[setup failed]"))
-    ]
-    if broken:
-        raise RuntimeError(f"build failed for {', '.join(broken)}")
-    if not tmp.exists():
-        raise RuntimeError("go test produced no coverage profile (build error?)")
+    # Discover sub-modules (excluding example/) so multi-module commits match `make test`
+    # without needing a go.work file.
+    mod_dirs = [root]
+    for mod_file in sorted(root.rglob("go.mod")):
+        d = mod_file.parent
+        if d == root or "example" in d.relative_to(root).parts or "build" in d.relative_to(root).parts:
+            continue
+        mod_dirs.append(d)
+
+    mod_tmp = build_dir / "mod.out"
+    with open(tmp, "w") as merged:
+        merged.write("mode: set\n")
+        for mod_dir in mod_dirs:
+            mod_tmp.unlink(missing_ok=True)
+            result = subprocess.run(
+                ["go", "test", "-parallel", "4", "-count", "1", "-trimpath",
+                 f"-coverprofile={mod_tmp}", "./..."],
+                cwd=str(mod_dir), env=env, capture_output=True, text=True,
+            )
+            broken = [
+                line.split()[1] for line in result.stdout.splitlines()
+                if line.startswith("FAIL")
+                and line.rstrip().endswith(("[build failed]", "[setup failed]"))
+            ]
+            if broken:
+                raise RuntimeError(f"build failed for {', '.join(broken)}")
+            if not mod_tmp.exists():
+                raise RuntimeError(f"go test in {mod_dir} produced no coverage profile (build error?)")
+            with open(mod_tmp) as mf:
+                for idx, line in enumerate(mf):
+                    if idx > 0:
+                        merged.write(line)
+    mod_tmp.unlink(missing_ok=True)
 
     # Same exclusion as the `test` Makefile target: the generated Thrift
     # bindings under format/ (formerly parquet/) are not hand-written code
@@ -175,9 +194,23 @@ def run_coverage(root, build_dir):
             elif "/parquet/" not in line and "/format/" not in line:
                 g.write(line)
 
+    cover_env = dict(env)
+    if len(mod_dirs) > 1:
+        go_ver = "1.25.0"
+        if gomod.exists():
+            for line in gomod.read_text().splitlines():
+                if line.startswith("go "):
+                    go_ver = line.split()[1].strip()
+                    break
+        cover_work = build_dir / "cover.work"
+        cover_work.write_text(
+            f"go {go_ver}\n" + "".join(f"use {d}\n" for d in mod_dirs)
+        )
+        cover_env["GOWORK"] = str(cover_work)
+
     result = subprocess.run(
         ["go", "tool", "cover", f"-func={out}"],
-        capture_output=True, text=True, check=True,
+        cwd=str(root), env=cover_env, capture_output=True, text=True, check=True,
     )
     for line in result.stdout.splitlines():
         if line.startswith("total:"):

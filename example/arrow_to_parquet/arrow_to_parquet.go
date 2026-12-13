@@ -12,6 +12,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 
+	pqarrow "github.com/parquet-tools/parquet/arrow"
 	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
 	"github.com/parquet-tools/parquet/writer"
@@ -65,7 +66,7 @@ func main() {
 	}
 	rec := b.NewRecordBatch()
 
-	w, err := writer.NewArrowWriter(context.Background(), schema, fw, writer.WithNP(1))
+	w, err := pqarrow.NewArrowWriter(context.Background(), schema, fw, writer.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return

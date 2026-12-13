@@ -1,8 +1,9 @@
-package writer
+package arrow
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -15,9 +16,19 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
+	"github.com/parquet-tools/parquet/writer"
 )
+
+var errWrite = errors.New("write error")
+
+type invalidFileWriter struct{}
+
+func (w *invalidFileWriter) Create(string) (source.ParquetFileWriter, error) { return w, nil }
+func (w *invalidFileWriter) Write([]byte) (int, error)                       { return 0, errWrite }
+func (w *invalidFileWriter) Close() error                                    { return nil }
 
 func float16LE(bits uint16) []byte {
 	return float16.FromBits(bits).ToLEBytes()
@@ -275,7 +286,7 @@ func TestWriteArrow_EmptyRecord(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, fw, writer.WithNP(1))
 	require.NoError(t, err)
 
 	err = aw.WriteArrow(context.Background(), record)
@@ -315,7 +326,7 @@ func TestArrowWriterFloat16RoundTrip(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, fw, writer.WithNP(1))
 	require.NoError(t, err)
 
 	require.NoError(t, aw.WriteArrow(context.Background(), record))
@@ -401,7 +412,7 @@ func TestArrowWriterFloat16TotalOrderStats(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, fw, writer.WithNP(1))
 	require.NoError(t, err)
 
 	require.NoError(t, aw.WriteArrow(context.Background(), record))
@@ -468,7 +479,7 @@ func TestArrowWriterFloat16MixedSchema(t *testing.T) {
 
 	var buf bytes.Buffer
 	fw := writerfile.NewWriterFile(&buf)
-	aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, fw, writer.WithNP(1))
 	require.NoError(t, err)
 
 	require.NoError(t, aw.WriteArrow(context.Background(), record))
@@ -514,15 +525,25 @@ func TestNewArrowWriterFromWriter(t *testing.T) {
 	)
 
 	var buf bytes.Buffer
-	aw, err := NewArrowWriterFromWriter(context.Background(), schema, &buf, WithNP(1))
+	aw, err := NewArrowWriterFromWriter(context.Background(), schema, &buf, writer.WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, aw)
 
-	// Verify GZIP compression default
-	require.Equal(t, format.CompressionCodec_GZIP, aw.compressionType)
-
+	mem := memory.NewGoAllocator()
+	b := array.NewInt32Builder(mem)
+	defer b.Release()
+	b.Append(42)
+	col := b.NewArray()
+	defer col.Release()
+	rec := array.NewRecordBatch(schema, []arrow.Array{col}, 1)
+	defer rec.Release()
+	require.NoError(t, aw.WriteArrow(context.Background(), rec))
 	require.NoError(t, aw.WriteStop(context.Background()))
 	require.Greater(t, buf.Len(), 4)
+	pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(buf.Bytes()), nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+	require.Equal(t, format.CompressionCodec_GZIP, pr.Footer.RowGroups[0].Columns[0].MetaData.Codec)
 }
 
 func TestNewArrowWriterErrors(t *testing.T) {
@@ -584,9 +605,9 @@ func TestWriteArrowErrors(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
+		aw, err := NewArrowWriter(context.Background(), schema, fw, writer.WithNP(1))
 		require.NoError(t, err)
-		aw.stopped = true
+		require.NoError(t, aw.WriteStop(context.Background()))
 
 		err = aw.WriteArrow(context.Background(), record)
 		require.Error(t, err)
@@ -612,7 +633,7 @@ func TestWriteArrowErrors(t *testing.T) {
 
 		var buf bytes.Buffer
 		fw := writerfile.NewWriterFile(&buf)
-		aw, err := NewArrowWriter(context.Background(), schema, fw, WithNP(1))
+		aw, err := NewArrowWriter(context.Background(), schema, fw, writer.WithNP(1))
 		require.NoError(t, err)
 
 		err = aw.WriteArrow(context.Background(), record)
@@ -954,7 +975,7 @@ func TestArrowWriter(t *testing.T) {
 		fw := writerfile.NewWriterFile(buf)
 		require.Nil(t, err)
 
-		w, err := NewArrowWriter(context.Background(), ts, fw, WithNP(1))
+		w, err := NewArrowWriter(context.Background(), ts, fw, writer.WithNP(1))
 		require.Nil(t, err)
 
 		mem := memory.NewCheckedAllocator(memory.NewGoAllocator())
@@ -1025,7 +1046,7 @@ func TestArrowWriter(t *testing.T) {
 		fw := writerfile.NewWriterFile(buf)
 		require.Nil(t, err)
 
-		w, err := NewArrowWriter(context.Background(), ts, fw, WithNP(1))
+		w, err := NewArrowWriter(context.Background(), ts, fw, writer.WithNP(1))
 		require.Nil(t, err)
 
 		mem := memory.NewCheckedAllocator(memory.NewGoAllocator())
@@ -1064,7 +1085,7 @@ func TestArrowWriter(t *testing.T) {
 func TestWriteArrowWithoutColumns(t *testing.T) {
 	schema := arrow.NewSchema(nil, nil)
 	var buf bytes.Buffer
-	aw, err := NewArrowWriter(context.Background(), schema, writerfile.NewWriterFile(&buf), WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, writerfile.NewWriterFile(&buf), writer.WithNP(1))
 	require.NoError(t, err)
 	for _, numRows := range []int64{3, 0, 2} {
 		record := array.NewRecordBatch(schema, nil, numRows)
@@ -1088,7 +1109,7 @@ func TestWriteArrowCopiesStringBuffers(t *testing.T) {
 	}
 	schema := arrow.NewSchema([]arrow.Field{{Name: "s", Type: arrow.BinaryTypes.String}}, nil)
 	var buf bytes.Buffer
-	aw, err := NewArrowWriter(context.Background(), schema, writerfile.NewWriterFile(&buf), WithNP(1))
+	aw, err := NewArrowWriter(context.Background(), schema, writerfile.NewWriterFile(&buf), writer.WithNP(1))
 	require.NoError(t, err)
 	// The caller owns the value buffer and reuses it once the batch is released.
 	values := []byte("abcdef")
@@ -1104,9 +1125,11 @@ func TestWriteArrowCopiesStringBuffers(t *testing.T) {
 	copy(values, "zzzzzz")
 	require.NoError(t, aw.WriteStop(context.Background()))
 
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
-	require.NoError(t, err)
+	pf := buffer.NewBufferReaderFromBytes(buf.Bytes())
 	defer func() { _ = pf.Close() }()
+	pr, err := reader.NewParquetReader(context.Background(), pf, new(record), reader.WithNP(1))
+	require.NoError(t, err)
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 	got := make([]record, 2)
 	//nolint:staticcheck
 	require.NoError(t, pr.Read(context.Background(), &got))
@@ -1137,4 +1160,39 @@ func TestArrowWriterFixedSizeBinary(t *testing.T) {
 	values, _, _, err := r.ReadColumnByIndex(ctx, 0, 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{string([]byte{0, 255, 1}), nil}, values)
+}
+
+func TestArrowWriterEmptyColumnName(t *testing.T) {
+	ctx := t.Context()
+	buf := buffer.NewBufferWriter()
+	pw, err := NewArrowWriter(ctx, arrow.NewSchema([]arrow.Field{{Name: "", Type: arrow.PrimitiveTypes.Int32}}, nil), buf)
+	require.NoError(t, err)
+	require.NoError(t, pw.WriteStop(ctx))
+	pr := reader.ParquetReader{PFile: buffer.NewBufferReaderFromBytes(buf.Bytes())}
+	require.NoError(t, pr.ReadFooter(ctx))
+	require.Len(t, pr.Footer.Schema, 2)
+	require.Equal(t, "", pr.Footer.Schema[1].Name)
+}
+
+func TestArrowWriterSortingColumnsValidation(t *testing.T) {
+	arrowSchema := arrow.NewSchema([]arrow.Field{{Name: "id", Type: arrow.PrimitiveTypes.Int64}}, nil)
+	buf := new(bytes.Buffer)
+	_, err := NewArrowWriter(context.Background(), arrowSchema, writerfile.NewWriterFile(buf), writer.WithSortingColumns(&format.SortingColumn{ColumnIdx: 1}))
+	require.ErrorContains(t, err, "column index 1 out of range [0, 1)")
+	require.Empty(t, buf.Bytes())
+}
+
+func TestArrowWriterContextValidation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := NewArrowWriter(ctx, nil, writerfile.NewWriterFile(new(bytes.Buffer)))
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = NewArrowWriterFromWriter(ctx, nil, new(bytes.Buffer))
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, new(ArrowWriter).WriteArrow(ctx, nil), context.Canceled)
+
+	nilCtx := map[string]context.Context{}["missing"]
+	_, err = NewArrowWriter(nilCtx, nil, writerfile.NewWriterFile(new(bytes.Buffer)))
+	require.ErrorContains(t, err, "context is nil")
+	require.ErrorContains(t, new(ArrowWriter).WriteArrow(nilCtx, nil), "context is nil")
 }

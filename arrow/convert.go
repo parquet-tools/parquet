@@ -1,4 +1,4 @@
-package common
+package arrow
 
 import (
 	"fmt"

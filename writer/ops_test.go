@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
@@ -103,9 +102,6 @@ func TestWriteStopAcceptsEmptyColumnName(t *testing.T) {
 		}},
 		{"json", func(f source.ParquetFileWriter) (finalizer, error) {
 			return NewJSONWriter(ctx, `{"Tag":"name=root","Fields":[{"Tag":"name=, type=INT32"}]}`, f)
-		}},
-		{"arrow", func(f source.ParquetFileWriter) (finalizer, error) {
-			return NewArrowWriter(ctx, arrow.NewSchema([]arrow.Field{{Name: "", Type: arrow.PrimitiveTypes.Int32}}, nil), f)
 		}},
 		{"csv", func(f source.ParquetFileWriter) (finalizer, error) {
 			return NewCSVWriter(ctx, []string{"name=, type=INT32"}, f)
