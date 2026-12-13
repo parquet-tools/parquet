@@ -8,7 +8,6 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.3
 	github.com/andybalholm/brotli v1.3.0 // indirect
-	github.com/apache/arrow-go/v18 v18.8.0
 	github.com/apache/thrift v0.24.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.1 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.33.22 // indirect
@@ -42,6 +41,7 @@ require (
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp v1.35.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.59.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapping v0.59.0 // indirect
+	github.com/apache/arrow-go/v18 v18.8.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.28 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.4 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.10 // indirect
@@ -110,7 +110,6 @@ require (
 
 require (
 	github.com/parquet-tools/parquet v0.0.0
-	github.com/parquet-tools/parquet/arrow v0.0.0
 	github.com/parquet-tools/parquet/source/azblob v0.0.0
 	github.com/parquet-tools/parquet/source/gcs v0.0.0
 	github.com/parquet-tools/parquet/source/gocloud v0.0.0
@@ -121,7 +120,6 @@ require (
 
 replace (
 	github.com/parquet-tools/parquet => ..
-	github.com/parquet-tools/parquet/arrow => ../arrow
 	github.com/parquet-tools/parquet/source/azblob => ../source/azblob
 	github.com/parquet-tools/parquet/source/gcs => ../source/gcs
 	github.com/parquet-tools/parquet/source/gocloud => ../source/gocloud

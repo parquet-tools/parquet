@@ -5,7 +5,6 @@ updates:
   - package-ecosystem: gomod
     directories:
       - /
-      - /arrow
       - /example
       - /source/azblob
       - /source/gcs

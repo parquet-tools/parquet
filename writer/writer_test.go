@@ -16,7 +16,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/writerfile"
@@ -76,17 +75,6 @@ func TestParquetWriterContextCancellation(t *testing.T) {
 				return err
 			},
 		},
-		{
-			name: "Slice constructor",
-			run: func(ctx context.Context, file source.ParquetFileWriter) error {
-				sh, err := schema.NewSchemaHandlerFromStruct(new(row))
-				if err != nil {
-					return err
-				}
-				_, err = NewSliceWriter(ctx, sh, file)
-				return err
-			},
-		},
 	}
 
 	for _, tt := range tests {
@@ -107,8 +95,6 @@ func TestParquetWriterContextCancellation(t *testing.T) {
 	_, err = NewJSONWriterFromWriter(ctx, "", new(bytes.Buffer))
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorIs(t, new(CSVWriter).WriteString(ctx, nil), context.Canceled)
-	_, err = NewSliceWriter(context.Background(), nil, writerfile.NewWriterFile(new(bytes.Buffer)))
-	require.ErrorContains(t, err, "schema handler is nil")
 	nilCtx := map[string]context.Context{}["missing"]
 	_, err = NewParquetWriter(nilCtx, writerfile.NewWriterFile(new(bytes.Buffer)), new(row))
 	require.ErrorContains(t, err, "context is nil")
