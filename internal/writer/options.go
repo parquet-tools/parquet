@@ -46,11 +46,11 @@ func WithRowGroupSize(size int64) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.rowGroupSize = size })
 }
 
-// WithWriteMemoryLimit converts buffered rows to pages and ends the row group once their estimated bytes reach size, keeping writer memory near it.
-func WithWriteMemoryLimit(size int64) WriterOption {
+// WithFlushThreshold converts buffered rows to pages and ends the row group once their estimated bytes reach size; it sets when the writer flushes, not how much memory it uses.
+func WithFlushThreshold(size int64) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
-		pw.writeMemoryLimit = size
-		pw.writeMemoryLimitSet = true
+		pw.flushThreshold = size
+		pw.flushThresholdSet = true
 	})
 }
 

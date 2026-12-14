@@ -803,7 +803,7 @@ func TestWriteSnapshotsNestedByteFields(t *testing.T) {
 	require.Equal(t, want, got)
 }
 
-func TestWriteMemoryLimit(t *testing.T) {
+func TestFlushThreshold(t *testing.T) {
 	type row struct {
 		Payload string `parquet:"name=payload, type=BYTE_ARRAY, convertedtype=UTF8"`
 	}
@@ -811,9 +811,9 @@ func TestWriteMemoryLimit(t *testing.T) {
 		opts          []WriterOption
 		wantRowGroups int
 	}{
-		"no-limit": {wantRowGroups: 1},
-		// The default 8 KiB pages would hold all 50 rows, so the groups split only if the limit caps both thresholds.
-		"limit-256": {opts: []WriterOption{WithWriteMemoryLimit(256)}, wantRowGroups: 3},
+		"no-threshold": {wantRowGroups: 1},
+		// The default 8 KiB pages would hold all 50 rows, so the groups split only if the threshold caps both the row batch and the row group.
+		"threshold-256": {opts: []WriterOption{WithFlushThreshold(256)}, wantRowGroups: 3},
 	}
 
 	for name, tc := range testCases {

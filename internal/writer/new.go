@@ -37,8 +37,8 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 	pw.np = 4                                    // default parallel number
 	pw.pageSize = common.DefaultPageSize         // 8K
 	pw.rowGroupSize = common.DefaultRowGroupSize // 128M
-	pw.writeMemoryLimit = 0
-	pw.writeMemoryLimitSet = false
+	pw.flushThreshold = 0
+	pw.flushThresholdSet = false
 	pw.maxDictionarySize = DefaultMaxDictionarySize
 	pw.binaryMinMaxTruncateLength = 0
 	pw.binaryMinMaxTruncateLengthSet = false
@@ -92,8 +92,8 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 	if pw.rowGroupSize <= 0 {
 		return fmt.Errorf("WithRowGroupSize: value must be positive, got %d", pw.rowGroupSize)
 	}
-	if pw.writeMemoryLimitSet && pw.writeMemoryLimit <= 0 {
-		return fmt.Errorf("WithWriteMemoryLimit: value must be positive, got %d", pw.writeMemoryLimit)
+	if pw.flushThresholdSet && pw.flushThreshold <= 0 {
+		return fmt.Errorf("WithFlushThreshold: value must be positive, got %d", pw.flushThreshold)
 	}
 	if pw.maxDictionarySize <= 0 {
 		return fmt.Errorf("WithMaxDictionarySize: value must be positive, got %d", pw.maxDictionarySize)

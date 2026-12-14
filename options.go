@@ -399,10 +399,10 @@ func WithRowGroupSize(size int64) WriterOption {
 	})
 }
 
-// WithWriteMemoryLimit ends row groups early once the estimated bytes of buffered rows and pages reach size, keeping writer memory near it.
-func WithWriteMemoryLimit(size int64) WriterOption {
+// WithFlushThreshold ends row groups early once the estimated bytes of buffered rows and encoded pages reach size; it is a flush threshold, not a memory cap.
+func WithFlushThreshold(size int64) WriterOption {
 	return writerOptFunc(func(cfg *writerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithWriteMemoryLimit(size))
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithFlushThreshold(size))
 	})
 }
 

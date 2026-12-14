@@ -30,8 +30,8 @@ type ParquetWriter struct {
 	np                            int64 // parallel number
 	pageSize                      int64
 	rowGroupSize                  int64
-	writeMemoryLimit              int64 // 0 means no limit beyond the page and row group sizes
-	writeMemoryLimitSet           bool
+	flushThreshold                int64 // 0 means only the page and row group sizes trigger flushes
+	flushThresholdSet             bool
 	maxDictionarySize             int64
 	binaryMinMaxTruncateLength    int
 	binaryMinMaxTruncateLengthSet bool
