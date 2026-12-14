@@ -47,7 +47,7 @@ format: tools  ## Format all go code
 	@$(GOBIN)/goimports -w -local $(PKG_PREFIX) $(GOSOURCES)
 
 .PHONY: lint
-lint: tools  ## Run static code analysis
+lint: work tools  ## Run static code analysis
 	@echo "==> Running static code analysis"
 	@$(GOBIN)/golangci-lint cache clean
 	@set -euo pipefail; \
@@ -56,12 +56,29 @@ lint: tools  ## Run static code analysis
 		(cd "$$m" && $(GOBIN)/golangci-lint run -c $(CURDIR)/.golangci.yml ./... --timeout 5m); \
 	done
 
+.PHONY: work
+work:  ## Generate go.work for local multi-module development
+	@echo "==> Generating go.work"
+	@{ \
+		echo "go $$(awk '/^go /{print $$2}' go.mod)"; \
+		echo ""; \
+		echo "use ("; \
+		for m in $(ALL_MODULES) example; do \
+			if [ "$$m" = "." ]; then \
+				printf '\t.\n'; \
+			else \
+				printf '\t./%s\n' "$$m"; \
+			fi; \
+		done; \
+		echo ")"; \
+	} > go.work
+
 .PHONY: deps
-deps:  ## Install prerequisite for build
+deps: work  ## Install prerequisite for build
 	@echo "==> Installing prerequisite for build"
 	@set -euo pipefail; \
 	for m in $(ALL_MODULES) example; do \
-		(cd "$$m" && go mod tidy); \
+		(cd "$$m" && $(GO) mod download); \
 	done
 
 .PHONY: tools
@@ -76,7 +93,7 @@ tools:  ## Install build tools
 .PHONY: clean
 clean:  ## Clean up the build dirs
 	@echo "==> Cleaning up build dirs"
-	@rm -rf $(BUILD_DIR) vendor .venv
+	@rm -rf $(BUILD_DIR) vendor .venv go.work go.work.sum
 	@find . -name *.parquet | xargs -r rm
 
 .PHONY: testdata
@@ -101,6 +118,19 @@ compat-test: deps testdata
 		(cd "$$m" && CGO_ENABLED=1 go test -race -count 1 -trimpath ./...); \
 	done
 
+# CI-only: verify every module builds and tests standalone (GOWORK=off) against
+# its published go.mod requirements rather than local workspace overrides.
+.PHONY: standalone-test
+standalone-test: testdata
+	@echo "==> Running standalone module checks (GOWORK=off)"
+	@set -euo pipefail; \
+	for m in $(ALL_MODULES); do \
+		echo "    ==> $$m"; \
+		(cd "$$m" && GOWORK=off CGO_ENABLED=1 $(GO) test -mod=readonly -count 1 -trimpath ./...); \
+	done; \
+	echo "    ==> example"; \
+	(cd example && GOWORK=off $(GO) build -mod=readonly -tags example ./...)
+
 # CI-only: a 32-bit build, where int, uint and uintptr are 32 bits wide; the race detector needs a 64-bit target.
 .PHONY: test-386
 test-386: deps testdata
@@ -117,7 +147,6 @@ test: deps testdata  ## Run unit tests and build coverage reports
 	@mkdir -p $(BUILD_DIR)/test
 	@set -euo pipefail ; \
 		echo "mode: atomic" > $(BUILD_DIR)/test/coverage.out.tmp ; \
-		{ echo "go $$(awk '/^go /{print $$2}' go.mod)"; for m in $(ALL_MODULES); do echo "use $(CURDIR)/$$m"; done; } > $(BUILD_DIR)/test/cover.work ; \
 		for m in $(ALL_MODULES); do \
 			(cd "$$m" && CGO_ENABLED=1 $(GO) test -race -count 1 -trimpath \
 				-coverprofile=$(BUILD_DIR)/test/mod.out ./...) ; \
@@ -125,8 +154,8 @@ test: deps testdata  ## Run unit tests and build coverage reports
 		done ; \
 		rm -f $(BUILD_DIR)/test/mod.out ; \
 		grep -v '^$(PKG_PREFIX)/format/' $(BUILD_DIR)/test/coverage.out.tmp > $(BUILD_DIR)/test/coverage.out ; \
-		GOWORK=$(BUILD_DIR)/test/cover.work $(GO) tool cover -html=$(BUILD_DIR)/test/coverage.out -o $(BUILD_DIR)/test/coverage.html ; \
-		GOWORK=$(BUILD_DIR)/test/cover.work $(GO) tool cover -func=$(BUILD_DIR)/test/coverage.out -o $(BUILD_DIR)/test/coverage.txt ; \
+		$(GO) tool cover -html=$(BUILD_DIR)/test/coverage.out -o $(BUILD_DIR)/test/coverage.html ; \
+		$(GO) tool cover -func=$(BUILD_DIR)/test/coverage.out -o $(BUILD_DIR)/test/coverage.txt ; \
 		cat $(BUILD_DIR)/test/coverage.txt
 
 .PHONY: pages
@@ -141,7 +170,6 @@ pages-coverage: deps testdata  ## Collect coverage history and build charts (COL
 	@mkdir -p $(BUILD_DIR)/test
 	@set -euo pipefail ; \
 		echo "mode: set" > $(BUILD_DIR)/test/coverage.out.tmp ; \
-		{ echo "go $$(awk '/^go /{print $$2}' go.mod)"; for m in $(ALL_MODULES); do echo "use $(CURDIR)/$$m"; done; } > $(BUILD_DIR)/test/cover.work ; \
 		for m in $(ALL_MODULES); do \
 			(cd "$$m" && CGO_ENABLED=1 $(GO) test -parallel 4 -count 1 -trimpath \
 				-coverprofile=$(BUILD_DIR)/test/mod.out ./...) ; \
@@ -149,7 +177,7 @@ pages-coverage: deps testdata  ## Collect coverage history and build charts (COL
 		done ; \
 		rm -f $(BUILD_DIR)/test/mod.out ; \
 		grep -v '^$(PKG_PREFIX)/format/' $(BUILD_DIR)/test/coverage.out.tmp > $(BUILD_DIR)/test/coverage.out ; \
-		GOWORK=$(BUILD_DIR)/test/cover.work $(GO) tool cover -html=$(BUILD_DIR)/test/coverage.out -o $(PAGES_DIR)/coverage.html
+		$(GO) tool cover -html=$(BUILD_DIR)/test/coverage.out -o $(PAGES_DIR)/coverage.html
 
 .PHONY: example
 example: deps  ## Run all examples
@@ -165,7 +193,7 @@ example: deps  ## Run all examples
 	    done
 
 .PHONY: benchmark
-benchmark:  ## Run benchmark
+benchmark: work  ## Run benchmark
 	@echo "==> Running benchmark"
 	@set -euo pipefail; \
 	for m in $(ALL_MODULES); do \

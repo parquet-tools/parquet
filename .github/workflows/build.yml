@@ -101,16 +101,31 @@ jobs:
       - name: Running 32-bit tests
         run: make test-386
 
+  # Verify each module builds and passes tests standalone against published go.mod requirements.
+  standalone:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache-dependency-path: '**/go.sum'
+      - name: Running standalone module checks
+        run: make standalone-test
+
   build-complete:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [check-go-version, lint, build, test-386]
+    needs: [check-go-version, lint, build, test-386, standalone]
     if: always()
     steps:
       - name: Check job results
         run: |
-          if [ "${{ needs.check-go-version.result }}" != "success" ] || [ "${{ needs.lint.result }}" != "success" ] || [ "${{ needs.build.result }}" != "success" ] || [ "${{ needs.test-386.result }}" != "success" ]; then
+          if [ "${{ needs.check-go-version.result }}" != "success" ] || [ "${{ needs.lint.result }}" != "success" ] || [ "${{ needs.build.result }}" != "success" ] || [ "${{ needs.test-386.result }}" != "success" ] || [ "${{ needs.standalone.result }}" != "success" ]; then
             echo "::error::One or more jobs failed"
             exit 1
           fi

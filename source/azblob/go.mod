@@ -21,5 +21,3 @@ require (
 )
 
 require github.com/parquet-tools/parquet v0.1.0
-
-replace github.com/parquet-tools/parquet => ../..

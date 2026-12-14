@@ -110,20 +110,10 @@ require (
 
 require (
 	github.com/parquet-tools/parquet v0.1.0
-	github.com/parquet-tools/parquet/source/azblob v0.0.0
-	github.com/parquet-tools/parquet/source/gcs v0.0.0
-	github.com/parquet-tools/parquet/source/gocloud v0.0.0
-	github.com/parquet-tools/parquet/source/hdfs v0.0.0
-	github.com/parquet-tools/parquet/source/s3 v0.0.0
-	github.com/parquet-tools/parquet/source/swift v0.0.0
-)
-
-replace (
-	github.com/parquet-tools/parquet => ..
-	github.com/parquet-tools/parquet/source/azblob => ../source/azblob
-	github.com/parquet-tools/parquet/source/gcs => ../source/gcs
-	github.com/parquet-tools/parquet/source/gocloud => ../source/gocloud
-	github.com/parquet-tools/parquet/source/hdfs => ../source/hdfs
-	github.com/parquet-tools/parquet/source/s3 => ../source/s3
-	github.com/parquet-tools/parquet/source/swift => ../source/swift
+	github.com/parquet-tools/parquet/source/azblob v0.1.0
+	github.com/parquet-tools/parquet/source/gcs v0.1.0
+	github.com/parquet-tools/parquet/source/gocloud v0.1.0
+	github.com/parquet-tools/parquet/source/hdfs v0.1.0
+	github.com/parquet-tools/parquet/source/s3 v0.1.0
+	github.com/parquet-tools/parquet/source/swift v0.1.0
 )
