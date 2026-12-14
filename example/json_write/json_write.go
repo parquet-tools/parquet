@@ -3,11 +3,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 func main() {
@@ -60,7 +61,7 @@ func main() {
 		log.Println("Can't create file", err)
 		return
 	}
-	pw, err := writer.NewJSONWriter(md, fw)
+	pw, err := parquet.NewJSONWriter(context.Background(), md, fw)
 	if err != nil {
 		log.Println("Can't create json writer", err)
 		return
@@ -94,12 +95,12 @@ func main() {
         `
 
 		rec = fmt.Sprintf(rec, "Student Name", 20+i%5, i, 50.0+float32(i)*0.1, i%2 == 0)
-		if err = pw.Write(rec); err != nil {
+		if err = pw.Write(context.Background(), rec); err != nil {
 			log.Println("Write error", err)
 		}
 
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 	}
 	log.Println("Write Finished")

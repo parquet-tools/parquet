@@ -11,10 +11,10 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encryption"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func TestReadPageRawDataEncrypted(t *testing.T) {
@@ -94,7 +94,7 @@ func TestReadPageRawDataEncryptedDictionaryHeader(t *testing.T) {
 
 	headerModule := encryptPageGCMModule(t, key, pageTestAAD(aadPrefix, fileUnique, encryption.ModuleDictionaryPageHeader), serializePageHeader(t, header))
 	bodyModule := encryptPageGCMModule(t, key, pageTestAAD(aadPrefix, fileUnique, encryption.ModuleDictionaryPage), body)
-	decryptedHeader, err := DecryptPageHeaderWithContext(context.Background(), headerModule[4:], &PageDecryptor{
+	decryptedHeader, err := DecryptPageHeader(context.Background(), headerModule[4:], &PageDecryptor{
 		Algorithm:     PageEncryptionAESGCM,
 		Key:           key,
 		AADPrefix:     aadPrefix,
@@ -178,7 +178,7 @@ func TestEncryptedPageErrors(t *testing.T) {
 
 func testSchemaHandler(t *testing.T) *schema.SchemaHandler {
 	t.Helper()
-	sh, err := schema.NewSchemaHandlerFromSchemaListWithError([]*format.SchemaElement{
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
 			NumChildren:    common.ToPtr(int32(1)),

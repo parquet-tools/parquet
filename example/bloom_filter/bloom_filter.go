@@ -9,10 +9,8 @@ import (
 	"log"
 	"os"
 
-	"github.com/parquet-tools/parquet/common"
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Student represents our data model with parquet tags.
@@ -33,7 +31,7 @@ func main() {
 		log.Fatalf("Failed to create local file writer: %v", err)
 	}
 
-	pw, err := writer.NewParquetWriter(fw, new(Student))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Student))
 	if err != nil {
 		log.Fatalf("Failed to create parquet writer: %v", err)
 	}
@@ -45,12 +43,12 @@ func main() {
 			Name: fmt.Sprintf("student-%d", i),
 			Age:  int32(18 + (i % 10)),
 		}
-		if err := pw.Write(stu); err != nil {
+		if err := pw.Write(context.Background(), stu); err != nil {
 			log.Fatalf("Write error: %v", err)
 		}
 	}
 
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		log.Fatalf("WriteStop error: %v", err)
 	}
 	_ = fw.Close()
@@ -65,11 +63,11 @@ func main() {
 	}
 	defer fr.Close()
 
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(4))
 	if err != nil {
 		log.Fatalf("Failed to create parquet reader: %v", err)
 	}
-	defer func() { _ = pr.ReadStop() }()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Bloom filters are per row group, so they are inspected through the footer rather than
 	// through the schema. BloomFilterLength is the stored size of header plus bitset; the size
@@ -78,7 +76,7 @@ func main() {
 	for rowGroupIndex, rowGroup := range pr.Footer.GetRowGroups() {
 		for _, columnChunk := range rowGroup.GetColumns() {
 			metaData := columnChunk.GetMetaData()
-			column := common.PathToStr(metaData.GetPathInSchema())
+			column := parquet.PathToStr(metaData.GetPathInSchema())
 			if !metaData.IsSetBloomFilterOffset() {
 				fmt.Printf("Row group %d | Column: %-10s | BloomFilter: Disabled\n", rowGroupIndex, column)
 				continue
@@ -96,7 +94,7 @@ func main() {
 	fmt.Println("\nBloom Filter Query Results:")
 	queryIDs := []int64{500, 1500}
 	for _, id := range queryIDs {
-		found, err := pr.BloomFilterCheck("id", 0, id)
+		found, err := pr.BloomFilterCheck(context.Background(), "id", 0, id)
 		if err != nil {
 			log.Fatalf("BloomFilterCheck error for ID %d: %v", id, err)
 		}
@@ -109,7 +107,7 @@ func main() {
 
 	queryNames := []string{"student-100", "unknown-student"}
 	for _, name := range queryNames {
-		found, err := pr.BloomFilterCheck("name", 0, name)
+		found, err := pr.BloomFilterCheck(context.Background(), "name", 0, name)
 		if err != nil {
 			log.Fatalf("BloomFilterCheck error for Name %s: %v", name, err)
 		}

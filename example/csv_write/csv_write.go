@@ -3,11 +3,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 func main() {
@@ -26,7 +27,7 @@ func main() {
 		log.Println("Can't open file", err)
 		return
 	}
-	pw, err := writer.NewCSVWriter(md, fw)
+	pw, err := parquet.NewCSVWriter(context.Background(), md, fw)
 	if err != nil {
 		log.Println("Can't create csv writer", err)
 		return
@@ -45,7 +46,7 @@ func main() {
 		for j := range data {
 			rec[j] = &data[j]
 		}
-		if err = pw.WriteString(rec); err != nil {
+		if err = pw.WriteString(context.Background(), rec); err != nil {
 			log.Println("WriteString error", err)
 		}
 
@@ -56,12 +57,12 @@ func main() {
 			float32(50.0 + float32(i)*0.1),
 			i%2 == 0,
 		}
-		if err = pw.Write(data2); err != nil {
+		if err = pw.Write(context.Background(), data2); err != nil {
 			log.Println("Write error", err)
 		}
 
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 	}
 	log.Println("Write Finished")

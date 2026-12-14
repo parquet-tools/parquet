@@ -3,17 +3,16 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"log"
 	"math"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/marshal"
-	"github.com/parquet-tools/parquet/reader"
+
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Row struct {
@@ -28,17 +27,17 @@ type Row struct {
 func main() {
 	// Geospatial JSON rendering is configured per-instance via GeospatialConfig.
 	// The default config uses Hex mode for GEOMETRY and GeoJSON for GEOGRAPHY.
-	// Custom configs can be passed to ConvertToJSONFriendly via marshal.WithGeospatialConfig(...).
+	// Custom configs can be passed to ConvertToJSONFriendly via parquet.WithGeospatialConfig(...).
 
 	// Write a few rows
 	fw, err := local.NewLocalFileWriter("/tmp/geospatial.parquet")
 	if err != nil {
 		log.Fatal(err)
 	}
-	pw, err := writer.NewParquetWriter(
-		fw, new(Row),
-		writer.WithNP(1),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.NewParquetWriter(
+		context.Background(), fw, new(Row),
+		parquet.WithNP(1),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -53,11 +52,11 @@ func main() {
 		{Geom: wkbGeometryCollection([]string{wkbPoint(0, 0), wkbLineString([][2]float64{{1, 1}, {2, 2}}), wkbPolygon([][][2]float64{{{3, 3}, {4, 3}, {4, 4}, {3, 4}, {3, 3}}})}), Geog: wkbPoint(0, 0), GeomType: "GeometryCollection"},
 	}
 	for _, r := range rows {
-		if err := pw.Write(r); err != nil {
+		if err := pw.Write(context.Background(), r); err != nil {
 			log.Fatal(err)
 		}
 	}
-	if err := pw.WriteStop(); err != nil {
+	if err := pw.WriteStop(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 	_ = fw.Close()
@@ -67,30 +66,30 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithNP(1))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
 	n := int(pr.GetNumRows())
-	data, err := pr.ReadByNumber(n)
+	data, err := pr.ReadByNumber(context.Background(), n)
 	if err != nil {
 		log.Fatal(err)
 	}
 	// Default config: Hex for GEOMETRY, GeoJSON for GEOGRAPHY
-	out, err := marshal.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	out, err := parquet.ConvertToJSONFriendly(data, pr.SchemaHandler)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("Default config:\n%v\n", out)
 
 	// Custom config: GeoJSON for both GEOMETRY and GEOGRAPHY
-	geoCfg := types.NewGeospatialConfig(
-		types.WithGeometryJSONMode(types.GeospatialModeGeoJSON),
-		types.WithGeographyJSONMode(types.GeospatialModeGeoJSON),
+	geoCfg := parquet.NewGeospatialConfig(
+		parquet.WithGeometryJSONMode(parquet.GeospatialModeGeoJSON),
+		parquet.WithGeographyJSONMode(parquet.GeospatialModeGeoJSON),
 	)
-	out2, err := marshal.ConvertToJSONFriendly(
+	out2, err := parquet.ConvertToJSONFriendly(
 		data, pr.SchemaHandler,
-		marshal.WithGeospatialConfig(geoCfg),
+		parquet.WithGeospatialConfig(geoCfg),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -116,7 +115,7 @@ func main() {
 			fmt.Printf("Column '%s': No geospatial statistics\n", colName)
 		}
 	}
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }
 

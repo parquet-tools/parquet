@@ -9,10 +9,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func TestDataPageCompressWithStatistics(t *testing.T) {
@@ -21,7 +22,7 @@ func TestDataPageCompressWithStatistics(t *testing.T) {
 		Type: common.ToPtr(format.Type_BYTE_ARRAY),
 		Name: "test_col",
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 	page.MaxVal = "zzz"
 	page.MinVal = "aaa"
 	nullCount := int64(1)
@@ -117,7 +118,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 					LogicalType:   tt.logicalType,
 					ConvertedType: tt.convertedType,
 				}
-				page.Info = &common.Tag{}
+				page.Info = &schema.Tag{}
 
 				// Only set min/max values for types that should have them
 				isGeospatial := tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY())
@@ -193,7 +194,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 					LogicalType:   tt.logicalType,
 					ConvertedType: tt.convertedType,
 				}
-				page.Info = &common.Tag{}
+				page.Info = &schema.Tag{}
 
 				// Only set min/max values for types that should have them
 				isGeospatial := tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY())
@@ -270,7 +271,7 @@ func TestDataPageV2CompressWithComplexData(t *testing.T) {
 		Type: common.ToPtr(format.Type_INT64),
 		Name: "test_col",
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 	page.MaxVal = int64(200)
 	page.MinVal = int64(50)
 	nullCount := int64(2)
@@ -301,7 +302,7 @@ func TestPageDataPageCompress(t *testing.T) {
 		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 
 	// Set up a data table
 	page.DataTable = &Table{
@@ -321,7 +322,7 @@ func TestPageDataPageV2Compress(t *testing.T) {
 		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 
 	// Set up a data table
 	page.DataTable = &Table{
@@ -341,7 +342,7 @@ func TestPageEncodingValues(t *testing.T) {
 		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 
 	values := []any{int32(1), int32(2), int32(3)}
 	data, err := page.EncodingValues(values)
@@ -377,7 +378,7 @@ func TestPageEncodingValuesErrorCases(t *testing.T) {
 				Type: &tc.dataType,
 				Name: "test_col",
 			}
-			page.Info = &common.Tag{}
+			page.Info = &schema.Tag{}
 			page.Info.Encoding = tc.encoding
 
 			if tc.setup != nil {
@@ -455,7 +456,7 @@ func TestPageEncodingValuesWithDifferentEncodings(t *testing.T) {
 				Type: &tc.dataType,
 				Name: "test_col",
 			}
-			page.Info = &common.Tag{}
+			page.Info = &schema.Tag{}
 			page.Info.Encoding = tc.encoding
 			if tc.bitWidth > 0 {
 				page.Info.Length = tc.bitWidth
@@ -480,7 +481,7 @@ func TestPageEncodingValuesWithEmptyValues(t *testing.T) {
 		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 
 	values := []any{}
 	data, err := page.EncodingValues(values)
@@ -498,7 +499,7 @@ func TestPageEncodingValues_BooleanRLE(t *testing.T) {
 		page.Schema = &format.SchemaElement{
 			Type: &boolType,
 		}
-		page.Info = &common.Tag{}
+		page.Info = &schema.Tag{}
 		page.Info.Encoding = format.Encoding_RLE
 		page.Info.Length = 0 // Not set in struct tag
 
@@ -533,7 +534,7 @@ func TestTableToDataPages(t *testing.T) {
 		Values:           []any{int32(1), int32(2), int32(3)},
 		DefinitionLevels: []int32{0, 0, 0},
 		RepetitionLevels: []int32{0, 0, 0},
-		Info:             &common.Tag{},
+		Info:             &schema.Tag{},
 	}
 
 	pages, totalSize, err := TableToDataPagesWithOption(table, PageWriteOption{
@@ -580,7 +581,7 @@ func TestTableToDataPagesRowAligned(t *testing.T) {
 				RepetitionLevels:   repLevels,
 				MaxDefinitionLevel: 1,
 				MaxRepetitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			}
 
 			// Page size of 6 bytes forces a break partway through each 4-value row.
@@ -608,7 +609,7 @@ func TestTableToDataPagesRowAligned(t *testing.T) {
 			RepetitionLevels:   repLevels,
 			MaxDefinitionLevel: 1,
 			MaxRepetitionLevel: 1,
-			Info:               &common.Tag{},
+			Info:               &schema.Tag{},
 		}
 
 		pages, _, err := TableToDictDataPagesWithOption(NewDictRec(format.Type_INT32), table, PageWriteOption{
@@ -655,7 +656,7 @@ func TestTableToDataPagesComplexScenarios(t *testing.T) {
 				DefinitionLevels:   []int32{1, 0, 1, 1},
 				RepetitionLevels:   []int32{0, 0, 0, 0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			},
 			pageSize:          1024,
 			compressionCodec:  format.CompressionCodec_UNCOMPRESSED,
@@ -673,8 +674,8 @@ func TestTableToDataPagesComplexScenarios(t *testing.T) {
 				DefinitionLevels:   []int32{1, 1, 1},
 				RepetitionLevels:   []int32{0, 0, 0},
 				MaxDefinitionLevel: 1,
-				Info: func() *common.Tag {
-					tag := &common.Tag{}
+				Info: func() *schema.Tag {
+					tag := &schema.Tag{}
 					tag.OmitStats = true
 					return tag
 				}(),
@@ -695,7 +696,7 @@ func TestTableToDataPagesComplexScenarios(t *testing.T) {
 				DefinitionLevels:   []int32{1, 1, 1, 1, 1},
 				RepetitionLevels:   []int32{0, 0, 0, 0, 0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			},
 			pageSize:          8, // Very small page size to force multiple pages
 			compressionCodec:  format.CompressionCodec_UNCOMPRESSED,
@@ -742,7 +743,7 @@ func TestTableToDataPagesWithEmptyTable(t *testing.T) {
 		Values:           []any{},
 		DefinitionLevels: []int32{},
 		RepetitionLevels: []int32{},
-		Info:             &common.Tag{},
+		Info:             &schema.Tag{},
 	}
 
 	pages, totalSize, err := TableToDataPagesWithOption(table, PageWriteOption{
@@ -765,7 +766,7 @@ func TestTableToDataPagesWithInvalidType(t *testing.T) {
 		Values:           []any{int32(1)},
 		DefinitionLevels: []int32{0},
 		RepetitionLevels: []int32{0},
-		Info:             &common.Tag{},
+		Info:             &schema.Tag{},
 	}
 
 	_, _, err := TableToDataPagesWithOption(table, PageWriteOption{
@@ -795,7 +796,7 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 				DefinitionLevels:   []int32{1, 1, 1},
 				RepetitionLevels:   []int32{0, 0, 0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			},
 			pageVersion: 1,
 			expectV2:    false,
@@ -811,7 +812,7 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 				DefinitionLevels:   []int32{1, 1, 1},
 				RepetitionLevels:   []int32{0, 0, 0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			},
 			pageVersion: 2,
 			expectV2:    true,
@@ -827,7 +828,7 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 				DefinitionLevels:   []int32{1, 0, 1, 1},
 				RepetitionLevels:   []int32{0, 0, 0, 0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			},
 			pageVersion: 2,
 			expectV2:    true,
@@ -843,7 +844,7 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 				DefinitionLevels:   []int32{1, 1, 1},
 				RepetitionLevels:   []int32{0, 0, 0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			},
 			pageVersion: 2,
 			expectV2:    true,
@@ -866,7 +867,7 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 				DefinitionLevels:   []int32{1, 1},
 				RepetitionLevels:   []int32{0, 0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			},
 			pageVersion: 1,
 			expectV2:    false,
@@ -888,7 +889,7 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 				DefinitionLevels:   []int32{1},
 				RepetitionLevels:   []int32{0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			},
 			pageVersion: 2,
 			expectV2:    true,
@@ -1295,7 +1296,7 @@ func TestTableToDataPagesWithVersion_EmptyTable(t *testing.T) {
 			Type: common.ToPtr(format.Type_INT32),
 			Name: "test_col",
 		},
-		Info: &common.Tag{},
+		Info: &schema.Tag{},
 	}
 
 	pages, size, err := TableToDataPagesWithOption(table, PageWriteOption{
@@ -1384,7 +1385,7 @@ func TestEncodingValues_ErrorPaths(t *testing.T) {
 				Type: common.ToPtr(tt.pType),
 				Name: "test_col",
 			}
-			page.Info = &common.Tag{}
+			page.Info = &schema.Tag{}
 			page.Info.Encoding = tt.encoding
 
 			result, err := page.EncodingValues(tt.values)
@@ -1407,7 +1408,7 @@ func TestDataPageCompress_ZeroLevels(t *testing.T) {
 		Name:           "required_col",
 		RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 	page.MaxVal = int32(100)
 	page.MinVal = int32(1)
 	nullCount := int64(0)
@@ -1602,7 +1603,7 @@ func TestDataPageCompress_OmitStats(t *testing.T) {
 		Type: common.ToPtr(format.Type_INT32),
 		Name: "test_col",
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 	page.Info.OmitStats = true
 
 	page.DataTable = &Table{
@@ -1642,7 +1643,7 @@ func TestDataPageCompress_ReturnsCompressedData(t *testing.T) {
 	page := NewDataPage()
 	page.DataTable = table
 	page.Schema = table.Schema
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 
 	compressedData, err := page.dataPageCompress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
@@ -1671,7 +1672,7 @@ func TestDataPageV2Compress_ReturnsCompressedBuffers(t *testing.T) {
 	page := NewDataPage()
 	page.DataTable = table
 	page.Schema = table.Schema
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 
 	repLevels, defLevels, compressedValues, err := page.dataPageV2Compress(format.CompressionCodec_UNCOMPRESSED, nil)
 	require.NoError(t, err)
@@ -1704,7 +1705,7 @@ func TestDataPageV2Compress_SkipsCompressionWhenNoGain(t *testing.T) {
 	page := NewDataPage()
 	page.DataTable = table
 	page.Schema = table.Schema
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 
 	_, _, _, err := page.dataPageV2Compress(format.CompressionCodec_SNAPPY, nil)
 	require.NoError(t, err)
@@ -1829,7 +1830,7 @@ func TestTableToDataPagesWithOption(t *testing.T) {
 				DefinitionLevels:   []int32{1, 1, 1},
 				RepetitionLevels:   []int32{0, 0, 0},
 				MaxDefinitionLevel: 1,
-				Info:               &common.Tag{},
+				Info:               &schema.Tag{},
 			}
 
 			pages, totalSize, err := TableToDataPagesWithOption(table, tc.opt)
@@ -1855,7 +1856,7 @@ func TestCompressAndSerializePage_ErrorPaths(t *testing.T) {
 		page.Schema = &format.SchemaElement{
 			Type: common.ToPtr(format.Type_INT32),
 		}
-		page.Info = &common.Tag{}
+		page.Info = &schema.Tag{}
 		page.DataTable = &Table{
 			Values: []any{int32(1)},
 		}
@@ -1888,7 +1889,7 @@ func TestTableToDataPagesWithOption_ErrorPaths(t *testing.T) {
 			RepetitionLevels:   []int32{0},
 			MaxDefinitionLevel: 0,
 			Path:               []string{"test_col"},
-			Info:               &common.Tag{},
+			Info:               &schema.Tag{},
 		}
 		_, _, err := TableToDataPagesWithOption(table, PageWriteOption{
 			PageSize:        1024,
@@ -1939,7 +1940,7 @@ func TestDataPageCompress_WithNulls(t *testing.T) {
 		RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		Type:           common.ToPtr(format.Type_INT32),
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 	page.DataTable = &Table{
 		Values:             []any{int32(1), nil, int32(3)},
 		DefinitionLevels:   []int32{1, 0, 1},
@@ -1957,7 +1958,7 @@ func TestDataPageCompress_WithRepeatedValues(t *testing.T) {
 		RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		Type:           common.ToPtr(format.Type_INT32),
 	}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 	page.DataTable = &Table{
 		Values:             []any{int32(1), int32(2)},
 		DefinitionLevels:   []int32{0, 1}, // first value is not at max DL
@@ -2109,7 +2110,7 @@ func TestPageHeaderInt32Overflow(t *testing.T) {
 	newPage := func() *Page {
 		page := NewDataPage()
 		page.Schema = &format.SchemaElement{Type: common.ToPtr(format.Type_BOOLEAN), Name: "col"}
-		page.Info = &common.Tag{}
+		page.Info = &schema.Tag{}
 		page.DataTable = &Table{
 			Values:           []any{true, false, true, false, true, false, true, false},
 			DefinitionLevels: make([]int32, 8),

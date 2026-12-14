@@ -10,7 +10,7 @@ parquet is a pure-Go library for reading and writing Apache Parquet files.
 ## Highlights
 
 - Read and write flat and nested Parquet data.
-- Use Go struct tags, JSON schema, CSV metadata, or Arrow schemas.
+- Use Go struct tags, JSON schema, or CSV metadata.
 - Work with local files, memory buffers, cloud object stores, HDFS, HTTP, and GoCloud CDK blobs.
 - Configure readers and writers with per-instance functional options.
 - Use modern Parquet features including Data Page V2, CRC page checksums, modular encryption, bloom filters, and newer logical types.
@@ -20,7 +20,7 @@ parquet is a pure-Go library for reading and writing Apache Parquet files.
 ## Contents
 
 - [Installation](#installation)
-- [Unreleased API Changes](#unreleased-api-changes)
+- [Package Layout](#package-layout)
 - [Quick Start](#quick-start)
   - [Write a File](#write-a-file)
   - [Read a File](#read-a-file)
@@ -60,25 +60,9 @@ go get github.com/parquet-tools/parquet
 
 parquet-go builds with the latest Go toolchain and is guaranteed to stay compatible two releases back, so `go.mod` never requires anything newer than the current Go release minus two. CI enforces that floor and runs the test suite against it and the two releases above it. See [go.mod](go.mod) for the exact minimum, currently Go 1.25.
 
-## Unreleased API Changes
+## Package Layout
 
-`common.FuncTable.MinMaxSize` now returns `(any, any, int64)` so page size estimates remain exact for individual values of 2 GiB or larger. Custom `FuncTable` implementations must change their size return type from `int32` to `int64`; callers storing the returned size must also use `int64`. For string-backed values, return `int64(len(value))` without an intermediate `int32` conversion. The encoders and page headers continue to reject values that exceed Parquet’s 32-bit limits.
-
-Integer fields changed as follows; see [Primitive Types](#primitive-types).
-
-- The struct writer reports an integer its column cannot hold instead of truncating it. An `int64` or `int` holding 2³² + 5 in an `INT32` column used to be stored as 5, and a `uint32` above 2³¹−1 in an `INT32` column without an unsigned annotation as a negative number.
-- The struct writer also reports a value outside a narrow annotation such as `UINT_8` on an `INT32` column, which it used to store unchecked.
-- `types.InterfaceToParquetTypeWithLogical` applies these checks for a caller converting values itself. `types.InterfaceToParquetType` has no annotation to check, so it takes an unsigned value as the bit pattern it fits and rejects only a value too wide for the physical type.
-
-Partial reads are deprecated and will be removed in v4. This covers `ReadPartial`, `ReadPartialByNumber`, their `WithContext` variants, `ParquetReader.ObjPartialType`, and `marshal.WithPrefixPath`. Open the reader with a schema that lists only the columns you need instead; see [Reading a Subset of Columns](#reading-a-subset-of-columns).
-
-Until then, partial reads changed as follows.
-
-- `ReadPartialByNumber` now builds its result type from `prefixPath` on every call, so each prefix gets its own type. Setting `ParquetReader.ObjPartialType` no longer changes the result; the field only reports the type of the latest call.
-- A field below a repeated field, such as a field of a LIST element, now returns an error instead of dropping values. Read the repeated field or one of its ancestors instead.
-- A repeated field or LIST now returns one entry per file row, even when the row contains multiple values. Code that counted output entries may now see fewer entries.
-- An absent optional scalar, group, MAP, or LIST can now yield a nil pointer. Check for nil before dereferencing a result.
-- When reading a required scalar beneath an optional group into a slice of pointers, an absent group now leaves the pointer nil. See [Partial Reads](#partial-reads).
+The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `ParquetReader`, `ParquetWriter`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live under `source/` (with cloud adapters in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`).
 
 ## Quick Start
 
@@ -88,10 +72,11 @@ Until then, partial reads changed as follows.
 package main
 
 import (
+    "context"
     "log"
 
+    "github.com/parquet-tools/parquet"
     "github.com/parquet-tools/parquet/source/local"
-    "github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -103,18 +88,19 @@ type Student struct {
 }
 
 func main() {
+    ctx := context.Background()
     fw, err := local.NewLocalFileWriter("output.parquet")
     if err != nil {
         log.Fatal("can't create file: ", err)
     }
     defer fw.Close()
 
-    pw, err := writer.NewParquetWriter(fw, new(Student))
+    pw, err := parquet.NewParquetWriter(ctx, fw, new(Student))
     if err != nil {
         log.Fatal("can't create parquet writer: ", err)
     }
 
-    for i := 0; i < 10; i++ {
+    for i := range 10 {
         stu := Student{
             Name:   "StudentName",
             Age:    int32(20 + i%5),
@@ -122,12 +108,12 @@ func main() {
             Weight: float32(50.0 + float32(i)*0.1),
             Sex:    i%2 == 0,
         }
-        if err = pw.Write(stu); err != nil {
+        if err = pw.Write(ctx, stu); err != nil {
             log.Fatal("write error: ", err)
         }
     }
 
-    if err = pw.WriteStop(); err != nil {
+    if err = pw.WriteStop(ctx); err != nil {
         log.Fatal("writestop error: ", err)
     }
 }
@@ -141,9 +127,10 @@ func main() {
 package main
 
 import (
+    "context"
     "log"
 
-    "github.com/parquet-tools/parquet/reader"
+    "github.com/parquet-tools/parquet"
     "github.com/parquet-tools/parquet/source/local"
 )
 
@@ -156,20 +143,21 @@ type Student struct {
 }
 
 func main() {
+    ctx := context.Background()
     fr, err := local.NewLocalFileReader("output.parquet")
     if err != nil {
         log.Fatal("can't open file: ", err)
     }
     defer fr.Close()
 
-    pr, err := reader.NewParquetReader(fr, new(Student), reader.WithNP(4))
+    pr, err := parquet.NewParquetReader(ctx, fr, new(Student), parquet.WithNP(4))
     if err != nil {
         log.Fatal("can't create parquet reader: ", err)
     }
-    defer func() { _ = pr.ReadStop() }()
+    defer func() { _ = pr.ReadStop(ctx) }()
 
     students := make([]Student, int(pr.GetNumRows()))
-    if err = pr.Read(&students); err != nil {
+    if err = pr.Read(ctx, &students); err != nil {
         log.Fatal("read error: ", err)
     }
 
@@ -300,19 +288,6 @@ md := []string{
 }
 ```
 
-### Arrow Schema
-
-```go
-schema := arrow.NewSchema(
-    []arrow.Field{
-        {Name: "int64", Type: arrow.PrimitiveTypes.Int64},
-        {Name: "float64", Type: arrow.PrimitiveTypes.Float64},
-        {Name: "float16", Type: arrow.FixedWidthTypes.Float16},
-    },
-    nil,
-)
-```
-
 Schema notes:
 
 Use `schema.NewSchemaHandlerFromSchemaListWithError` when constructing a handler from raw Parquet schema elements. It rejects empty lists, nil elements, negative child counts, missing children, and elements outside the root subtree. This constructor accepts a physical type on a group. A root with zero children is valid, and primitive leaves may omit the child count or set it to zero. `NewSchemaHandlerFromSchemaList` is deprecated and retains its unchecked behavior for compatibility.
@@ -328,8 +303,6 @@ Readers check footer tree completeness even when a struct, JSON schema, or schem
 - `PARGO_PREFIX_` is reserved and should not be used as a field prefix.
 - Column paths separate their components with `common.ParGoPathDelimiter` (`\x01`); build a path with `common.PathToStr`. `.` is an ordinary character in a field name, never a separator, so a name may contain `.` (it stays a single path component). This applies to every path-taking API, including `ParquetReader.ReadPartial`, `ReadColumnByPath`, `SkipRowsByPath`, `BloomFilterCheck`, `BloomFilterSize`, `reader.WithColumnKey`, and `writer.WithColumnEncrypted`.
 - Column errors use external Parquet names joined by dots, quoting empty names and names containing whitespace, dots, double quotes, or backslashes. Non-printable characters and invalid UTF-8 bytes appear as Go string escapes inside quotes. For example, `customer.id` identifies the field `id` inside `customer`, while `"customer.id"` identifies a single field with a literal dot in its name.
-- Arrow `FixedSizeBinary` fields use `FIXED_LEN_BYTE_ARRAY` with the Arrow byte width.
-- Arrow `Float16` fields are written as `FIXED_LEN_BYTE_ARRAY` with `length=2` and `logicaltype=FLOAT16`; generic Parquet reads expose them as raw two-byte strings by default. Use `types.ConvertFloat16LogicalValue` when a `float32` value is needed. FLOAT16 statistics and column indexes use the Parquet FLOAT16 total ordering.
 - `UNKNOWN` columns represent always-null columns per the Parquet spec. The Go field must be `*int32` with `repetitiontype=OPTIONAL`. The writer rejects any non-nil value with an error. For a well-formed file every read returns `nil`; a malformed file that stores a non-null INT32 value in an UNKNOWN column will have that value returned as-is.
 
 ## Type System
@@ -701,8 +674,7 @@ Legacy converted timestamp and time types stand for UTC-adjusted values, as the 
 
 - A field tagged `convertedtype=TIMESTAMP_MILLIS`, `TIMESTAMP_MICROS`, `TIME_MILLIS`, or `TIME_MICROS` is written with a UTC-adjusted logical type. Add `isadjustedtoutc=false` for a local one.
 - A local millisecond or microsecond timestamp or time still carries the legacy converted type alongside its local logical type, as the specification requires for older readers. Its logical type decides how it is read. Nanosecond units have no converted type.
-- `ArrowWriter` writes a timestamp with a time zone as UTC-adjusted, and one without, like a time of day, as local.
-- Through v3.16.0 these tags and all Arrow timestamps were written with a local logical type, so readers such as PyArrow read those columns as local. Files already written keep their annotations.
+- Through v3.16.0 these tags were written with a local logical type, so readers such as PyArrow read those columns as local. Files already written keep their annotations.
 
 `types.TIMESTAMP_MILLISToTime`, `types.TIMESTAMP_MICROSToTime`, and `types.TIMESTAMP_NANOSToTime` return local timestamp fields in `time.UTC`. Through v3.13.2 they added the count to the epoch in `time.Local` and returned a time in that location. Daylight-saving changes could shift the displayed hour, and JSON output included a trailing `Z`. Callers using `.Unix()` on the returned time can now get a different instant. To interpret those fields in a particular location, construct a `time.Date` with the returned calendar and clock fields and the intended location.
 
@@ -817,7 +789,7 @@ When reading files from non-conforming writers, invalid footer minimum and maxim
 
 Compression notes:
 
-- Standard writers default to `SNAPPY`. `NewArrowWriter` defaults to `GZIP`.
+- Writers default to `SNAPPY`.
 - Set a file-level codec with `writer.WithCompressionCodec`.
 - Set a per-column codec with a struct tag such as `parquet:"name=col, compression=GZIP"`.
 - Set codec-level compression levels with `writer.WithCompressionLevel(codec, level)`. To override that level for one column, use a tag such as `compression=GZIP:9` in a Go struct, JSON schema, or CSV metadata.
@@ -833,7 +805,6 @@ Writer types:
 | `ParquetWriter` | Write Go structs |
 | `JSONWriter` | Convert JSON rows to Parquet |
 | `CSVWriter` | Write flat CSV-like data |
-| `ArrowWriter` | Write data using Arrow schemas |
 
 Reader types:
 
@@ -869,11 +840,11 @@ How to recover:
 
 A reset requested with an already-cancelled context preserves the current position. To resume at a known row, track the number of rows successfully consumed and call `SkipRowsWithContext` with that count after resetting. If the error only indicates cancellation or deadline expiry, retry the operation with a fresh context.
 
-Writers buffer rows until a page's worth is collected, so `Write` copies every part of a row the caller could still change: slices including `[]byte`, maps, pointers, and values held in interfaces. Only what the schema writes is copied; a field or map key outside the schema keeps the caller's value and is never walked. `ArrowWriter` copies strings out of the record batch, so the batch may be released and its memory reused. A caller may reuse or change its values, buffers, and `[]any` rows as soon as `Write` returns. Rows made only of numbers, strings, and structs or arrays of them are not copied, and a nil slice, map, or pointer stays nil. Up to v3.12.2 writers kept the caller's values until the next flush, so a reused buffer changed rows already written. Copying costs time and memory roughly in proportion to the bytes it copies. A caller that never changes a value after passing it to `Write` can skip the copy with `writer.WithRowCopy(false)`; with copying off, any value changed before the next flush changes rows already written, as up to v3.12.2.
+Writers buffer rows until a page's worth is collected, so `Write` copies every part of a row the caller could still change: slices including `[]byte`, maps, pointers, and values held in interfaces. Only what the schema writes is copied; a field or map key outside the schema keeps the caller's value and is never walked. A caller may reuse or change its values, buffers, and `[]any` rows as soon as `Write` returns. Rows made only of numbers, strings, and structs or arrays of them are not copied, and a nil slice, map, or pointer stays nil. Up to v3.12.2 writers kept the caller's values until the next flush, so a reused buffer changed rows already written. Copying costs time and memory roughly in proportion to the bytes it copies. A caller that never changes a value after passing it to `Write` can skip the copy with `writer.WithRowCopy(false)`; with copying off, any value changed before the next flush changes rows already written, as up to v3.12.2.
 
 `ParquetReader.SkipRows` jumps ahead using the file's own positional metadata: it skips whole row groups by their declared row counts and, when a column offset index is present, seeks straight to the target data page instead of decoding every page along the way. Both are taken on trust, the same way the reader already trusts row group row counts everywhere else, so a corrupted file could in theory point a skip at the wrong row. That is really a broken file rather than a reader bug, and parquet-go just does its best with what the file declares: if an offset index is missing or structurally unusable it quietly falls back to a plain sequential skip, which reads the real page boundaries.
 
-A file whose schema has no columns, such as one PyArrow writes for `pa.table({})`, keeps its rows only in the footer's `num_rows`. `ParquetReader` reads and skips that many empty rows, as Arrow does; up to v3.9.1 such a file failed to open. The writers produce the same shape from a struct with no fields, a JSON schema with no `Fields`, or an Arrow record batch with no columns: each row written counts toward `num_rows` and its row group; up to v3.9.1 those writes failed. Such rows take no bytes in the file, so `WithRowGroupSize` splits them by their estimated in-memory size instead.
+A file whose schema has no columns, such as one PyArrow writes for `pa.table({})`, keeps its rows only in the footer's `num_rows`. `ParquetReader` reads and skips that many empty rows, as Arrow does; up to v3.9.1 such a file failed to open. The writers produce the same shape from a struct with no fields or a JSON schema with no `Fields`: each row written counts toward `num_rows` and its row group; up to v3.9.1 those writes failed. Such rows take no bytes in the file, so `WithRowGroupSize` splits them by their estimated in-memory size instead.
 
 ### Reading a Subset of Columns
 
@@ -1297,7 +1268,7 @@ The built-in converter reads and writes the seven basic geometries — `Point`, 
 
 Use `WithNP(n)` to set the number of parallel goroutines. The default is 4.
 
-`WithNP` controls parallel work performed inside a single operation. It does not make concurrent method calls on one reader or writer safe. Callers must serialize all operations on each `ParquetReader`, `ParquetWriter`, `CSVWriter`, `JSONWriter`, or `ArrowWriter` instance. In particular, writes must not overlap other writes, flushes, or finalization, and reads must not overlap other reads, skips, inspection operations, resets, or closing.
+`WithNP` controls parallel work performed inside a single operation. It does not make concurrent method calls on one reader or writer safe. Callers must serialize all operations on each `ParquetReader`, `ParquetWriter`, `CSVWriter`, or `JSONWriter` instance. In particular, writes must not overlap other writes, flushes, or finalization, and reads must not overlap other reads, skips, inspection operations, resets, or closing.
 
 Separate reader or writer instances do not share mutable library state and may be used concurrently when each has an independent file handle. A `ParquetFileReader` implementation must provide independent cursors from `Clone` and `Open`, as required by the source interface; any shared backend client must support the concurrency performed by those independent handles.
 
@@ -1340,7 +1311,6 @@ func NewParquetReader(pFile source.ParquetFileReader, obj any, opts ...ReaderOpt
 func NewParquetWriter(pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error)
 func NewJSONWriter(jsonSchema string, pfile source.ParquetFileWriter, opts ...WriterOption) (*JSONWriter, error)
 func NewCSVWriter(md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error)
-func NewArrowWriter(arrowSchema *arrow.Schema, pfile source.ParquetFileWriter, opts ...WriterOption) (*ArrowWriter, error)
 ```
 
 ### Cancellation
@@ -1398,13 +1368,11 @@ go build -tags example ./example/all_types
 | [datapagev2](example/datapagev2) | Data Page V2 |
 | [date](example/date) | Date type |
 | [all_types](example/all_types) | Comprehensive type support |
-| [arrow_to_parquet](example/arrow_to_parquet) | Arrow schema to Parquet |
 | [variant-fine-control](example/variant-fine-control) | VARIANT type fine control |
 | [dot_in_name](example/dot_in_name) | Dot in field name |
 | [keyvalue_metadata](example/keyvalue_metadata) | Key-value metadata |
 | [writer](example/writer) | ParquetWriter from `io.Writer` |
 | [writer_file](example/writer_file) | WriterFile example |
-| [mem](example/mem) | In-memory file system |
 | [buffer](example/buffer) | In-memory buffer round trip |
 | [s3](example/s3) | S3 round trip |
 | [gcs](example/gcs) | Google Cloud Storage round trip |

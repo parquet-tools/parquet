@@ -6,15 +6,16 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // newPageWithEncoding builds a minimal Page with a given physical type and encoding.
 func newPageWithEncoding(typ format.Type, enc format.Encoding) *Page {
 	page := NewDataPage()
 	page.Schema = &format.SchemaElement{Type: &typ, Name: "test_col"}
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 	page.Info.Encoding = enc
 	return page
 }
@@ -360,7 +361,7 @@ func TestComputeLevelHistogramsOmitsUnmeasuredByteArray(t *testing.T) {
 func TestComputeLevelHistograms_OmitStats(t *testing.T) {
 	byteArrayType := format.Type_BYTE_ARRAY
 	newPage := func(omitStats bool) *Page {
-		info := &common.Tag{}
+		info := &schema.Tag{}
 		info.OmitStats = omitStats
 		return &Page{
 			Schema: &format.SchemaElement{Type: &byteArrayType},

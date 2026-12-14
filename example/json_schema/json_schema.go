@@ -3,13 +3,12 @@
 package main
 
 import (
+	"context"
 	"log"
 
-	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -87,10 +86,10 @@ func main() {
 	}
 
 	// write
-	pw, err := writer.NewParquetWriter(
-		fw, jsonSchema,
-		writer.WithRowGroupSize(common.DefaultRowGroupSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.NewParquetWriter(
+		context.Background(), fw, jsonSchema,
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -130,11 +129,11 @@ func main() {
 				},
 			},
 		}
-		if err = pw.Write(stu); err != nil {
+		if err = pw.Write(context.Background(), stu); err != nil {
 			log.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}
@@ -148,7 +147,7 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(fr, jsonSchema, reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, jsonSchema, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -157,12 +156,12 @@ func main() {
 	num = int(pr.GetNumRows())
 	for range num {
 		stus := make([]Student, 1)
-		if err = pr.Read(&stus); err != nil {
+		if err = pr.Read(context.Background(), &stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)
 	}
 
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }

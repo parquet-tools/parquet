@@ -3,10 +3,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	sourcehttp "github.com/parquet-tools/parquet/source/http"
 )
 
@@ -31,19 +32,19 @@ func keyRetriever(keyMetadata []byte) ([]byte, error) {
 }
 
 func main() {
-	fr, err := sourcehttp.NewHttpReader(fileURL, false, false, map[string]string{})
+	fr, err := sourcehttp.NewHttpReader(context.Background(), fileURL, false, false, map[string]string{})
 	if err != nil {
 		log.Fatal("open HTTP reader: ", err)
 	}
 	defer fr.Close()
 
-	pr, err := reader.NewParquetReader(fr, nil, reader.WithKeyRetriever(keyRetriever))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithKeyRetriever(keyRetriever))
 	if err != nil {
 		log.Fatal("create parquet reader: ", err)
 	}
-	defer pr.ReadStop()
+	defer pr.ReadStop(context.Background())
 
-	rows, err := pr.ReadByNumber(int(pr.GetNumRows()))
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
 	if err != nil {
 		log.Fatal("read rows: ", err)
 	}

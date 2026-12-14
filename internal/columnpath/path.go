@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 // FromInternal displays a mapped column without its schema root, or the root's external name for the root itself.

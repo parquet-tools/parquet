@@ -3,12 +3,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -110,18 +110,18 @@ func writeNested() {
 		log.Println("Can't create file", err)
 		return
 	}
-	pw, err := writer.NewParquetWriter(fw, new(Student))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Student))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
 	}
 	for _, stu := range stus {
-		if err = pw.Write(stu); err != nil {
+		if err = pw.Write(context.Background(), stu); err != nil {
 			log.Println("Write error", err)
 			return
 		}
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 	}
 	_ = fw.Close()
@@ -133,7 +133,7 @@ func writeNested() {
 		log.Println("Can't open file", err)
 		return
 	}
-	pr, err := reader.NewParquetReader(fr, new(Student), reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Student), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -141,12 +141,12 @@ func writeNested() {
 	num := int(pr.GetNumRows())
 	for range num {
 		stus := make([]Student, 1)
-		if err = pr.Read(&stus); err != nil {
+		if err = pr.Read(context.Background(), &stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)
 	}
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }
 

@@ -2,17 +2,16 @@
 
 // Demonstrates how string and []byte relate on byte-backed columns: which Go
 // representations a typed struct may use, what a schema-inferred read produces, and
-// how marshal.ConvertToJSONFriendly renders each column.
+// how parquet.ConvertToJSONFriendly renders each column.
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 
-	"github.com/parquet-tools/parquet/marshal"
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Named types defined from string and []byte are written and read like the types they
@@ -52,7 +51,7 @@ func main() {
 		log.Println("Can't create local file", err)
 		return
 	}
-	pw, err := writer.NewParquetWriter(fw, new(Record), writer.WithNP(1))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Record), parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -69,11 +68,11 @@ func main() {
 		Tags:   map[string]string{"env": "prod"},
 		Lines:  []string{"first", "second"},
 	}
-	if err = pw.Write(record); err != nil {
+	if err = pw.Write(context.Background(), record); err != nil {
 		log.Println("Write error", err)
 		return
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}
@@ -86,13 +85,13 @@ func main() {
 		log.Println("Can't open file", err)
 		return
 	}
-	pr, err := reader.NewParquetReader(fr, new(Record), reader.WithNP(1))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Record), parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 	records := make([]Record, 1)
-	if err = pr.Read(&records); err != nil {
+	if err = pr.Read(context.Background(), &records); err != nil {
 		log.Println("Read error", err)
 		return
 	}
@@ -101,7 +100,7 @@ func main() {
 
 	// JSON-friendly conversion renders by the column, not by the Go type: text columns as
 	// strings, unannotated byte-backed ones as base64, the UUID in its dashed form.
-	friendly, err := marshal.ConvertToJSONFriendly(records, pr.SchemaHandler)
+	friendly, err := parquet.ConvertToJSONFriendly(records, pr.SchemaHandler)
 	if err != nil {
 		log.Println("ConvertToJSONFriendly error", err)
 		return
@@ -112,7 +111,7 @@ func main() {
 		return
 	}
 	log.Printf("JSON-friendly:\n%s", encoded)
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 
 	// A reader given no struct infers the schema, and every byte-backed column comes back
@@ -122,17 +121,17 @@ func main() {
 		log.Println("Can't open file", err)
 		return
 	}
-	ir, err := reader.NewParquetReader(fr, nil, reader.WithNP(1))
+	ir, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	inferred, err := ir.ReadByNumber(1)
+	inferred, err := ir.ReadByNumber(context.Background(), 1)
 	if err != nil {
 		log.Println("ReadByNumber error", err)
 		return
 	}
 	log.Printf("inferred read: %+v", inferred[0])
-	_ = ir.ReadStop()
+	_ = ir.ReadStop(context.Background())
 	_ = fr.Close()
 }

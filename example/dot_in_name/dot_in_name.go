@@ -3,13 +3,12 @@
 package main
 
 import (
+	"context"
 	"log"
 
-	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type A struct {
@@ -31,11 +30,11 @@ func main() {
 	}
 
 	// write
-	pw, err := writer.NewParquetWriter(
-		fw, new(A),
-		writer.WithRowGroupSize(common.DefaultRowGroupSize),
-		writer.WithPageSize(common.DefaultPageSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.NewParquetWriter(
+		context.Background(), fw, new(A),
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithPageSize(parquet.DefaultPageSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -50,11 +49,11 @@ func main() {
 			},
 			V3: 3,
 		}
-		if err = pw.Write(o); err != nil {
+		if err = pw.Write(context.Background(), o); err != nil {
 			log.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}
@@ -68,7 +67,7 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(fr, new(A), reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, new(A), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -76,12 +75,12 @@ func main() {
 	num = int(pr.GetNumRows())
 	os := make([]A, num)
 
-	if err = pr.Read(&os); err != nil {
+	if err = pr.Read(context.Background(), &os); err != nil {
 		log.Println("Read error", err)
 	}
 	log.Println(os)
 
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 
 	///read column by path
@@ -91,7 +90,7 @@ func main() {
 		return
 	}
 
-	pr, err = reader.NewParquetReader(fr, new(A), reader.WithNP(4))
+	pr, err = parquet.NewParquetReader(context.Background(), fr, new(A), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -99,11 +98,11 @@ func main() {
 	cn := pr.GetNumRows()
 	// "." is an ordinary character in a name, so "b.c" is a single component:
 	// this addresses the column literally named b.c, distinct from the nested b -> c.
-	v1, _, _, _ := pr.ReadColumnByPath(common.PathToStr([]string{"parquet_go_root", "b.c"}), cn)
-	v2, _, _, _ := pr.ReadColumnByPath(common.PathToStr([]string{"parquet_go_root", "b", "c"}), cn)
-	v3, _, _, _ := pr.ReadColumnByPath(common.PathToStr([]string{"parquet_go_root", "c"}), cn)
+	v1, _, _, _ := pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b.c"}), cn)
+	v2, _, _, _ := pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b", "c"}), cn)
+	v3, _, _, _ := pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "c"}), cn)
 	log.Println(v1, v2, v3)
 
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }

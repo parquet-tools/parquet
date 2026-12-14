@@ -11,9 +11,8 @@ import (
 	"github.com/ncw/swift"
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 func TestSwiftFileInterfaceCompliance(t *testing.T) {
@@ -174,30 +173,30 @@ func TestSwiftWideParquetReader(t *testing.T) {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64", i)
 		row[i] = int64(i)
 	}
-	pw, err := writer.NewCSVWriterFromWriterWithContext(ctx, metadata, &data)
+	pw, err := parquet.NewCSVWriterFromWriter(ctx, metadata, &data)
 	require.NoError(t, err)
-	require.NoError(t, pw.WriteWithContext(ctx, row))
-	require.NoError(t, pw.WriteStopWithContext(ctx))
+	require.NoError(t, pw.Write(ctx, row))
+	require.NoError(t, pw.WriteStop(ctx))
 	tracker := &requestTracker{}
 	conn := setupSwiftServer(t, tracker)
 	require.NoError(t, conn.ObjectPutBytes(testContainer, "wide.parquet", data.Bytes(), ""))
 	file, err := NewSwiftFileReader(testContainer, "wide.parquet", conn)
 	require.NoError(t, err)
-	pr, err := reader.NewParquetReaderWithContext(ctx, file, nil, reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(ctx, file, nil, parquet.WithNP(4))
 	require.NoError(t, err)
 	initialGets, _, _ := tracker.counts()
 	require.Less(t, initialGets, len(metadata), "initializing columns must not open a stream per column")
 	for range 2 {
-		rows, err := pr.ReadByNumberWithContext(ctx, 1)
+		rows, err := pr.ReadByNumber(ctx, 1)
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
 		value := reflect.ValueOf(rows[0])
 		for i := range metadata {
 			require.EqualValues(t, i, value.Field(i).Int())
 		}
-		require.NoError(t, pr.ResetWithContext(ctx))
+		require.NoError(t, pr.Reset(ctx))
 	}
-	require.NoError(t, pr.ReadStopWithContext(ctx))
+	require.NoError(t, pr.ReadStop(ctx))
 	require.NoError(t, file.Close())
 	_, active, peak := tracker.counts()
 	require.Zero(t, active)

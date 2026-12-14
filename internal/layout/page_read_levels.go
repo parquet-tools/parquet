@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // extractV2LevelBuffers splits a V2 data page into length-prefixed levels and decompressed values.

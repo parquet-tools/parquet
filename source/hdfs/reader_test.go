@@ -12,9 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // mockFileReader implements hdfsFileReaderIface for testing.
@@ -266,25 +265,25 @@ func TestHdfsWideParquetReader(t *testing.T) {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64", i)
 		row[i] = int64(i)
 	}
-	w, err := writer.NewCSVWriterFromWriterWithContext(ctx, metadata, &data)
+	w, err := parquet.NewCSVWriterFromWriter(ctx, metadata, &data)
 	require.NoError(t, err)
-	require.NoError(t, w.WriteWithContext(ctx, row))
-	require.NoError(t, w.WriteStopWithContext(ctx))
+	require.NoError(t, w.Write(ctx, row))
+	require.NoError(t, w.WriteStop(ctx))
 	file := &mockFileReader{data: data.Bytes()}
 	client := &mockHdfsClient{openResult: file, openFn: func(string) (hdfsFileReaderIface, error) { return bytesHandle(file.data), nil }}
 	root, err := newReaderPool(client, defaultStreamLimit).open("wide.parquet")
 	require.NoError(t, err)
-	columns, err := reader.NewParquetColumnReaderWithContext(ctx, root)
+	columns, err := parquet.NewParquetColumnReader(ctx, root)
 	require.NoError(t, err)
 	metadataOpens := client.opens
 	require.LessOrEqual(t, metadataOpens, 2)
 	for _, index := range []int64{0, 199} {
-		values, _, _, err := columns.ReadColumnByIndexWithContext(ctx, index, 1)
+		values, _, _, err := columns.ReadColumnByIndex(ctx, index, 1)
 		require.NoError(t, err)
 		require.Equal(t, []any{index}, values)
 	}
 	require.Equal(t, metadataOpens+2, client.opens)
-	require.NoError(t, columns.ReadStopWithContext(ctx))
+	require.NoError(t, columns.ReadStop(ctx))
 	require.Zero(t, file.closed)
 	require.NoError(t, root.Close())
 	require.Equal(t, 1, client.closed)
@@ -322,15 +321,15 @@ func BenchmarkHdfsColumnReads(b *testing.B) {
 	for i := range metadata {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64, encoding=PLAIN", i)
 	}
-	w, err := writer.NewCSVWriterFromWriterWithContext(ctx, metadata, &buf)
+	w, err := parquet.NewCSVWriterFromWriter(ctx, metadata, &buf)
 	require.NoError(b, err)
 	for i := range 131072 {
 		for j := range row {
 			row[j] = int64(uint64(i*31+j) * 11400714819323198485)
 		}
-		require.NoError(b, w.WriteWithContext(ctx, row))
+		require.NoError(b, w.Write(ctx, row))
 	}
-	require.NoError(b, w.WriteStopWithContext(ctx))
+	require.NoError(b, w.WriteStop(ctx))
 	for _, np := range []int64{4, 16} {
 		b.Run(fmt.Sprintf("NP%d", np), func(b *testing.B) {
 			client := &mockHdfsClient{openResult: bytesHandle(buf.Bytes()), openFn: func(string) (hdfsFileReaderIface, error) {
@@ -339,14 +338,14 @@ func BenchmarkHdfsColumnReads(b *testing.B) {
 			for b.Loop() {
 				root, err := newReaderPool(client, defaultStreamLimit).open("bench")
 				require.NoError(b, err)
-				r, err := reader.NewParquetReaderWithContext(ctx, root, nil, reader.WithNP(np))
+				r, err := parquet.NewParquetReader(ctx, root, nil, parquet.WithNP(np))
 				require.NoError(b, err)
 				for range 128 {
-					rows, err := r.ReadByNumberWithContext(ctx, 1024)
+					rows, err := r.ReadByNumber(ctx, 1024)
 					require.NoError(b, err)
 					require.Len(b, rows, 1024)
 				}
-				require.NoError(b, r.ReadStopWithContext(ctx))
+				require.NoError(b, r.ReadStop(ctx))
 				require.NoError(b, root.Close())
 			}
 		})

@@ -271,7 +271,7 @@ func TestConvertToThriftReader_BufferSize(t *testing.T) {
 	mockReader := newMockParquetFileReader(testData)
 
 	// Test ConvertToThriftReader
-	thriftReader, err := ConvertToThriftReader(mockReader, 0)
+	thriftReader, err := ConvertToThriftReader(context.Background(), mockReader, 0)
 	require.NoError(t, err)
 	require.NotNil(t, thriftReader)
 
@@ -304,7 +304,7 @@ func TestConvertToThriftReader_EmptyData(t *testing.T) {
 	mockReader := newMockParquetFileReader(testData)
 
 	// Test ConvertToThriftReader with offset 0
-	thriftReader, err := ConvertToThriftReader(mockReader, 0)
+	thriftReader, err := ConvertToThriftReader(context.Background(), mockReader, 0)
 	require.NoError(t, err)
 	require.NotNil(t, thriftReader)
 
@@ -330,7 +330,7 @@ func TestConvertToThriftReader_LargeOffset(t *testing.T) {
 
 	// Test ConvertToThriftReader with offset beyond data length
 	largeOffset := int64(len(testData) + 100)
-	thriftReader, err := ConvertToThriftReader(mockReader, largeOffset)
+	thriftReader, err := ConvertToThriftReader(context.Background(), mockReader, largeOffset)
 	require.NoError(t, err)
 	require.NotNil(t, thriftReader)
 
@@ -354,7 +354,7 @@ func TestConvertToThriftReader_NegativeOffset(t *testing.T) {
 	mockReader := newMockParquetFileReader([]byte("test"))
 	mockReader.seekError = true
 
-	thriftReader, err := ConvertToThriftReader(mockReader, -10)
+	thriftReader, err := ConvertToThriftReader(context.Background(), mockReader, -10)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "seek error")
 	require.Nil(t, thriftReader)
@@ -362,7 +362,7 @@ func TestConvertToThriftReader_NegativeOffset(t *testing.T) {
 }
 
 func TestConvertToThriftReader_NilFile(t *testing.T) {
-	thriftReader, err := ConvertToThriftReader(nil, 0)
+	thriftReader, err := ConvertToThriftReader(context.Background(), nil, 0)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "file reader is nil")
 	require.Nil(t, thriftReader)
@@ -378,7 +378,7 @@ func TestConvertToThriftReader_SeekError(t *testing.T) {
 	mockReader.seekError = true
 
 	// Test ConvertToThriftReader when seek fails
-	thriftReader, err := ConvertToThriftReader(mockReader, 10)
+	thriftReader, err := ConvertToThriftReader(context.Background(), mockReader, 10)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "seek error")
 	require.Nil(t, thriftReader)
@@ -393,7 +393,7 @@ func TestConvertToThriftReader_Success(t *testing.T) {
 	mockReader := newMockParquetFileReader(testData)
 
 	// Test ConvertToThriftReader with offset 0
-	thriftReader, err := ConvertToThriftReader(mockReader, 0)
+	thriftReader, err := ConvertToThriftReader(context.Background(), mockReader, 0)
 	require.NoError(t, err)
 	require.NotNil(t, thriftReader)
 
@@ -413,7 +413,7 @@ func TestConvertToThriftReader_TypeAssertion(t *testing.T) {
 	testData := []byte("test data")
 	mockReader := newMockParquetFileReader(testData)
 
-	result, err := ConvertToThriftReader(mockReader, 0)
+	result, err := ConvertToThriftReader(context.Background(), mockReader, 0)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -433,7 +433,7 @@ func TestConvertToThriftReader_WithOffset(t *testing.T) {
 
 	// Test ConvertToThriftReader with offset 7 (should start reading from "this")
 	offset := int64(7)
-	thriftReader, err := ConvertToThriftReader(mockReader, offset)
+	thriftReader, err := ConvertToThriftReader(context.Background(), mockReader, offset)
 	require.NoError(t, err)
 	require.NotNil(t, thriftReader)
 

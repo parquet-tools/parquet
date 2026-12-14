@@ -1,8 +1,8 @@
 package layout
 
 import (
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func NewTableFromTable(src *Table) *Table {
@@ -20,7 +20,7 @@ func NewTableFromTable(src *Table) *Table {
 
 func NewEmptyTable() *Table {
 	table := new(Table)
-	table.Info = &common.Tag{}
+	table.Info = &schema.Tag{}
 	return table
 }
 
@@ -45,7 +45,7 @@ type Table struct {
 	RepetitionLevels []int32
 
 	// Tag info
-	Info *common.Tag
+	Info *schema.Tag
 }
 
 // Merge several tables to one table(the first table)

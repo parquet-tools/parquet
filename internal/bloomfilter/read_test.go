@@ -40,7 +40,7 @@ func TestReadBloomFilter(t *testing.T) {
 		require.NoError(t, err)
 
 		r := bytes.NewReader(data)
-		restored, err := ReadBloomFilter(r, 0)
+		restored, err := ReadBloomFilter(context.Background(), r, 0)
 		require.NoError(t, err)
 		require.True(t, restored.Check(42))
 		require.True(t, restored.Check(99))
@@ -62,7 +62,7 @@ func TestReadBloomFilter(t *testing.T) {
 		full := append(padding, data...)
 
 		r := bytes.NewReader(full)
-		restored, err := ReadBloomFilter(r, 100)
+		restored, err := ReadBloomFilter(context.Background(), r, 100)
 		require.NoError(t, err)
 		require.True(t, restored.Check(7))
 	})
@@ -71,7 +71,7 @@ func TestReadBloomFilter(t *testing.T) {
 		r := bytes.NewReader([]byte{})
 		// Offset beyond the reader's range; Seek itself doesn't error on bytes.Reader,
 		// but reading will fail. Use a custom ReadSeeker that fails on Seek.
-		_, err := ReadBloomFilter(&failSeeker{}, 0)
+		_, err := ReadBloomFilter(context.Background(), &failSeeker{}, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "seek to bloom filter offset")
 		_ = r
@@ -81,7 +81,7 @@ func TestReadBloomFilter(t *testing.T) {
 		// Garbage data that cannot be parsed as a Thrift-encoded BloomFilterHeader
 		data := []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
 		r := bytes.NewReader(data)
-		_, err := ReadBloomFilter(r, 0)
+		_, err := ReadBloomFilter(context.Background(), r, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "read bloom filter header")
 	})
@@ -106,7 +106,7 @@ func TestReadBloomFilter(t *testing.T) {
 		require.NoError(t, err)
 
 		r := bytes.NewReader(data)
-		_, err = ReadBloomFilter(r, 0)
+		_, err = ReadBloomFilter(context.Background(), r, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid bloom filter header: numBytes=0")
 	})
@@ -130,7 +130,7 @@ func TestReadBloomFilter(t *testing.T) {
 		require.NoError(t, err)
 
 		r := bytes.NewReader(data)
-		_, err = ReadBloomFilter(r, 0)
+		_, err = ReadBloomFilter(context.Background(), r, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid bloom filter header: numBytes=-1")
 	})
@@ -149,7 +149,7 @@ func TestReadBloomFilter(t *testing.T) {
 		truncated := data[:len(headerBuf)+10]
 
 		r := bytes.NewReader(truncated)
-		_, err = ReadBloomFilter(r, 0)
+		_, err = ReadBloomFilter(context.Background(), r, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "read bloom filter bitset")
 	})
@@ -161,7 +161,7 @@ func TestReadBloomFilter(t *testing.T) {
 		require.NoError(t, err)
 
 		r := &failSecondSeek{Reader: bytes.NewReader(data)}
-		_, err = ReadBloomFilter(r, 0)
+		_, err = ReadBloomFilter(context.Background(), r, 0)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "seek to bloom filter bitset")
 	})
@@ -305,7 +305,7 @@ func TestReadBloomFilterInterop(t *testing.T) {
 	require.NoError(t, err)
 
 	r := bytes.NewReader(data)
-	filter, err := ReadBloomFilter(r, 0)
+	filter, err := ReadBloomFilter(context.Background(), r, 0)
 	require.NoError(t, err)
 	require.Greater(t, filter.NumBytes(), int32(0))
 
@@ -419,7 +419,7 @@ func TestReadBloomFilterSize(t *testing.T) {
 		data, err := serializeBloomFilter(New(64))
 		require.NoError(t, err)
 
-		filter, err := ReadBloomFilter(bytes.NewReader(data), 0)
+		filter, err := ReadBloomFilter(context.Background(), bytes.NewReader(data), 0)
 		require.NoError(t, err)
 		size, err := ReadBloomFilterSize(context.Background(), bytes.NewReader(data), 0)
 		require.NoError(t, err)
@@ -432,7 +432,7 @@ func TestReadBloomFilterSize(t *testing.T) {
 		data, err := serializeBloomFilter(threeBlocks)
 		require.NoError(t, err)
 
-		filter, err := ReadBloomFilter(bytes.NewReader(data), 0)
+		filter, err := ReadBloomFilter(context.Background(), bytes.NewReader(data), 0)
 		require.NoError(t, err)
 		size, err := ReadBloomFilterSize(context.Background(), bytes.NewReader(data), 0)
 		require.NoError(t, err)

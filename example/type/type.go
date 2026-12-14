@@ -3,13 +3,12 @@
 package main
 
 import (
+	"context"
 	"log"
 	"strconv"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type TypeList struct {
@@ -64,7 +63,7 @@ func main() {
 		log.Println("Can't create file", err)
 		return
 	}
-	pw, err := writer.NewParquetWriter(fw, new(TypeList))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(TypeList))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -75,7 +74,7 @@ func main() {
 			Bool:              bool(i%2 == 0),
 			Int32:             int32(i),
 			Int64:             int64(i),
-			Int96:             types.StrIntToBinary("12345", "LittleEndian", 12, true),
+			Int96:             parquet.StrIntToBinary("12345", "LittleEndian", 12, true),
 			Float:             float32(float32(i) * 0.5),
 			Double:            float64(float64(i) * 0.5),
 			ByteArray:         "ByteArray",
@@ -96,22 +95,22 @@ func main() {
 			TimeMicros:      int64(i),
 			TimestampMillis: int64(i),
 			TimestampMicros: int64(i),
-			Interval:        types.StrIntToBinary("12345", "LittleEndian", 12, false),
+			Interval:        parquet.StrIntToBinary("12345", "LittleEndian", 12, false),
 
 			Decimal1: int32(12345),
 			Decimal2: int64(12345),
-			Decimal3: types.StrIntToBinary("-12345", "BigEndian", 12, true),
-			Decimal4: types.StrIntToBinary("12345", "BigEndian", 0, true),
+			Decimal3: parquet.StrIntToBinary("-12345", "BigEndian", 12, true),
+			Decimal4: parquet.StrIntToBinary("12345", "BigEndian", 0, true),
 
 			Map:      map[string]int32{"One": 1, "Two": 2},
 			List:     []string{"item1", "item2"},
 			Repeated: []int32{1, 2, 3},
 		}
-		if err = pw.Write(tp); err != nil {
+		if err = pw.Write(context.Background(), tp); err != nil {
 			log.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 	}
 	log.Println("Write Finished")
@@ -123,7 +122,7 @@ func main() {
 		log.Println("Can't create file reader", err)
 		return
 	}
-	pr, err := reader.NewParquetReader(fr, new(TypeList), reader.WithNP(10))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, new(TypeList), parquet.WithNP(10))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -131,13 +130,13 @@ func main() {
 	num = int(pr.GetNumRows())
 	for range num {
 		tps := make([]TypeList, 1)
-		if err = pr.Read(&tps); err != nil {
+		if err = pr.Read(context.Background(), &tps); err != nil {
 			log.Println("Read error", err)
 		}
-		tps[0].Decimal3 = types.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal3), 10, 2)
-		tps[0].Decimal4 = types.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal4), 20, 2)
+		tps[0].Decimal3 = parquet.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal3), 10, 2)
+		tps[0].Decimal4 = parquet.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal4), 20, 2)
 		log.Println(tps)
 	}
-	_ = pr.ReadStop()
+	_ = pr.ReadStop(context.Background())
 	_ = fr.Close()
 }

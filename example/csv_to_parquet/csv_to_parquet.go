@@ -4,15 +4,15 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/csv"
 	"io"
 	"log"
 	"os"
 
-	"github.com/parquet-tools/parquet/common"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Shoe struct {
@@ -29,11 +29,11 @@ func main() {
 		return
 	}
 
-	pw, err := writer.NewParquetWriter(
-		fw, new(Shoe),
-		writer.WithNP(2),
-		writer.WithRowGroupSize(common.DefaultRowGroupSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.NewParquetWriter(
+		context.Background(), fw, new(Shoe),
+		parquet.WithNP(2),
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -59,12 +59,12 @@ func main() {
 			ShoeBrand: line[0],
 			ShoeName:  line[1],
 		}
-		if err = pw.Write(shoe); err != nil {
+		if err = pw.Write(context.Background(), shoe); err != nil {
 			log.Println("Write error", err)
 		}
 	}
 
-	if err = pw.WriteStop(); err != nil {
+	if err = pw.WriteStop(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}

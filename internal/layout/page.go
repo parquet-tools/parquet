@@ -6,10 +6,11 @@ import (
 	"io"
 	"math"
 
-	"github.com/parquet-tools/parquet/common"
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // DefaultMaxPageSize is the default maximum size for page data (256 MB).
@@ -90,7 +91,7 @@ type Page struct {
 	// NullCount
 	NullCount *int64
 	// Tag info
-	Info *common.Tag
+	Info *schema.Tag
 
 	PageSize int32
 
@@ -144,7 +145,7 @@ func NewPage() *Page {
 	page := new(Page)
 	page.DataTable = nil
 	page.Header = format.NewPageHeader()
-	page.Info = &common.Tag{}
+	page.Info = &schema.Tag{}
 	page.PageSize = common.DefaultPageSize
 	return page
 }
