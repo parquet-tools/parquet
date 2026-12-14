@@ -110,7 +110,7 @@ func writeNested() {
 		log.Println("Can't create file", err)
 		return
 	}
-	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Student))
+	pw, err := parquet.NewWriter[Student](context.Background(), fw)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -121,8 +121,8 @@ func writeNested() {
 			return
 		}
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
-		log.Println("WriteStop error", err)
+	if err = pw.Close(); err != nil {
+		log.Println("Close error", err)
 	}
 	_ = fw.Close()
 	log.Println("Write Finished")

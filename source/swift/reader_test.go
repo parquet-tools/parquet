@@ -176,7 +176,7 @@ func TestSwiftWideParquetReader(t *testing.T) {
 	pw, err := parquet.NewCSVWriterFromWriter(ctx, metadata, &data)
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, row))
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.CloseContext(ctx))
 	tracker := &requestTracker{}
 	conn := setupSwiftServer(t, tracker)
 	require.NoError(t, conn.ObjectPutBytes(testContainer, "wide.parquet", data.Bytes(), ""))

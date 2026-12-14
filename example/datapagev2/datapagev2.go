@@ -46,7 +46,7 @@ func writeDataPageV2(filename string) error {
 	}
 
 	// Create parquet writer with Data Page V2
-	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(User), parquet.WithDataPageVersion(2))
+	pw, err := parquet.NewWriter[User](context.Background(), fw, parquet.WithDataPageVersion(2))
 	if err != nil {
 		return fmt.Errorf("create parquet writer: %w", err)
 	}
@@ -69,13 +69,13 @@ func writeDataPageV2(filename string) error {
 
 	for _, user := range users {
 		if err := pw.Write(context.Background(), user); err != nil {
-			_ = pw.WriteStop(context.Background())
+			_ = pw.Close()
 			return fmt.Errorf("write user: %w", err)
 		}
 	}
 
-	if err := pw.WriteStop(context.Background()); err != nil {
-		return fmt.Errorf("stop writer: %w", err)
+	if err := pw.Close(); err != nil {
+		return fmt.Errorf("close writer: %w", err)
 	}
 
 	fmt.Printf("Successfully wrote %d users to %s\n", len(users), filename)

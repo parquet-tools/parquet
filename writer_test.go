@@ -1,0 +1,316 @@
+package parquet_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/parquet-tools/parquet"
+	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/source/buffer"
+)
+
+const testRowSchema = `{"Tag":"name=root","Fields":[{"Tag":"name=id, inname=ID, type=INT64"},{"Tag":"name=name, inname=Name, type=BYTE_ARRAY, convertedtype=UTF8"}]}`
+
+// testWriter is the method set Writer[T], CSVWriter, and JSONWriter share through baseWriter.
+type testWriter interface {
+	io.Closer
+	CloseContext(ctx context.Context) error
+	Flush(ctx context.Context) error
+	Footer() *format.FileMetaData
+	Schema() *parquet.SchemaHandler
+}
+
+// readTestRows reads every row of data as testRow.
+func readTestRows(t *testing.T, data []byte) []testRow {
+	t.Helper()
+	ctx := context.Background()
+	r, err := parquet.NewReader[testRow](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	var rows []testRow
+	for row, err := range r.Rows(ctx) {
+		require.NoError(t, err)
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// openWriter opens a Writer[T] through NewWriterFromWriter or NewWriter.
+func openWriter[T any](opts ...parquet.WriterOption) func(ctx context.Context, viaIOWriter bool) (testWriter, error) {
+	return func(ctx context.Context, viaIOWriter bool) (testWriter, error) {
+		var w *parquet.Writer[T]
+		var err error
+		if viaIOWriter {
+			w, err = parquet.NewWriterFromWriter[T](ctx, &bytes.Buffer{}, opts...)
+		} else {
+			w, err = parquet.NewWriter[T](ctx, buffer.NewBufferWriter(), opts...)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return w, nil
+	}
+}
+
+// writeAll writes rows through a Writer[T] over out and closes it.
+func writeAll[T any](ctx context.Context, out io.Writer, rows []T, opts ...parquet.WriterOption) error {
+	w, err := parquet.NewWriterFromWriter[T](ctx, out, append([]parquet.WriterOption{parquet.WithNP(1)}, opts...)...)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := w.Write(ctx, row); err != nil {
+			return err
+		}
+	}
+	return w.Close()
+}
+
+func TestNewWriter(t *testing.T) {
+	testCases := map[string]struct {
+		open   func(ctx context.Context, viaIOWriter bool) (testWriter, error)
+		errMsg string
+	}{
+		"struct":                 {open: openWriter[testRow]()},
+		"pointer-to-struct":      {open: openWriter[*testRow]()},
+		"any-without-schema":     {open: openWriter[any]()},
+		"any-with-schema":        {open: openWriter[any](parquet.WithSchema(testRowSchema))},
+		"struct-with-schema":     {open: openWriter[testRow](parquet.WithSchema(testRowSchema))},
+		"nil-option":             {open: openWriter[testRow](nil)},
+		"int":                    {open: openWriter[int](), errMsg: "writer type int must be a struct, pointer to struct, or any"},
+		"pointer-to-int":         {open: openWriter[*int](), errMsg: "writer type *int must be"},
+		"slice-of-struct":        {open: openWriter[[]testRow](), errMsg: "must be a struct, pointer to struct, or any"},
+		"map":                    {open: openWriter[map[string]any](), errMsg: "must be a struct, pointer to struct, or any"},
+		"interface-with-methods": {open: openWriter[io.Reader](), errMsg: "must be a struct, pointer to struct, or any"},
+		"bad-schema":             {open: openWriter[testRow](parquet.WithSchema("bad")), errMsg: "set schema from JSON"},
+		"bad-option":             {open: openWriter[testRow](parquet.WithNP(0)), errMsg: "WithNP: value must be positive"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			for _, viaIOWriter := range []bool{false, true} {
+				w, err := tc.open(context.Background(), viaIOWriter)
+				if tc.errMsg != "" {
+					require.ErrorContains(t, err, tc.errMsg)
+					require.Nil(t, w)
+					continue
+				}
+				require.NoError(t, err)
+				require.NotNil(t, w.Footer())
+			}
+		})
+	}
+}
+
+func TestWriterRoundTrip(t *testing.T) {
+	want := []testRow{{ID: 1, Name: "a"}, {ID: 2, Name: "b"}}
+	testCases := map[string]func(ctx context.Context, out io.Writer) error{
+		"struct": func(ctx context.Context, out io.Writer) error {
+			return writeAll(ctx, out, want)
+		},
+		"pointer-to-struct": func(ctx context.Context, out io.Writer) error {
+			return writeAll(ctx, out, []*testRow{&want[0], &want[1]})
+		},
+		"struct-with-schema": func(ctx context.Context, out io.Writer) error {
+			return writeAll(ctx, out, want, parquet.WithSchema(testRowSchema))
+		},
+		"any-struct-rows": func(ctx context.Context, out io.Writer) error {
+			return writeAll(ctx, out, []any{want[0], &want[1]}, parquet.WithSchema(testRowSchema))
+		},
+		// Map rows are keyed by the schema's internal (Go) names, not the file's column names.
+		"any-map-rows": func(ctx context.Context, out io.Writer) error {
+			rows := []any{
+				map[string]any{"ID": int64(1), "Name": "a"},
+				map[string]any{"ID": int64(2), "Name": "b"},
+			}
+			return writeAll(ctx, out, rows, parquet.WithSchema(testRowSchema))
+		},
+		"any-set-schema-from-json": func(ctx context.Context, out io.Writer) error {
+			w, err := parquet.NewWriterFromWriter[any](ctx, out)
+			if err != nil {
+				return err
+			}
+			if err := w.SetSchemaFromJSON(testRowSchema); err != nil {
+				return err
+			}
+			for _, row := range want {
+				if err := w.Write(ctx, row); err != nil {
+					return err
+				}
+			}
+			return w.Close()
+		},
+	}
+
+	for name, write := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			require.NoError(t, write(context.Background(), &out))
+			require.Equal(t, want, readTestRows(t, out.Bytes()))
+		})
+	}
+}
+
+func TestWriterWrite(t *testing.T) {
+	ctx := context.Background()
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	var nilCtx context.Context
+
+	testCases := map[string]struct {
+		write  func(t *testing.T) error
+		errMsg string
+		errIs  error
+	}{
+		"nil-pointer-row": {
+			write: func(t *testing.T) error {
+				w, err := parquet.NewWriter[*testRow](ctx, buffer.NewBufferWriter())
+				require.NoError(t, err)
+				return w.Write(ctx, nil)
+			},
+			errMsg: "cannot write nil row",
+		},
+		"nil-any-row": {
+			write: func(t *testing.T) error {
+				w, err := parquet.NewWriter[any](ctx, buffer.NewBufferWriter(), parquet.WithSchema(testRowSchema))
+				require.NoError(t, err)
+				return w.Write(ctx, nil)
+			},
+			errMsg: "cannot write nil row",
+		},
+		"any-without-schema": {
+			write: func(t *testing.T) error {
+				w, err := parquet.NewWriter[any](ctx, buffer.NewBufferWriter())
+				require.NoError(t, err)
+				return w.Write(ctx, testRow{})
+			},
+			errMsg: "schema handler not initialized",
+		},
+		"nil-context": {
+			write: func(t *testing.T) error {
+				w, err := parquet.NewWriter[testRow](ctx, buffer.NewBufferWriter())
+				require.NoError(t, err)
+				return w.Write(nilCtx, testRow{})
+			},
+			errMsg: "context is nil",
+		},
+		"canceled-context": {
+			write: func(t *testing.T) error {
+				w, err := parquet.NewWriter[testRow](ctx, buffer.NewBufferWriter())
+				require.NoError(t, err)
+				return w.Write(canceled, testRow{})
+			},
+			errIs: context.Canceled,
+		},
+		"after-close": {
+			write: func(t *testing.T) error {
+				w, err := parquet.NewWriter[testRow](ctx, buffer.NewBufferWriter())
+				require.NoError(t, err)
+				require.NoError(t, w.Close())
+				return w.Write(ctx, testRow{})
+			},
+			errMsg: "writer stopped",
+		},
+		"set-bad-schema": {
+			write: func(t *testing.T) error {
+				w, err := parquet.NewWriter[any](ctx, buffer.NewBufferWriter())
+				require.NoError(t, err)
+				return w.SetSchemaFromJSON("bad")
+			},
+			errMsg: "parse JSON schema",
+		},
+		"set-schema-after-rows": {
+			write: func(t *testing.T) error {
+				w, err := parquet.NewWriter[testRow](ctx, buffer.NewBufferWriter())
+				require.NoError(t, err)
+				require.NoError(t, w.Write(ctx, testRow{ID: 1}))
+				return w.SetSchemaFromJSON(testRowSchema)
+			},
+			errMsg: "cannot change the schema after rows were written",
+		},
+		"close-without-schema": {
+			write: func(t *testing.T) error {
+				w, err := parquet.NewWriter[any](ctx, buffer.NewBufferWriter())
+				require.NoError(t, err)
+				return w.Close()
+			},
+			errMsg: "writer schema is not initialized",
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			err := tc.write(t)
+			if tc.errIs != nil {
+				require.ErrorIs(t, err, tc.errIs)
+				return
+			}
+			require.ErrorContains(t, err, tc.errMsg)
+		})
+	}
+}
+
+func TestBaseWriter(t *testing.T) {
+	// Each case opens a writer over out and returns it with a function that writes row i.
+	testCases := map[string]func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error){
+		"writer": func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error) {
+			w, err := parquet.NewWriterFromWriter[testRow](ctx, out, parquet.WithNP(1))
+			if err != nil {
+				return nil, nil, err
+			}
+			return w, func(i int64) error { return w.Write(ctx, testRow{ID: i, Name: "n"}) }, nil
+		},
+		"csv-writer": func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error) {
+			w, err := parquet.NewCSVWriterFromWriter(ctx, testRowCSVMetadata, out, parquet.WithNP(1))
+			if err != nil {
+				return nil, nil, err
+			}
+			return w, func(i int64) error { return w.Write(ctx, []any{i, "n"}) }, nil
+		},
+		"json-writer": func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error) {
+			w, err := parquet.NewJSONWriterFromWriter(ctx, testRowJSONSchema, out, parquet.WithNP(1))
+			if err != nil {
+				return nil, nil, err
+			}
+			return w, func(i int64) error {
+				return w.Write(ctx, `{"id":`+strconv.FormatInt(i, 10)+`,"name":"n"}`)
+			}, nil
+		},
+	}
+
+	for name, open := range testCases {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			var out bytes.Buffer
+			w, writeRow, err := open(ctx, &out)
+			require.NoError(t, err)
+			require.NotNil(t, w.Footer())
+			require.Equal(t, int64(2), w.Schema().GetColumnNum())
+
+			// Flush cuts a row group at each call.
+			require.NoError(t, writeRow(1))
+			var nilCtx context.Context
+			require.ErrorContains(t, w.Flush(nilCtx), "context is nil")
+			require.NoError(t, w.Flush(ctx))
+			require.Len(t, w.Footer().RowGroups, 1)
+			require.NoError(t, writeRow(2))
+
+			// A canceled context still finishes the footer, then reports the cancellation.
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			require.ErrorIs(t, w.CloseContext(canceled), context.Canceled)
+			require.Len(t, w.Footer().RowGroups, 2)
+			require.Equal(t, []testRow{{ID: 1, Name: "n"}, {ID: 2, Name: "n"}}, readTestRows(t, out.Bytes()))
+
+			// Close is idempotent once the footer is written.
+			require.NoError(t, w.Close())
+			require.NoError(t, w.CloseContext(ctx))
+			require.Error(t, writeRow(3))
+		})
+	}
+}

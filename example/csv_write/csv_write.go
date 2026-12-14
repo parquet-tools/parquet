@@ -62,8 +62,8 @@ func main() {
 		}
 
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
-		log.Println("WriteStop error", err)
+	if err = pw.Close(); err != nil {
+		log.Println("Close error", err)
 	}
 	log.Println("Write Finished")
 	_ = fw.Close()

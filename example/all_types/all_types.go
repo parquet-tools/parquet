@@ -186,8 +186,8 @@ func main() {
 	//   parquet.WithGeospatialCoordinatePrecision(6),
 	// )
 
-	pw, err := parquet.NewParquetWriter(
-		context.Background(), fw, new(AllTypes),
+	pw, err := parquet.NewWriter[AllTypes](
+		context.Background(), fw,
 		parquet.WithRowGroupSize(128*1024*1024),
 		parquet.WithPageSize(8*1024),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -311,8 +311,8 @@ func main() {
 			fmt.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
-		fmt.Println("WriteStop error", err)
+	if err = pw.Close(); err != nil {
+		fmt.Println("Close error", err)
 		return
 	}
 	_ = fw.Close()

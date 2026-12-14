@@ -24,8 +24,8 @@ func writeSampleStudents(t *testing.T, n int) []byte {
 	t.Helper()
 	ctx := context.Background()
 	bf := buffer.NewBufferWriter()
-	pw, err := parquet.NewParquetWriter(
-		ctx, bf, new(sampleStudent),
+	pw, err := parquet.NewWriter[sampleStudent](
+		ctx, bf,
 		parquet.WithNP(1),
 		parquet.WithPageSize(256),
 		parquet.WithWriteCRC(true),
@@ -45,7 +45,7 @@ func writeSampleStudents(t *testing.T, n int) []byte {
 			Rate: float64(i) * 0.5,
 		}))
 	}
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.CloseContext(ctx))
 	return bf.Bytes()
 }
 

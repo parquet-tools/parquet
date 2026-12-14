@@ -32,8 +32,8 @@ func main() {
 	}
 
 	// write
-	pw, err := parquet.NewParquetWriterFromWriter(
-		context.Background(), w, new(Student),
+	pw, err := parquet.NewWriterFromWriter[Student](
+		context.Background(), w,
 		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
@@ -55,8 +55,8 @@ func main() {
 			log.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
-		log.Println("WriteStop error", err)
+	if err = pw.Close(); err != nil {
+		log.Println("Close error", err)
 		return
 	}
 	log.Println("Write Finished")

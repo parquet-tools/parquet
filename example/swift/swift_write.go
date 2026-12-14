@@ -49,7 +49,7 @@ func main() {
 	}
 
 	// write
-	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Student))
+	pw, err := parquet.NewWriter[Student](context.Background(), fw)
 	if err != nil {
 		log.Println("Failed to create parquet writer: ", err)
 		return
@@ -68,8 +68,8 @@ func main() {
 			log.Println("Write error: ", err)
 		}
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
-		log.Println("WriteStop error: ", err)
+	if err = pw.Close(); err != nil {
+		log.Println("Close error: ", err)
 		return
 	}
 

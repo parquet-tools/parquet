@@ -31,7 +31,7 @@ func main() {
 		log.Fatalf("Failed to create local file writer: %v", err)
 	}
 
-	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Student))
+	pw, err := parquet.NewWriter[Student](context.Background(), fw)
 	if err != nil {
 		log.Fatalf("Failed to create parquet writer: %v", err)
 	}
@@ -48,8 +48,8 @@ func main() {
 		}
 	}
 
-	if err := pw.WriteStop(context.Background()); err != nil {
-		log.Fatalf("WriteStop error: %v", err)
+	if err := pw.Close(); err != nil {
+		log.Fatalf("Close error: %v", err)
 	}
 	_ = fw.Close()
 	fmt.Printf("Successfully wrote %d rows to %s with Bloom filters\n", numRows, filename)
