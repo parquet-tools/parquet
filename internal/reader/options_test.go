@@ -16,7 +16,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestApplyReaderDefaults_Defaults(t *testing.T) {
@@ -200,7 +199,7 @@ func writeSizeLimitFile(t *testing.T, footerKey []byte, codec format.Compression
 			writer.WithColumnEncrypted("delta"), writer.WithColumnEncrypted("plain"), writer.WithColumnEncrypted("dict"))
 	}
 	ctx := context.Background()
-	pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&buf), new(sizeLimitRecord), opts...)
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(sizeLimitRecord), opts...)
 	require.NoError(t, err)
 	value := strings.Repeat("x", 1024)
 	for i := range 1024 {
@@ -322,7 +321,7 @@ func TestWithByteSlices(t *testing.T) {
 	}
 	ctx := t.Context()
 	var buf bytes.Buffer
-	w, err := writer.NewParquetWriterFromWriter(ctx, &buf, new(row))
+	w, err := writer.NewParquetWriter(ctx, &buf, new(row))
 	require.NoError(t, err)
 	ts := "abcdefghijkl"
 	require.NoError(t, w.Write(ctx, row{Raw: "abc", Ts: &ts, Items: map[string]string{"key": "xy"}}))

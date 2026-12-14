@@ -17,7 +17,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 type countingReadRange struct {
@@ -142,7 +141,7 @@ func testSkipRowsUsesOffsetIndexVersion(t *testing.T, pageVersion int) {
 	if pageVersion == 2 {
 		options = append(options, writer.WithDataPageVersion(2))
 	}
-	pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&parquetData), new(record), options...)
+	pw, err := writer.NewParquetWriter(context.Background(), &parquetData, new(record), options...)
 	require.NoError(t, err)
 	for i := range int64(256) {
 		require.NoError(t, pw.Write(context.Background(), record{Value: i}))

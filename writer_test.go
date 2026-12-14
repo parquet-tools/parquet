@@ -40,16 +40,10 @@ func readTestRows(t *testing.T, data []byte) []testRow {
 	return rows
 }
 
-// openWriter opens a Writer[T] through NewWriterFromWriter or NewWriter.
-func openWriter[T any](opts ...parquet.WriterOption) func(ctx context.Context, viaIOWriter bool) (testWriter, error) {
-	return func(ctx context.Context, viaIOWriter bool) (testWriter, error) {
-		var w *parquet.Writer[T]
-		var err error
-		if viaIOWriter {
-			w, err = parquet.NewWriterFromWriter[T](ctx, &bytes.Buffer{}, opts...)
-		} else {
-			w, err = parquet.NewWriter[T](ctx, buffer.NewBufferWriter(), opts...)
-		}
+// openWriter opens a Writer[T] over out.
+func openWriter[T any](opts ...parquet.WriterOption) func(ctx context.Context, out io.Writer) (testWriter, error) {
+	return func(ctx context.Context, out io.Writer) (testWriter, error) {
+		w, err := parquet.NewWriter[T](ctx, out, opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -59,7 +53,7 @@ func openWriter[T any](opts ...parquet.WriterOption) func(ctx context.Context, v
 
 // writeAll writes rows through a Writer[T] over out and closes it.
 func writeAll[T any](ctx context.Context, out io.Writer, rows []T, opts ...parquet.WriterOption) error {
-	w, err := parquet.NewWriterFromWriter[T](ctx, out, append([]parquet.WriterOption{parquet.WithNP(1)}, opts...)...)
+	w, err := parquet.NewWriter[T](ctx, out, append([]parquet.WriterOption{parquet.WithNP(1)}, opts...)...)
 	if err != nil {
 		return err
 	}
@@ -73,8 +67,9 @@ func writeAll[T any](ctx context.Context, out io.Writer, rows []T, opts ...parqu
 
 func TestNewWriter(t *testing.T) {
 	testCases := map[string]struct {
-		open   func(ctx context.Context, viaIOWriter bool) (testWriter, error)
-		errMsg string
+		open      func(ctx context.Context, out io.Writer) (testWriter, error)
+		nilWriter bool
+		errMsg    string
 	}{
 		"struct":                 {open: openWriter[testRow]()},
 		"pointer-to-struct":      {open: openWriter[*testRow]()},
@@ -89,20 +84,23 @@ func TestNewWriter(t *testing.T) {
 		"interface-with-methods": {open: openWriter[io.Reader](), errMsg: "must be a struct, pointer to struct, or any"},
 		"bad-schema":             {open: openWriter[testRow](parquet.WithSchema("bad")), errMsg: "set schema from JSON"},
 		"bad-option":             {open: openWriter[testRow](parquet.WithNP(0)), errMsg: "WithNP: value must be positive"},
+		"nil-writer":             {open: openWriter[testRow](), nilWriter: true, errMsg: "writer is nil"},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			for _, viaIOWriter := range []bool{false, true} {
-				w, err := tc.open(context.Background(), viaIOWriter)
-				if tc.errMsg != "" {
-					require.ErrorContains(t, err, tc.errMsg)
-					require.Nil(t, w)
-					continue
-				}
-				require.NoError(t, err)
-				require.NotNil(t, w.Footer())
+			var out io.Writer = &bytes.Buffer{}
+			if tc.nilWriter {
+				out = nil
 			}
+			w, err := tc.open(context.Background(), out)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				require.Nil(t, w)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, w.Footer())
 		})
 	}
 }
@@ -131,7 +129,7 @@ func TestWriterRoundTrip(t *testing.T) {
 			return writeAll(ctx, out, rows, parquet.WithSchema(testRowSchema))
 		},
 		"any-set-schema-from-json": func(ctx context.Context, out io.Writer) error {
-			w, err := parquet.NewWriterFromWriter[any](ctx, out)
+			w, err := parquet.NewWriter[any](ctx, out)
 			if err != nil {
 				return err
 			}
@@ -259,21 +257,21 @@ func TestBaseWriter(t *testing.T) {
 	// Each case opens a writer over out and returns it with a function that writes row i.
 	testCases := map[string]func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error){
 		"writer": func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error) {
-			w, err := parquet.NewWriterFromWriter[testRow](ctx, out, parquet.WithNP(1))
+			w, err := parquet.NewWriter[testRow](ctx, out, parquet.WithNP(1))
 			if err != nil {
 				return nil, nil, err
 			}
 			return w, func(i int64) error { return w.Write(ctx, testRow{ID: i, Name: "n"}) }, nil
 		},
 		"csv-writer": func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error) {
-			w, err := parquet.NewCSVWriterFromWriter(ctx, testRowCSVMetadata, out, parquet.WithNP(1))
+			w, err := parquet.NewCSVWriter(ctx, testRowCSVMetadata, out, parquet.WithNP(1))
 			if err != nil {
 				return nil, nil, err
 			}
 			return w, func(i int64) error { return w.Write(ctx, []any{i, "n"}) }, nil
 		},
 		"json-writer": func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error) {
-			w, err := parquet.NewJSONWriterFromWriter(ctx, testRowJSONSchema, out, parquet.WithNP(1))
+			w, err := parquet.NewJSONWriter(ctx, testRowJSONSchema, out, parquet.WithNP(1))
 			if err != nil {
 				return nil, nil, err
 			}

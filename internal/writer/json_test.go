@@ -16,7 +16,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/types"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestJSONWriter(t *testing.T) {
@@ -30,7 +29,7 @@ func TestJSONWriter(t *testing.T) {
 		}`
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		jw, err := NewJSONWriter(context.Background(), jsonSchema, fw, WithNP(1))
 
 		require.NoError(t, err)
@@ -47,7 +46,7 @@ func TestJSONWriter(t *testing.T) {
 		invalidSchema := `{"invalid": json syntax}`
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		jw, err := NewJSONWriter(context.Background(), invalidSchema, fw, WithNP(1))
 
 		require.Error(t, err)
@@ -57,7 +56,7 @@ func TestJSONWriter(t *testing.T) {
 
 	t.Run("new_json_writer/empty_schema", func(t *testing.T) {
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		jw, err := NewJSONWriter(context.Background(), "", fw, WithNP(1))
 
 		require.Error(t, err)
@@ -74,7 +73,7 @@ func TestJSONWriter(t *testing.T) {
 		}`
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		jw, err := NewJSONWriter(context.Background(), malformedSchema, fw, WithNP(1))
 
 		require.Error(t, err)
@@ -82,7 +81,7 @@ func TestJSONWriter(t *testing.T) {
 		require.Nil(t, jw)
 	})
 
-	t.Run("new_json_writer_from_writer/successful_creation", func(t *testing.T) {
+	t.Run("new_json_writer/successful_creation", func(t *testing.T) {
 		jsonSchema := `{
 			"Tag": "name=parquet-go-root",
 			"Fields": [
@@ -92,7 +91,7 @@ func TestJSONWriter(t *testing.T) {
 		}`
 
 		var buf bytes.Buffer
-		jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(2))
+		jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(2))
 
 		require.NoError(t, err)
 		require.NotNil(t, jw)
@@ -103,14 +102,9 @@ func TestJSONWriter(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("new_json_writer_from_writer/invalid_schema", func(t *testing.T) {
-		invalidSchema := `not valid json`
-
-		var buf bytes.Buffer
-		jw, err := NewJSONWriterFromWriter(context.Background(), invalidSchema, &buf, WithNP(1))
-
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "unmarshal json schema")
+	t.Run("new_json_writer/nil_writer", func(t *testing.T) {
+		jw, err := NewJSONWriter(context.Background(), `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=INT32"}]}`, nil)
+		require.EqualError(t, err, "init JSON writer base: writer is nil")
 		require.Nil(t, jw)
 	})
 
@@ -123,7 +117,7 @@ func TestJSONWriter(t *testing.T) {
 		}`
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		jw, err := NewJSONWriter(
 			context.Background(), jsonSchema, fw,
 			WithNP(8),
@@ -297,7 +291,7 @@ func TestJSONWriter(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				var buf bytes.Buffer
-				jw, err := NewJSONWriterFromWriter(context.Background(), tt.jsonSchema, &buf, WithNP(1))
+				jw, err := NewJSONWriter(context.Background(), tt.jsonSchema, &buf, WithNP(1))
 				require.NoError(t, err)
 
 				// Handle custom test cases
@@ -357,7 +351,7 @@ func TestJSONWriterCopiesReusedDocuments(t *testing.T) {
 		N int32 `parquet:"name=n, type=INT32"`
 	}
 	var buf bytes.Buffer
-	jw, err := NewJSONWriter(context.Background(), `{"Tag":"name=parquet-go-root","Fields":[{"Tag":"name=n, type=INT32"}]}`, writerfile.NewWriterFile(&buf), WithNP(1))
+	jw, err := NewJSONWriter(context.Background(), `{"Tag":"name=parquet-go-root","Fields":[{"Tag":"name=n, type=INT32"}]}`, &buf, WithNP(1))
 	require.NoError(t, err)
 	doc := []byte(`{"n":0}`)
 	for i := range 3 {
@@ -396,7 +390,7 @@ func TestJSONWriterUUID(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 
 			// Write buffers the row, so a conversion failure surfaces on the flush
@@ -421,7 +415,7 @@ func TestJSONWriterUUID(t *testing.T) {
 			]
 		}`
 		var buf bytes.Buffer
-		_, err := NewJSONWriterFromWriter(context.Background(), badSchema, &buf, WithNP(1))
+		_, err := NewJSONWriter(context.Background(), badSchema, &buf, WithNP(1))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "LogicalType UUID requires FIXED_LEN_BYTE_ARRAY with length 16")
 	})
@@ -443,7 +437,7 @@ func TestJSONWriterValidatesEncryptionColumnKeys(t *testing.T) {
 		var buf bytes.Buffer
 		_, err := NewJSONWriter(
 			context.Background(), jsonSchema,
-			writerfile.NewWriterFile(&buf),
+			&buf,
 			WithFooterKey([]byte("0123456789abcdef")),
 			WithColumnEncrypted("invalid_name", ColumnKey([]byte("abcdef0123456789"))),
 		)
@@ -455,7 +449,7 @@ func TestJSONWriterValidatesEncryptionColumnKeys(t *testing.T) {
 		var buf bytes.Buffer
 		_, err := NewJSONWriter(
 			context.Background(), jsonSchema,
-			writerfile.NewWriterFile(&buf),
+			&buf,
 			WithFooterKey([]byte("0123456789abcdef")),
 			WithColumnEncrypted("name", ColumnKey([]byte("abcdef0123456789"))),
 		)
@@ -483,7 +477,7 @@ func TestJSONWriterInterval(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 			require.NoError(t, jw.Write(context.Background(), fmt.Sprintf(`{"span": %q}`, tc.value)))
 			require.NoError(t, jw.WriteStop(context.Background()))
@@ -521,7 +515,7 @@ func TestJSONWriterIntervalRejectsMalformed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 
 			// Write buffers the row, so a conversion failure surfaces on the flush
@@ -562,7 +556,7 @@ func TestJSONWriterTimeRejectsOutOfRange(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 
 			// Write buffers the row, so a conversion failure surfaces on the flush
@@ -574,7 +568,7 @@ func TestJSONWriterTimeRejectsOutOfRange(t *testing.T) {
 
 	t.Run("in_range_round_trips", func(t *testing.T) {
 		var buf bytes.Buffer
-		jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+		jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 		require.NoError(t, err)
 		require.NoError(t, jw.Write(context.Background(), `{"millis": "23:59:59.999", "micros": 86399999999}`))
 		require.NoError(t, jw.WriteStop(context.Background()))
@@ -641,7 +635,7 @@ func TestJSONWriterDecimalPrecision(t *testing.T) {
 			}`, tc.field)
 
 			var buf bytes.Buffer
-			jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 			require.NoError(t, jw.Write(context.Background(), fmt.Sprintf(`{"v": %s}`, tc.value)))
 			require.NoError(t, jw.WriteStop(context.Background()))
@@ -705,7 +699,7 @@ func TestJSONWriterDecimalRejectsOutOfRange(t *testing.T) {
 			}`, tc.field)
 
 			var buf bytes.Buffer
-			jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 			require.NoError(t, jw.Write(context.Background(), fmt.Sprintf(`{"v": %s}`, tc.value)))
 			err = jw.WriteStop(context.Background())
@@ -738,7 +732,7 @@ func TestJSONWriterTextConvertedTypes(t *testing.T) {
 			}`, tc.convertedType)
 
 			var buf bytes.Buffer
-			jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 			row, err := json.Marshal(map[string]string{"v": tc.value})
 			require.NoError(t, err)
@@ -791,7 +785,7 @@ func TestJSONWriterFixedLenByteArrayWidth(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			jw, err := NewJSONWriter(context.Background(), jsonSchema, writerfile.NewWriterFile(&buf), WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 
 			// A JSON row is converted while the row group is flushed, so a value the
@@ -850,7 +844,7 @@ func TestJSONWriterInt96(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
-			jw, err := NewJSONWriter(context.Background(), jsonSchema, writerfile.NewWriterFile(&buf), WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 			require.NoError(t, jw.Write(context.Background(), `{"V":"`+tc.value+`"}`))
 			err = jw.WriteStop(context.Background())
@@ -901,7 +895,7 @@ func TestJSONWriterRejectsMismatchedShape(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 			require.NoError(t, err)
 
 			// Rows are converted when the row group is flushed, so the error can come
@@ -920,7 +914,7 @@ func TestJSONWriterRejectsMismatchedShape(t *testing.T) {
 
 	t.Run("every row lands when the shapes match", func(t *testing.T) {
 		var buf bytes.Buffer
-		jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+		jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 		require.NoError(t, err)
 		for _, row := range []string{`{"Col":"aGk="}`, `{"Col":"aGVsbG8="}`} {
 			require.NoError(t, jw.Write(context.Background(), row))
@@ -949,7 +943,7 @@ func TestJSONWriterEnforceUTF8(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("%t/%s", enabled, tc.name), func(t *testing.T) {
 				var buf bytes.Buffer
-				jw, err := NewJSONWriterFromWriter(context.Background(), schemaJSON, &buf, WithNP(1), WithEnforceUTF8(enabled))
+				jw, err := NewJSONWriter(context.Background(), schemaJSON, &buf, WithNP(1), WithEnforceUTF8(enabled))
 				require.NoError(t, err)
 				require.NoError(t, jw.Write(context.Background(), `{"`+csvJSONColumn+`":"`+tc.text+`"}`))
 				err = jw.WriteStop(context.Background())
@@ -968,7 +962,7 @@ func TestJSONWriterEnforceUTF8(t *testing.T) {
 
 func TestJSONWriterSchemaWithoutColumns(t *testing.T) {
 	var buf bytes.Buffer
-	jw, err := NewJSONWriterFromWriter(context.Background(), `{"Tag": "name=parquet_go_root", "Fields": []}`, &buf, WithNP(1))
+	jw, err := NewJSONWriter(context.Background(), `{"Tag": "name=parquet_go_root", "Fields": []}`, &buf, WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, jw.Write(context.Background(), `{}`))
 	require.NoError(t, jw.Write(context.Background(), `{"ignored": 1}`))
@@ -1002,7 +996,7 @@ func TestJSONWriterStructMapKeyRoundTrip(t *testing.T) {
 		Labels: map[string]int32{`{"id":1}`: 3},
 	}
 	var buf bytes.Buffer
-	w, err := NewJSONWriterFromWriter(context.Background(), schemaJSON, &buf)
+	w, err := NewJSONWriter(context.Background(), schemaJSON, &buf)
 	require.NoError(t, err)
 	exported, err := reader.ConvertToJSONFriendly(input, w.SchemaHandler)
 	require.NoError(t, err)
@@ -1050,7 +1044,7 @@ func TestJSONWriterScalarMapKeyRoundTrip(t *testing.T) {
 	} {
 		t.Run(tc.tag+"/"+tc.key, func(t *testing.T) {
 			var buf bytes.Buffer
-			w, err := NewJSONWriterFromWriter(context.Background(), fmt.Sprintf(schemaTemplate, tc.tag), &buf)
+			w, err := NewJSONWriter(context.Background(), fmt.Sprintf(schemaTemplate, tc.tag), &buf)
 			require.NoError(t, err)
 			row := fmt.Sprintf(`{"entries":{%q:1}}`, tc.key)
 			require.NoError(t, w.Write(context.Background(), row))
@@ -1101,7 +1095,7 @@ func TestJSONWriterNumericMapKeyGrammar(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("%v/%s/%q", mode, tc.column, tc.key), func(t *testing.T) {
 				var buf bytes.Buffer
-				w, err := NewJSONWriterFromWriter(context.Background(), fmt.Sprintf(schemaTemplate, tc.column), &buf, WithValueMode(mode))
+				w, err := NewJSONWriter(context.Background(), fmt.Sprintf(schemaTemplate, tc.column), &buf, WithValueMode(mode))
 				require.NoError(t, err)
 				require.NoError(t, w.Write(context.Background(), fmt.Sprintf(`{"entries":{%q:1}}`, tc.key)))
 				err = w.WriteStop(context.Background())
@@ -1127,7 +1121,7 @@ func BenchmarkJSONWriterMap(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		var buf bytes.Buffer
-		jw, err := NewJSONWriterFromWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+		jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
 		require.NoError(b, err)
 		for range 10000 {
 			if err := jw.Write(context.Background(), row); err != nil {
@@ -1147,6 +1141,6 @@ func TestJSONWriterColumnCompressionLevels(t *testing.T) {
 			fields[i] = fmt.Sprintf(`{"Tag":%q}`, tag)
 		}
 		jsonSchema := `{"Tag":"name=root","Fields":[` + strings.Join(fields, ",") + `]}`
-		return NewJSONWriterFromWriter(t.Context(), jsonSchema, buf, opts...)
+		return NewJSONWriter(t.Context(), jsonSchema, buf, opts...)
 	}, row, value)
 }

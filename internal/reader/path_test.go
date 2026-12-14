@@ -240,7 +240,7 @@ func writeListWrapperParquet(t *testing.T, rows []listWrapperRecord, mutate func
 	t.Helper()
 
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(listWrapperRecord), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(listWrapperRecord), writer.WithNP(1))
 	require.NoError(t, err)
 	for _, row := range rows {
 		require.NoError(t, pw.Write(context.Background(), row))

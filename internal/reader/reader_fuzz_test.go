@@ -7,7 +7,6 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 type fuzzReaderRow struct {
@@ -23,7 +22,7 @@ type fuzzReaderRow struct {
 func validReaderSeed(tb testing.TB) []byte {
 	tb.Helper()
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(fuzzReaderRow), writer.WithNP(1))
 	if err != nil {

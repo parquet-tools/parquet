@@ -32,7 +32,7 @@ func main() {
 	}
 
 	// write
-	pw, err := parquet.NewWriterFromWriter[Student](
+	pw, err := parquet.NewWriter[Student](
 		context.Background(), w,
 		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),

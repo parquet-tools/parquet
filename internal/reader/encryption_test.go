@@ -24,7 +24,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 type encryptedReaderRecord struct {
@@ -356,7 +355,7 @@ func TestNewParquetReaderChecksSuppliedAADPrefixAgainstStored(t *testing.T) {
 			writer.WithFooterKey(footerKey),
 			writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey)),
 		}, opts...)
-		pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&out), new(encryptedReaderRecord), opts...)
+		pw, err := writer.NewParquetWriter(ctx, &out, new(encryptedReaderRecord), opts...)
 		require.NoError(t, err)
 		require.NoError(t, pw.Write(ctx, encryptedReaderRecord{ID: 1, Name: "alpha"}))
 		require.NoError(t, pw.WriteStop(ctx))
@@ -1342,7 +1341,7 @@ func buildEncryptedInspectionFile(t *testing.T, footerKey, nameKey []byte, algoO
 	var out bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&out),
+		context.Background(), &out,
 		new(encryptedReaderRecord),
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),
@@ -1995,7 +1994,7 @@ func buildPlaintextFooterEncryptedColumnData(t *testing.T, footerKey, nameKey []
 	var out bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&out),
+		context.Background(), &out,
 		new(encryptedReaderRecord),
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),
@@ -2023,7 +2022,7 @@ func buildMixedPlaintextFooterSuppliedAADData(t *testing.T, footerKey, nameKey, 
 	var out bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&out),
+		context.Background(), &out,
 		new(encryptedReaderRecord),
 		writer.WithNP(1),
 		writer.WithRowGroupSize(128),

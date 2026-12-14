@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestResolveColumnKeyMatchesPathForms(t *testing.T) {
@@ -271,7 +270,7 @@ func writeColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []byte {
 	var buf bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(columnKeyTestRecord),
 		writer.WithFooterKey(footerKey),
 		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey)),
@@ -291,7 +290,7 @@ func writeRootNamedColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []
 	var buf bytes.Buffer
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(columnKeyRootNamedTestRecord),
 		writer.WithFooterKey(footerKey),
 		writer.WithColumnEncrypted(common.PathToStr([]string{common.ParGoRootExName, "name"}), writer.ColumnKey(nameKey)),
@@ -350,7 +349,7 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 		var buf bytes.Buffer
 		//nolint:staticcheck
 		pw, err := writer.NewParquetWriter(
-			context.Background(), writerfile.NewWriterFile(&buf),
+			context.Background(), &buf,
 			new(dotAmbiguityRecord),
 			writer.WithNP(1),
 			writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),

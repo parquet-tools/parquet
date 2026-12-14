@@ -755,7 +755,7 @@ func writeStoredPathParquet(t *testing.T, mutate func(*format.FileMetaData)) []b
 func writeStoredPathRows(t *testing.T, opts ...writer.WriterOption) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(storedPathRow), append([]writer.WriterOption{writer.WithNP(1)}, opts...)...)
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(storedPathRow), append([]writer.WriterOption{writer.WithNP(1)}, opts...)...)
 	require.NoError(t, err)
 	for _, row := range []storedPathRow{{1, "a"}, {2, "b"}, {3, "c"}} {
 		require.NoError(t, pw.Write(context.Background(), row))

@@ -14,8 +14,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/internal/schema"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 // columnCompressorKey uniquely identifies a (codec, level) combination for sharing compressor instances.
@@ -24,20 +22,17 @@ type columnCompressorKey struct {
 	level int
 }
 
-// NewParquetWriterFromWriter creates a ParquetWriter from an io.Writer using ctx.
-func NewParquetWriterFromWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error) {
-	wf := writerfile.NewWriterFile(w)
-	return NewParquetWriter(ctx, wf, obj, opts...)
-}
-
 // initBase sets up the ParquetWriter with defaults and applies and validates
 // constructor options. It performs no IO so constructors can finish schema and
 // schema-dependent validation before writing the magic header.
 //
 // Callers set marshalFunc and any available schema before calling start.
-func (pw *ParquetWriter) initBase(ctx context.Context, pFile source.ParquetFileWriter, opts ...WriterOption) error {
+func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...WriterOption) error {
 	if err := pw.setContext(ctx); err != nil {
 		return err
+	}
+	if w == nil {
+		return fmt.Errorf("writer is nil")
 	}
 	pw.np = 4                                    // default parallel number
 	pw.pageSize = common.DefaultPageSize         // 8K
@@ -54,7 +49,7 @@ func (pw *ParquetWriter) initBase(ctx context.Context, pFile source.ParquetFileW
 	pw.encryptionConfig = nil
 	pw.encryptionState = nil
 	pw.optionErrors = nil
-	pw.PFile = pFile
+	pw.PFile = w
 	pw.pagesMapBuf = make(map[string][]*layout.Page)
 	// DictRecs sync.Map zero value is ready to use
 	pw.Footer = format.NewFileMetaData()
@@ -176,10 +171,10 @@ func (pw *ParquetWriter) compressorForColumn(name string) *compress.Compressor {
 	return pw.compressor
 }
 
-// NewParquetWriter creates a parquet writer and uses ctx for initialization, including writing the magic header.
-func NewParquetWriter(ctx context.Context, pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error) {
+// NewParquetWriter creates a parquet writer over w and uses ctx for initialization, including writing the magic header; the caller retains ownership of w.
+func NewParquetWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error) {
 	res := new(ParquetWriter)
-	if err := res.initBase(ctx, pFile, opts...); err != nil {
+	if err := res.initBase(ctx, w, opts...); err != nil {
 		return nil, fmt.Errorf("init writer base: %w", err)
 	}
 	res.marshalFunc = marshal.Marshal

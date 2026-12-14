@@ -913,7 +913,7 @@ friendly, err := marshal.ConvertToJSONFriendly(rows, pr.SchemaHandler, marshal.W
 
 ## File Sources
 
-File sources implement separate reader and writer interfaces.
+File sources implement separate reader and writer interfaces. Writers accept any `io.Writer` and only call its `Write` method, so an `*os.File`, a `bytes.Buffer`, or a source's `ParquetFileWriter` works directly; the caller keeps ownership and closes it after closing the Parquet writer.
 
 ```go
 type ParquetFileReader interface {
@@ -1326,9 +1326,9 @@ Each `Reader` has its own logical position; reads through one do not advance the
 ```go
 func NewReader[T any](ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*Reader[T], error)
 func NewColumnReader(ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*ColumnReader, error)
-func NewWriter[T any](ctx context.Context, pFile source.ParquetFileWriter, opts ...WriterOption) (*Writer[T], error)
-func NewJSONWriter(ctx context.Context, jsonSchema string, pfile source.ParquetFileWriter, opts ...WriterOption) (*JSONWriter, error)
-func NewCSVWriter(ctx context.Context, md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error)
+func NewWriter[T any](ctx context.Context, w io.Writer, opts ...WriterOption) (*Writer[T], error)
+func NewJSONWriter(ctx context.Context, jsonSchema string, w io.Writer, opts ...WriterOption) (*JSONWriter, error)
+func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error)
 ```
 
 ### Cancellation
@@ -1388,7 +1388,6 @@ go build -tags example ./example/all_types
 | [dot_in_name](example/dot_in_name) | Dot in field name |
 | [keyvalue_metadata](example/keyvalue_metadata) | Key-value metadata |
 | [writer](example/writer) | `Writer[T]` over an `io.Writer` |
-| [writer_file](example/writer_file) | WriterFile example |
 | [buffer](example/buffer) | In-memory buffer round trip |
 | [s3](example/s3) | S3 round trip |
 | [gcs](example/gcs) | Google Cloud Storage round trip |

@@ -15,7 +15,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 const (
@@ -101,7 +100,7 @@ func TestEncryptedWriterRoundTrip(t *testing.T) {
 
 			var buf bytes.Buffer
 			pw, err := NewParquetWriter(
-				context.Background(), writerfile.NewWriterFile(&buf),
+				context.Background(), &buf,
 				new(encryptedWriterRecord),
 				append([]WriterOption{
 					WithNP(1),
@@ -152,7 +151,7 @@ func TestEncryptedWriterAuthFailure(t *testing.T) {
 		t.Helper()
 		var buf bytes.Buffer
 		pw, err := NewParquetWriter(
-			context.Background(), writerfile.NewWriterFile(&buf),
+			context.Background(), &buf,
 			new(encryptedWriterRecord),
 			append([]WriterOption{
 				WithNP(1),
@@ -236,7 +235,7 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -341,7 +340,7 @@ func TestEncryptedFooterColumnMetadataLayout(t *testing.T) {
 
 			var buf bytes.Buffer
 			pw, err := NewParquetWriter(
-				context.Background(), writerfile.NewWriterFile(&buf),
+				context.Background(), &buf,
 				new(encryptedWriterRecord),
 				append([]WriterOption{
 					WithNP(1),
@@ -392,7 +391,7 @@ func TestPlaintextFooterColumnMetadataLayout(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),
@@ -433,7 +432,7 @@ func TestEncryptedWriterPlaintextFooterSignatureVerification(t *testing.T) {
 
 	var buf bytes.Buffer
 	pw, err := NewParquetWriter(
-		context.Background(), writerfile.NewWriterFile(&buf),
+		context.Background(), &buf,
 		new(encryptedWriterRecord),
 		WithNP(1),
 		WithRowGroupSize(128),

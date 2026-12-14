@@ -3,44 +3,44 @@ package parquet_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 var testRowCSVMetadata = []string{"name=id, type=INT64", "name=name, type=BYTE_ARRAY, convertedtype=UTF8"}
 
 func TestNewCSVWriter(t *testing.T) {
 	testCases := map[string]struct {
-		md     []string
-		opts   []parquet.WriterOption
-		errMsg string
+		md        []string
+		opts      []parquet.WriterOption
+		nilWriter bool
+		errMsg    string
 	}{
 		"valid":        {md: testRowCSVMetadata},
 		"nil-option":   {md: testRowCSVMetadata, opts: []parquet.WriterOption{nil}},
 		"bad-metadata": {md: []string{"bad"}, errMsg: "expect 'key=value' but got 'bad'"},
 		"bad-option":   {md: testRowCSVMetadata, opts: []parquet.WriterOption{parquet.WithNP(0)}, errMsg: "WithNP: value must be positive"},
+		"nil-writer":   {md: testRowCSVMetadata, nilWriter: true, errMsg: "writer is nil"},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
-			fromFile, err := parquet.NewCSVWriter(ctx, tc.md, buffer.NewBufferWriter(), tc.opts...)
-			fromWriter, err2 := parquet.NewCSVWriterFromWriter(ctx, tc.md, &bytes.Buffer{}, tc.opts...)
+			var out io.Writer = &bytes.Buffer{}
+			if tc.nilWriter {
+				out = nil
+			}
+			w, err := parquet.NewCSVWriter(context.Background(), tc.md, out, tc.opts...)
 			if tc.errMsg != "" {
 				require.ErrorContains(t, err, tc.errMsg)
-				require.ErrorContains(t, err2, tc.errMsg)
-				require.Nil(t, fromFile)
-				require.Nil(t, fromWriter)
+				require.Nil(t, w)
 				return
 			}
 			require.NoError(t, err)
-			require.NoError(t, err2)
-			require.NotNil(t, fromFile.Schema())
-			require.NotNil(t, fromWriter.Schema())
+			require.NotNil(t, w.Schema())
 		})
 	}
 }
@@ -109,7 +109,7 @@ func TestCSVWriterWrite(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			var out bytes.Buffer
-			w, err := parquet.NewCSVWriterFromWriter(ctx, testRowCSVMetadata, &out, parquet.WithNP(1))
+			w, err := parquet.NewCSVWriter(ctx, testRowCSVMetadata, &out, parquet.WithNP(1))
 			require.NoError(t, err)
 			err = tc.write(ctx, w)
 			if tc.errMsg != "" {

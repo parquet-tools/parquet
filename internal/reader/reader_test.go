@@ -25,7 +25,6 @@ import (
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 type Record struct {
@@ -98,7 +97,7 @@ func parquetReader() (*ParquetReader, error) {
 	var err error
 	once.Do(func() {
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		var pw *writer.ParquetWriter
 		//nolint:staticcheck
 		pw, err = writer.NewParquetWriter(context.Background(), fw, new(Record), writer.WithNP(1), writer.WithRowGroupSize(1*1024*1024), writer.WithPageSize(4*1024))
@@ -638,7 +637,7 @@ func TestNewParquetReader_RecursiveStruct(t *testing.T) {
 func TestNewParquetReader_WithOptions(t *testing.T) {
 	// Create a simple parquet file buffer using the existing pattern
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Record), writer.WithNP(1))
 	require.NoError(t, err)
@@ -828,7 +827,7 @@ func TestReadFixedLenByteArrayTagWithoutLength(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(writeRow), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(writeRow), writer.WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(context.Background(), writeRow{V: "abcd"}))
 	require.NoError(t, pw.WriteStop(context.Background()))
@@ -863,7 +862,7 @@ func writeLegacyBoolDictParquet(t *testing.T) []byte {
 		Value bool `parquet:"name=value, type=BOOLEAN"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(plainBool), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(plainBool), writer.WithNP(1))
 	require.NoError(t, err)
 	pw.SchemaHandler.Infos[1].Encoding = format.Encoding_RLE_DICTIONARY
 	for _, v := range []bool{true, false, true} {
@@ -1068,7 +1067,7 @@ func BenchmarkReaderScan(b *testing.B) {
 func benchmarkReaderScanRecords[T any](b *testing.B, records []T, pageSize int64) {
 	b.Helper()
 	var out bytes.Buffer
-	pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), new(T), writer.WithNP(1), writer.WithPageSize(pageSize), writer.WithRowGroupSize(1<<30), writer.WithDataPageVersion(2), writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
+	pw, err := writer.NewParquetWriter(context.Background(), &out, new(T), writer.WithNP(1), writer.WithPageSize(pageSize), writer.WithRowGroupSize(1<<30), writer.WithDataPageVersion(2), writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 	require.NoError(b, err)
 	for _, record := range records {
 		require.NoError(b, pw.Write(context.Background(), record))
@@ -1126,7 +1125,7 @@ func TestReaderRepeatedDeltaByteArrayWithinDefaultBudget(t *testing.T) {
 	const count = 1024
 	ctx := context.Background()
 	var out bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&out), new(record), writer.WithNP(1), writer.WithDataPageVersion(2), writer.WithCompressionCodec(format.CompressionCodec_ZSTD), writer.WithPageSize(512<<20))
+	pw, err := writer.NewParquetWriter(ctx, &out, new(record), writer.WithNP(1), writer.WithDataPageVersion(2), writer.WithCompressionCodec(format.CompressionCodec_ZSTD), writer.WithPageSize(512<<20))
 	require.NoError(t, err)
 	// One page of 1,024 copies of a 300 KB value decodes to 300 MB, over the default 256 MB batch
 	// budget unless repeated values share their bytes.
@@ -1177,7 +1176,7 @@ func testPlainPageRetention[T any](t *testing.T, version int32, record func(*str
 	const count, size = 400_000, 80
 	ctx := context.Background()
 	var out bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&out), new(T), writer.WithNP(1), writer.WithDataPageVersion(version), writer.WithCompressionCodec(format.CompressionCodec_ZSTD), writer.WithPageSize(1<<30))
+	pw, err := writer.NewParquetWriter(ctx, &out, new(T), writer.WithNP(1), writer.WithDataPageVersion(version), writer.WithCompressionCodec(format.CompressionCodec_ZSTD), writer.WithPageSize(1<<30))
 	require.NoError(t, err)
 	value := strings.Repeat("x", size)
 	for range count {
@@ -1338,7 +1337,7 @@ func TestWideLocalReaderHandleLimit(t *testing.T) {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64", i)
 		row[i] = int64(i)
 	}
-	pw, err := writer.NewCSVWriterFromWriter(context.Background(), metadata, &data)
+	pw, err := writer.NewCSVWriter(context.Background(), metadata, &data)
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(context.Background(), row))
 	require.NoError(t, pw.WriteStop(context.Background()))
@@ -1363,7 +1362,7 @@ func TestReaderClosesColumnBuffersOnSchemaMismatch(t *testing.T) {
 	}
 	ctx := context.Background()
 	var data bytes.Buffer
-	w, err := writer.NewParquetWriterFromWriter(ctx, &data, new(stored))
+	w, err := writer.NewParquetWriter(ctx, &data, new(stored))
 	require.NoError(t, err)
 	require.NoError(t, w.Write(ctx, stored{1, 2}))
 	require.NoError(t, w.WriteStop(ctx))
@@ -1409,7 +1408,7 @@ func TestSetSchemaHandlerFromJSONReplacesBuffers(t *testing.T) {
 	}
 	ctx := context.Background()
 	var data bytes.Buffer
-	w, err := writer.NewParquetWriterFromWriter(ctx, &data, new(stored))
+	w, err := writer.NewParquetWriter(ctx, &data, new(stored))
 	require.NoError(t, err)
 	require.NoError(t, w.Write(ctx, stored{1, 2}))
 	require.NoError(t, w.WriteStop(ctx))
@@ -1502,7 +1501,7 @@ func TestReaderInferredSiblingNames(t *testing.T) {
 	}
 	ctx := context.Background()
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&buf), new(record))
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(record))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, record{11, 22, 33}))
 	require.NoError(t, pw.WriteStop(ctx))
@@ -1528,7 +1527,7 @@ func TestReaderProjectsPastDuplicateNames(t *testing.T) {
 	}
 	ctx := t.Context()
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&buf), new(record))
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(record))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, record{1, 2, 3}))
 	require.NoError(t, pw.WriteStop(ctx))
@@ -1630,7 +1629,7 @@ func TestRoundTripVariantCollections(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	ctx := t.Context()
-	pw, err := writer.NewParquetWriterFromWriter(ctx, &buf, new(row))
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(row))
 	require.NoError(t, err)
 	for _, r := range rows {
 		require.NoError(t, pw.Write(ctx, r))
