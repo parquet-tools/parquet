@@ -11,7 +11,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Named types defined from string and []byte are written and read like the types they
@@ -46,7 +45,7 @@ type Record struct {
 
 func main() {
 	path := "/tmp/byte_representation.parquet"
-	pw, err := writer.CreateFile(context.Background(), path, new(Record), writer.WithNP(1))
+	pw, err := parquet.CreateFile[Record](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -67,7 +66,7 @@ func main() {
 		log.Println("Write error", err)
 		return
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
+	if err = pw.Close(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}

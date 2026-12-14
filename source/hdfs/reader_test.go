@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type fakeFileInfo struct {
@@ -311,12 +310,12 @@ func TestReaderParquetRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	var data bytes.Buffer
 	metadata := []string{"name=a, type=INT64", "name=b, type=INT64", "name=c, type=INT64"}
-	pw, err := writer.NewCSVWriter(ctx, metadata, &data, writer.WithNP(1))
+	pw, err := parquet.NewCSVWriter(ctx, metadata, &data, parquet.WithNP(1))
 	require.NoError(t, err)
 	for i := range int64(50) {
 		require.NoError(t, pw.Write(ctx, []any{i, i * 2, i * 3}))
 	}
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.Close(ctx))
 
 	client := &fakeHdfsClient{files: map[string][]byte{"/wide.parquet": data.Bytes()}}
 	r, err := NewReader(ctx, nil, "/wide.parquet", withClientIface(client), WithStreamLimit(2))

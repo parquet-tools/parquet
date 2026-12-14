@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Row struct {
@@ -30,10 +29,9 @@ func main() {
 	// Custom configs can be passed to ConvertToJSONFriendly via reader.WithGeospatialConfig(...).
 
 	// Write a few rows
-	pw, err := writer.CreateFile(
-		context.Background(), "/tmp/geospatial.parquet", new(Row),
-		writer.WithNP(1),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.CreateFile[Row](context.Background(), "/tmp/geospatial.parquet",
+		parquet.WithNP(1),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -52,7 +50,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	if err := pw.WriteStop(context.Background()); err != nil {
+	if err := pw.Close(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 

@@ -16,7 +16,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Each type below is defined from a built-in and writes, reads and renders as that built-in.
@@ -156,12 +155,11 @@ func float32ToFloat16(f float32) string {
 
 func main() {
 	ctx := context.Background()
-	pw, err := writer.CreateFile(
-		ctx, "/tmp/named-types.parquet", new(NamedTypes),
-		writer.WithRowGroupSize(128*1024*1024),
-		writer.WithPageSize(8*1024),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
-		writer.WithDataPageVersion(2),
+	pw, err := parquet.CreateFile[NamedTypes](ctx, "/tmp/named-types.parquet",
+		parquet.WithRowGroupSize(128*1024*1024),
+		parquet.WithPageSize(8*1024),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithDataPageVersion(2),
 	)
 	if err != nil {
 		fmt.Println("Can't create parquet writer", err)
@@ -279,7 +277,7 @@ func main() {
 			fmt.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(ctx); err != nil {
+	if err = pw.Close(ctx); err != nil {
 		fmt.Println("WriteStop error", err)
 		return
 	}

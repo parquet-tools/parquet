@@ -12,7 +12,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/writer"
+	"github.com/parquet-tools/parquet/internal/writer"
 )
 
 func TestReadPageData(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/writer"
+	"github.com/parquet-tools/parquet/internal/writer"
 )
 
 func TestBloomFilterCheck(t *testing.T) {

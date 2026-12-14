@@ -19,7 +19,6 @@ import (
 	"slices"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 
 	"github.com/parquet-tools/parquet/source/s3"
 )
@@ -55,7 +54,7 @@ func main() {
 	if err != nil {
 		log.Fatal("Can't create S3 file writer: ", err)
 	}
-	pw, err := writer.NewParquetWriter(ctx, fw, new(Student))
+	pw, err := parquet.NewWriter[Student](ctx, fw)
 	if err != nil {
 		log.Fatal("Can't create parquet writer: ", err)
 	}
@@ -65,7 +64,7 @@ func main() {
 		}
 	}
 	// write the parquet file footer
-	if err = pw.WriteStop(ctx); err != nil {
+	if err = pw.Close(ctx); err != nil {
 		log.Fatal("WriteStop error: ", err)
 	}
 	// Close blocks until the upload completes

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/internal/perr"
-	"github.com/parquet-tools/parquet/writer"
+	"github.com/parquet-tools/parquet/internal/writer"
 )
 
 func TestCompileFilterAndColumnResolution(t *testing.T) {

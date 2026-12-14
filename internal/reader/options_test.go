@@ -14,7 +14,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/writer"
+	"github.com/parquet-tools/parquet/internal/writer"
 )
 
 func TestApplyReaderDefaults_Defaults(t *testing.T) {

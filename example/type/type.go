@@ -9,7 +9,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type TypeList struct {
@@ -59,7 +58,7 @@ type TypeList struct {
 func main() {
 	var err error
 	// write
-	pw, err := writer.CreateFile(context.Background(), "/tmp/type.parquet", new(TypeList))
+	pw, err := parquet.CreateFile[TypeList](context.Background(), "/tmp/type.parquet")
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -106,7 +105,7 @@ func main() {
 			log.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
+	if err = pw.Close(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 	}
 	log.Println("Write Finished")

@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Row showcases newly added logical types
@@ -30,10 +29,9 @@ type Row struct {
 
 func main() {
 	// write
-	pw, err := writer.CreateFile(
-		context.Background(), "/tmp/new-logical.parquet", new(Row),
-		writer.WithNP(1),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.CreateFile[Row](context.Background(), "/tmp/new-logical.parquet",
+		parquet.WithNP(1),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -50,7 +48,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	if err := pw.WriteStop(context.Background()); err != nil {
+	if err := pw.Close(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 

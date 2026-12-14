@@ -6,7 +6,7 @@ import (
 	"context"
 	"log"
 
-	"github.com/parquet-tools/parquet/writer"
+	"github.com/parquet-tools/parquet"
 )
 
 // VariantRaw allows fine-grained control over the underlying physical columns
@@ -40,7 +40,7 @@ func main() {
 		},
 	}
 
-	pw, err := writer.CreateFile(context.Background(), "/tmp/variant_fine_control.parquet", new(Record), writer.WithNP(1))
+	pw, err := parquet.CreateFile[Record](context.Background(), "/tmp/variant_fine_control.parquet", parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func main() {
 	if err := pw.Write(context.Background(), rec); err != nil {
 		log.Fatal(err)
 	}
-	if err := pw.WriteStop(context.Background()); err != nil {
+	if err := pw.Close(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 	log.Println("Successfully wrote variant_fine_control.parquet")

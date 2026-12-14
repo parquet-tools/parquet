@@ -21,7 +21,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/writer"
+	"github.com/parquet-tools/parquet/internal/writer"
 )
 
 type encryptedReaderRecord struct {

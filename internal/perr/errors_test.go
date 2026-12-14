@@ -21,4 +21,8 @@ func TestTaggedErrors(t *testing.T) {
 	require.Equal(t, "bad col id: context canceled", formatted.Error())
 	require.ErrorIs(t, formatted, ErrSchemaMismatch)
 	require.ErrorIs(t, formatted, context.Canceled)
+
+	re := &RowError{Row: 7, Err: cause}
+	require.Equal(t, "row 7: context canceled", re.Error())
+	require.ErrorIs(t, re, context.Canceled)
 }

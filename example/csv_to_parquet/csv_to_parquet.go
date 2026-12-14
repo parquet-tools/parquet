@@ -10,8 +10,8 @@ import (
 	"log"
 	"os"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Shoe struct {
@@ -22,11 +22,10 @@ type Shoe struct {
 func main() {
 	var err error
 
-	pw, err := writer.CreateFile(
-		context.Background(), "/tmp/shoes.parquet", new(Shoe),
-		writer.WithNP(2),
-		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.CreateFile[Shoe](context.Background(), "/tmp/shoes.parquet",
+		parquet.WithNP(2),
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -57,7 +56,7 @@ func main() {
 		}
 	}
 
-	if err = pw.WriteStop(context.Background()); err != nil {
+	if err = pw.Close(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}

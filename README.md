@@ -81,7 +81,7 @@ import (
     "context"
     "log"
 
-    "github.com/parquet-tools/parquet/writer"
+    "github.com/parquet-tools/parquet"
 )
 
 type Student struct {
@@ -94,7 +94,7 @@ type Student struct {
 
 func main() {
     ctx := context.Background()
-    pw, err := writer.CreateFile(ctx, "output.parquet", new(Student))
+    pw, err := parquet.CreateFile[Student](ctx, "output.parquet")
     if err != nil {
         log.Fatal("can't create parquet writer: ", err)
     }
@@ -112,13 +112,13 @@ func main() {
         }
     }
 
-    if err = pw.WriteStop(ctx); err != nil {
-        log.Fatal("writestop error: ", err)
+    if err = pw.Close(ctx); err != nil {
+        log.Fatal("close error: ", err)
     }
 }
 ```
 
-`WriteStop` is idempotent after successful finalization. If the footer schema fails validation, correct it and retry. A failure after finalization begins leaves the writer stopped. Later `WriteStop` calls report that the file is incomplete.
+`Write` converts each row immediately into per-column buffers, rolling back cleanly on error with a `*parquet.RowError` carrying the zero-based row position so the writer stays usable for subsequent rows. Call `SetDistinctCount(column, count)` to supply a distinct count for the current row group (cleared after each flush; overrides dictionary counts; suppressed when `omitstats=true`). `Close` is idempotent after successful finalization; a file-write failure leaves the writer marked with `ErrIncompleteFile`.
 
 ### Read a File
 
@@ -161,21 +161,22 @@ func main() {
 
 Readers and writers are configured per instance by passing functional options to their constructors. This keeps independent readers and writers safe to use with different settings in the same process. Options are construction inputs, not a public API for mutating an already-created reader or writer.
 
-Common writer options:
+Common writer options (in root `package parquet`):
 
-- `writer.WithNP`
-- `writer.WithPageSize`
-- `writer.WithRowGroupSize`
-- `writer.WithMaxDictionarySize`
-- `writer.WithBinaryMinMaxTruncateLength`
-- `writer.WithCompressionCodec`
-- `writer.WithCompressionLevel`
-- `writer.WithDataPageVersion`
-- `writer.WithWriteCRC`
-- `writer.WithRowCopy`
-- `writer.WithSortingColumns`
+- `parquet.WithNP`
+- `parquet.WithSchema`
+- `parquet.WithPageSize`
+- `parquet.WithRowGroupSize`
+- `parquet.WithWriteMemoryLimit`
+- `parquet.WithMaxDictionarySize`
+- `parquet.WithBinaryMinMaxTruncateLength`
+- `parquet.WithCompressionCodec`
+- `parquet.WithCompressionLevel`
+- `parquet.WithDataPageVersion`
+- `parquet.WithWriteCRC`
+- `parquet.WithSortingColumns`
 
-`writer.WithPageSize` accepts at most 2,147,483,647 bytes (`math.MaxInt32`), the largest size a page header can record; the writer constructor rejects larger values.
+`parquet.WithPageSize` accepts at most 2,147,483,647 bytes (`math.MaxInt32`), the largest size a page header can record; the writer constructor rejects larger values.
 
 Common reader options (in root `package parquet`):
 
@@ -194,7 +195,7 @@ Common reader options (in root `package parquet`):
 - `parquet.WithMaxReadSpan`
 - `parquet.WithReadMemoryLimit`
 
-Stable sentinel errors exported in `package parquet` for matching with `errors.Is`: `ErrInvalidFile`, `ErrUnsupported`, `ErrSchemaMismatch`, `ErrInvalidOption`, `ErrMissingKey`, `ErrDecryption`, and `ErrResetRequired`.
+Stable sentinel errors exported in `package parquet` for matching with `errors.Is`: `ErrInvalidFile`, `ErrUnsupported`, `ErrSchemaMismatch`, `ErrInvalidOption`, `ErrMissingKey`, `ErrDecryption`, `ErrResetRequired`, `ErrWriterClosed`, and `ErrIncompleteFile`. Rejected writer rows return `*parquet.RowError` for matching with `errors.As`.
 
 Each reader limit defaults to 256 MB. Parquet allows larger pages and values. If a read exceeds a configured limit, the error names the option you can raise.
 
@@ -224,11 +225,11 @@ Reader footers expose schema and column paths as stored in the Parquet file. Use
 - Columns outside a projected reader schema keep their file names.
 - It returns an error when the converted names would be ambiguous, such as two siblings sharing a name.
 
-Use `writer.WithSortingColumns` to declare that the caller supplies rows in a known order. Each `parquet.SortingColumn.ColumnIdx` is a zero-based leaf-column ordinal; the option applies the same declaration to every row group, and the writer records but does not enforce or produce that ordering. A writer using this option must be constructed with a schema so the column ordinals can be validated.
+Use `parquet.WithSortingColumns` to declare that the caller supplies rows in a known order. Each `format.SortingColumn.ColumnIdx` is a zero-based leaf-column ordinal; the option applies the same declaration to every row group, and the writer records but does not enforce or produce that ordering. A writer using this option must be constructed with a schema so the column ordinals can be validated.
 
 ```go
-pw, err := writer.NewParquetWriter(fw, new(Student), writer.WithSortingColumns(
-    &parquet.SortingColumn{ColumnIdx: 2, Descending: false, NullsFirst: false},
+pw, err := parquet.NewWriter[Student](ctx, fw, parquet.WithSortingColumns(
+    &format.SortingColumn{ColumnIdx: 2, Descending: false, NullsFirst: false},
 ))
 ```
 
@@ -1266,19 +1267,19 @@ if err != nil {
 // reader1 and reader2 may now be used by separate goroutines.
 ```
 
-Each `Reader[T]` has its own logical position; reads through one do not advance the other. Callers own any `io.ReaderAt` or `io.Writer` passed to a constructor; `Close` and `WriteStop` close only files opened by `OpenFile`, `OpenColumnFile`, or `CreateFile`.
+Each `Reader[T]` has its own logical position; reads through one do not advance the other. Callers own any `io.ReaderAt` or `io.Writer` passed to a constructor; `Close` closes only files opened by `OpenFile`, `OpenColumnFile`, `CreateFile`, `CreateCSVFile`, or `CreateJSONFile`.
 
 ```go
 func NewReader[T any](ctx context.Context, r io.ReaderAt, size int64, opts ...ReaderOption) (*Reader[T], error)
 func NewColumnReader(ctx context.Context, r io.ReaderAt, size int64, opts ...ReaderOption) (*ColumnReader, error)
-func NewParquetWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error)
+func NewWriter[T any](ctx context.Context, w io.Writer, opts ...WriterOption) (*Writer[T], error)
 func NewJSONWriter(ctx context.Context, jsonSchema string, w io.Writer, opts ...WriterOption) (*JSONWriter, error)
 func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error)
 ```
 
 ### Cancellation
 
-Constructors and I/O methods accept `context.Context` directly. Readers and writers auto-detect `parquet.ReaderAtContext`, `parquet.WriterContext`, and `parquet.CloserContext` on caller-supplied handles to propagate cancellation to remote backends, and check `ctx.Err()` before calling plain `io.ReaderAt` / `io.Writer` handles. Cleanup and finalization (`CloseContext`, `WriteStop`) detach cancellation from close operations so resources are released cleanly and report cancellation afterward.
+Constructors and I/O methods accept `context.Context` directly. Readers and writers auto-detect `parquet.ReaderAtContext`, `parquet.WriterContext`, and `parquet.CloserContext` on caller-supplied handles to propagate cancellation to remote backends, and check `ctx.Err()` before calling plain `io.ReaderAt` / `io.Writer` handles. Cleanup and finalization (`CloseContext`, `Close`) detach cancellation from close operations so resources are released cleanly and report cancellation afterward.
 
 ## Examples
 

@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type fakeSwiftServer struct {
@@ -306,12 +305,12 @@ func TestReaderParquetRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	var data bytes.Buffer
 	metadata := []string{"name=a, type=INT64", "name=b, type=INT64"}
-	pw, err := writer.NewCSVWriter(ctx, metadata, &data, writer.WithNP(1))
+	pw, err := parquet.NewCSVWriter(ctx, metadata, &data, parquet.WithNP(1))
 	require.NoError(t, err)
 	for i := range int64(30) {
 		require.NoError(t, pw.Write(ctx, []any{i, i * 10}))
 	}
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.Close(ctx))
 
 	_, conn := startFakeSwift(t, data.Bytes())
 	r, err := NewReader(ctx, conn, "c", "data.parquet", WithStreamLimit(2))

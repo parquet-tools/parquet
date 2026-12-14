@@ -10,7 +10,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Event struct {
@@ -22,7 +21,7 @@ type Event struct {
 func main() {
 	ctx := context.Background()
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, &buf, new(Event), writer.WithNP(1))
+	pw, err := parquet.NewWriter[Event](ctx, &buf, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -35,12 +34,12 @@ func main() {
 			log.Fatal(err)
 		}
 		if i == 99 {
-			if err := pw.Flush(ctx, true); err != nil {
+			if err := pw.Flush(ctx); err != nil {
 				log.Fatal(err)
 			}
 		}
 	}
-	if err := pw.WriteStop(ctx); err != nil {
+	if err := pw.Close(ctx); err != nil {
 		log.Fatal(err)
 	}
 

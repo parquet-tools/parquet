@@ -14,7 +14,6 @@ import (
 	"github.com/parquet-tools/parquet/schema"
 	phttp "github.com/parquet-tools/parquet/source/http"
 	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type sampleStudent struct {
@@ -28,12 +27,12 @@ func writeSampleStudents(t *testing.T, n int) []byte {
 	t.Helper()
 	ctx := context.Background()
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(
-		ctx, &buf, new(sampleStudent),
-		writer.WithNP(1),
-		writer.WithPageSize(256),
-		writer.WithWriteCRC(true),
-		writer.WithSortingColumns(&format.SortingColumn{ColumnIdx: 0}),
+	pw, err := parquet.NewWriter[sampleStudent](
+		ctx, &buf,
+		parquet.WithNP(1),
+		parquet.WithPageSize(256),
+		parquet.WithWriteCRC(true),
+		parquet.WithSortingColumns(&format.SortingColumn{ColumnIdx: 0}),
 	)
 	require.NoError(t, err)
 	for i := range n {
@@ -49,7 +48,7 @@ func writeSampleStudents(t *testing.T, n int) []byte {
 			Rate: float64(i) * 0.5,
 		}))
 	}
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.Close(ctx))
 	return buf.Bytes()
 }
 
@@ -246,12 +245,12 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 
 	t.Run("open_file_and_column_reader", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "students.parquet")
-		pw, err := writer.CreateFile(ctx, path, new(sampleStudent), writer.WithCompressionCodec(format.CompressionCodec_SNAPPY))
+		pw, err := parquet.CreateFile[sampleStudent](ctx, path, parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY))
 		require.NoError(t, err)
 		for i := range 10 {
 			require.NoError(t, pw.Write(ctx, sampleStudent{ID: int64(i), Name: "s"}))
 		}
-		require.NoError(t, pw.WriteStop(ctx))
+		require.NoError(t, pw.Close(ctx))
 
 		r, err := parquet.OpenFile[sampleStudent](ctx, path, parquet.WithNP(2))
 		require.NoError(t, err)
@@ -307,17 +306,17 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		colKey := []byte("1234567890123450")
 		aad := []byte("aad-prefix")
 		var encBuf bytes.Buffer
-		pw, err := writer.NewParquetWriter(
-			ctx, &encBuf, new(sampleStudent),
-			writer.WithNP(1),
-			writer.WithFooterKey(key, []byte("kf")),
-			writer.WithColumnEncrypted("name", writer.ColumnKey(colKey, []byte("kn"))),
-			writer.WithAADPrefix(aad),
-			writer.WithSupplyAADPrefix(true),
+		pw, err := parquet.NewWriter[sampleStudent](
+			ctx, &encBuf,
+			parquet.WithNP(1),
+			parquet.WithFooterKey(key, []byte("kf")),
+			parquet.WithColumnEncrypted("name", parquet.ColumnKey(colKey, []byte("kn"))),
+			parquet.WithAADPrefix(aad),
+			parquet.WithSupplyAADPrefix(true),
 		)
 		require.NoError(t, err)
 		require.NoError(t, pw.Write(ctx, sampleStudent{ID: 7, Name: "secret"}))
-		require.NoError(t, pw.WriteStop(ctx))
+		require.NoError(t, pw.Close(ctx))
 		encData := encBuf.Bytes()
 
 		r, err := parquet.NewReader[sampleStudent](

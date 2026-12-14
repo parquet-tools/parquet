@@ -18,7 +18,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type InnerMap struct {
@@ -181,12 +180,11 @@ func main() {
 	//   types.WithGeospatialCoordinatePrecision(6),
 	// )
 
-	pw, err := writer.CreateFile(
-		context.Background(), "/tmp/all-types.parquet", new(AllTypes),
-		writer.WithRowGroupSize(128*1024*1024),
-		writer.WithPageSize(8*1024),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
-		writer.WithDataPageVersion(2),
+	pw, err := parquet.CreateFile[AllTypes](context.Background(), "/tmp/all-types.parquet",
+		parquet.WithRowGroupSize(128*1024*1024),
+		parquet.WithPageSize(8*1024),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithDataPageVersion(2),
 	)
 	if err != nil {
 		fmt.Println("Can't create parquet writer", err)
@@ -306,7 +304,7 @@ func main() {
 			fmt.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
+	if err = pw.Close(context.Background()); err != nil {
 		fmt.Println("WriteStop error", err)
 		return
 	}

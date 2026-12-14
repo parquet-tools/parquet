@@ -1734,12 +1734,12 @@ func TestMergePageResultsCountsOnlyEncryptedPages(t *testing.T) {
 		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted("name"))
 	require.NoError(t, err)
 	plain, encrypted := pw.SchemaHandler.ValueColumns[0], pw.SchemaHandler.ValueColumns[1]
-	pw.mergePageResults([]map[string][]*layout.Page{{encrypted: {layout.NewDataPage()}}})
+	pw.mergePagesMap(map[string][]*layout.Page{encrypted: {layout.NewDataPage()}})
 	remaining := pw.remainingEncryptedDataPages()
 	require.Equal(t, maxEncryptedDataPages-1, remaining)
 
 	pw.pagesMapBuf[plain] = make([]*layout.Page, maxEncryptedDataPages)
-	pw.mergePageResults([]map[string][]*layout.Page{{plain: {layout.NewDataPage()}}})
+	pw.mergePagesMap(map[string][]*layout.Page{plain: {layout.NewDataPage()}})
 	require.Len(t, pw.pagesMapBuf[plain], maxEncryptedDataPages+1)
 	require.Equal(t, remaining, pw.remainingEncryptedDataPages())
 }

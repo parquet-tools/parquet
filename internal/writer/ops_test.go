@@ -13,6 +13,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/schema"
 )
@@ -413,46 +414,32 @@ func TestFlush_ReleasesBufferedRows(t *testing.T) {
 		require.NoError(t, pw.Write(context.Background(), record{Payload: []byte("payload")}))
 	}
 	require.NoError(t, pw.Flush(context.Background(), true))
-	require.Empty(t, pw.objs)
-	for i, obj := range pw.objs[:cap(pw.objs)] {
-		require.Nil(t, obj, "slot %d", i)
-	}
+	require.Equal(t, int64(0), pw.rowEncoder.NumRows())
+	require.Equal(t, int64(0), pw.rowEncoder.BufferedBytes())
 }
 
-func TestWrite_RowCopyOption(t *testing.T) {
+func TestWrite_MutatingCallerBufferDoesNotAffectWrittenRows(t *testing.T) {
 	type record struct {
 		Bytes []byte `parquet:"name=bytes, type=BYTE_ARRAY"`
 	}
-	testCases := map[string]struct {
-		opts []WriterOption
-		want []string
-	}{
-		"default":  {want: []string{"a", "b", "c"}},
-		"enabled":  {opts: []WriterOption{WithRowCopy(true)}, want: []string{"a", "b", "c"}},
-		"disabled": {opts: []WriterOption{WithRowCopy(false)}, want: []string{"z", "z", "z"}},
+	want := []string{"a", "b", "c"}
+	pw, buf, err := createTestParquetWriter(new(record), WithNP(1))
+	require.NoError(t, err)
+	reused := record{Bytes: []byte{0}}
+	for i := range len(want) {
+		reused.Bytes[0] = byte('a' + i)
+		require.NoError(t, pw.Write(context.Background(), reused))
 	}
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			pw, buf, err := createTestParquetWriter(new(record), append([]WriterOption{WithNP(1)}, tc.opts...)...)
-			require.NoError(t, err)
-			reused := record{Bytes: []byte{0}}
-			for i := range len(tc.want) {
-				reused.Bytes[0] = byte('a' + i)
-				require.NoError(t, pw.Write(context.Background(), reused))
-			}
-			// Without a copy, the buffered rows still share the caller's bytes until the flush.
-			reused.Bytes[0] = 'z'
-			require.NoError(t, pw.WriteStop(context.Background()))
+	reused.Bytes[0] = 'z'
+	require.NoError(t, pw.WriteStop(context.Background()))
 
-			pr, _, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
-			require.NoError(t, err)
-			got := make([]record, len(tc.want))
-			//nolint:staticcheck
-			require.NoError(t, pr.Read(context.Background(), &got))
-			for i, want := range tc.want {
-				require.Equal(t, want, string(got[i].Bytes), "row %d", i)
-			}
-		})
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
+	require.NoError(t, err)
+	got := make([]record, len(want))
+	//nolint:staticcheck
+	require.NoError(t, pr.Read(context.Background(), &got))
+	for i, w := range want {
+		require.Equal(t, w, string(got[i].Bytes), "row %d", i)
 	}
 }
 
@@ -771,7 +758,7 @@ func TestWriteSnapshotsNestedByteFields(t *testing.T) {
 		delete(src.Map, "empty")
 		clear(src.Nested.Value)
 	}
-	require.Len(t, pw.objs, len(want), "rows must still be buffered when the caller mutates them")
+	require.Equal(t, int64(len(want)), pw.rowEncoder.NumRows(), "rows must still be buffered when the caller mutates them")
 	require.NoError(t, pw.WriteStop(ctx))
 	pr, _, err := createTestParquetReader(buf.Bytes(), new(row))
 	require.NoError(t, err)
@@ -779,4 +766,192 @@ func TestWriteSnapshotsNestedByteFields(t *testing.T) {
 	got := make([]row, len(want))
 	require.NoError(t, pr.Read(ctx, &got))
 	require.Equal(t, want, got)
+}
+
+func TestWrite_BadRowRejectedAndWriterStaysUsable(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("struct_bad_fixed_len_and_cyclic_variant", func(t *testing.T) {
+		type node struct {
+			ID     int64  `parquet:"name=id, type=INT64"`
+			Code   string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+			Extra  any    `parquet:"name=extra, type=VARIANT, repetitiontype=OPTIONAL"`
+			Parent *node  // untagged self-reference must never be walked
+		}
+		pw, buf, err := createTestParquetWriter(new(node), WithNP(1))
+		require.NoError(t, err)
+
+		n0 := node{ID: 10, Code: "ABCD", Extra: map[string]any{"k": "v"}}
+		n0.Parent = &n0
+		require.NoError(t, pw.Write(ctx, n0))
+
+		// Bad fixed-len row rejected at row 1.
+		err = pw.Write(ctx, node{ID: 11, Code: "BAD"})
+		var rowErr *perr.RowError
+		require.ErrorAs(t, err, &rowErr)
+		require.Equal(t, int64(1), rowErr.Row)
+
+		// Cyclic VARIANT rejected at row 1 (still 1 accepted row).
+		cyc := map[string]any{}
+		cyc["self"] = cyc
+		err = pw.Write(ctx, node{ID: 12, Code: "EFGH", Extra: cyc})
+		require.ErrorAs(t, err, &rowErr)
+		require.Equal(t, int64(1), rowErr.Row)
+		require.ErrorContains(t, err, "cycle")
+
+		// Subsequent valid row succeeds cleanly.
+		require.NoError(t, pw.Write(ctx, node{ID: 20, Code: "WXYZ"}))
+		require.NoError(t, pw.WriteStop(ctx))
+
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(node))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+		require.Equal(t, int64(2), pr.GetNumRows())
+		got := make([]node, 2)
+		require.NoError(t, pr.Read(ctx, &got))
+		require.Equal(t, int64(10), got[0].ID)
+		require.Equal(t, "ABCD", got[0].Code)
+		require.Equal(t, int64(20), got[1].ID)
+		require.Equal(t, "WXYZ", got[1].Code)
+	})
+
+	t.Run("csv_and_json_stay_usable_after_bad_row", func(t *testing.T) {
+		var csvBuf bytes.Buffer
+		cw, err := NewCSVWriter(ctx, []string{"name=id, type=INT32", "name=code, type=FIXED_LEN_BYTE_ARRAY, length=2"}, &csvBuf)
+		require.NoError(t, err)
+		require.NoError(t, cw.Write(ctx, []any{int32(1), "ab"}))
+		err = cw.Write(ctx, []any{int32(2), "too-long"})
+		var rowErr *perr.RowError
+		require.ErrorAs(t, err, &rowErr)
+		require.Equal(t, int64(1), rowErr.Row)
+		require.NoError(t, cw.Write(ctx, []any{int32(3), "cd"}))
+		require.NoError(t, cw.WriteStop(ctx))
+
+		pr, err := reader.NewParquetReader(ctx, bytes.NewReader(csvBuf.Bytes()), int64(csvBuf.Len()), nil)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+		require.Equal(t, int64(2), pr.GetNumRows())
+
+		var jsonBuf bytes.Buffer
+		jw, err := NewJSONWriter(ctx, `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=INT32"}]}`, &jsonBuf)
+		require.NoError(t, err)
+		require.NoError(t, jw.Write(ctx, `{"id":1}`))
+		err = jw.Write(ctx, `{"id":"not-an-int"}`)
+		require.ErrorAs(t, err, &rowErr)
+		require.Equal(t, int64(1), rowErr.Row)
+		require.NoError(t, jw.Write(ctx, `{"id":2}`))
+		require.NoError(t, jw.WriteStop(ctx))
+
+		jpr, err := reader.NewParquetReader(ctx, bytes.NewReader(jsonBuf.Bytes()), int64(jsonBuf.Len()), nil)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, jpr.ReadStop(ctx)) }()
+		require.Equal(t, int64(2), jpr.GetNumRows())
+	})
+}
+
+func TestFlush_FailedFileWriteMarksFileIncompleteAndClosedRejects(t *testing.T) {
+	type rec struct {
+		ID int64 `parquet:"name=id, type=INT64"`
+	}
+	ctx := t.Context()
+
+	t.Run("incomplete_file_after_flush_io_error", func(t *testing.T) {
+		fw := &failingAfterHeaderWriter{failAfter: 4}
+		pw, err := NewParquetWriter(ctx, fw, new(rec), WithNP(1))
+		require.NoError(t, err)
+		require.NoError(t, pw.Write(ctx, rec{ID: 1}))
+
+		err = pw.Flush(ctx, true)
+		require.ErrorIs(t, err, perr.ErrIncompleteFile)
+
+		// Subsequent Write, Flush, and WriteStop all report ErrIncompleteFile.
+		require.ErrorIs(t, pw.Write(ctx, rec{ID: 2}), perr.ErrIncompleteFile)
+		require.ErrorIs(t, pw.Flush(ctx, true), perr.ErrIncompleteFile)
+		require.ErrorIs(t, pw.WriteStop(ctx), perr.ErrIncompleteFile)
+		require.ErrorIs(t, pw.WriteStop(ctx), perr.ErrIncompleteFile)
+	})
+
+	t.Run("closed_writer_rejects_write_and_flush", func(t *testing.T) {
+		pw, _, err := createTestParquetWriter(new(rec), WithNP(1))
+		require.NoError(t, err)
+		//nolint:staticcheck // testing nil context guard
+		require.ErrorIs(t, pw.WriteStop(nil), perr.ErrInvalidOption)
+		require.NoError(t, pw.WriteStop(ctx))
+		require.ErrorIs(t, pw.Write(ctx, rec{ID: 1}), perr.ErrWriterClosed)
+		require.ErrorIs(t, pw.Flush(ctx, true), perr.ErrWriterClosed)
+
+		// Auto-flush I/O failure propagates from Write as ErrIncompleteFile.
+		fw2 := &failingAfterHeaderWriter{failAfter: 4}
+		pw2, err := NewParquetWriter(ctx, fw2, new(rec), WithNP(1), WithPageSize(8), WithRowGroupSize(8))
+		require.NoError(t, err)
+		var flushErr error
+		for i := range 20 {
+			if flushErr = pw2.Write(ctx, rec{ID: int64(i)}); flushErr != nil {
+				break
+			}
+		}
+		require.ErrorIs(t, flushErr, perr.ErrIncompleteFile)
+
+		// CSVWriter and JSONWriter v2 encoding validation errors & nil context.
+		var buf bytes.Buffer
+		cw, err := NewCSVWriter(ctx, []string{"name=a, type=BYTE_ARRAY, convertedtype=UTF8, encoding=PLAIN_DICTIONARY"}, &buf, WithDataPageVersion(2))
+		require.NoError(t, err)
+		require.Error(t, cw.Write(ctx, []any{"x"}))
+		s := "x"
+		require.Error(t, cw.WriteString(ctx, []*string{&s}))
+
+		jw, err := NewJSONWriter(ctx, `{"Tag":"name=root","Fields":[{"Tag":"name=a, type=BYTE_ARRAY, convertedtype=UTF8, encoding=PLAIN_DICTIONARY"}]}`, &buf, WithDataPageVersion(2))
+		require.NoError(t, err)
+		//nolint:staticcheck // testing nil context guard
+		require.ErrorIs(t, jw.Write(nil, `{"a":"x"}`), perr.ErrInvalidOption)
+		require.Error(t, jw.Write(ctx, `{"a":"x"}`))
+	})
+}
+
+func TestFlushTables_AtomicRollbackOnError(t *testing.T) {
+	type rec struct {
+		Dict  string `parquet:"name=dict, type=BYTE_ARRAY, convertedtype=UTF8, encoding=PLAIN_DICTIONARY"`
+		Plain string `parquet:"name=plain, type=BYTE_ARRAY, convertedtype=UTF8, encoding=PLAIN"`
+	}
+	ctx := t.Context()
+	pw, _, err := createTestParquetWriter(new(rec), WithNP(1))
+	require.NoError(t, err)
+
+	// First batch commits cleanly so DictRecs already exists for "Dict".
+	require.NoError(t, pw.Write(ctx, rec{Dict: "alpha", Plain: "p1"}))
+	require.NoError(t, pw.Flush(ctx, false))
+	require.Equal(t, int64(1), pw.numRows)
+	dictCol := pw.SchemaHandler.ValueColumns[0]
+	v, ok := pw.DictRecs.Load(dictCol)
+	require.True(t, ok)
+	dictRec := v.(*layout.DictRecType)
+	require.Equal(t, []any{"alpha"}, dictRec.DictSlice)
+
+	// Buffer a second batch, then trigger a flush failure via an invalid compression codec on
+	// the plain column while the dict column adds "beta". Pages, dict entries, and row count
+	// must roll back completely.
+	require.NoError(t, pw.Write(ctx, rec{Dict: "beta", Plain: "p2"}))
+	origCodec := pw.compressionType
+	pw.compressionType = format.CompressionCodec(99)
+	err = pw.flushTables()
+	pw.compressionType = origCodec
+	require.Error(t, err)
+	require.Equal(t, int64(1), pw.numRows)
+	require.Equal(t, int64(1), pw.Footer.NumRows)
+	require.Equal(t, []any{"alpha"}, dictRec.DictSlice)
+	require.Len(t, pw.pagesMapBuf[dictCol], 1)
+
+	// Writer remains usable after failed flushTables.
+	require.NoError(t, pw.Write(ctx, rec{Dict: "gamma", Plain: "p3"}))
+	require.NoError(t, pw.WriteStop(ctx))
+
+	// Also verify a brand-new DictRec created during a failed flush is deleted on rollback.
+	pw2, _, err := createTestParquetWriter(new(rec), WithNP(1))
+	require.NoError(t, err)
+	require.NoError(t, pw2.Write(ctx, rec{Dict: "first", Plain: "p1"}))
+	pw2.compressionType = format.CompressionCodec(99)
+	require.Error(t, pw2.flushTables())
+	_, exists := pw2.DictRecs.Load(dictCol)
+	require.False(t, exists)
+	require.Empty(t, pw2.pagesMapBuf)
 }

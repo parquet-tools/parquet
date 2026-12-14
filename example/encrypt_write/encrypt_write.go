@@ -12,7 +12,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 const (
@@ -36,7 +35,7 @@ type student struct {
 
 type encryptedFile struct {
 	name        string
-	writerOpts  []writer.WriterOption
+	writerOpts  []parquet.WriterOption
 	readerOpts  []parquet.ReaderOption
 	wantRows    []student
 	checkBloom  bool
@@ -59,14 +58,14 @@ func main() {
 	examples := []encryptedFile{
 		{
 			name: "encrypted_footer.parquet",
-			writerOpts: []writer.WriterOption{
-				writer.WithFooterKey(footerKey, []byte(footerKeyID)),
-				writer.WithColumnEncrypted("id", writer.ColumnFooterKey()),
-				writer.WithColumnEncrypted("name", writer.ColumnFooterKey()),
-				writer.WithColumnEncrypted("score", writer.ColumnFooterKey()),
-				writer.WithColumnEncrypted("active", writer.ColumnFooterKey()),
-				writer.WithAADPrefix([]byte("encrypt-write")),
-				writer.WithAADFileUnique([]byte("encrypted01")),
+			writerOpts: []parquet.WriterOption{
+				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
+				parquet.WithColumnEncrypted("id", parquet.ColumnFooterKey()),
+				parquet.WithColumnEncrypted("name", parquet.ColumnFooterKey()),
+				parquet.WithColumnEncrypted("score", parquet.ColumnFooterKey()),
+				parquet.WithColumnEncrypted("active", parquet.ColumnFooterKey()),
+				parquet.WithAADPrefix([]byte("encrypt-write")),
+				parquet.WithAADFileUnique([]byte("encrypted01")),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
@@ -78,12 +77,12 @@ func main() {
 		},
 		{
 			name: "encrypted_footer_column_keys.parquet",
-			writerOpts: []writer.WriterOption{
-				writer.WithFooterKey(footerKey, []byte(footerKeyID)),
-				writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte(nameKeyID))),
-				writer.WithColumnEncrypted("score", writer.ColumnKey(scoreKey, []byte(scoreKeyID))),
-				writer.WithAADPrefix([]byte("encrypt-write")),
-				writer.WithAADFileUnique([]byte("columnkeys1")),
+			writerOpts: []parquet.WriterOption{
+				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
+				parquet.WithColumnEncrypted("name", parquet.ColumnKey(nameKey, []byte(nameKeyID))),
+				parquet.WithColumnEncrypted("score", parquet.ColumnKey(scoreKey, []byte(scoreKeyID))),
+				parquet.WithAADPrefix([]byte("encrypt-write")),
+				parquet.WithAADFileUnique([]byte("columnkeys1")),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
@@ -97,13 +96,13 @@ func main() {
 		},
 		{
 			name: "plaintext_footer_column_keys.parquet",
-			writerOpts: []writer.WriterOption{
-				writer.WithFooterKey(footerKey, []byte(footerKeyID)),
-				writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte(nameKeyID))),
-				writer.WithColumnEncrypted("score", writer.ColumnKey(scoreKey, []byte(scoreKeyID))),
-				writer.WithAADPrefix([]byte("encrypt-write")),
-				writer.WithAADFileUnique([]byte("plaintext1")),
-				writer.WithPlaintextFooter(true),
+			writerOpts: []parquet.WriterOption{
+				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
+				parquet.WithColumnEncrypted("name", parquet.ColumnKey(nameKey, []byte(nameKeyID))),
+				parquet.WithColumnEncrypted("score", parquet.ColumnKey(scoreKey, []byte(scoreKeyID))),
+				parquet.WithAADPrefix([]byte("encrypt-write")),
+				parquet.WithAADFileUnique([]byte("plaintext1")),
+				parquet.WithPlaintextFooter(true),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
@@ -117,13 +116,13 @@ func main() {
 		},
 		{
 			name: "gcm_ctr_external_aad.parquet",
-			writerOpts: []writer.WriterOption{
-				writer.WithEncryptionAlgorithm(writer.EncryptionAESGCMCTRV1),
-				writer.WithFooterKey(footerKey, []byte(footerKeyID)),
-				writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte(nameKeyID))),
-				writer.WithAADPrefix([]byte("external-prefix")),
-				writer.WithAADFileUnique([]byte("gcmctrfile1")),
-				writer.WithSupplyAADPrefix(true),
+			writerOpts: []parquet.WriterOption{
+				parquet.WithEncryptionAlgorithm(parquet.EncryptionAESGCMCTRV1),
+				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
+				parquet.WithColumnEncrypted("name", parquet.ColumnKey(nameKey, []byte(nameKeyID))),
+				parquet.WithAADPrefix([]byte("external-prefix")),
+				parquet.WithAADFileUnique([]byte("gcmctrfile1")),
+				parquet.WithSupplyAADPrefix(true),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
@@ -137,12 +136,12 @@ func main() {
 		},
 		{
 			name: "key_retriever.parquet",
-			writerOpts: []writer.WriterOption{
-				writer.WithFooterKeyMetadata([]byte(footerKeyID)),
-				writer.WithColumnEncrypted("name", writer.ColumnKeyByMetadata([]byte(nameKeyID))),
-				writer.WithKeyRetriever(keyRetriever),
-				writer.WithAADPrefix([]byte("encrypt-write")),
-				writer.WithAADFileUnique([]byte("retriever01")),
+			writerOpts: []parquet.WriterOption{
+				parquet.WithFooterKeyMetadata([]byte(footerKeyID)),
+				parquet.WithColumnEncrypted("name", parquet.ColumnKeyByMetadata([]byte(nameKeyID))),
+				parquet.WithKeyRetriever(keyRetriever),
+				parquet.WithAADPrefix([]byte("encrypt-write")),
+				parquet.WithAADFileUnique([]byte("retriever01")),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithKeyRetriever(keyRetriever),
@@ -157,12 +156,12 @@ func main() {
 			// encrypted with the footer key, every other column written as
 			// plaintext (the default for unlisted columns).
 			name: "mixed_columns.parquet",
-			writerOpts: []writer.WriterOption{
-				writer.WithFooterKey(footerKey, []byte(footerKeyID)),
-				writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte(nameKeyID))),
-				writer.WithColumnEncrypted("score", writer.ColumnFooterKey()),
-				writer.WithAADPrefix([]byte("encrypt-write")),
-				writer.WithAADFileUnique([]byte("mixed-cols1")),
+			writerOpts: []parquet.WriterOption{
+				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
+				parquet.WithColumnEncrypted("name", parquet.ColumnKey(nameKey, []byte(nameKeyID))),
+				parquet.WithColumnEncrypted("score", parquet.ColumnFooterKey()),
+				parquet.WithAADPrefix([]byte("encrypt-write")),
+				parquet.WithAADFileUnique([]byte("mixed-cols1")),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
@@ -178,10 +177,10 @@ func main() {
 			// key is still required to open the file because schema and
 			// row-group metadata live inside the encrypted footer.
 			name: "encrypted_footer_all_plaintext_columns.parquet",
-			writerOpts: []writer.WriterOption{
-				writer.WithFooterKey(footerKey, []byte(footerKeyID)),
-				writer.WithAADPrefix([]byte("encrypt-write")),
-				writer.WithAADFileUnique([]byte("only-footer1")),
+			writerOpts: []parquet.WriterOption{
+				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
+				parquet.WithAADPrefix([]byte("encrypt-write")),
+				parquet.WithAADFileUnique([]byte("only-footer1")),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
@@ -218,14 +217,14 @@ func keyRetriever(keyMetadata []byte) ([]byte, error) {
 	return key, nil
 }
 
-func writeEncrypted(path string, rows []student, opts []writer.WriterOption) error {
-	writerOpts := append([]writer.WriterOption{
-		writer.WithNP(1),
-		writer.WithRowGroupSize(128),
-		writer.WithPageSize(32),
-		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
+func writeEncrypted(path string, rows []student, opts []parquet.WriterOption) error {
+	writerOpts := append([]parquet.WriterOption{
+		parquet.WithNP(1),
+		parquet.WithRowGroupSize(128),
+		parquet.WithPageSize(32),
+		parquet.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	}, opts...)
-	pw, err := writer.CreateFile(context.Background(), path, new(student), writerOpts...)
+	pw, err := parquet.CreateFile[student](context.Background(), path, writerOpts...)
 	if err != nil {
 		return fmt.Errorf("create parquet writer: %w", err)
 	}
@@ -235,7 +234,7 @@ func writeEncrypted(path string, rows []student, opts []writer.WriterOption) err
 			return fmt.Errorf("write row: %w", err)
 		}
 	}
-	if err := pw.WriteStop(context.Background()); err != nil {
+	if err := pw.Close(context.Background()); err != nil {
 		return fmt.Errorf("stop writer: %w", err)
 	}
 	return nil

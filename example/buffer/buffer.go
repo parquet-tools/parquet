@@ -10,7 +10,6 @@ import (
 	"slices"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -37,7 +36,7 @@ func main() {
 
 	// write
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, &buf, new(Student))
+	pw, err := parquet.NewWriter[Student](ctx, &buf)
 	if err != nil {
 		log.Fatal("Can't create parquet writer: ", err)
 	}
@@ -47,7 +46,7 @@ func main() {
 		}
 	}
 	// write the parquet file footer
-	if err = pw.WriteStop(ctx); err != nil {
+	if err = pw.Close(ctx); err != nil {
 		log.Fatal("WriteStop error: ", err)
 	}
 	log.Printf("Wrote %d rows to a %d byte buffer", len(students), buf.Len())

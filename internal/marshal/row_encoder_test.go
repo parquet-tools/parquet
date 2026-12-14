@@ -1,0 +1,419 @@
+package marshal
+
+import (
+	"fmt"
+	"reflect"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/parquet-tools/parquet/schema"
+)
+
+type benchFlatRow struct {
+	ID     int64   `parquet:"name=id, type=INT64"`
+	Name   string  `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
+	Age    *int32  `parquet:"name=age, type=INT32"`
+	Score  float64 `parquet:"name=score, type=DOUBLE"`
+	Active bool    `parquet:"name=active, type=BOOLEAN"`
+}
+
+type benchNestedMeta struct {
+	Key string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
+	Val int32  `parquet:"name=val, type=INT32"`
+}
+
+func makeFlatRows(n int) []benchFlatRow {
+	rows := make([]benchFlatRow, n)
+	for i := range n {
+		var age *int32
+		if i%3 != 0 {
+			a := int32(20 + i%50)
+			age = &a
+		}
+		rows[i] = benchFlatRow{
+			ID:     int64(i),
+			Name:   fmt.Sprintf("user-%05d", i),
+			Age:    age,
+			Score:  float64(i) * 0.5,
+			Active: i%2 == 0,
+		}
+	}
+	return rows
+}
+
+func TestRowEncoderMatchesBatchMarshal(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromStruct(new(benchFlatRow))
+	require.NoError(t, err)
+
+	rows := makeFlatRows(25)
+	anyRows := make([]any, len(rows))
+	for i := range rows {
+		anyRows[i] = rows[i]
+	}
+
+	want, err := Marshal(anyRows, sh)
+	require.NoError(t, err)
+
+	re, err := NewRowEncoder(sh)
+	require.NoError(t, err)
+	for i := range rows {
+		require.NoError(t, re.AppendValue(reflect.ValueOf(&rows[i]).Elem()))
+	}
+	require.Equal(t, int64(len(rows)), re.NumRows())
+	require.Greater(t, re.BufferedBytes(), int64(0))
+
+	got, n := re.Drain()
+	require.Equal(t, int64(len(rows)), n)
+	require.Equal(t, int64(0), re.NumRows())
+	require.Equal(t, int64(0), re.BufferedBytes())
+
+	for path, wantTbl := range *want {
+		gotTbl := got[path]
+		require.NotNil(t, gotTbl, "missing path %s", path)
+		require.Equal(t, wantTbl.Values, gotTbl.Values, "values mismatch for %s", path)
+		require.Equal(t, wantTbl.DefinitionLevels, gotTbl.DefinitionLevels, "DL mismatch for %s", path)
+		require.Equal(t, wantTbl.RepetitionLevels, gotTbl.RepetitionLevels, "RL mismatch for %s", path)
+	}
+}
+
+func TestRowEncoderRollbackOnError(t *testing.T) {
+	type row struct {
+		ID   int64  `parquet:"name=id, type=INT64"`
+		Code string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
+	require.NoError(t, err)
+	re, err := NewRowEncoder(sh)
+	require.NoError(t, err)
+
+	require.NoError(t, re.Append(row{ID: 1, Code: "ABCD"}))
+	bytesBefore := re.BufferedBytes()
+
+	// Bad row fails fixed-length check on second column; first column must roll back.
+	err = re.Append(row{ID: 2, Code: "TOO_LONG"})
+	require.Error(t, err)
+	require.Equal(t, int64(1), re.NumRows())
+	require.Equal(t, bytesBefore, re.BufferedBytes())
+
+	// Subsequent good row succeeds cleanly.
+	require.NoError(t, re.Append(row{ID: 3, Code: "EFGH"}))
+	got, n := re.Drain()
+	require.Equal(t, int64(2), n)
+	for _, tbl := range got {
+		require.Len(t, tbl.Values, 2)
+	}
+	idPath := sh.GetRootInName() + "\x01ID"
+	codePath := sh.GetRootInName() + "\x01Code"
+	require.Equal(t, []any{int64(1), int64(3)}, got[idPath].Values)
+	require.Equal(t, []any{"ABCD", "EFGH"}, got[codePath].Values)
+}
+
+func TestRowEncoderAllTypesContainersAndErrors(t *testing.T) {
+	type sub struct {
+		K string `parquet:"name=k, type=BYTE_ARRAY, convertedtype=UTF8"`
+	}
+	type allRow struct {
+		B       bool             `parquet:"name=b, type=BOOLEAN"`
+		I32     int32            `parquet:"name=i32, type=INT32"`
+		I64     int64            `parquet:"name=i64, type=INT64"`
+		F32     float32          `parquet:"name=f32, type=FLOAT"`
+		F64     float64          `parquet:"name=f64, type=DOUBLE"`
+		S       string           `parquet:"name=s, type=BYTE_ARRAY, convertedtype=UTF8"`
+		Raw     []byte           `parquet:"name=raw, type=BYTE_ARRAY"`
+		PB      *bool            `parquet:"name=pb, type=BOOLEAN"`
+		PI32    *int32           `parquet:"name=pi32, type=INT32"`
+		PI64    *int64           `parquet:"name=pi64, type=INT64"`
+		PF32    *float32         `parquet:"name=pf32, type=FLOAT"`
+		PF64    *float64         `parquet:"name=pf64, type=DOUBLE"`
+		PS      *string          `parquet:"name=ps, type=BYTE_ARRAY, convertedtype=UTF8"`
+		PRaw    *[]byte          `parquet:"name=praw, type=BYTE_ARRAY"`
+		Small   int8             `parquet:"name=small, type=INT32, convertedtype=INT_8"`
+		List    []string         `parquet:"name=list, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
+		Rep     []int32          `parquet:"name=rep, type=INT32, repetitiontype=REPEATED"`
+		Map     map[string]int32 `parquet:"name=mp, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
+		Sub     *sub             `parquet:"name=sub"`
+		Var     any              `parquet:"name=var, type=VARIANT, repetitiontype=OPTIONAL"`
+		RepVar  []any            `parquet:"name=rep_var, type=VARIANT, repetitiontype=REPEATED"`
+		Unknown *int32           `parquet:"name=unk, type=INT32, logicaltype=UNKNOWN, repetitiontype=OPTIONAL"`
+		Ignored *allRow
+	}
+
+	sh, err := schema.NewSchemaHandlerFromStruct(new(allRow))
+	require.NoError(t, err)
+	re, err := NewRowEncoder(sh)
+	require.NoError(t, err)
+
+	bVal, i32Val, i64Val := true, int32(7), int64(9)
+	f32Val, f64Val := float32(1.5), 2.5
+	sVal, rawVal := "hi", []byte("bin")
+	var vAny any = map[string]any{"x": int32(1)}
+
+	r1 := allRow{
+		B: true, I32: 1, I64: 2, F32: 1.5, F64: 2.5, S: "a", Raw: []byte("b"),
+		PB: &bVal, PI32: &i32Val, PI64: &i64Val, PF32: &f32Val, PF64: &f64Val, PS: &sVal, PRaw: &rawVal,
+		Small: 5, List: []string{"x", "y"}, Rep: []int32{10, 20},
+		Map: map[string]int32{"k1": 1, "k2": 2}, Sub: &sub{K: "ok"},
+		Var: &vAny, RepVar: []any{"s1", int32(2)},
+	}
+	r1.Ignored = &r1
+	require.NoError(t, re.Append(&r1))
+
+	// Nil optionals, empty slices, empty map, nil variant, empty repeated variant.
+	r2 := allRow{}
+	require.NoError(t, re.Append(r2))
+
+	// Error cases: nil row, nil pointer row, UNKNOWN non-nil, cyclic VARIANT.
+	require.Error(t, re.Append(nil))
+	require.Error(t, re.Append((*allRow)(nil)))
+	badUnk := int32(1)
+	require.Error(t, re.Append(allRow{Unknown: &badUnk}))
+	cyc := map[string]any{}
+	cyc["self"] = cyc
+	require.Error(t, re.Append(allRow{Var: cyc}))
+
+	got, n := re.Drain()
+	require.Equal(t, int64(2), n)
+	require.NotEmpty(t, got)
+
+	// Map-struct encoding (including defined string key, empty map, missing keys, bad key type, group type mismatches).
+	type myKey string
+	jsonSchema := `{
+		"Tag": "name=root",
+		"Fields": [
+			{"Tag": "name=id, type=INT32"},
+			{"Tag": "name=opt, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=OPTIONAL"},
+			{"Tag": "name=list, type=LIST, repetitiontype=OPTIONAL", "Fields": [{"Tag": "name=element, type=INT32"}]},
+			{"Tag": "name=sub, repetitiontype=OPTIONAL", "Fields": [{"Tag": "name=k, type=INT32"}]}
+		]
+	}`
+	msh, err := schema.NewSchemaHandlerFromJSON(jsonSchema)
+	require.NoError(t, err)
+	mre, err := NewRowEncoder(msh)
+	require.NoError(t, err)
+
+	require.NoError(t, mre.Append(map[string]any{"Id": int32(1), "Opt": "ok", "List": []any{int32(1), int32(2)}, "Sub": map[string]any{"K": int32(3)}}))
+	require.NoError(t, mre.Append(map[myKey]any{"Id": int32(2)}))
+	require.NoError(t, mre.Append(map[string]any{"Id": int32(3), "Opt": nil, "Sub": nil}))
+	// Errors: empty nested map missing required child, empty root map, non-string map key, []byte for group, int for group, bad primitive type.
+	require.Error(t, mre.Append(map[string]any{"Id": int32(3), "Sub": map[string]any{}}))
+	require.Error(t, mre.Append(map[string]any{}))
+	require.Error(t, mre.Append(map[int]any{1: 2}))
+	require.Error(t, mre.Append([]byte("not-a-group")))
+	require.Error(t, mre.Append(123))
+	require.Error(t, mre.Append(map[string]any{"Id": "bad-int"}))
+
+	// Zero-column schema.
+	type empty struct{}
+	esh, err := schema.NewSchemaHandlerFromStruct(new(empty))
+	require.NoError(t, err)
+	ere, err := NewRowEncoder(esh)
+	require.NoError(t, err)
+	require.NoError(t, ere.Append(empty{}))
+	require.Equal(t, int64(1), ere.BufferedBytes())
+	_, en := ere.Drain()
+	require.Equal(t, int64(1), en)
+
+	// Pointer cycle rejected cleanly instead of stack overflow.
+	type selfPtr *selfPtr
+	var sp selfPtr
+	sp = &sp
+	require.Error(t, mre.Append(sp))
+
+	// Pointer / interface leaf and group unwrapping, plus slice/map element error propagation.
+	type ifaceRow struct {
+		Sub   any         `parquet:"name=sub, repetitiontype=OPTIONAL"`
+		Small *int8       `parquet:"name=small, type=INT32, convertedtype=INT_8"`
+		Leaf  any         `parquet:"name=leaf, type=INT32, repetitiontype=OPTIONAL"`
+		List  []any       `parquet:"name=list, type=LIST, valuetype=INT32"`
+		Map   map[any]any `parquet:"name=mp, type=MAP, keytype=INT32, valuetype=INT32"`
+	}
+	ish, err := schema.NewSchemaHandlerFromJSON(`{
+		"Tag": "name=root",
+		"Fields": [
+			{"Tag": "name=sub, inname=Sub, repetitiontype=OPTIONAL", "Fields": [{"Tag": "name=k, inname=K, type=INT32"}]},
+			{"Tag": "name=small, inname=Small, type=INT32, convertedtype=INT_8, repetitiontype=OPTIONAL"},
+			{"Tag": "name=leaf, inname=Leaf, type=INT32, repetitiontype=OPTIONAL"},
+			{"Tag": "name=list, inname=List, type=LIST, repetitiontype=OPTIONAL", "Fields": [{"Tag": "name=element, type=INT32"}]},
+			{"Tag": "name=mp, inname=Map, type=MAP, repetitiontype=OPTIONAL", "Fields": [{"Tag": "name=key, type=INT32"}, {"Tag": "name=value, type=INT32"}]}
+		]
+	}`)
+	require.NoError(t, err)
+	ire, err := NewRowEncoder(ish)
+	require.NoError(t, err)
+	type subK struct{ K int32 }
+	sm := int8(5)
+	require.NoError(t, ire.Append(ifaceRow{
+		Sub:   subK{K: 1},
+		Small: &sm,
+		Leaf:  int32(9),
+		List:  []any{int32(1)},
+		Map:   map[any]any{int32(1): int32(2)},
+	}))
+	require.NoError(t, ire.Append(ifaceRow{Sub: nil, Small: nil, Leaf: nil}))
+	// Pointer cycle inside interface leaf and group.
+	type ptrLeaf *ptrLeaf
+	var pl ptrLeaf
+	pl = &pl
+	require.Error(t, ire.Append(ifaceRow{Leaf: pl}))
+	require.Error(t, ire.Append(ifaceRow{Sub: pl}))
+	// Slice and map element/key/value errors.
+	require.Error(t, ire.Append(ifaceRow{List: []any{"bad"}}))
+	require.Error(t, ire.Append(ifaceRow{Map: map[any]any{"bad-key": int32(1)}}))
+	require.Error(t, ire.Append(ifaceRow{Map: map[any]any{int32(1): "bad-val"}}))
+	// Interface nil value on required leaf.
+	var nilPtr *int32
+	require.NoError(t, ire.Append(ifaceRow{Leaf: nilPtr}))
+
+	// Direct guard tests for malformed VARIANT / LIST compiled nodes.
+	badVar := &compiledNode{isVariant: true, exPath: "v", variantMetaLeaf: -1, variantValLeaf: -1}
+	require.Error(t, ire.encodeVariant(badVar, reflect.ValueOf(int32(1)), 0, 0, nil))
+	badList := &compiledNode{exPath: "l"}
+	require.NoError(t, ire.encodeSlice(badList, reflect.ValueOf([]int{1}), 0, 0, nil))
+
+	require.Equal(t, int64(1), physicalValueSize(true))
+	require.Equal(t, int64(4), physicalValueSize(int32(1)))
+	require.Equal(t, int64(4), physicalValueSize(float32(1)))
+	require.Equal(t, int64(8), physicalValueSize(int64(1)))
+	require.Equal(t, int64(8), physicalValueSize(float64(1)))
+	require.Equal(t, int64(6), physicalValueSize("ab"))
+	require.Equal(t, int64(8), physicalValueSize(struct{}{}))
+}
+
+func BenchmarkMarshalBatch_Flat(b *testing.B) {
+	sh, err := schema.NewSchemaHandlerFromStruct(new(benchFlatRow))
+	require.NoError(b, err)
+	rows := makeFlatRows(1000)
+	anyRows := make([]any, len(rows))
+	for i := range rows {
+		anyRows[i] = rows[i]
+	}
+	b.ResetTimer()
+	for range b.N {
+		_, err := Marshal(anyRows, sh)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkMarshalSingleRow_Flat(b *testing.B) {
+	sh, err := schema.NewSchemaHandlerFromStruct(new(benchFlatRow))
+	require.NoError(b, err)
+	rows := makeFlatRows(1000)
+	one := make([]any, 1)
+	b.ResetTimer()
+	for range b.N {
+		for i := range rows {
+			one[0] = rows[i]
+			if _, err := Marshal(one, sh); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+}
+
+func BenchmarkRowEncoderPerRow_Flat(b *testing.B) {
+	sh, err := schema.NewSchemaHandlerFromStruct(new(benchFlatRow))
+	require.NoError(b, err)
+	rows := makeFlatRows(1000)
+	re, err := NewRowEncoder(sh)
+	require.NoError(b, err)
+	b.ResetTimer()
+	for range b.N {
+		for i := range rows {
+			if err := re.Append(rows[i]); err != nil {
+				b.Fatal(err)
+			}
+		}
+		re.Drain()
+	}
+}
+
+func BenchmarkRowEncoderTyped_Flat(b *testing.B) {
+	sh, err := schema.NewSchemaHandlerFromStruct(new(benchFlatRow))
+	require.NoError(b, err)
+	rows := makeFlatRows(1000)
+	re, err := NewRowEncoder(sh)
+	require.NoError(b, err)
+	b.ResetTimer()
+	for range b.N {
+		for i := range rows {
+			if err := re.AppendValue(reflect.ValueOf(&rows[i]).Elem()); err != nil {
+				b.Fatal(err)
+			}
+		}
+		re.Drain()
+	}
+}
+
+func BenchmarkMarshalBatch_Nested(b *testing.B) {
+	type nested struct {
+		ID     int64             `parquet:"name=id, type=INT64"`
+		Name   string            `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
+		Scores []int32           `parquet:"name=scores, type=INT32, repetitiontype=REPEATED"`
+		Meta   *benchNestedMeta  `parquet:"name=meta"`
+		Attrs  map[string]string `parquet:"name=attrs, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(nested))
+	require.NoError(b, err)
+	rows := make([]nested, 1000)
+	anyRows := make([]any, 1000)
+	for i := range rows {
+		var meta *benchNestedMeta
+		if i%2 == 0 {
+			meta = &benchNestedMeta{Key: "k", Val: int32(i)}
+		}
+		rows[i] = nested{
+			ID:     int64(i),
+			Name:   fmt.Sprintf("nested-%05d", i),
+			Scores: []int32{int32(i), int32(i + 1)},
+			Meta:   meta,
+			Attrs:  map[string]string{"env": "prod", "region": "us"},
+		}
+		anyRows[i] = rows[i]
+	}
+	b.ResetTimer()
+	for range b.N {
+		if _, err := Marshal(anyRows, sh); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkRowEncoderTyped_Nested(b *testing.B) {
+	type nested struct {
+		ID     int64             `parquet:"name=id, type=INT64"`
+		Name   string            `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
+		Scores []int32           `parquet:"name=scores, type=INT32, repetitiontype=REPEATED"`
+		Meta   *benchNestedMeta  `parquet:"name=meta"`
+		Attrs  map[string]string `parquet:"name=attrs, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(nested))
+	require.NoError(b, err)
+	rows := make([]nested, 1000)
+	for i := range rows {
+		var meta *benchNestedMeta
+		if i%2 == 0 {
+			meta = &benchNestedMeta{Key: "k", Val: int32(i)}
+		}
+		rows[i] = nested{
+			ID:     int64(i),
+			Name:   fmt.Sprintf("nested-%05d", i),
+			Scores: []int32{int32(i), int32(i + 1)},
+			Meta:   meta,
+			Attrs:  map[string]string{"env": "prod", "region": "us"},
+		}
+	}
+	re, err := NewRowEncoder(sh)
+	require.NoError(b, err)
+	b.ResetTimer()
+	for range b.N {
+		for i := range rows {
+			if err := re.AppendValue(reflect.ValueOf(&rows[i]).Elem()); err != nil {
+				b.Fatal(err)
+			}
+		}
+		re.Drain()
+	}
+}

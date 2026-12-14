@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 func TestSentinelErrors(t *testing.T) {
@@ -33,10 +32,10 @@ func TestSentinelErrors(t *testing.T) {
 		ID int64 `parquet:"name=id, type=INT64"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, &buf, new(srcRow), writer.WithNP(1))
+	pw, err := parquet.NewWriter[srcRow](ctx, &buf, parquet.WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, srcRow{ID: 1}))
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.Close(ctx))
 	data := buf.Bytes()
 
 	// ErrSchemaMismatch
@@ -56,15 +55,15 @@ func TestSentinelErrors(t *testing.T) {
 
 	// ErrMissingKey (encrypted file without key)
 	var encBuf bytes.Buffer
-	epw, err := writer.NewParquetWriter(
-		ctx, &encBuf, new(srcRow),
-		writer.WithNP(1),
-		writer.WithFooterKey([]byte("0123456789012345"), []byte("kf")),
-		writer.WithColumnEncrypted("id", writer.ColumnFooterKey()),
+	epw, err := parquet.NewWriter[srcRow](
+		ctx, &encBuf,
+		parquet.WithNP(1),
+		parquet.WithFooterKey([]byte("0123456789012345"), []byte("kf")),
+		parquet.WithColumnEncrypted("id", parquet.ColumnFooterKey()),
 	)
 	require.NoError(t, err)
 	require.NoError(t, epw.Write(ctx, srcRow{ID: 1}))
-	require.NoError(t, epw.WriteStop(ctx))
+	require.NoError(t, epw.Close(ctx))
 	encData := encBuf.Bytes()
 
 	_, err = parquet.NewReader[srcRow](ctx, bytes.NewReader(encData), int64(len(encData)))

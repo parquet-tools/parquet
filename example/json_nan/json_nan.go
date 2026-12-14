@@ -23,7 +23,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 const schema = `
@@ -223,7 +222,7 @@ func write(path string, recs []string) error {
 	}
 	defer func() { _ = fw.Close() }()
 
-	pw, err := writer.NewJSONWriter(context.Background(), schema, fw, writer.WithNP(1))
+	pw, err := parquet.NewJSONWriter(context.Background(), schema, fw, parquet.WithNP(1))
 	if err != nil {
 		return fmt.Errorf("create JSON writer: %w", err)
 	}
@@ -232,7 +231,7 @@ func write(path string, recs []string) error {
 			return fmt.Errorf("write record: %w", err)
 		}
 	}
-	if err := pw.WriteStop(context.Background()); err != nil {
+	if err := pw.Close(context.Background()); err != nil {
 		return fmt.Errorf("finalize file: %w", err)
 	}
 	return nil

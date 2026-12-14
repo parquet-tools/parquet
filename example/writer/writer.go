@@ -10,7 +10,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -32,10 +31,9 @@ func main() {
 	}
 
 	// write
-	pw, err := writer.NewParquetWriter(
-		context.Background(), w, new(Student),
-		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.NewWriter[Student](context.Background(), w,
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -55,7 +53,7 @@ func main() {
 			log.Println("Write error", err)
 		}
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
+	if err = pw.Close(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}

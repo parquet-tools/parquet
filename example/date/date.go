@@ -9,7 +9,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type DateItem struct {
@@ -22,11 +21,10 @@ func main() {
 	var err error
 
 	outputFile := "/tmp/date.parquet"
-	pw, err := writer.CreateFile(
-		context.Background(), outputFile, new(DateItem),
-		writer.WithNP(2),
-		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.CreateFile[DateItem](context.Background(), outputFile,
+		parquet.WithNP(2),
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -44,7 +42,7 @@ func main() {
 		log.Printf("Write error %s\n", err)
 	}
 
-	if err = pw.WriteStop(context.Background()); err != nil {
+	if err = pw.Close(context.Background()); err != nil {
 		log.Printf("WriteStop error %s\n", err)
 		return
 	}

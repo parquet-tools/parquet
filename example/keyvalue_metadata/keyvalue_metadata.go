@@ -9,7 +9,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -25,11 +24,10 @@ type Student struct {
 func main() {
 	var err error
 	// write
-	pw, err := writer.CreateFile(
-		context.Background(), "/tmp/keyvalue.parquet", new(Student),
-		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
-		writer.WithPageSize(writer.DefaultPageSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+	pw, err := parquet.CreateFile[Student](context.Background(), "/tmp/keyvalue.parquet",
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithPageSize(parquet.DefaultPageSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -51,10 +49,10 @@ func main() {
 	}
 
 	// To add KeyValueMetadata, you must call the Flush after all data written
-	_ = pw.Flush(context.Background(), true)
+	_ = pw.Flush(context.Background())
 
 	// add global KeyValueMetadata
-	pw.Footer.KeyValueMetadata = make([]*format.KeyValue, 0)
+	pw.Footer().KeyValueMetadata = make([]*format.KeyValue, 0)
 	keyValueGlobal := format.NewKeyValue()
 	valueGlobal := "valueGlobal"
 	keyValueGlobal.Key, keyValueGlobal.Value = "keyGlobal", &valueGlobal
@@ -63,7 +61,7 @@ func main() {
 	// log.Println(pw.SchemaHandler.MapIndex)
 
 	// add KeyValueMetadata in ColumnChunk
-	for _, rowGroup := range pw.Footer.RowGroups {
+	for _, rowGroup := range pw.Footer().RowGroups {
 		for _, column := range rowGroup.Columns {
 			pathInSchema := column.MetaData.PathInSchema
 			ln := len(pathInSchema)
@@ -79,7 +77,7 @@ func main() {
 		}
 	}
 
-	if err = pw.WriteStop(context.Background()); err != nil {
+	if err = pw.Close(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 		return
 	}

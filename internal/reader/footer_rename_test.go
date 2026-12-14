@@ -9,8 +9,8 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {

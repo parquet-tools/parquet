@@ -7,8 +7,8 @@ import (
 	"log"
 	"os"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Data struct {
@@ -31,11 +31,10 @@ func main() {
 	// 1. Default compression set to SNAPPY
 	// 2. GZIP compression level set to 9 (will be used by 'Description' column)
 	// 3. ZSTD compression level set to 10 (will be used by 'Content' column)
-	pw, err := writer.NewParquetWriter(
-		context.Background(), f, new(Data),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
-		writer.WithCompressionLevel(format.CompressionCodec_GZIP, 9),
-		writer.WithCompressionLevel(format.CompressionCodec_ZSTD, 10),
+	pw, err := parquet.NewWriter[Data](context.Background(), f,
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithCompressionLevel(format.CompressionCodec_GZIP, 9),
+		parquet.WithCompressionLevel(format.CompressionCodec_ZSTD, 10),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -52,7 +51,7 @@ func main() {
 		}
 	}
 
-	if err := pw.WriteStop(context.Background()); err != nil {
+	if err := pw.Close(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 

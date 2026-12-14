@@ -8,7 +8,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -105,7 +104,7 @@ func writeNested() {
 	stus = append(stus, stu01, stu02)
 
 	// write nested
-	pw, err := writer.CreateFile(context.Background(), "/tmp/nested.parquet", new(Student))
+	pw, err := parquet.CreateFile[Student](context.Background(), "/tmp/nested.parquet")
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -116,7 +115,7 @@ func writeNested() {
 			return
 		}
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
+	if err = pw.Close(context.Background()); err != nil {
 		log.Println("WriteStop error", err)
 	}
 	log.Println("Write Finished")

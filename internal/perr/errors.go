@@ -27,7 +27,27 @@ var (
 
 	// ErrResetRequired indicates a reader cursor was invalidated after an error and must be Reset before further reads.
 	ErrResetRequired = errors.New("reader cursor is invalid; reset required")
+
+	// ErrWriterClosed indicates an operation was attempted on a writer that has already been closed.
+	ErrWriterClosed = errors.New("writer is closed")
+
+	// ErrIncompleteFile indicates a write or flush to the underlying output failed and the resulting file is incomplete.
+	ErrIncompleteFile = errors.New("file is incomplete after write error")
 )
+
+// RowError reports a row rejected during Write along with its zero-based position.
+type RowError struct {
+	Row int64
+	Err error
+}
+
+func (e *RowError) Error() string {
+	return fmt.Sprintf("row %d: %v", e.Row, e.Err)
+}
+
+func (e *RowError) Unwrap() error {
+	return e.Err
+}
 
 type taggedError struct {
 	sentinel error

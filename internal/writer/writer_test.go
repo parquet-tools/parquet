@@ -337,19 +337,20 @@ func TestParquetWriter(t *testing.T) {
 	})
 
 	t.Run("write_stop_race_condition_on_error", func(t *testing.T) {
-		var buf bytes.Buffer
-		fw := &buf
+		fw := &failingAfterHeaderWriter{failAfter: 4}
 		pw, err := NewJSONWriter(context.Background(), `{"Tag":"name=parquet-go-root","Fields":[{"Tag":"name=x, type=INT64"}]}`, fw)
 		require.NoError(t, err)
 
-		for i := range 10 {
-			entry := fmt.Sprintf(`{"not-x":%d}`, i)
-			require.NoError(t, pw.Write(context.Background(), entry))
-		}
+		// Missing required field is rejected immediately in Write without spoiling the writer.
+		writeErr := pw.Write(context.Background(), `{"not-x":0}`)
+		require.Error(t, writeErr)
+		require.ErrorContains(t, writeErr, "column [x]")
+		require.ErrorContains(t, writeErr, "nil value encountered for REQUIRED field")
+
+		// A valid row still succeeds, then an I/O failure during WriteStop marks the file incomplete.
+		require.NoError(t, pw.Write(context.Background(), `{"x":1}`))
 		stopErr := pw.WriteStop(context.Background())
 		require.Error(t, stopErr)
-		require.ErrorContains(t, stopErr, "column [x]")
-		require.Contains(t, stopErr.Error(), "nil value encountered for REQUIRED field")
 
 		stopErr = pw.WriteStop(context.Background())
 		require.Error(t, stopErr)
@@ -1091,42 +1092,38 @@ func benchmarkWriteRows[T any](b *testing.B, schema any, rows []T, codec format.
 	}
 }
 
-// BenchmarkWriteRowCopy compares Write with copying on and off (WithRowCopy(false), which
-// buffers rows by reference as writers did before), for rows the caller keeps alive and rows
+// BenchmarkWritePerRow measures per-row Write conversion for rows the caller keeps alive and rows
 // it drops after each Write. sampled-peak-heap-MB is the largest HeapAlloc seen at 1,024-row
 // intervals in one extra, untimed run; it compares runs but is not the exact peak.
-func BenchmarkWriteRowCopy(b *testing.B) {
+func BenchmarkWritePerRow(b *testing.B) {
 	const count = 32768
 	for _, rowCase := range rowCopyBenchCases() {
 		for _, mode := range []string{"kept", "dropped"} {
-			for _, copyRows := range []bool{true, false} {
-				b.Run(fmt.Sprintf("%s/%s/copy=%t", rowCase.name, mode, copyRows), func(b *testing.B) {
-					// Only the kept mode holds every row, so the dropped mode's heap holds none of them.
-					row := rowCase.newRow
-					if mode == "kept" {
-						kept := make([]any, count)
-						for i := range kept {
-							kept[i] = rowCase.newRow(i)
-						}
-						row = func(i int) any { return kept[i] }
+			b.Run(fmt.Sprintf("%s/%s", rowCase.name, mode), func(b *testing.B) {
+				// Only the kept mode holds every row, so the dropped mode's heap holds none of them.
+				row := rowCase.newRow
+				if mode == "kept" {
+					kept := make([]any, count)
+					for i := range kept {
+						kept[i] = rowCase.newRow(i)
 					}
-					opt := WithRowCopy(copyRows)
-					b.ReportAllocs()
-					b.ResetTimer()
-					for range b.N {
-						writeRowCopyRows(b, rowCase.schema, count, row, opt, nil)
-					}
-					b.StopTimer()
-					var peak uint64
-					var ms runtime.MemStats
-					runtime.GC()
-					writeRowCopyRows(b, rowCase.schema, count, row, opt, func() {
-						runtime.ReadMemStats(&ms)
-						peak = max(peak, ms.HeapAlloc)
-					})
-					b.ReportMetric(float64(peak)/(1<<20), "sampled-peak-heap-MB")
+					row = func(i int) any { return kept[i] }
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for range b.N {
+					writeRowCopyRows(b, rowCase.schema, count, row, WithNP(1), nil)
+				}
+				b.StopTimer()
+				var peak uint64
+				var ms runtime.MemStats
+				runtime.GC()
+				writeRowCopyRows(b, rowCase.schema, count, row, WithNP(1), func() {
+					runtime.ReadMemStats(&ms)
+					peak = max(peak, ms.HeapAlloc)
 				})
-			}
+				b.ReportMetric(float64(peak)/(1<<20), "sampled-peak-heap-MB")
+			})
 		}
 	}
 }
@@ -1260,4 +1257,17 @@ func writeRowCopyRows(b *testing.B, schema any, count int, row func(int) any, op
 	if err := pw.WriteStop(context.Background()); err != nil {
 		b.Fatal(err)
 	}
+}
+
+type failingAfterHeaderWriter struct {
+	written   int
+	failAfter int
+}
+
+func (w *failingAfterHeaderWriter) Write(p []byte) (int, error) {
+	if w.written >= w.failAfter {
+		return 0, fmt.Errorf("injected write failure")
+	}
+	w.written += len(p)
+	return len(p), nil
 }

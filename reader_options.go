@@ -3,6 +3,7 @@ package parquet
 import (
 	"github.com/parquet-tools/parquet/internal/perr"
 	ireader "github.com/parquet-tools/parquet/internal/reader"
+	iwriter "github.com/parquet-tools/parquet/internal/writer"
 )
 
 const defaultBatchSize = 256
@@ -12,10 +13,38 @@ type ReaderOption interface {
 	applyReader(*readerConfig)
 }
 
+// WriterOption configures a Writer, CSVWriter, or JSONWriter at construction time.
+type WriterOption interface {
+	applyWriter(*writerConfig)
+}
+
+// Option configures both readers and writers for shared settings such as parallelism, schema, and encryption keys.
+type Option interface {
+	ReaderOption
+	WriterOption
+}
+
 type readerOptionFunc func(*readerConfig)
 
 func (fn readerOptionFunc) applyReader(cfg *readerConfig) {
 	fn(cfg)
+}
+
+type sharedOption struct {
+	reader func(*readerConfig)
+	writer func(*writerConfig)
+}
+
+func (o sharedOption) applyReader(cfg *readerConfig) {
+	if o.reader != nil {
+		o.reader(cfg)
+	}
+}
+
+func (o sharedOption) applyWriter(cfg *writerConfig) {
+	if o.writer != nil {
+		o.writer(cfg)
+	}
 }
 
 // KeyRetriever resolves a Parquet encryption key from file key metadata.
@@ -29,6 +58,7 @@ type readerConfig struct {
 	batchSizeSet bool
 	filter       Predicate
 	hasFilter    bool
+	optionErr    error
 }
 
 func buildReaderConfig(opts []ReaderOption) (*readerConfig, error) {
@@ -37,6 +67,9 @@ func buildReaderConfig(opts []ReaderOption) (*readerConfig, error) {
 		if opt != nil {
 			opt.applyReader(cfg)
 		}
+	}
+	if cfg.optionErr != nil {
+		return nil, cfg.optionErr
 	}
 	if cfg.batchSizeSet && cfg.batchSize <= 0 {
 		return nil, perr.Errorf(perr.ErrInvalidOption, "WithBatchSize: value must be positive, got %d", cfg.batchSize)
@@ -47,19 +80,30 @@ func buildReaderConfig(opts []ReaderOption) (*readerConfig, error) {
 	return cfg, nil
 }
 
-// WithNP sets the number of goroutines used for parallel column reads and unmarshaling. Default is 4.
-func WithNP(np int64) ReaderOption {
-	return readerOptionFunc(func(cfg *readerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, ireader.WithNP(np))
-	})
+// WithNP sets the number of goroutines used for parallel processing. Default is 4.
+func WithNP(np int64) Option {
+	return sharedOption{
+		reader: func(cfg *readerConfig) {
+			cfg.internalOpts = append(cfg.internalOpts, ireader.WithNP(np))
+		},
+		writer: func(cfg *writerConfig) {
+			cfg.internalOpts = append(cfg.internalOpts, iwriter.WithNP(np))
+		},
+	}
 }
 
-// WithSchema overrides the schema used to read rows with a JSON schema string, *schema.SchemaHandler, or []*format.SchemaElement.
-func WithSchema(schemaObj any) ReaderOption {
-	return readerOptionFunc(func(cfg *readerConfig) {
-		cfg.schemaObj = schemaObj
-		cfg.hasSchema = true
-	})
+// WithSchema overrides the schema used to read or write rows with a JSON schema string, *schema.SchemaHandler, or []*format.SchemaElement.
+func WithSchema(schemaObj any) Option {
+	return sharedOption{
+		reader: func(cfg *readerConfig) {
+			cfg.schemaObj = schemaObj
+			cfg.hasSchema = true
+		},
+		writer: func(cfg *writerConfig) {
+			cfg.schemaObj = schemaObj
+			cfg.hasSchema = true
+		},
+	}
 }
 
 // WithBatchSize sets the internal row batch size used by Rows and filtered reads. Default is 256.
@@ -91,31 +135,62 @@ func WithCRCMode(mode CRCMode) ReaderOption {
 	})
 }
 
-// WithFooterKey sets the key used to decrypt encrypted footers or verify plaintext-footer signatures.
-func WithFooterKey(key []byte) ReaderOption {
+// WithFooterKey sets the AES key for decrypting/verifying encrypted footers (readers) or encrypting footers (writers), with optional key metadata for writers.
+func WithFooterKey(key []byte, keyMetadata ...[]byte) Option {
 	k := append([]byte(nil), key...)
-	return readerOptionFunc(func(cfg *readerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, ireader.WithFooterKey(k))
-	})
+	var meta [][]byte
+	for _, m := range keyMetadata {
+		meta = append(meta, append([]byte(nil), m...))
+	}
+	return sharedOption{
+		reader: func(cfg *readerConfig) {
+			if len(meta) > 1 {
+				cfg.optionErr = perr.Errorf(perr.ErrInvalidOption, "WithFooterKey: at most one keyMetadata argument accepted, got %d", len(meta))
+				return
+			}
+			cfg.internalOpts = append(cfg.internalOpts, ireader.WithFooterKey(k))
+		},
+		writer: func(cfg *writerConfig) {
+			if len(meta) > 1 {
+				cfg.optionErr = perr.Errorf(perr.ErrInvalidOption, "WithFooterKey: at most one keyMetadata argument accepted, got %d", len(meta))
+				return
+			}
+			cfg.internalOpts = append(cfg.internalOpts, iwriter.WithFooterKey(k, meta...))
+		},
+	}
 }
 
 // WithKeyRetriever sets a callback for resolving encryption keys from Parquet key_metadata fields.
-func WithKeyRetriever(retriever KeyRetriever) ReaderOption {
-	return readerOptionFunc(func(cfg *readerConfig) {
-		if retriever == nil {
-			cfg.internalOpts = append(cfg.internalOpts, ireader.WithKeyRetriever(nil))
-			return
-		}
-		cfg.internalOpts = append(cfg.internalOpts, ireader.WithKeyRetriever(ireader.KeyRetriever(retriever)))
-	})
+func WithKeyRetriever(retriever KeyRetriever) Option {
+	return sharedOption{
+		reader: func(cfg *readerConfig) {
+			if retriever == nil {
+				cfg.internalOpts = append(cfg.internalOpts, ireader.WithKeyRetriever(nil))
+				return
+			}
+			cfg.internalOpts = append(cfg.internalOpts, ireader.WithKeyRetriever(ireader.KeyRetriever(retriever)))
+		},
+		writer: func(cfg *writerConfig) {
+			if retriever == nil {
+				cfg.internalOpts = append(cfg.internalOpts, iwriter.WithKeyRetriever(nil))
+				return
+			}
+			cfg.internalOpts = append(cfg.internalOpts, iwriter.WithKeyRetriever(iwriter.KeyRetriever(retriever)))
+		},
+	}
 }
 
-// WithAADPrefix supplies the AAD prefix required by or checked against encrypted files.
-func WithAADPrefix(prefix []byte) ReaderOption {
+// WithAADPrefix supplies the AAD prefix used for encrypted files.
+func WithAADPrefix(prefix []byte) Option {
 	p := append([]byte(nil), prefix...)
-	return readerOptionFunc(func(cfg *readerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, ireader.WithAADPrefix(p))
-	})
+	return sharedOption{
+		reader: func(cfg *readerConfig) {
+			cfg.internalOpts = append(cfg.internalOpts, ireader.WithAADPrefix(p))
+		},
+		writer: func(cfg *writerConfig) {
+			cfg.internalOpts = append(cfg.internalOpts, iwriter.WithAADPrefix(p))
+		},
+	}
 }
 
 // WithRequireEncryption rejects unencrypted files and unverified plaintext footers at open.

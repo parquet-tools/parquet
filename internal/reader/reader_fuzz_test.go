@@ -5,7 +5,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/parquet-tools/parquet/writer"
+	"github.com/parquet-tools/parquet/internal/writer"
 )
 
 type fuzzReaderRow struct {

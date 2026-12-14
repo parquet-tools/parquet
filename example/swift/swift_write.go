@@ -11,7 +11,6 @@ import (
 	"github.com/ncw/swift"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 
 	swiftsource "github.com/parquet-tools/parquet/source/swift"
 )
@@ -51,7 +50,7 @@ func main() {
 	}
 
 	// write
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Student))
+	pw, err := parquet.NewWriter[Student](context.Background(), fw)
 	if err != nil {
 		log.Println("Failed to create parquet writer: ", err)
 		return
@@ -70,7 +69,7 @@ func main() {
 			log.Println("Write error: ", err)
 		}
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
+	if err = pw.Close(context.Background()); err != nil {
 		log.Println("WriteStop error: ", err)
 		return
 	}

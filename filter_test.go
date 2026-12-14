@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type byteSpan struct {
@@ -90,7 +89,7 @@ func rowGroupDataSpan(r *parquet.Reader[filterRow], rgIdx int) (int64, int64) {
 func TestFilterRowGroupStatsAndBloomPruning(t *testing.T) {
 	ctx := context.Background()
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, &buf, new(filterRow), writer.WithNP(1), writer.WithPageSize(1024))
+	pw, err := parquet.NewWriter[filterRow](ctx, &buf, parquet.WithNP(1), parquet.WithPageSize(1024))
 	require.NoError(t, err)
 
 	// RG 0: even IDs 0, 2, ..., 198 (min=0, max=198, all ages nil)
@@ -100,7 +99,7 @@ func TestFilterRowGroupStatsAndBloomPruning(t *testing.T) {
 			ID: id, Name: "rg0", Active: false, Code: "AAAA",
 		}))
 	}
-	require.NoError(t, pw.Flush(ctx, true))
+	require.NoError(t, pw.Flush(ctx))
 
 	// RG 1: IDs 1000..1099 (all ages non-nil 30..129)
 	for i := range 100 {
@@ -109,7 +108,7 @@ func TestFilterRowGroupStatsAndBloomPruning(t *testing.T) {
 			ID: int64(1000 + i), Age: &age, Name: "rg1", Active: true, Code: "BBBB", Score: float64(i), Ratio: float32(i),
 		}))
 	}
-	require.NoError(t, pw.Flush(ctx, true))
+	require.NoError(t, pw.Flush(ctx))
 
 	// RG 2: IDs 2000..2099
 	for i := range 100 {
@@ -122,7 +121,7 @@ func TestFilterRowGroupStatsAndBloomPruning(t *testing.T) {
 			ID: int64(2000 + i), Age: age, Name: "rg2", Active: i%2 == 0, Code: "CCCC",
 		}))
 	}
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.Close(ctx))
 	data := buf.Bytes()
 
 	t.Run("stats_prune_non_matching_row_groups", func(t *testing.T) {
@@ -224,7 +223,7 @@ func TestFilterPageIndexPruning(t *testing.T) {
 		Payload string `parquet:"name=payload, type=BYTE_ARRAY, convertedtype=UTF8"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, &buf, new(pageRow), writer.WithNP(1), writer.WithPageSize(128))
+	pw, err := parquet.NewWriter[pageRow](ctx, &buf, parquet.WithNP(1), parquet.WithPageSize(128))
 	require.NoError(t, err)
 	for i := range 500 {
 		require.NoError(t, pw.Write(ctx, pageRow{
@@ -232,7 +231,7 @@ func TestFilterPageIndexPruning(t *testing.T) {
 			Payload: "padding-payload-to-create-many-distinct-pages-in-row-group",
 		}))
 	}
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.Close(ctx))
 	data := buf.Bytes()
 
 	// Unfiltered scan bytes.
@@ -268,7 +267,7 @@ func TestFilterPageIndexPruning(t *testing.T) {
 func TestFilterOperatorsTypesProjectionAndEdgeCases(t *testing.T) {
 	ctx := context.Background()
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(ctx, &buf, new(filterRow), writer.WithNP(1), writer.WithPageSize(256))
+	pw, err := parquet.NewWriter[filterRow](ctx, &buf, parquet.WithNP(1), parquet.WithPageSize(256))
 	require.NoError(t, err)
 
 	rows := []filterRow{
@@ -281,7 +280,7 @@ func TestFilterOperatorsTypesProjectionAndEdgeCases(t *testing.T) {
 	for _, r := range rows {
 		require.NoError(t, pw.Write(ctx, r))
 	}
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.Close(ctx))
 	data := buf.Bytes()
 
 	collectIDs := func(t *testing.T, pred parquet.Predicate, opts ...parquet.ReaderOption) []int64 {

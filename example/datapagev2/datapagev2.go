@@ -8,7 +8,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // User represents a simple struct to demonstrate data page V2 writing
@@ -40,7 +39,7 @@ func main() {
 
 func writeDataPageV2(filename string) error {
 	// Create parquet writer with Data Page V2
-	pw, err := writer.CreateFile(context.Background(), filename, new(User), writer.WithDataPageVersion(2))
+	pw, err := parquet.CreateFile[User](context.Background(), filename, parquet.WithDataPageVersion(2))
 	if err != nil {
 		return fmt.Errorf("create parquet writer: %w", err)
 	}
@@ -63,12 +62,12 @@ func writeDataPageV2(filename string) error {
 
 	for _, user := range users {
 		if err := pw.Write(context.Background(), user); err != nil {
-			_ = pw.WriteStop(context.Background())
+			_ = pw.Close(context.Background())
 			return fmt.Errorf("write user: %w", err)
 		}
 	}
 
-	if err := pw.WriteStop(context.Background()); err != nil {
+	if err := pw.Close(context.Background()); err != nil {
 		return fmt.Errorf("stop writer: %w", err)
 	}
 
