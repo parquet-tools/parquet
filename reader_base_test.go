@@ -109,6 +109,17 @@ func TestBaseReader(t *testing.T) {
 
 			var nilCtx context.Context
 			require.ErrorContains(t, r.CloseContext(nilCtx), "context is nil")
+
+			// A canceled close still closes, later closes are no-ops, and metadata stays readable.
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			require.ErrorIs(t, r.CloseContext(canceled), context.Canceled)
+			require.NoError(t, r.Close())
+			require.NoError(t, r.CloseContext(nilCtx))
+			require.Equal(t, int64(25), r.NumRows())
+			colIdx, err = r.ReadColumnIndex(ctx, 0, 0)
+			require.NoError(t, err)
+			require.NotNil(t, colIdx)
 		})
 	}
 }

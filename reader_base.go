@@ -2,14 +2,31 @@ package parquet
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/parquet-tools/parquet/format"
 	ireader "github.com/parquet-tools/parquet/internal/reader"
 )
 
+// errReaderClosed reports a read, skip, reset, or schema change on a closed reader.
+var errReaderClosed = errors.New("reader closed")
+
 // baseReader holds shared metadata, index, Bloom-filter, page-inspection, and close methods for Reader and ColumnReader.
 type baseReader struct {
-	pr *ireader.ParquetReader
+	pr     *ireader.ParquetReader
+	closed bool
+}
+
+// checkOpen rejects a nil ctx, a closed reader, and a done ctx, in that order.
+func (b *baseReader) checkOpen(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("context is nil")
+	}
+	if b.closed {
+		return errReaderClosed
+	}
+	return ctx.Err()
 }
 
 // NumRows returns the total number of rows declared in the file footer.
@@ -82,12 +99,20 @@ func (b *baseReader) ReadDictionaryPageValues(ctx context.Context, rowGroupIndex
 	return b.pr.ReadDictionaryPageValuesInColumn(ctx, rowGroupIndex, columnIndex)
 }
 
-// Close releases internal reader buffers and cloned column-file handles.
+// Close is CloseContext with context.Background().
 func (b *baseReader) Close() error {
-	return b.pr.ReadStop(context.Background())
+	return b.CloseContext(context.Background())
 }
 
-// CloseContext releases internal reader buffers and cloned column-file handles while honoring ctx.
+// CloseContext releases internal buffers and cloned column-file handles, then reports ctx cancellation; later reads, skips, and resets fail and later closes return nil.
 func (b *baseReader) CloseContext(ctx context.Context) error {
+	if b.closed {
+		return nil
+	}
+	if ctx == nil {
+		return fmt.Errorf("context is nil")
+	}
+	// The handles are closed even when ctx is done, so the reader counts as closed whatever ReadStop reports.
+	b.closed = true
 	return b.pr.ReadStop(ctx)
 }

@@ -115,10 +115,7 @@ func resolveReaderType[T any](opts []ReaderOption) (*readerConfig, any, bool, bo
 // Read reads up to len(dst) rows into dst and returns the number of rows read.
 // When fewer than len(dst) rows remain, Read returns (n, io.EOF).
 func (r *Reader[T]) Read(ctx context.Context, dst []T) (int, error) {
-	if ctx == nil {
-		return 0, fmt.Errorf("context is nil")
-	}
-	if err := ctx.Err(); err != nil {
+	if err := r.checkOpen(ctx); err != nil {
 		return 0, err
 	}
 	if len(dst) == 0 {
@@ -184,12 +181,15 @@ func (r *Reader[T]) readRaw(ctx context.Context, dst []T) (int, error) {
 	return len(slice), nil
 }
 
-// Rows returns an iterator yielding rows one at a time in bounded batches.
-// Breaking out of the range loop stops reading immediately; already-fetched rows remain buffered.
+// Rows yields rows one at a time from bounded batches; breaking out, cancelling ctx, or closing the reader stops it, and fetched rows stay buffered for the next read.
 func (r *Reader[T]) Rows(ctx context.Context) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		var zero T
 		for {
+			if err := r.checkOpen(ctx); err != nil {
+				yield(zero, err)
+				return
+			}
 			if len(r.pending) == 0 {
 				if err := r.fillPending(ctx); err != nil {
 					yield(zero, err)
@@ -225,10 +225,7 @@ func (r *Reader[T]) fillPending(ctx context.Context) error {
 
 // SkipRows advances the row cursor by num rows.
 func (r *Reader[T]) SkipRows(ctx context.Context, num int64) error {
-	if ctx == nil {
-		return fmt.Errorf("context is nil")
-	}
-	if err := ctx.Err(); err != nil {
+	if err := r.checkOpen(ctx); err != nil {
 		return err
 	}
 	if num <= 0 {
@@ -250,8 +247,15 @@ func (r *Reader[T]) SkipRows(ctx context.Context, num int64) error {
 
 // Reset restarts the reader at row zero and clears ErrResetRequired.
 func (r *Reader[T]) Reset(ctx context.Context) error {
-	// A reset refused before it starts keeps the position, which includes the buffered rows.
+	if err := r.checkOpen(ctx); err != nil {
+		return err
+	}
 	if err := r.pr.Reset(ctx); err != nil {
+		// A reset that fails after it starts loses the position, so later reads must reach the blocked reader.
+		if errors.Is(err, ErrResetRequired) {
+			r.pending = nil
+			r.eof = false
+		}
 		return err
 	}
 	r.pending = nil
@@ -261,12 +265,29 @@ func (r *Reader[T]) Reset(ctx context.Context) error {
 
 // SetSchemaFromJSON installs a new JSON schema on the reader and restarts at row zero.
 func (r *Reader[T]) SetSchemaFromJSON(jsonSchema string) error {
+	if r.closed {
+		return errReaderClosed
+	}
 	if err := r.pr.SetSchemaHandlerFromJSON(jsonSchema); err != nil {
 		return err
 	}
 	r.pending = nil
 	r.eof = false
 	return nil
+}
+
+// Close is CloseContext with context.Background().
+func (r *Reader[T]) Close() error {
+	return r.CloseContext(context.Background())
+}
+
+// CloseContext drops the buffered rows and releases internal buffers and cloned column-file handles, then reports ctx cancellation; later reads, skips, and resets fail and later closes return nil.
+func (r *Reader[T]) CloseContext(ctx context.Context) error {
+	err := r.baseReader.CloseContext(ctx)
+	if r.closed {
+		r.pending = nil
+	}
+	return err
 }
 
 // ConvertToJSONFriendly recursively converts decoded Parquet rows into JSON-friendly values.
