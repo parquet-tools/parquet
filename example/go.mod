@@ -56,7 +56,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.6 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.1 // indirect
 	github.com/aws/smithy-go v1.28.10 // indirect
-	github.com/bobg/gcsobj v0.3.0 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
 	github.com/envoyproxy/go-control-plane/envoy v1.39.0 // indirect
 	github.com/envoyproxy/protoc-gen-validate v1.3.3 // indirect
@@ -109,11 +108,11 @@ require (
 )
 
 require (
-	github.com/parquet-tools/parquet v0.2.0
-	github.com/parquet-tools/parquet/source/azblob v0.1.0
-	github.com/parquet-tools/parquet/source/gcs v0.1.0
-	github.com/parquet-tools/parquet/source/gocloud v0.1.0
-	github.com/parquet-tools/parquet/source/hdfs v0.1.0
-	github.com/parquet-tools/parquet/source/s3 v0.1.0
-	github.com/parquet-tools/parquet/source/swift v0.1.0
+	github.com/parquet-tools/parquet v0.3.0
+	github.com/parquet-tools/parquet/source/azblob v0.3.0
+	github.com/parquet-tools/parquet/source/gcs v0.3.0
+	github.com/parquet-tools/parquet/source/gocloud v0.3.0
+	github.com/parquet-tools/parquet/source/hdfs v0.3.0
+	github.com/parquet-tools/parquet/source/s3 v0.3.0
+	github.com/parquet-tools/parquet/source/swift v0.3.0
 )
