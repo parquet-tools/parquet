@@ -1,17 +1,17 @@
 package reader
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/internal/pio"
 )
 
 // RowGroupSortingColumns returns a copy of the sorting-column metadata for a
@@ -46,43 +46,45 @@ func (pr *ParquetReader) GetFooterSize(ctx context.Context) (uint32, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return 0, err
 	}
-	if pr.PFile == nil {
-		return 0, fmt.Errorf("PFile is nil")
+	if pr.readerAt() == nil {
+		return 0, fmt.Errorf("reader is nil")
+	}
+	if pr.fileSize < 8 {
+		return 0, fmt.Errorf("file too short for a footer: %d bytes", pr.fileSize)
 	}
 
 	buf := make([]byte, 4)
-	if _, err := source.SeekWithContext(pr.context(), pr.PFile, -8, io.SeekEnd); err != nil {
-		return 0, fmt.Errorf("seek to footer size: %w", err)
-	}
-	if _, err := source.ReadFullWithContext(pr.context(), pr.PFile, buf); err != nil {
+	if _, err := pio.ReadFullAt(pr.context(), pr.readerAt(), buf, pr.fileSize-8); err != nil {
 		return 0, fmt.Errorf("read footer size: %w", err)
 	}
 	return binary.LittleEndian.Uint32(buf), nil
 }
 
 func (pr *ParquetReader) getFooterTail() (uint32, string, error) {
-	if pr.PFile == nil {
-		return 0, "", fmt.Errorf("PFile is nil")
+	if pr.readerAt() == nil {
+		return 0, "", fmt.Errorf("reader is nil")
+	}
+	if pr.fileSize < 8 {
+		return 0, "", fmt.Errorf("file too short for a footer: %d bytes", pr.fileSize)
+	}
+	if pr.coalesced != nil {
+		if err := pr.coalesced.PrefetchTail(pr.context()); err != nil {
+			return 0, "", fmt.Errorf("prefetch footer tail: %w", err)
+		}
 	}
 
 	buf := make([]byte, 8)
-	tailOffset, err := source.SeekWithContext(pr.context(), pr.PFile, -8, io.SeekEnd)
-	if err != nil {
-		return 0, "", fmt.Errorf("seek to footer tail: %w", err)
-	}
-	if _, err := source.ReadFullWithContext(pr.context(), pr.PFile, buf); err != nil {
+	tailOffset := pr.fileSize - 8
+	if _, err := pio.ReadFullAt(pr.context(), pr.readerAt(), buf, tailOffset); err != nil {
 		return 0, "", fmt.Errorf("read footer tail: %w", err)
 	}
-	// Bound the footer before it is allocated; a negative tailOffset means the size is unknown.
 	size := binary.LittleEndian.Uint32(buf[:4])
-	if tailOffset >= 0 {
-		available := tailOffset - int64(len(common.MagicBytes))
-		if available <= 0 {
-			return 0, "", fmt.Errorf("file too short for a footer: %d bytes", tailOffset+int64(len(buf)))
-		}
-		if int64(size) > available {
-			return 0, "", fmt.Errorf("footer length %d exceeds the %d bytes available in the file", size, available)
-		}
+	available := tailOffset - int64(len(common.MagicBytes))
+	if available <= 0 {
+		return 0, "", fmt.Errorf("file too short for a footer: %d bytes", pr.fileSize)
+	}
+	if int64(size) > available {
+		return 0, "", fmt.Errorf("footer length %d exceeds the %d bytes available in the file", size, available)
 	}
 	return size, string(buf[4:]), nil
 }
@@ -146,26 +148,20 @@ func validateRowCounts(footer *format.FileMetaData) error {
 }
 
 func (pr *ParquetReader) readPlainFooter(size uint32) error {
-	if _, err := source.SeekWithContext(pr.context(), pr.PFile, -(8 + int64(size)), io.SeekEnd); err != nil {
-		return fmt.Errorf("seek to footer: %w", err)
+	footerOff := pr.fileSize - 8 - int64(size)
+	section := make([]byte, size)
+	if _, err := pio.ReadFullAt(pr.context(), pr.readerAt(), section, footerOff); err != nil {
+		return fmt.Errorf("read footer: %w", err)
 	}
 	pr.Footer = format.NewFileMetaData()
 	pf := thrift.NewTCompactProtocolFactoryConf(&thrift.TConfiguration{})
-	thriftReader := thrift.NewStreamTransportR(source.ReaderWithContext{Ctx: pr.context(), Reader: pr.PFile})
-	bufferReader := thrift.NewTBufferedTransport(thriftReader, int(size))
+	bufferReader := thrift.NewTBufferedTransport(thrift.NewStreamTransportR(bytes.NewReader(section)), max(1, len(section)))
 	protocol := pf.GetProtocol(bufferReader)
 	if err := pr.Footer.Read(pr.context(), protocol); err != nil {
 		return fmt.Errorf("read footer: %w", err)
 	}
 
 	if pr.Footer.IsSetEncryptionAlgorithm() {
-		if _, err := source.SeekWithContext(pr.context(), pr.PFile, -(8 + int64(size)), io.SeekEnd); err != nil {
-			return fmt.Errorf("seek to plaintext footer section: %w", err)
-		}
-		section := make([]byte, size)
-		if _, err := source.ReadFullWithContext(pr.context(), pr.PFile, section); err != nil {
-			return fmt.Errorf("read plaintext footer section: %w", err)
-		}
 		if err := pr.verifyPlaintextFooter(section); err != nil {
 			return fmt.Errorf("verify plaintext footer: %w", err)
 		}

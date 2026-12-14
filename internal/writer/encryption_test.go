@@ -14,7 +14,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/schema"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 const (
@@ -118,7 +117,7 @@ func TestEncryptedWriterRoundTrip(t *testing.T) {
 			data := buf.Bytes()
 			require.Equal(t, tt.wantTailMagic, string(data[len(data)-4:]))
 
-			pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(encryptedWriterRecord), tt.readerOptions...)
+			pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(encryptedWriterRecord), tt.readerOptions...)
 			require.NoError(t, err)
 			defer func() {
 				require.NoError(t, pr.ReadStop(context.Background()))
@@ -168,7 +167,7 @@ func TestEncryptedWriterAuthFailure(t *testing.T) {
 
 	tryRead := func(data []byte, opts ...reader.ReaderOption) error {
 		pr, err := reader.NewParquetReader(
-			context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+			context.Background(), bytes.NewReader(data), int64(len(data)),
 			new(encryptedWriterRecord),
 			opts...,
 		)
@@ -256,7 +255,7 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 	// With correct keys: column index works for every column, bloom filter
 	// works for the name column (encrypted with its own key).
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
@@ -284,7 +283,7 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 	// the encrypted footer contains plaintext column metadata, but reading
 	// encrypted name-column modules still requires the name key.
 	prMissingNameKey, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
 	)
@@ -451,7 +450,7 @@ func TestEncryptedWriterPlaintextFooterSignatureVerification(t *testing.T) {
 
 	// Correct key: footer signature verifies and rows are readable.
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
 	)
@@ -463,7 +462,7 @@ func TestEncryptedWriterPlaintextFooterSignatureVerification(t *testing.T) {
 
 	// Wrong key: footer signature verification must fail.
 	_, err = reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey([]byte("abcdef0123456789")),
 	)

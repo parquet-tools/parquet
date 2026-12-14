@@ -4,102 +4,117 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"sync"
 
 	"cloud.google.com/go/storage"
 
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet"
 )
 
-// Compile time check that *gcsFile implement the source.ParquetFileWriter interface.
-var _ source.ParquetFileWriter = (*gcsFileWriter)(nil)
+var (
+	_ io.Writer             = (*Writer)(nil)
+	_ parquet.WriterContext = (*Writer)(nil)
+	_ io.Closer             = (*Writer)(nil)
+	_ parquet.CloserContext = (*Writer)(nil)
+)
 
-type gcsFileWriter struct {
-	gcsFile
-	gcsWriter *storage.Writer
+// Writer streams writes to a GCS object.
+type Writer struct {
+	client      *storage.Client
+	ownedClient bool
+	writer      *storage.Writer
+	closed      bool
+
+	closeOnce sync.Once
+	closeErr  error
 }
 
-// NewGcsFileWriter will create a new GCS file writer.
-func NewGcsFileWriter(ctx context.Context, projectID, bucketName, name string) (*gcsFileWriter, error) {
-	client, err := storage.NewClient(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("create storage client: %w", err)
+// NewWriter creates a GCS Writer for bucket/name using ctx.
+func NewWriter(ctx context.Context, bucket, name string, opts ...Option) (*Writer, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
 	}
-
-	r, err := NewGcsFileWriterWithClient(ctx, client, projectID, bucketName, name)
-	if err != nil {
-		_ = client.Close()
-		return nil, fmt.Errorf("new gcs writer with client: %w", err)
-	}
-
-	r.ownClient()
-
-	return r, nil
-}
-
-// NewGcsFileWriterWithClient will create a new GCS file writer with the passed client.
-func NewGcsFileWriterWithClient(ctx context.Context, client *storage.Client, projectID, bucketName, name string) (*gcsFileWriter, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("open gcs object: %w", err)
+		return nil, err
+	}
+	if bucket == "" {
+		return nil, fmt.Errorf("bucket is empty")
+	}
+	if name == "" {
+		return nil, fmt.Errorf("object name is empty")
 	}
 
-	// The object is only created when Close commits the upload; canceling ctx before that aborts it.
-	obj := client.Bucket(bucketName).Object(name)
-	writer := obj.NewWriter(ctx)
+	cfg := applyOptions(opts)
+	var (
+		client      *storage.Client
+		ownedClient bool
+		err         error
+	)
+	if cfg.clientSet {
+		if cfg.client == nil {
+			return nil, fmt.Errorf("client is nil")
+		}
+		client = cfg.client
+	} else {
+		client, err = storage.NewClient(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("create storage client: %w", err)
+		}
+		ownedClient = true
+	}
 
-	return &gcsFileWriter{
-		gcsFile: gcsFile{
-			projectID:  projectID,
-			bucketName: bucketName,
-			filePath:   name,
-			gcsClient:  client,
-			object:     obj,
-			ctx:        ctx,
-		},
-		gcsWriter: writer,
+	obj := client.Bucket(bucket).Object(name)
+	return &Writer{
+		client:      client,
+		ownedClient: ownedClient,
+		writer:      obj.NewWriter(ctx),
 	}, nil
 }
 
-// Create will create a new GCS file writer and open the object named as the
-// passed named. If name is left empty the same object as currently opened
-// will be re-opened.
-func (g *gcsFileWriter) Create(name string) (source.ParquetFileWriter, error) {
-	return g.CreateContext(g.ctx, name)
-}
-
-func (g *gcsFileWriter) CreateContext(ctx context.Context, name string) (source.ParquetFileWriter, error) {
-	if g.gcsClient == nil && g.ctx != nil {
-		reopened, err := NewGcsFileWriter(ctx, g.projectID, g.bucketName, name)
-		if err != nil {
-			return nil, fmt.Errorf("open gcs writer: %w", err)
-		}
-		return reopened, nil
-	}
-	if g.gcsClient == nil {
-		return nil, errors.New("open gcs writer: uninitialized writer")
-	}
-	w, err := NewGcsFileWriterWithClient(ctx, g.gcsClient, g.projectID, g.bucketName, name)
-	if err != nil {
-		return nil, fmt.Errorf("open gcs writer with client: %w", err)
-	}
-	w.retainClient(&g.gcsFile)
-	return w, nil
-}
-
 // Write implements io.Writer.
-func (g *gcsFileWriter) Write(b []byte) (int, error) {
-	return g.gcsWriter.Write(b)
+func (w *Writer) Write(p []byte) (int, error) {
+	return w.WriteContext(context.Background(), p)
 }
 
-// Close commits even an empty upload and closes an internally created client when its last handle closes.
-func (g *gcsFileWriter) Close() error {
-	var uploadErr error
-
-	// Commit the upload before closing the client it runs on.
-	if g.gcsWriter != nil {
-		if err := g.gcsWriter.Close(); err != nil {
-			uploadErr = fmt.Errorf("close GCS writer: %w", err)
-		}
+// WriteContext writes p to the GCS object after checking ctx.
+func (w *Writer) WriteContext(ctx context.Context, p []byte) (int, error) {
+	if ctx == nil {
+		return 0, fmt.Errorf("context is nil")
 	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if w.closed || w.writer == nil {
+		return 0, fmt.Errorf("writer is closed")
+	}
+	return w.writer.Write(p)
+}
 
-	return errors.Join(uploadErr, g.closeClient())
+// Close commits the upload and closes an internally created client. Repeated calls return the first result.
+func (w *Writer) Close() error {
+	w.closeOnce.Do(func() {
+		w.closed = true
+		var uploadErr, clientErr error
+		if w.writer != nil {
+			if err := w.writer.Close(); err != nil {
+				uploadErr = fmt.Errorf("close GCS writer: %w", err)
+			}
+		}
+		if w.ownedClient && w.client != nil {
+			if err := w.client.Close(); err != nil {
+				clientErr = fmt.Errorf("close GCS client: %w", err)
+			}
+		}
+		w.closeErr = errors.Join(uploadErr, clientErr)
+	})
+	return w.closeErr
+}
+
+// CloseContext commits the upload and reports both ctx.Err() and any close error.
+func (w *Writer) CloseContext(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("context is nil")
+	}
+	return errors.Join(ctx.Err(), w.Close())
 }

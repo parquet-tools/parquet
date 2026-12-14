@@ -15,7 +15,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/types"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func TestJSONWriter(t *testing.T) {
@@ -329,9 +328,9 @@ func TestJSONWriter(t *testing.T) {
 
 				// Verify row count if specified
 				if tt.expectRows != nil {
-					pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+					pf := bytes.NewReader(buf.Bytes())
 					//nolint:staticcheck
-					pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
+					pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 					require.NoError(t, err)
 
 					numRows := pr.GetNumRows()
@@ -339,7 +338,6 @@ func TestJSONWriter(t *testing.T) {
 
 					//nolint:staticcheck
 					_ = pr.ReadStop(context.Background())
-					_ = pf.Close()
 				}
 			})
 		}
@@ -361,7 +359,7 @@ func TestJSONWriterCopiesReusedDocuments(t *testing.T) {
 	doc[5] = '9'
 	require.NoError(t, jw.WriteStop(context.Background()))
 
-	pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(buf.Bytes()), new(record), reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), new(record), reader.WithNP(1))
 	require.NoError(t, err)
 	got := make([]record, 3)
 	require.NoError(t, pr.Read(context.Background(), &got))
@@ -482,9 +480,9 @@ func TestJSONWriterInterval(t *testing.T) {
 			require.NoError(t, jw.Write(context.Background(), fmt.Sprintf(`{"span": %q}`, tc.value)))
 			require.NoError(t, jw.WriteStop(context.Background()))
 
-			pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+			pf := bytes.NewReader(buf.Bytes())
 			//nolint:staticcheck
-			pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
+			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 			require.NoError(t, err)
 
 			values, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"span", 1)
@@ -494,7 +492,6 @@ func TestJSONWriterInterval(t *testing.T) {
 
 			//nolint:staticcheck
 			_ = pr.ReadStop(context.Background())
-			_ = pf.Close()
 		})
 	}
 }
@@ -573,9 +570,9 @@ func TestJSONWriterTimeRejectsOutOfRange(t *testing.T) {
 		require.NoError(t, jw.Write(context.Background(), `{"millis": "23:59:59.999", "micros": 86399999999}`))
 		require.NoError(t, jw.WriteStop(context.Background()))
 
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+		pf := bytes.NewReader(buf.Bytes())
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 		require.NoError(t, err)
 
 		millis, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"millis", 1)
@@ -588,7 +585,6 @@ func TestJSONWriterTimeRejectsOutOfRange(t *testing.T) {
 
 		//nolint:staticcheck
 		_ = pr.ReadStop(context.Background())
-		_ = pf.Close()
 	})
 }
 
@@ -640,9 +636,9 @@ func TestJSONWriterDecimalPrecision(t *testing.T) {
 			require.NoError(t, jw.Write(context.Background(), fmt.Sprintf(`{"v": %s}`, tc.value)))
 			require.NoError(t, jw.WriteStop(context.Background()))
 
-			pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+			pf := bytes.NewReader(buf.Bytes())
 			//nolint:staticcheck
-			pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
+			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 			require.NoError(t, err)
 
 			values, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"v", 1)
@@ -658,7 +654,6 @@ func TestJSONWriterDecimalPrecision(t *testing.T) {
 
 			//nolint:staticcheck
 			_ = pr.ReadStop(context.Background())
-			_ = pf.Close()
 		})
 	}
 }
@@ -739,9 +734,9 @@ func TestJSONWriterTextConvertedTypes(t *testing.T) {
 			require.NoError(t, jw.Write(context.Background(), string(row)))
 			require.NoError(t, jw.WriteStop(context.Background()))
 
-			pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+			pf := bytes.NewReader(buf.Bytes())
 			//nolint:staticcheck
-			pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
+			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 			require.NoError(t, err)
 
 			values, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"v", 1)
@@ -751,7 +746,6 @@ func TestJSONWriterTextConvertedTypes(t *testing.T) {
 
 			//nolint:staticcheck
 			_ = pr.ReadStop(context.Background())
-			_ = pf.Close()
 		})
 	}
 }
@@ -854,13 +848,13 @@ func TestJSONWriterInt96(t *testing.T) {
 			}
 			require.NoError(t, err)
 
-			pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), new(bytesRow))
+			pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), new(bytesRow))
 			require.NoError(t, err)
 			gotBytes := make([]bytesRow, 1)
 			require.NoError(t, pr.Read(context.Background(), &gotBytes))
 			require.Equal(t, tc.want, gotBytes[0].V)
 
-			pr, err = reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), new(stringRow))
+			pr, err = reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), new(stringRow))
 			require.NoError(t, err)
 			gotString := make([]stringRow, 1)
 			require.NoError(t, pr.Read(context.Background(), &gotString))
@@ -968,7 +962,7 @@ func TestJSONWriterSchemaWithoutColumns(t *testing.T) {
 	require.NoError(t, jw.Write(context.Background(), `{"ignored": 1}`))
 	require.NoError(t, jw.WriteStop(context.Background()))
 
-	pr, err := reader.NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil, reader.WithNP(1))
+	pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil, reader.WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 	require.Equal(t, int64(2), pr.GetNumRows())
@@ -1005,7 +999,7 @@ func TestJSONWriterStructMapKeyRoundTrip(t *testing.T) {
 	require.NoError(t, w.Write(context.Background(), data))
 	require.NoError(t, w.WriteStop(context.Background()))
 
-	r, err := reader.NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil)
+	r, err := reader.NewParquetReader(t.Context(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, r.ReadStop(t.Context())) }()
 	rows, err := r.ReadByNumber(t.Context(), 1)
@@ -1054,7 +1048,7 @@ func TestJSONWriterScalarMapKeyRoundTrip(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			r, err := reader.NewParquetReader(t.Context(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()), nil)
+			r, err := reader.NewParquetReader(t.Context(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, r.ReadStop(t.Context())) }()
 			rows, err := r.ReadByNumber(t.Context(), 1)

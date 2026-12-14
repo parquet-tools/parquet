@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 type fuzzReaderRow struct {
@@ -59,8 +58,8 @@ func FuzzParquetReader(f *testing.F) {
 	f.Add(validReaderSeed(f))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		fr := buffer.NewBufferReaderFromBytesNoAlloc(data)
-		pr, err := NewParquetReader(context.Background(), fr, new(fuzzReaderRow), WithNP(1))
+		fr := bytes.NewReader(data)
+		pr, err := NewParquetReader(context.Background(), fr, fr.Size(), new(fuzzReaderRow), WithNP(1))
 		if err != nil {
 			return // malformed footer/schema rejected cleanly
 		}

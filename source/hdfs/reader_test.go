@@ -2,353 +2,332 @@ package hdfs
 
 import (
 	"bytes"
+	"context"
 	"errors"
-	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source"
 )
 
-// mockFileReader implements hdfsFileReaderIface for testing.
-type mockFileReader struct {
-	data     []byte
-	cursor   bytes.Reader
-	seeks    int
+type fakeFileInfo struct {
+	name  string
+	size  int64
+	isDir bool
+}
+
+func (f fakeFileInfo) Name() string       { return f.name }
+func (f fakeFileInfo) Size() int64        { return f.size }
+func (f fakeFileInfo) Mode() fs.FileMode  { return 0 }
+func (f fakeFileInfo) ModTime() time.Time { return time.Time{} }
+func (f fakeFileInfo) IsDir() bool        { return f.isDir }
+func (f fakeFileInfo) Sys() any           { return nil }
+
+type fakeHdfsFileReader struct {
+	r        *bytes.Reader
+	seeks    *atomic.Int64
 	seekErr  error
+	readErr  error
 	closeErr error
-	closed   int
+	block    chan struct{}
+	entered  chan struct{}
+	closed   atomic.Bool
 }
 
-func (m *mockFileReader) Read(p []byte) (int, error) { return m.cursor.Read(p) }
-func (m *mockFileReader) Seek(off int64, whence int) (int64, error) {
-	m.seeks++
-	if m.seekErr != nil {
-		return 0, m.seekErr
+func (f *fakeHdfsFileReader) Read(p []byte) (int, error) {
+	if f.entered != nil {
+		select {
+		case f.entered <- struct{}{}:
+		default:
+		}
 	}
-	return m.cursor.Seek(off, whence)
-}
-
-type mockFileInfo struct {
-	dir bool
-	os.FileInfo
-	size int64
-}
-
-func (i mockFileInfo) IsDir() bool { return i.dir }
-
-func (i mockFileInfo) Size() int64 { return i.size }
-
-func (m *mockFileReader) Stat() os.FileInfo { return mockFileInfo{size: int64(len(m.data))} }
-
-func (m *mockFileReader) Close() error {
-	m.closed++
-	return m.closeErr
-}
-
-// mockFileWriter implements hdfsFileWriterIface for testing.
-type mockFileWriter struct {
-	written  []byte
-	writeErr error
-	closeErr error
-}
-
-func (m *mockFileWriter) Write(b []byte) (int, error) {
-	if m.writeErr != nil {
-		return 0, m.writeErr
+	if f.block != nil {
+		<-f.block
 	}
-	m.written = append(m.written, b...)
-	return len(b), nil
-}
-
-func (m *mockFileWriter) Close() error { return m.closeErr }
-
-// mockHdfsClient implements hdfsClientIface for testing.
-type mockHdfsClient struct {
-	mu           sync.Mutex
-	opens        int
-	statFn       func(string) (os.FileInfo, error)
-	openFn       func(string) (hdfsFileReaderIface, error)
-	openResult   hdfsFileReaderIface
-	openErr      error
-	createResult hdfsFileWriterIface
-	createErr    error
-	closeErr     error
-	closed       int
-}
-
-func (m *mockHdfsClient) Stat(path string) (os.FileInfo, error) {
-	if m.statFn != nil {
-		return m.statFn(path)
+	if f.readErr != nil {
+		return 0, f.readErr
 	}
-	if m.openErr != nil {
-		return nil, m.openErr
+	return f.r.Read(p)
+}
+
+func (f *fakeHdfsFileReader) Seek(offset int64, whence int) (int64, error) {
+	if f.seeks != nil {
+		f.seeks.Add(1)
 	}
-	return m.openResult.(*mockFileReader).Stat(), nil
-}
-
-func (m *mockHdfsClient) Open(path string) (hdfsFileReaderIface, error) {
-	m.mu.Lock()
-	m.opens++
-	m.mu.Unlock()
-	if m.openFn != nil {
-		return m.openFn(path)
+	if f.seekErr != nil {
+		return 0, f.seekErr
 	}
-	if f, ok := m.openResult.(*mockFileReader); ok {
-		f.cursor.Reset(f.data)
+	return f.r.Seek(offset, whence)
+}
+
+func (f *fakeHdfsFileReader) Close() error {
+	f.closed.Store(true)
+	return f.closeErr
+}
+
+type fakeHdfsClient struct {
+	files          map[string][]byte
+	dirs           map[string]bool
+	statErr        error
+	openErr        error
+	seekErr        error
+	readErr        error
+	fileCloseErr   error
+	clientCloseErr error
+	opens          atomic.Int64
+	seeks          atomic.Int64
+	closed         atomic.Bool
+	block          chan struct{}
+	entered        chan struct{}
+}
+
+func (c *fakeHdfsClient) Stat(name string) (os.FileInfo, error) {
+	if c.statErr != nil {
+		return nil, c.statErr
 	}
-	return m.openResult, m.openErr
+	if c.dirs[name] {
+		return fakeFileInfo{name: name, isDir: true}, nil
+	}
+	data, ok := c.files[name]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return fakeFileInfo{name: name, size: int64(len(data))}, nil
 }
 
-func (m *mockHdfsClient) Create(_ string) (hdfsFileWriterIface, error) {
-	return m.createResult, m.createErr
+func (c *fakeHdfsClient) Open(name string) (hdfsFileReaderIface, error) {
+	c.opens.Add(1)
+	if c.openErr != nil {
+		return nil, c.openErr
+	}
+	return &fakeHdfsFileReader{
+		r:        bytes.NewReader(c.files[name]),
+		seeks:    &c.seeks,
+		seekErr:  c.seekErr,
+		readErr:  c.readErr,
+		closeErr: c.fileCloseErr,
+		block:    c.block,
+		entered:  c.entered,
+	}, nil
 }
 
-func (m *mockHdfsClient) Close() error {
-	m.closed++
-	return m.closeErr
+func (c *fakeHdfsClient) Create(string) (hdfsFileWriterIface, error) {
+	return nil, errors.New("not implemented")
 }
 
-func TestHdfsFileInterfaceCompliance(t *testing.T) {
-	var _ source.ParquetFileReader = (*hdfsReader)(nil)
-	var _ source.ParquetFileWriter = (*hdfsWriter)(nil)
+func (c *fakeHdfsClient) Close() error {
+	c.closed.Store(true)
+	return c.clientCloseErr
 }
 
-func TestHdfsFileStructure(t *testing.T) {
-	file := hdfsFile{
-		hosts:    []string{"localhost:9000"},
-		user:     "test-user",
-		filePath: "test.parquet",
-		client:   nil,
+func TestReaderAndPool(t *testing.T) {
+	ctx := context.Background()
+	payload := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
+	client := &fakeHdfsClient{
+		files: map[string][]byte{"/data.parquet": payload},
+		dirs:  map[string]bool{"/dir": true},
 	}
 
-	require.Equal(t, []string{"localhost:9000"}, file.hosts)
-	require.Equal(t, "test-user", file.user)
-	require.Equal(t, "test.parquet", file.filePath)
-}
+	var nilCtx context.Context
+	_, err := NewReader(nilCtx, nil, "/data.parquet", withClientIface(client))
+	require.ErrorContains(t, err, "context is nil")
 
-func TestHdfsWideCloneLifetime(t *testing.T) {
-	file := &mockFileReader{data: []byte("parquet")}
-	client := &mockHdfsClient{openResult: file}
-	client.openFn = func(string) (hdfsFileReaderIface, error) { return bytesHandle(file.data), nil }
-	root, err := newReaderPool(client, defaultStreamLimit).open("main")
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = NewReader(canceled, nil, "/data.parquet", withClientIface(client))
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = NewReader(ctx, nil, "", withClientIface(client))
+	require.ErrorContains(t, err, "path is empty")
+	_, err = NewReader(ctx, nil, "/data.parquet", WithClient(nil))
+	require.ErrorContains(t, err, "client is nil")
+	_, err = NewReader(ctx, nil, "/data.parquet", withClientIface(client), WithStreamLimit(0))
+	require.ErrorContains(t, err, "stream limit must be positive")
+	_, err = NewReader(ctx, nil, "/missing", withClientIface(client))
+	require.ErrorContains(t, err, "stat hdfs file")
+
+	// Directory read returns PathError.
+	dirR, err := NewReader(ctx, nil, "/dir", withClientIface(client))
 	require.NoError(t, err)
-	clones := make([]source.ParquetFileReader, 1024)
-	for i := range clones {
-		clone, err := root.Clone()
-		require.NoError(t, err)
-		clones[i] = clone
-	}
-	require.Zero(t, client.opens, "metadata and cloning should not open data streams")
-	require.NoError(t, root.Close())
-	require.Zero(t, file.closed)
-	for i, clone := range clones {
-		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			t.Parallel()
-			offset := int64(i % 7)
-			_, err := clone.Seek(offset, io.SeekStart)
-			require.NoError(t, err)
-			var buf [1]byte
-			_, err = clone.Read(buf[:])
-			require.NoError(t, err)
-			require.Equal(t, "parquet"[offset], buf[0])
-			require.NoError(t, clone.Close())
-			require.NoError(t, clone.Close())
-		})
-	}
-	t.Cleanup(func() {
-		require.Equal(t, len(clones), client.opens)
-		require.Equal(t, 1, client.closed)
-	})
-}
+	_, err = dirR.ReadAt(make([]byte, 4), 0)
+	require.ErrorContains(t, err, "is a directory")
+	require.NoError(t, dirR.Close())
 
-func TestHdfsCursor(t *testing.T) {
-	client := &mockHdfsClient{openResult: &mockFileReader{data: []byte("abc")}}
-	root, err := newReaderPool(client, defaultStreamLimit).open("root")
+	// Sequential reads reuse the same stream at matching offset with zero seeks.
+	r, err := NewReader(ctx, nil, "/data.parquet", withClientIface(client), WithStreamLimit(2))
 	require.NoError(t, err)
-	_, err = root.Seek(1, io.SeekStart)
-	require.NoError(t, err)
-	clone, err := root.Clone()
-	require.NoError(t, err)
-	for _, tc := range []struct {
-		off     int64
-		whence  int
-		want    int64
-		invalid bool
-	}{
-		{0, io.SeekCurrent, 0, false},
-		{-1, io.SeekEnd, 2, false},
-		{-1, io.SeekCurrent, 1, false},
-		{-2, io.SeekCurrent, 1, true},
-		{4, io.SeekStart, 1, true},
-		{0, 42, 1, true},
-	} {
-		pos, err := clone.Seek(tc.off, tc.whence)
-		require.Equal(t, tc.want, pos)
-		require.Equal(t, tc.invalid, err != nil)
-	}
-	n, err := clone.Read(nil)
+	require.Equal(t, int64(len(payload)), r.Size())
+
+	_, err = r.ReadAtContext(nilCtx, make([]byte, 4), 0)
+	require.ErrorContains(t, err, "context is nil")
+	_, err = r.ReadAtContext(canceled, make([]byte, 4), 0)
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = r.ReadAt(make([]byte, 4), -1)
+	require.ErrorContains(t, err, "negative offset")
+
+	n, err := r.ReadAt(nil, 0)
 	require.NoError(t, err)
 	require.Zero(t, n)
-	buf := make([]byte, 3)
-	n, err = clone.Read(buf)
+
+	n, err = r.ReadAt(make([]byte, 4), r.Size())
 	require.ErrorIs(t, err, io.EOF)
-	require.Equal(t, "bc", string(buf[:n]))
-	pos, err := clone.Seek(0, io.SeekCurrent)
+	require.Zero(t, n)
+
+	b1 := make([]byte, 10)
+	n, err = r.ReadAt(b1, 0)
 	require.NoError(t, err)
-	require.EqualValues(t, 3, pos)
-	require.NoError(t, clone.Close())
-	_, err = clone.Read(buf)
+	require.Equal(t, 10, n)
+	require.Equal(t, payload[:10], b1)
+
+	b2 := make([]byte, 10)
+	n, err = r.ReadAt(b2, 10)
+	require.NoError(t, err)
+	require.Equal(t, 10, n)
+	require.Equal(t, payload[10:20], b2)
+	require.Equal(t, int64(1), client.opens.Load(), "sequential reads should reuse one stream")
+	require.Equal(t, int64(0), client.seeks.Load(), "matching offset should avoid seeks")
+
+	tail := make([]byte, 10)
+	n, err = r.ReadAt(tail, r.Size()-4)
+	require.ErrorIs(t, err, io.EOF)
+	require.Equal(t, 4, n)
+	require.Equal(t, payload[len(payload)-4:], tail[:n])
+
+	require.ErrorContains(t, r.CloseContext(nilCtx), "context is nil")
+	require.NoError(t, r.CloseContext(ctx))
+	require.NoError(t, r.Close()) // idempotent
+	require.False(t, client.closed.Load(), "caller-owned client must stay open")
+
+	_, err = r.ReadAt(make([]byte, 4), 0)
 	require.ErrorIs(t, err, os.ErrClosed)
-	_, err = clone.Seek(0, io.SeekStart)
-	require.ErrorIs(t, err, os.ErrClosed)
-	_, err = clone.Clone()
-	require.ErrorIs(t, err, os.ErrClosed)
-	_, err = clone.Open("other")
-	require.ErrorIs(t, err, os.ErrClosed)
-	require.NoError(t, root.Close())
 }
 
-func TestHdfsOpenLifetime(t *testing.T) {
-	first := &mockFileReader{}
-	client := &mockHdfsClient{openResult: first}
-	root, err := newReaderPool(client, defaultStreamLimit).open("first")
+func TestReaderCancellablePoolWait(t *testing.T) {
+	block := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	client := &fakeHdfsClient{
+		files:   map[string][]byte{"/f": []byte("0123456789")},
+		block:   block,
+		entered: entered,
+	}
+	r, err := NewReader(context.Background(), nil, "/f", withClientIface(client), WithStreamLimit(1))
 	require.NoError(t, err)
-	second := &mockFileReader{data: []byte("other")}
-	client.openResult = second
-	other, err := root.Open("second")
-	require.NoError(t, err)
-	require.NoError(t, root.Close())
-	require.Zero(t, first.closed)
-	require.Zero(t, client.closed)
-	data, err := io.ReadAll(other)
-	require.NoError(t, err)
-	require.Equal(t, "other", string(data))
-	require.NoError(t, other.Close())
-	require.Equal(t, 1, second.closed)
-	require.Equal(t, 1, client.closed)
+	defer func() { require.NoError(t, r.Close()) }()
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, _ = r.ReadAt(make([]byte, 4), 0)
+	}()
+	<-entered
+
+	waitCtx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	_, err = r.ReadAtContext(waitCtx, make([]byte, 4), 4)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	close(block)
+	wg.Wait()
 }
 
-func TestHdfsReaderErrors(t *testing.T) {
-	openErr := errors.New("open failed")
-	client := &mockHdfsClient{openErr: openErr}
-	_, err := newReaderPool(client, defaultStreamLimit).open("missing")
-	require.ErrorIs(t, err, openErr)
-	require.Equal(t, 1, client.closed)
-	fileErr, clientErr := errors.New("file close"), errors.New("client close")
-	client = &mockHdfsClient{openResult: &mockFileReader{data: []byte("abc"), closeErr: fileErr}, closeErr: clientErr}
-	r, err := newReaderPool(client, defaultStreamLimit).open("file")
+func TestReaderPoolErrorAndClosePaths(t *testing.T) {
+	ctx := context.Background()
+
+	// Default client creation fails without valid addresses.
+	_, err := NewReader(ctx, nil, "/f", WithUser("u"))
+	require.ErrorContains(t, err, "new hdfs client")
+
+	// Open error releases pool slot cleanly.
+	openErrClient := &fakeHdfsClient{
+		files:   map[string][]byte{"/f": []byte("0123456789")},
+		openErr: errors.New("open failed"),
+	}
+	rOpenErr, err := NewReader(ctx, nil, "/f", withClientIface(openErrClient), WithStreamLimit(1))
 	require.NoError(t, err)
-	_, err = r.Read(make([]byte, 1))
+	_, err = rOpenErr.ReadAt(make([]byte, 4), 0)
+	require.ErrorContains(t, err, "open failed")
+	require.NoError(t, rOpenErr.Close())
+
+	// Seek error and read error discard stream and report close errors too.
+	seekErrClient := &fakeHdfsClient{
+		files:        map[string][]byte{"/f": []byte("0123456789")},
+		seekErr:      errors.New("seek failed"),
+		fileCloseErr: errors.New("close stream failed"),
+	}
+	rSeekErr, err := NewReader(ctx, nil, "/f", withClientIface(seekErrClient), WithStreamLimit(1))
 	require.NoError(t, err)
-	client.openErr = openErr
-	_, err = r.Open("missing")
-	require.ErrorIs(t, err, openErr)
-	require.Zero(t, client.closed)
-	err = r.Close()
-	require.ErrorIs(t, err, fileErr)
-	require.ErrorIs(t, err, clientErr)
+	_, err = rSeekErr.ReadAt(make([]byte, 4), 2)
+	require.ErrorContains(t, err, "seek failed")
+	require.ErrorContains(t, err, "close stream failed")
+	require.NoError(t, rSeekErr.Close())
+
+	readErrClient := &fakeHdfsClient{
+		files:   map[string][]byte{"/f": []byte("0123456789")},
+		readErr: errors.New("read failed"),
+	}
+	rReadErr, err := NewReader(ctx, nil, "/f", withClientIface(readErrClient), WithStreamLimit(1))
+	require.NoError(t, err)
+	_, err = rReadErr.ReadAt(make([]byte, 4), 0)
+	require.ErrorContains(t, err, "read failed")
+	require.NoError(t, rReadErr.Close())
+
+	// Close while a handle is checked out exercises put-after-close, idle close error, and owned client close error.
+	block := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	closeClient := &fakeHdfsClient{
+		files:          map[string][]byte{"/f": []byte("0123456789")},
+		block:          block,
+		entered:        entered,
+		fileCloseErr:   errors.New("idle close err"),
+		clientCloseErr: errors.New("client close err"),
+	}
+	pool := newStreamPool(closeClient, true, "/f", 2)
+	h1, err := pool.acquire(ctx, 0)
+	require.NoError(t, err)
+	pool.put(h1) // idle stream
+	h2, err := pool.acquire(ctx, 0)
+	require.NoError(t, err)
+	h3, err := pool.acquire(ctx, 4)
+	require.NoError(t, err)
+	pool.put(h3) // back to idle; h2 still checked out
+
+	closeErr := pool.close()
+	require.ErrorContains(t, closeErr, "idle close err")
+	require.ErrorContains(t, closeErr, "client close err")
+	require.NoError(t, pool.close()) // idempotent
+	pool.put(h2)                     // returned after close
 }
 
-func TestHdfsWideParquetReader(t *testing.T) {
-	ctx := t.Context()
+func TestReaderParquetRoundTrip(t *testing.T) {
+	ctx := context.Background()
 	var data bytes.Buffer
-	metadata := make([]string, 200)
-	row := make([]any, len(metadata))
-	for i := range metadata {
-		metadata[i] = fmt.Sprintf("name=c%d, type=INT64", i)
-		row[i] = int64(i)
-	}
-	w, err := parquet.NewCSVWriter(ctx, metadata, &data)
+	metadata := []string{"name=a, type=INT64", "name=b, type=INT64", "name=c, type=INT64"}
+	pw, err := parquet.NewCSVWriter(ctx, metadata, &data, parquet.WithNP(1))
 	require.NoError(t, err)
-	require.NoError(t, w.Write(ctx, row))
-	require.NoError(t, w.CloseContext(ctx))
-	file := &mockFileReader{data: data.Bytes()}
-	client := &mockHdfsClient{openResult: file, openFn: func(string) (hdfsFileReaderIface, error) { return bytesHandle(file.data), nil }}
-	root, err := newReaderPool(client, defaultStreamLimit).open("wide.parquet")
+	for i := range int64(50) {
+		require.NoError(t, pw.Write(ctx, []any{i, i * 2, i * 3}))
+	}
+	require.NoError(t, pw.Close())
+
+	client := &fakeHdfsClient{files: map[string][]byte{"/wide.parquet": data.Bytes()}}
+	r, err := NewReader(ctx, nil, "/wide.parquet", withClientIface(client), WithStreamLimit(2))
 	require.NoError(t, err)
-	columns, err := parquet.NewColumnReader(ctx, root)
+	defer func() { require.NoError(t, r.Close()) }()
+
+	cr, err := parquet.NewColumnReader(ctx, r, r.Size(), parquet.WithNP(4))
 	require.NoError(t, err)
-	metadataOpens := client.opens
-	require.LessOrEqual(t, metadataOpens, 2)
-	for _, index := range []int64{0, 199} {
-		values, _, _, err := columns.ReadColumnByIndex(ctx, index, 1)
-		require.NoError(t, err)
-		require.Equal(t, []any{index}, values)
-	}
-	require.Equal(t, metadataOpens+2, client.opens)
-	require.NoError(t, columns.CloseContext(ctx))
-	require.Zero(t, file.closed)
-	require.NoError(t, root.Close())
-	require.Equal(t, 1, client.closed)
-}
+	defer func() { require.NoError(t, cr.Close()) }()
 
-func bytesHandle(data []byte) *mockFileReader {
-	f := &mockFileReader{data: data}
-	f.cursor.Reset(data)
-	return f
-}
-
-func TestHdfsReadDirectory(t *testing.T) {
-	client := &mockHdfsClient{statFn: func(string) (os.FileInfo, error) { return mockFileInfo{dir: true}, nil }}
-	r, err := newReaderPool(client, 1).open("dir")
+	values, _, _, err := cr.ReadColumnByIndex(ctx, 2, 50)
 	require.NoError(t, err)
-	_, err = r.Read(make([]byte, 1))
-	require.ErrorContains(t, err, "is a directory")
-	require.Zero(t, client.opens)
-	require.NoError(t, r.Close())
-}
-
-type latencyHandle struct{ hdfsFileReaderIface }
-
-func (h latencyHandle) Read(p []byte) (int, error) {
-	time.Sleep(time.Millisecond)
-	return h.hdfsFileReaderIface.Read(p)
-}
-
-// BenchmarkHdfsColumnReads measures Parquet row reads with 1 ms of latency per backend read.
-func BenchmarkHdfsColumnReads(b *testing.B) {
-	ctx := b.Context()
-	var buf bytes.Buffer
-	metadata := make([]string, 32)
-	row := make([]any, len(metadata))
-	for i := range metadata {
-		metadata[i] = fmt.Sprintf("name=c%d, type=INT64, encoding=PLAIN", i)
-	}
-	w, err := parquet.NewCSVWriter(ctx, metadata, &buf)
-	require.NoError(b, err)
-	for i := range 131072 {
-		for j := range row {
-			row[j] = int64(uint64(i*31+j) * 11400714819323198485)
-		}
-		require.NoError(b, w.Write(ctx, row))
-	}
-	require.NoError(b, w.CloseContext(ctx))
-	for _, np := range []int64{4, 16} {
-		b.Run(fmt.Sprintf("NP%d", np), func(b *testing.B) {
-			client := &mockHdfsClient{openResult: bytesHandle(buf.Bytes()), openFn: func(string) (hdfsFileReaderIface, error) {
-				return latencyHandle{bytesHandle(buf.Bytes())}, nil
-			}}
-			for b.Loop() {
-				root, err := newReaderPool(client, defaultStreamLimit).open("bench")
-				require.NoError(b, err)
-				r, err := parquet.NewReader[any](ctx, root, parquet.WithNP(np))
-				require.NoError(b, err)
-				rows := make([]any, 1024)
-				for range 128 {
-					n, err := r.Read(ctx, rows)
-					require.NoError(b, err)
-					require.Equal(b, 1024, n)
-				}
-				require.NoError(b, r.CloseContext(ctx))
-				require.NoError(b, root.Close())
-			}
-		})
-	}
+	require.Len(t, values, 50)
+	require.Equal(t, int64(49*3), values[49])
 }

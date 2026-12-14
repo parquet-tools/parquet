@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -10,81 +11,41 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
-	"github.com/parquet-tools/parquet/source"
 )
 
-// Mock ParquetFileReader for testing
+// Mock io.ReaderAt for testing
 type mockParquetFileReader struct {
 	data       []byte
-	offset     int64
-	closed     bool
 	shouldFail bool
 }
 
 func newMockParquetFileReader(data []byte) *mockParquetFileReader {
-	return &mockParquetFileReader{
-		data:   data,
-		offset: 0,
-		closed: false,
-	}
+	return &mockParquetFileReader{data: data}
+}
+
+func (m *mockParquetFileReader) Size() int64 {
+	return int64(len(m.data))
 }
 
 func (m *mockParquetFileReader) SetShouldFail(shouldFail bool) {
 	m.shouldFail = shouldFail
 }
 
-func (m *mockParquetFileReader) Read(p []byte) (n int, err error) {
+func (m *mockParquetFileReader) ReadAt(p []byte, off int64) (int, error) {
 	if m.shouldFail {
 		return 0, fmt.Errorf("mock read error")
 	}
-	if m.closed {
-		return 0, fmt.Errorf("reader is closed")
+	if off < 0 {
+		return 0, fmt.Errorf("negative offset %d", off)
 	}
-	if m.offset >= int64(len(m.data)) {
+	if off >= int64(len(m.data)) {
 		return 0, io.EOF
 	}
-	n = copy(p, m.data[m.offset:])
-	m.offset += int64(n)
+	n := copy(p, m.data[off:])
+	if off+int64(n) == int64(len(m.data)) && n < len(p) {
+		return n, io.EOF
+	}
 	return n, nil
-}
-
-func (m *mockParquetFileReader) Seek(offset int64, whence int) (int64, error) {
-	if m.shouldFail {
-		return 0, fmt.Errorf("mock seek error")
-	}
-	if m.closed {
-		return 0, fmt.Errorf("reader is closed")
-	}
-	switch whence {
-	case io.SeekStart:
-		m.offset = offset
-	case io.SeekCurrent:
-		m.offset += offset
-	case io.SeekEnd:
-		m.offset = int64(len(m.data)) + offset
-	}
-	return m.offset, nil
-}
-
-func (m *mockParquetFileReader) Close() error {
-	m.closed = true
-	return nil
-}
-
-func (m *mockParquetFileReader) Open(name string) (source.ParquetFileReader, error) {
-	if m.shouldFail {
-		return nil, fmt.Errorf("mock open error")
-	}
-	return newMockParquetFileReader(m.data), nil
-}
-
-func (m *mockParquetFileReader) Clone() (source.ParquetFileReader, error) {
-	if m.shouldFail {
-		return nil, fmt.Errorf("mock clone error")
-	}
-	newReader := newMockParquetFileReader(m.data)
-	newReader.offset = m.offset
-	return newReader, nil
 }
 
 // Helper function to create minimal parquet-like data for testing
@@ -104,48 +65,60 @@ func createMinimalValidParquetData() []byte {
 func TestNewParquetColumnReader(t *testing.T) {
 	tests := []struct {
 		name        string
-		setupReader func() source.ParquetFileReader
+		setupReader func() (io.ReaderAt, int64)
 		opts        []ReaderOption
-		expectPanic bool
 		errMsg      string
 	}{
 		{
 			name: "nil_file",
-			setupReader: func() source.ParquetFileReader {
-				return nil
+			setupReader: func() (io.ReaderAt, int64) {
+				return nil, 0
 			},
-			opts:        []ReaderOption{WithNP(1)},
-			expectPanic: true,
-			errMsg:      "PFile is nil",
+			opts:   []ReaderOption{WithNP(1)},
+			errMsg: "reader is nil",
+		},
+		{
+			name: "typed_nil_file",
+			setupReader: func() (io.ReaderAt, int64) {
+				return (*bytes.Reader)(nil), 0
+			},
+			opts:   []ReaderOption{WithNP(1)},
+			errMsg: "reader is nil",
+		},
+		{
+			name: "negative_size",
+			setupReader: func() (io.ReaderAt, int64) {
+				return newMockParquetFileReader(nil), -1
+			},
+			opts:   []ReaderOption{WithNP(1)},
+			errMsg: "negative file size",
 		},
 		{
 			name: "read_footer_error",
-			setupReader: func() source.ParquetFileReader {
-				mockReader := newMockParquetFileReader([]byte{})
+			setupReader: func() (io.ReaderAt, int64) {
+				mockReader := newMockParquetFileReader(make([]byte, 16))
 				mockReader.SetShouldFail(true)
-				return mockReader
+				return mockReader, mockReader.Size()
 			},
 			opts:   []ReaderOption{WithNP(1)},
 			errMsg: "read footer",
 		},
 		{
 			name: "invalid_footer_data",
-			setupReader: func() source.ParquetFileReader {
+			setupReader: func() (io.ReaderAt, int64) {
 				invalidData := make([]byte, 100)
 				// Zero-length footer behind a valid magic
 				copy(invalidData[len(invalidData)-4:], common.MagicBytes)
-				return newMockParquetFileReader(invalidData)
+				return newMockParquetFileReader(invalidData), int64(len(invalidData))
 			},
 			opts:   []ReaderOption{WithNP(1)},
-			errMsg: "Required field Version",
+			errMsg: "EOF",
 		},
 		{
 			name: "valid_minimal_file",
-			setupReader: func() source.ParquetFileReader {
-				// Create minimal valid parquet file data
-				// This is a simplified test - in real scenarios we'd need proper parquet file structure
+			setupReader: func() (io.ReaderAt, int64) {
 				mockData := createMinimalValidParquetData()
-				return newMockParquetFileReader(mockData)
+				return newMockParquetFileReader(mockData), int64(len(mockData))
 			},
 			opts:   []ReaderOption{WithNP(1)},
 			errMsg: "Required field Version",
@@ -154,14 +127,8 @@ func TestNewParquetColumnReader(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.expectPanic {
-				_, err := NewParquetColumnReader(context.Background(), tt.setupReader(), tt.opts...)
-				require.Error(t, err)
-				require.Contains(t, err.Error(), tt.errMsg)
-				return
-			}
-
-			reader, err := NewParquetColumnReader(context.Background(), tt.setupReader(), tt.opts...)
+			r, sz := tt.setupReader()
+			reader, err := NewParquetColumnReader(context.Background(), r, sz, tt.opts...)
 
 			if tt.errMsg != "" {
 				require.Error(t, err)
@@ -496,11 +463,11 @@ func TestNewParquetColumnReader_Success(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Now test NewParquetColumnReader with a real parquet file
-	columnReader, err := NewParquetColumnReader(context.Background(), pr.PFile, WithNP(1))
+	columnReader, err := NewParquetColumnReader(context.Background(), pr.r, pr.fileSize, WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, columnReader)
 	require.Equal(t, int64(1), columnReader.np)
-	require.NotNil(t, columnReader.PFile)
+	require.NotNil(t, columnReader.r)
 	require.NotNil(t, columnReader.SchemaHandler)
 	require.NotNil(t, columnReader.ColumnBuffers)
 
@@ -514,7 +481,7 @@ func TestParquetReader_SkipRowsByPath_WithValidData(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Create column reader to test the successful path
-	columnReader, err := NewParquetColumnReader(context.Background(), pr.PFile, WithNP(1))
+	columnReader, err := NewParquetColumnReader(context.Background(), pr.r, pr.fileSize, WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = columnReader.ReadStop(context.Background()) }()
 
@@ -533,7 +500,7 @@ func TestParquetReader_SkipRowsByIndex_Success(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Create column reader
-	columnReader, err := NewParquetColumnReader(context.Background(), pr.PFile, WithNP(1))
+	columnReader, err := NewParquetColumnReader(context.Background(), pr.r, pr.fileSize, WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = columnReader.ReadStop(context.Background()) }()
 
@@ -563,7 +530,7 @@ func TestParquetReader_ReadColumnByPath_WithValidData(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Create column reader
-	columnReader, err := NewParquetColumnReader(context.Background(), pr.PFile, WithNP(1))
+	columnReader, err := NewParquetColumnReader(context.Background(), pr.r, pr.fileSize, WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = columnReader.ReadStop(context.Background()) }()
 
@@ -582,7 +549,7 @@ func TestParquetReader_ErrorPaths(t *testing.T) {
 	t.Run("skip_rows_column_buffer_error", func(t *testing.T) {
 		// Create a mock reader that will fail when creating column buffer
 		pr := &ParquetReader{
-			PFile:         newMockParquetFileReader([]byte{}), // Invalid data will cause NewColumnBuffer to fail
+			r:             newMockParquetFileReader([]byte{}), // Invalid data will cause NewColumnBuffer to fail
 			ColumnBuffers: make(map[string]*ColumnBufferType),
 		}
 		pr.SchemaHandler = &schema.SchemaHandler{
@@ -599,7 +566,7 @@ func TestParquetReader_ErrorPaths(t *testing.T) {
 	t.Run("read_column_column_buffer_error", func(t *testing.T) {
 		// Create a mock reader that will fail when creating column buffer
 		pr := &ParquetReader{
-			PFile:         newMockParquetFileReader([]byte{}), // Invalid data will cause NewColumnBuffer to fail
+			r:             newMockParquetFileReader([]byte{}), // Invalid data will cause NewColumnBuffer to fail
 			ColumnBuffers: make(map[string]*ColumnBufferType),
 		}
 		pr.SchemaHandler = &schema.SchemaHandler{
@@ -633,7 +600,7 @@ func TestParquetReader_ErrorPaths(t *testing.T) {
 		if err != nil {
 			// This will fail at NewColumnBuffer, which is expected
 			require.Error(t, err)
-			require.Contains(t, err.Error(), "pFile is nil")
+			require.Contains(t, err.Error(), "reader is nil")
 		}
 	})
 
@@ -652,7 +619,7 @@ func TestParquetReader_ErrorPaths(t *testing.T) {
 		// This will either error at NewColumnBuffer or return the fallback error
 		if err != nil {
 			require.Error(t, err)
-			require.Contains(t, err.Error(), "pFile is nil")
+			require.Contains(t, err.Error(), "reader is nil")
 			require.Empty(t, values)
 			require.Empty(t, rls)
 			require.Empty(t, dls)
@@ -793,7 +760,7 @@ func TestCancelledMultiColumnSkipRequiresReset(t *testing.T) {
 	skipCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	for _, cb := range pr.ColumnBuffers {
-		cb.PFile = cancelDuringRead{cb.PFile, cancel, false}
+		cb.r = cancelDuringRead{cb.r, cancel, false}
 	}
 	err := pr.SkipRows(skipCtx, 1)
 	require.ErrorIs(t, err, context.Canceled)
@@ -824,7 +791,7 @@ func TestColumnFailureRequiresReset(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	for _, cb := range pr.ColumnBuffers {
-		cb.PFile = cancelDuringRead{cb.PFile, cancel, true}
+		cb.r = cancelDuringRead{cb.r, cancel, true}
 	}
 	err := pr.SkipRows(ctx, 1)
 	require.ErrorIs(t, err, ErrResetRequired)
@@ -844,7 +811,7 @@ func TestColumnOperationFailureBlocksItsColumn(t *testing.T) {
 			failCtx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			failed := pr.SchemaHandler.ValueColumns[0]
-			pr.ColumnBuffers[failed].PFile = cancelDuringRead{pr.ColumnBuffers[failed].PFile, cancel, true}
+			pr.ColumnBuffers[failed].r = cancelDuringRead{pr.ColumnBuffers[failed].r, cancel, true}
 			var err error
 			switch operation {
 			case "read column":
@@ -885,14 +852,13 @@ func TestColumnOperationFailureClearedWithBuffer(t *testing.T) {
 	failCtx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	failed := pr.SchemaHandler.ValueColumns[0]
-	pr.ColumnBuffers[failed].PFile = cancelDuringRead{pr.ColumnBuffers[failed].PFile, cancel, true}
+	pr.ColumnBuffers[failed].r = cancelDuringRead{pr.ColumnBuffers[failed].r, cancel, true}
 	_, _, _, err := pr.ReadColumnByIndex(failCtx, 0, 1)
 	require.ErrorIs(t, err, ErrResetRequired)
 
 	// Another column moves on while the failed one is replaced at row zero.
 	ctx := t.Context()
 	require.NoError(t, pr.SkipRowsByIndex(ctx, 1, 3))
-	require.NoError(t, source.CloseWithContext(ctx, pr.ColumnBuffers[failed].PFile))
 	delete(pr.ColumnBuffers, failed)
 	values, _, _, err := pr.ReadColumnByIndex(ctx, 0, 2)
 	require.NoError(t, err)
@@ -907,22 +873,19 @@ func TestColumnOperationFailureClearedWithBuffer(t *testing.T) {
 }
 
 func TestCancelledSkipBeforeDispatchCanRetry(t *testing.T) {
-	for _, opened := range []int{1, 3} {
-		t.Run(fmt.Sprintf("after_opening_%d_columns", opened), func(t *testing.T) {
-			ctx := t.Context()
-			pr := newCancellationReader(t)
-			skipCtx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			cr, err := NewParquetColumnReader(ctx, &cancelOnColumnOpen{pr.PFile, opened, cancel}, WithNP(1))
-			require.NoError(t, err)
-			defer func() { require.NoError(t, cr.ReadStop(ctx)) }()
-			err = cr.SkipRows(skipCtx, 2)
-			require.ErrorIs(t, err, context.Canceled)
-			require.NotErrorIs(t, err, ErrResetRequired)
-			require.NoError(t, cr.SkipRows(ctx, 2))
-			rows := make([]cancellationRow, 1)
-			require.NoError(t, cr.Read(ctx, &rows))
-			require.Equal(t, []cancellationRow{{2, 2, 2}}, rows)
-		})
-	}
+	ctx := t.Context()
+	pr := newCancellationReader(t)
+	cr, err := NewParquetColumnReader(ctx, pr.r, pr.fileSize, WithNP(1))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, cr.ReadStop(ctx)) }()
+
+	skipCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	err = cr.SkipRows(skipCtx, 2)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotErrorIs(t, err, ErrResetRequired)
+	require.NoError(t, cr.SkipRows(ctx, 2))
+	rows := make([]cancellationRow, 1)
+	require.NoError(t, cr.Read(ctx, &rows))
+	require.Equal(t, []cancellationRow{{2, 2, 2}}, rows)
 }

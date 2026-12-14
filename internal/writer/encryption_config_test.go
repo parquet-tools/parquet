@@ -11,7 +11,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/reader"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func TestEncryptedWriterKeyRetriever(t *testing.T) {
@@ -44,7 +43,7 @@ func TestEncryptedWriterKeyRetriever(t *testing.T) {
 	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()),
+		context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())),
 		new(encryptedWriterRecord),
 		reader.WithKeyRetriever(keyRetriever),
 	)
@@ -87,7 +86,7 @@ func TestEncryptedWriterFooterKeyPrecedence(t *testing.T) {
 
 	// WithFooterKey wins: file was encrypted with footerKey, not wrongFooterKey from retriever
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()),
+		context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
 	)
@@ -133,7 +132,7 @@ func TestEncryptedWriterColumnKeyPrecedence(t *testing.T) {
 	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes()),
+		context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),

@@ -5,7 +5,6 @@ import (
 	"io"
 
 	ireader "github.com/parquet-tools/parquet/internal/reader"
-	"github.com/parquet-tools/parquet/source"
 )
 
 var _ io.Closer = (*ColumnReader)(nil)
@@ -15,13 +14,13 @@ type ColumnReader struct {
 	baseReader
 }
 
-// NewColumnReader creates a ColumnReader over pFile using ctx; the caller retains ownership of pFile.
-func NewColumnReader(ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*ColumnReader, error) {
+// NewColumnReader creates a ColumnReader over r, a Parquet file of size bytes, using ctx; the caller retains ownership of r.
+func NewColumnReader(ctx context.Context, r io.ReaderAt, size int64, opts ...ReaderOption) (*ColumnReader, error) {
 	cfg, err := buildReaderConfig(opts)
 	if err != nil {
 		return nil, err
 	}
-	pr, err := ireader.NewParquetColumnReader(ctx, pFile, cfg.internalOpts...)
+	pr, err := ireader.NewParquetColumnReader(ctx, r, size, cfg.internalOpts...)
 	if err != nil {
 		return nil, err
 	}

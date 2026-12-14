@@ -2,194 +2,202 @@ package s3
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
-	"math"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet"
 )
 
-type s3ReadClient interface {
+// ReadClient is the subset of *s3.Client required by Reader.
+type ReadClient interface {
 	GetObject(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
-	HeadObject(ctx context.Context, params *s3.HeadObjectInput, optFns ...func(*s3.Options)) (*s3.HeadObjectOutput, error)
+	HeadObject(context.Context, *s3.HeadObjectInput, ...func(*s3.Options)) (*s3.HeadObjectOutput, error)
 }
-
-// Compile time check that *s3File implement the source.ParquetFileReader interface.
-var _ source.ParquetFileReader = (*s3Reader)(nil)
-
-type s3Reader struct {
-	s3File
-	client         s3ReadClient
-	readOpened     bool
-	fileSize       int64
-	offset         int64
-	whence         int
-	version        *string
-	socket         io.ReadCloser
-	minRequestSize int64
-}
-
-const (
-	rangeHeader           = "bytes=%d-%d"
-	rangeHeaderSuffix     = "bytes=%d"
-	defaultMinRequestSize = math.MaxUint32
-)
 
 var (
-	errWhence        = fmt.Errorf("invalid whence")
-	errInvalidOffset = fmt.Errorf("invalid offset")
+	_ io.ReaderAt             = (*Reader)(nil)
+	_ parquet.ReaderAtContext = (*Reader)(nil)
+	_ io.Closer               = (*Reader)(nil)
 )
 
-// NewS3FileReader creates an S3 FileReader, to be used with NewParquetReader
-func NewS3FileReader(ctx context.Context, bucket, key string, version *string, cfgs ...*aws.Config) (source.ParquetFileReader, error) {
-	r, err := NewS3FileReaderWithParams(ctx, S3FileReaderParams{
-		Bucket:  bucket,
-		Key:     key,
-		Version: version,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("new s3 reader: %w", err)
+// ReaderOption configures an S3 Reader.
+type ReaderOption func(*readerOptions)
+
+type readerOptions struct {
+	client    ReadClient
+	clientSet bool
+	awsCfg    *aws.Config
+	version   *string
+}
+
+// WithReadClient supplies the S3 client used for requests; the caller retains ownership of client.
+func WithReadClient(client ReadClient) ReaderOption {
+	return func(o *readerOptions) {
+		o.client = client
+		o.clientSet = true
 	}
-	return r, nil
 }
 
-// NewS3FileReaderWithClient is the same as NewS3FileReader but allows passing
-// your own S3 client
-func NewS3FileReaderWithClient(ctx context.Context, s3Client s3ReadClient, bucket, key string, version *string) (source.ParquetFileReader, error) {
-	r, err := NewS3FileReaderWithParams(ctx, S3FileReaderParams{
-		Bucket:   bucket,
-		Key:      key,
-		Version:  version,
-		S3Client: s3Client,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("new s3 reader with client: %w", err)
+// WithAWSConfig supplies the AWS config used to construct a default S3 client when WithReadClient is not set.
+func WithAWSConfig(cfg aws.Config) ReaderOption {
+	return func(o *readerOptions) {
+		c := cfg
+		o.awsCfg = &c
 	}
-	return r, nil
 }
 
-// Close signals write completion and cleans up any
-// open streams. Will block until pending uploads are complete.
-func (s *s3Reader) Close() error {
-	s.closeSocket()
-	return nil
-}
-
-// Open creates a new S3 File instance to perform concurrent reads
-func (s *s3Reader) Open(name string) (source.ParquetFileReader, error) {
-	return s.OpenContext(s.ctx, name)
-}
-
-func (s *s3Reader) OpenContext(ctx context.Context, name string) (source.ParquetFileReader, error) {
-	s.lock.RLock()
-	readOpened := s.readOpened
-	s.lock.RUnlock()
-	if !readOpened {
-		if err := s.openRead(ctx); err != nil {
-			return nil, fmt.Errorf("open s3 object: %w", err)
+// WithVersion selects a specific S3 object version ID.
+func WithVersion(version string) ReaderOption {
+	return func(o *readerOptions) {
+		if version != "" {
+			v := version
+			o.version = &v
 		}
 	}
-
-	// ColumBuffer passes in an empty string for name
-	if len(name) == 0 {
-		name = s.key
-	}
-
-	// create a new instance
-	pf := &s3Reader{
-		s3File: s3File{
-			ctx:        ctx,
-			bucketName: s.bucketName,
-			key:        name,
-		},
-		client:         s.client,
-		version:        s.version,
-		readOpened:     s.readOpened,
-		fileSize:       s.fileSize,
-		minRequestSize: s.minRequestSize,
-		offset:         0,
-	}
-	return pf, nil
 }
 
-func (s *s3Reader) Clone() (source.ParquetFileReader, error) {
-	return s.CloneContext(s.ctx)
+// Reader performs stateless range reads against an S3 object.
+// It is safe for concurrent calls from multiple goroutines.
+type Reader struct {
+	client  ReadClient
+	bucket  string
+	key     string
+	version *string
+	size    int64
 }
 
-func (s *s3Reader) CloneContext(ctx context.Context) (source.ParquetFileReader, error) {
+const rangeHeader = "bytes=%d-%d"
+
+// NewReader probes bucket/key via HeadObject using ctx and returns an S3 Reader.
+func NewReader(ctx context.Context, bucket, key string, opts ...ReaderOption) (*Reader, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// Create a new instance without making network calls
-	// Reuse already-known metadata
-	return &s3Reader{
-		s3File: s3File{
-			ctx:        ctx,
-			bucketName: s.bucketName,
-			key:        s.key,
-		},
-		client:         s.client,
-		readOpened:     s.readOpened,
-		fileSize:       s.fileSize,
-		version:        s.version,
-		minRequestSize: s.minRequestSize,
-		offset:         0,
-		whence:         0,
-	}, nil
-}
+	if bucket == "" {
+		return nil, fmt.Errorf("bucket is empty")
+	}
+	if key == "" {
+		return nil, fmt.Errorf("key is empty")
+	}
 
-// S3FileReaderParams contains fields used to initialize and configure an s3Reader object
-// for reading.
-type S3FileReaderParams struct {
-	Bucket string
-	Key    string
+	var cfg readerOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
 
-	// S3Client will be used to issue requests to S3. If not set, a new one will be
-	// created. Optional.
-	S3Client s3ReadClient
-	// Version is the version of the S3 object that will be read. If not set, the newest
-	// version will be read. Optional.
-	Version *string
-	// MinRequestSize controls the amount of data per request that the S3File will ask for
-	// from S3. Optional.
-	// A large MinRequestSize should improve performance and reduce AWS costs due to
-	// number of request. However, in some cases it may increase AWS costs due to data
-	// processing or data transfer. For best results, set it at or above the largest of
-	// the footer size and the biggest chunk size in the parquet file.
-	// S3File will not buffer a large amount of data in memory at one time, regardless
-	// of the value of MinRequestSize.
-	MinRequestSize int
-}
-
-// configured using the S3FileReaderParams object.
-func NewS3FileReaderWithParams(ctx context.Context, params S3FileReaderParams) (source.ParquetFileReader, error) {
-	s3Client := params.S3Client
-	if s3Client == nil {
-		cfg, err := getConfig()
+	var client ReadClient
+	switch {
+	case cfg.clientSet:
+		if cfg.client == nil {
+			return nil, fmt.Errorf("client is nil")
+		}
+		client = cfg.client
+	case cfg.awsCfg != nil:
+		client = s3.NewFromConfig(*cfg.awsCfg)
+	default:
+		awsCfg, err := getConfig()
 		if err != nil {
 			return nil, fmt.Errorf("load AWS config: %w", err)
 		}
-		s3Client = s3.NewFromConfig(cfg)
+		client = s3.NewFromConfig(awsCfg)
 	}
 
-	minRequestSize := int64(params.MinRequestSize)
-	if minRequestSize == 0 {
-		minRequestSize = defaultMinRequestSize
+	head, err := client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket:    aws.String(bucket),
+		Key:       aws.String(key),
+		VersionId: cfg.version,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("head S3 object s3://%s/%s: %w", bucket, key, err)
+	}
+	if head == nil || head.ContentLength == nil || *head.ContentLength < 0 {
+		return nil, fmt.Errorf("head S3 object s3://%s/%s: missing or invalid Content-Length", bucket, key)
 	}
 
-	file := &s3Reader{
-		s3File: s3File{
-			ctx:        ctx,
-			bucketName: params.Bucket,
-			key:        params.Key,
-		},
-		client:         s3Client,
-		version:        params.Version,
-		minRequestSize: minRequestSize,
+	return &Reader{
+		client:  client,
+		bucket:  bucket,
+		key:     key,
+		version: cfg.version,
+		size:    *head.ContentLength,
+	}, nil
+}
+
+// Size returns the S3 object's byte length from HeadObject.
+func (r *Reader) Size() int64 {
+	return r.size
+}
+
+// ReadAt implements io.ReaderAt using context.Background().
+func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
+	return r.ReadAtContext(context.Background(), p, off)
+}
+
+// ReadAtContext reads len(p) bytes starting at off via a ranged GetObject request using ctx.
+func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error) {
+	if ctx == nil {
+		return 0, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if off < 0 {
+		return 0, fmt.Errorf("negative offset %d", off)
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= r.size {
+		return 0, io.EOF
 	}
 
-	return file.Open(params.Key)
+	want := p
+	pastEnd := false
+	if rem := r.size - off; int64(len(want)) > rem {
+		want = want[:rem]
+		pastEnd = true
+	}
+
+	rng := fmt.Sprintf(rangeHeader, off, off+int64(len(want))-1)
+	out, err := r.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket:    aws.String(r.bucket),
+		Key:       aws.String(r.key),
+		VersionId: r.version,
+		Range:     aws.String(rng),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("get S3 object range %s: %w", rng, err)
+	}
+	if out == nil || out.Body == nil {
+		return 0, fmt.Errorf("get S3 object range %s: empty body", rng)
+	}
+	n, readErr := io.ReadFull(out.Body, want)
+	closeErr := out.Body.Close()
+	if readErr != nil {
+		if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+			return n, errors.Join(io.ErrUnexpectedEOF, closeErr)
+		}
+		return n, errors.Join(readErr, closeErr)
+	}
+	if closeErr != nil {
+		return n, closeErr
+	}
+	if pastEnd {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// Close is a no-op; the caller retains ownership of any client supplied via WithReadClient.
+func (r *Reader) Close() error {
+	return nil
 }

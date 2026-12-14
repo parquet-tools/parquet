@@ -13,7 +13,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 const testRowSchema = `{"Tag":"name=root","Fields":[{"Tag":"name=id, inname=ID, type=INT64"},{"Tag":"name=name, inname=Name, type=BYTE_ARRAY, convertedtype=UTF8"}]}`
@@ -31,7 +30,7 @@ type testWriter interface {
 func readTestRows(t *testing.T, data []byte) []testRow {
 	t.Helper()
 	ctx := context.Background()
-	r, err := parquet.NewReader[testRow](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))
+	r, err := parquet.NewReader[testRow](ctx, bytes.NewReader(data), int64(len(data)))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, r.Close()) }()
 	var rows []testRow
@@ -176,7 +175,7 @@ func TestWriterWrite(t *testing.T) {
 	}{
 		"nil-pointer-row": {
 			write: func(t *testing.T) error {
-				w, err := parquet.NewWriter[*testRow](ctx, buffer.NewBufferWriter())
+				w, err := parquet.NewWriter[*testRow](ctx, &bytes.Buffer{})
 				require.NoError(t, err)
 				return w.Write(ctx, nil)
 			},
@@ -184,7 +183,7 @@ func TestWriterWrite(t *testing.T) {
 		},
 		"nil-any-row": {
 			write: func(t *testing.T) error {
-				w, err := parquet.NewWriter[any](ctx, buffer.NewBufferWriter(), parquet.WithSchema(testRowSchema))
+				w, err := parquet.NewWriter[any](ctx, &bytes.Buffer{}, parquet.WithSchema(testRowSchema))
 				require.NoError(t, err)
 				return w.Write(ctx, nil)
 			},
@@ -192,7 +191,7 @@ func TestWriterWrite(t *testing.T) {
 		},
 		"any-without-schema": {
 			write: func(t *testing.T) error {
-				w, err := parquet.NewWriter[any](ctx, buffer.NewBufferWriter())
+				w, err := parquet.NewWriter[any](ctx, &bytes.Buffer{})
 				require.NoError(t, err)
 				return w.Write(ctx, testRow{})
 			},
@@ -200,7 +199,7 @@ func TestWriterWrite(t *testing.T) {
 		},
 		"nil-context": {
 			write: func(t *testing.T) error {
-				w, err := parquet.NewWriter[testRow](ctx, buffer.NewBufferWriter())
+				w, err := parquet.NewWriter[testRow](ctx, &bytes.Buffer{})
 				require.NoError(t, err)
 				return w.Write(nilCtx, testRow{})
 			},
@@ -208,7 +207,7 @@ func TestWriterWrite(t *testing.T) {
 		},
 		"canceled-context": {
 			write: func(t *testing.T) error {
-				w, err := parquet.NewWriter[testRow](ctx, buffer.NewBufferWriter())
+				w, err := parquet.NewWriter[testRow](ctx, &bytes.Buffer{})
 				require.NoError(t, err)
 				return w.Write(canceled, testRow{})
 			},
@@ -216,7 +215,7 @@ func TestWriterWrite(t *testing.T) {
 		},
 		"after-close": {
 			write: func(t *testing.T) error {
-				w, err := parquet.NewWriter[testRow](ctx, buffer.NewBufferWriter())
+				w, err := parquet.NewWriter[testRow](ctx, &bytes.Buffer{})
 				require.NoError(t, err)
 				require.NoError(t, w.Close())
 				return w.Write(ctx, testRow{})
@@ -225,7 +224,7 @@ func TestWriterWrite(t *testing.T) {
 		},
 		"set-bad-schema": {
 			write: func(t *testing.T) error {
-				w, err := parquet.NewWriter[any](ctx, buffer.NewBufferWriter())
+				w, err := parquet.NewWriter[any](ctx, &bytes.Buffer{})
 				require.NoError(t, err)
 				return w.SetSchemaFromJSON("bad")
 			},
@@ -233,7 +232,7 @@ func TestWriterWrite(t *testing.T) {
 		},
 		"set-schema-after-rows": {
 			write: func(t *testing.T) error {
-				w, err := parquet.NewWriter[testRow](ctx, buffer.NewBufferWriter())
+				w, err := parquet.NewWriter[testRow](ctx, &bytes.Buffer{})
 				require.NoError(t, err)
 				require.NoError(t, w.Write(ctx, testRow{ID: 1}))
 				return w.SetSchemaFromJSON(testRowSchema)
@@ -242,7 +241,7 @@ func TestWriterWrite(t *testing.T) {
 		},
 		"close-without-schema": {
 			write: func(t *testing.T) error {
-				w, err := parquet.NewWriter[any](ctx, buffer.NewBufferWriter())
+				w, err := parquet.NewWriter[any](ctx, &bytes.Buffer{})
 				require.NoError(t, err)
 				return w.Close()
 			},

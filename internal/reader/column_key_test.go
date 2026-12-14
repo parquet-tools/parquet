@@ -11,7 +11,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func TestResolveColumnKeyMatchesPathForms(t *testing.T) {
@@ -117,7 +116,7 @@ func TestNewParquetReaderRejectsUnknownColumnKeyPath(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := NewParquetReader(
-				context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+				context.Background(), bytes.NewReader(data), int64(len(data)),
 				new(columnKeyTestRecord),
 				WithFooterKey(footerKey),
 				WithColumnKey(tt.path, nameKey),
@@ -138,7 +137,7 @@ func TestNewParquetColumnReaderRejectsUnknownColumnKeyPath(t *testing.T) {
 	data := writeColumnKeyTestFile(t, footerKey, nameKey)
 
 	_, err := NewParquetColumnReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		WithFooterKey(footerKey),
 		WithColumnKey("invalid_name", nameKey),
 	)
@@ -209,7 +208,7 @@ func TestNewParquetReaderColumnKeyCaseInsensitiveCombinations(t *testing.T) {
 			}
 			opts = append(opts, tt.opts...)
 			pr, err := NewParquetReader(
-				context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+				context.Background(), bytes.NewReader(data), int64(len(data)),
 				new(columnKeyTestRecord),
 				opts...,
 			)
@@ -237,7 +236,7 @@ func TestNewParquetReaderAcceptsColumnNamedLikeRoot(t *testing.T) {
 	data := writeRootNamedColumnKeyTestFile(t, footerKey, nameKey)
 
 	pr, err := NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(columnKeyRootNamedTestRecord),
 		WithFooterKey(footerKey),
 		WithColumnKey(common.PathToStr([]string{common.ParGoRootExName, "name"}), nameKey),
@@ -370,7 +369,7 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 
 	probe := func(t *testing.T, data []byte, fullPath string) error {
 		t.Helper()
-		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data), new(dotAmbiguityRecord), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(dotAmbiguityRecord), WithNP(1))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 		_, _, _, e := pr.ReadColumnByPath(context.Background(), fullPath, pr.GetNumRows())
@@ -380,7 +379,7 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 	readWithKey := func(t *testing.T, data []byte, keyRootless, fullPath string) []any {
 		t.Helper()
 		pr, err := NewParquetReader(
-			context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+			context.Background(), bytes.NewReader(data), int64(len(data)),
 			new(dotAmbiguityRecord),
 			WithNP(1),
 			WithFooterKey(footerKey),

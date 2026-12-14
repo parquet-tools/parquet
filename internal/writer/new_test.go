@@ -216,9 +216,8 @@ func testColumnCompressionLevels(t *testing.T, open func(*bytes.Buffer, []string
 			require.NoError(t, w.Write(t.Context(), row))
 			require.NoError(t, w.WriteStop(t.Context()))
 
-			pr, pf, err := createTestParquetReader(buf.Bytes(), new(record))
+			pr, _, err := createTestParquetReader(buf.Bytes(), new(record))
 			require.NoError(t, err)
-			defer func() { require.NoError(t, pf.Close()) }()
 			got := make([]record, pr.GetNumRows())
 			require.NoError(t, pr.Read(t.Context(), &got))
 			require.Equal(t, []record{{value, value, value}}, got)

@@ -5,167 +5,157 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"cloud.google.com/go/storage"
-	"github.com/bobg/gcsobj"
 
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet"
 )
 
-// Compile time check that *gcsFile implement the source.ParquetFileReader interface.
-var _ source.ParquetFileReader = (*gcsReader)(nil)
+var (
+	_ io.ReaderAt             = (*Reader)(nil)
+	_ parquet.ReaderAtContext = (*Reader)(nil)
+	_ io.Closer               = (*Reader)(nil)
+	_ parquet.CloserContext   = (*Reader)(nil)
+)
 
-type gcsReader struct {
-	gcsFile
-	generation int64
-	size       int64
-	offset     int64
-	gcsReader  *gcsobj.Reader
+// Reader performs stateless range reads against a GCS object.
+// It is safe for concurrent calls from multiple goroutines.
+type Reader struct {
+	client      *storage.Client
+	ownedClient bool
+	object      *storage.ObjectHandle
+	size        int64
+
+	closeOnce sync.Once
+	closeErr  error
 }
 
-// NewGcsFileReader will create a new GCS file reader for the specific generation.
-func NewGcsFileReader(ctx context.Context, projectID, bucketName, name string, generation int64) (*gcsReader, error) {
-	client, err := storage.NewClient(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("create storage client: %w", err)
+// NewReader opens a GCS Reader for bucket/name using ctx to probe object size.
+func NewReader(ctx context.Context, bucket, name string, opts ...Option) (*Reader, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if bucket == "" {
+		return nil, fmt.Errorf("bucket is empty")
+	}
+	if name == "" {
+		return nil, fmt.Errorf("object name is empty")
 	}
 
-	r, err := NewGcsFileReaderWithClient(ctx, client, projectID, bucketName, name, generation)
-	if err != nil {
-		_ = client.Close()
-		return nil, fmt.Errorf("new gcs reader with client: %w", err)
+	cfg := applyOptions(opts)
+	var (
+		client      *storage.Client
+		ownedClient bool
+		err         error
+	)
+	if cfg.clientSet {
+		if cfg.client == nil {
+			return nil, fmt.Errorf("client is nil")
+		}
+		client = cfg.client
+	} else {
+		client, err = storage.NewClient(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("create storage client: %w", err)
+		}
+		ownedClient = true
 	}
 
-	r.ownClient()
-
-	return r, nil
-}
-
-// NewGcsFileReaderWithClient will create a new GCS file reader with the passed client for the specific generation.
-func NewGcsFileReaderWithClient(ctx context.Context, client *storage.Client, projectID, bucketName, name string, generation int64) (*gcsReader, error) {
-	obj := client.Bucket(bucketName).Object(name).Generation(generation)
-
+	obj := client.Bucket(bucket).Object(name)
+	if cfg.generationSet && cfg.generation >= 0 {
+		obj = obj.Generation(cfg.generation)
+	}
 	attrs, err := obj.Attrs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("create new reader: %w", err)
+		if ownedClient {
+			err = errors.Join(err, client.Close())
+		}
+		return nil, fmt.Errorf("get GCS object attributes: %w", err)
 	}
-	reader := gcsobj.NewReaderWithSize(ctx, obj, attrs.Size)
 
-	return &gcsReader{
-		gcsFile: gcsFile{
-			projectID:  projectID,
-			bucketName: bucketName,
-			filePath:   name,
-			gcsClient:  client,
-			object:     obj,
-			ctx:        ctx,
-		},
-		gcsReader:  reader,
-		generation: generation,
-		size:       attrs.Size,
+	return &Reader{
+		client:      client,
+		ownedClient: ownedClient,
+		object:      obj,
+		size:        attrs.Size,
 	}, nil
 }
 
-// Open returns a reader for the latest generation of the named object.
-func (g *gcsReader) Open(name string) (source.ParquetFileReader, error) {
-	return g.OpenContext(g.ctx, name)
+// Size returns the object's byte length.
+func (r *Reader) Size() int64 {
+	return r.size
 }
 
-func (g *gcsReader) OpenContext(ctx context.Context, name string) (source.ParquetFileReader, error) {
-	if g.gcsClient == nil && g.ctx != nil {
-		reopened, err := NewGcsFileReader(ctx, g.projectID, g.bucketName, name, -1)
-		if err != nil {
-			return nil, fmt.Errorf("open gcs reader: %w", err)
-		}
-		return reopened, nil
-	}
-	if g.gcsClient == nil {
-		return nil, errors.New("open gcs reader: uninitialized reader")
-	}
-	r, err := NewGcsFileReaderWithClient(ctx, g.gcsClient, g.projectID, g.bucketName, name, -1)
-	if err != nil {
-		return nil, fmt.Errorf("open gcs reader with client: %w", err)
-	}
-	r.retainClient(&g.gcsFile)
-	return r, nil
+// ReadAt implements io.ReaderAt using context.Background().
+func (r *Reader) ReadAt(p []byte, off int64) (int, error) {
+	return r.ReadAtContext(context.Background(), p, off)
 }
 
-// Clone returns an independent cursor starting at offset zero with the same generation selection.
-func (g gcsReader) Clone() (source.ParquetFileReader, error) {
-	return g.CloneContext(g.ctx)
-}
-
-func (g gcsReader) CloneContext(ctx context.Context) (source.ParquetFileReader, error) {
-	if g.gcsClient == nil {
-		return nil, errors.New("clone gcs reader: uninitialized reader")
+// ReadAtContext reads len(p) bytes starting at off from the GCS object using ctx.
+func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error) {
+	if ctx == nil {
+		return 0, fmt.Errorf("context is nil")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("create new reader: %w", err)
-	}
-	reader := gcsobj.NewReaderWithSize(ctx, g.object, g.size)
-
-	clone := &gcsReader{
-		gcsFile:    g.gcsFile,
-		gcsReader:  reader,
-		generation: g.generation,
-		size:       g.size,
-	}
-	clone.ctx = ctx
-	// The copy shares the counter and holds its own reference until Close.
-	if clone.clientRefs != nil {
-		clone.clientRefs.Add(1)
-	}
-	return clone, nil
-}
-
-// Seek implements io.Seeker.
-func (g *gcsReader) Seek(offset int64, whence int) (int64, error) {
-	var position int64
-	switch whence {
-	case io.SeekStart:
-		position = offset
-	case io.SeekCurrent:
-		position = g.offset + offset
-	case io.SeekEnd:
-		position = g.size + offset
-	default:
-		return 0, fmt.Errorf("illegal whence value %d", whence)
-	}
-	position, err := g.gcsReader.Seek(position, io.SeekStart)
-	if err == nil {
-		g.offset = position
-	}
-	return position, err
-}
-
-// Read implements io.Reader.
-func (g *gcsReader) Read(b []byte) (int, error) {
-	n, err := g.gcsReader.Read(b)
-	g.offset += int64(n)
-	return n, err
-}
-
-func (g *gcsReader) ReadContext(ctx context.Context, b []byte) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	if ctx != g.ctx {
-		reader := gcsobj.NewReaderWithSize(ctx, g.object, g.size)
-		if _, err := reader.Seek(g.offset, io.SeekStart); err != nil {
-			return 0, fmt.Errorf("restore reader offset: %w", err)
-		}
-		_ = g.gcsReader.Close()
-		g.gcsReader = reader
-		g.ctx = ctx
+	if off < 0 {
+		return 0, fmt.Errorf("negative offset %d", off)
 	}
-	return g.Read(b)
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= r.size {
+		return 0, io.EOF
+	}
+	want := p
+	pastEnd := false
+	if rem := r.size - off; int64(len(want)) > rem {
+		want = want[:rem]
+		pastEnd = true
+	}
+
+	rr, err := r.object.NewRangeReader(ctx, off, int64(len(want)))
+	if err != nil {
+		return 0, fmt.Errorf("open GCS range reader at offset %d: %w", off, err)
+	}
+	n, readErr := io.ReadFull(rr, want)
+	closeErr := rr.Close()
+	if readErr != nil {
+		if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+			return n, errors.Join(io.ErrUnexpectedEOF, closeErr)
+		}
+		return n, errors.Join(readErr, closeErr)
+	}
+	if closeErr != nil {
+		return n, closeErr
+	}
+	if pastEnd {
+		return n, io.EOF
+	}
+	return n, nil
 }
 
-// Close implements io.Closer.
-func (g *gcsReader) Close() error {
-	var err error
-	if g.gcsReader != nil {
-		err = g.gcsReader.Close()
+// Close closes an internally created storage.Client; caller-supplied clients are left open.
+func (r *Reader) Close() error {
+	r.closeOnce.Do(func() {
+		if r.ownedClient && r.client != nil {
+			if err := r.client.Close(); err != nil {
+				r.closeErr = fmt.Errorf("close GCS client: %w", err)
+			}
+		}
+	})
+	return r.closeErr
+}
+
+// CloseContext closes the reader and reports both ctx.Err() and any close error.
+func (r *Reader) CloseContext(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("context is nil")
 	}
-	return errors.Join(err, g.closeClient())
+	return errors.Join(ctx.Err(), r.Close())
 }

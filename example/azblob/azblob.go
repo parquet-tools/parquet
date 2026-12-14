@@ -19,7 +19,6 @@ import (
 	"slices"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 
 	"github.com/parquet-tools/parquet"
 
@@ -60,8 +59,8 @@ func main() {
 		}
 	}
 
-	// write: use azblob.NewAzBlobFileWriterWithClient to supply your own block blob client
-	fw, err := azblob.NewAzBlobFileWriter(ctx, url, credential, blockblob.ClientOptions{})
+	// write: use azblob.WithClient to supply your own block blob client
+	fw, err := azblob.NewWriter(ctx, url, azblob.WithCredential(credential))
 	if err != nil {
 		log.Fatal("Can't create Azure Blob file writer: ", err)
 	}
@@ -85,11 +84,11 @@ func main() {
 	log.Printf("Wrote %d rows to %s", len(students), url)
 
 	// read
-	fr, err := azblob.NewAzBlobFileReader(ctx, url, credential, blockblob.ClientOptions{})
+	fr, err := azblob.NewReader(ctx, url, azblob.WithCredential(credential))
 	if err != nil {
 		log.Fatal("Can't create Azure Blob file reader: ", err)
 	}
-	pr, err := parquet.NewReader[Student](ctx, fr, parquet.WithNP(4))
+	pr, err := parquet.NewReader[Student](ctx, fr, fr.Size(), parquet.WithNP(4))
 	if err != nil {
 		log.Fatal("Can't create parquet reader: ", err)
 	}

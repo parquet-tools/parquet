@@ -1,33 +1,34 @@
 package parquet_test
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func TestNewColumnReader(t *testing.T) {
 	data := writeSampleStudents(t, 25)
 	testCases := map[string]struct {
-		file   source.ParquetFileReader
+		file   io.ReaderAt
 		opts   []parquet.ReaderOption
 		errMsg string
 	}{
-		"valid":          {file: buffer.NewBufferReaderFromBytesNoAlloc(data)},
-		"nil-option":     {file: buffer.NewBufferReaderFromBytesNoAlloc(data), opts: []parquet.ReaderOption{nil}},
-		"nil-file":       {file: nil, errMsg: "PFile is nil"},
-		"bad-batch-size": {file: buffer.NewBufferReaderFromBytesNoAlloc(data), opts: []parquet.ReaderOption{parquet.WithBatchSize(0)}, errMsg: "WithBatchSize: value must be positive, got 0"},
+		"valid":          {file: bytes.NewReader(data)},
+		"nil-option":     {file: bytes.NewReader(data), opts: []parquet.ReaderOption{nil}},
+		"nil-file":       {file: nil, errMsg: "reader is nil"},
+		"typed-nil-file": {file: (*bytes.Reader)(nil), errMsg: "reader is nil"},
+		"bad-batch-size": {file: bytes.NewReader(data), opts: []parquet.ReaderOption{parquet.WithBatchSize(0)}, errMsg: "WithBatchSize: value must be positive, got 0"},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			cr, err := parquet.NewColumnReader(context.Background(), tc.file, tc.opts...)
+			cr, err := parquet.NewColumnReader(context.Background(), tc.file, int64(len(data)), tc.opts...)
 			if tc.errMsg != "" {
 				require.ErrorContains(t, err, tc.errMsg)
 				require.Nil(t, cr)
@@ -67,7 +68,7 @@ func TestColumnReaderReadAndSkip(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
-			cr, err := parquet.NewColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithNP(2))
+			cr, err := parquet.NewColumnReader(ctx, bytes.NewReader(data), int64(len(data)), parquet.WithNP(2))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, cr.Close()) }()
 
@@ -108,7 +109,7 @@ func TestColumnReaderReadAndSkip(t *testing.T) {
 		}
 		for name, op := range ops {
 			t.Run(name, func(t *testing.T) {
-				cr, err := parquet.NewColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))
+				cr, err := parquet.NewColumnReader(ctx, bytes.NewReader(data), int64(len(data)))
 				require.NoError(t, err)
 				require.NoError(t, op(cr))
 				require.NoError(t, cr.Close())
@@ -119,7 +120,7 @@ func TestColumnReaderReadAndSkip(t *testing.T) {
 
 	t.Run("unknown-column", func(t *testing.T) {
 		ctx := context.Background()
-		cr, err := parquet.NewColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))
+		cr, err := parquet.NewColumnReader(ctx, bytes.NewReader(data), int64(len(data)))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, cr.Close()) }()
 

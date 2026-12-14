@@ -11,7 +11,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
@@ -166,8 +165,8 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 func TestParquetReaderInternalFooter(t *testing.T) {
 	data := writeFooterRenamedColumnParquet(t)
 
-	pf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetReader(context.Background(), pf, new(footerRenamedColumnRecord), WithNP(1))
+	pf := bytes.NewReader(data)
+	pr, err := NewParquetReader(context.Background(), pf, pf.Size(), new(footerRenamedColumnRecord), WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
@@ -212,7 +211,7 @@ func TestFooterConversionListWrapperAliases(t *testing.T) {
 	}
 
 	t.Run("internal_footer", func(t *testing.T) {
-		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(listWrapperRecord), WithNP(1))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -223,7 +222,7 @@ func TestFooterConversionListWrapperAliases(t *testing.T) {
 	})
 
 	t.Run("internal_footer_case_insensitive", func(t *testing.T) {
-		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1), WithCaseInsensitive(true))
+		pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(listWrapperRecord), WithNP(1), WithCaseInsensitive(true))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -482,7 +481,7 @@ func TestFooterConversionProjectedSchema(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			opts := append([]ReaderOption{WithNP(1)}, tt.opts...)
-			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(tt.data), tt.obj, opts...)
+			pr, err := NewParquetReader(context.Background(), bytes.NewReader(tt.data), int64(len(tt.data)), tt.obj, opts...)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -521,8 +520,8 @@ func TestFooterConversionProjectedSchema(t *testing.T) {
 func TestParquetColumnReaderInternalFooter(t *testing.T) {
 	data := writeFooterRenamedColumnParquet(t)
 
-	pf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetColumnReader(context.Background(), pf, WithNP(1))
+	pf := bytes.NewReader(data)
+	pr, err := NewParquetColumnReader(context.Background(), pf, pf.Size(), WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 

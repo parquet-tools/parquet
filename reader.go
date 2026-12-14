@@ -9,7 +9,6 @@ import (
 	"reflect"
 
 	ireader "github.com/parquet-tools/parquet/internal/reader"
-	"github.com/parquet-tools/parquet/source"
 )
 
 var _ io.Closer = (*Reader[any])(nil)
@@ -61,10 +60,10 @@ type Reader[T any] struct {
 	eof       bool
 }
 
-// NewReader creates a row Reader[T] over pFile using ctx; the caller retains ownership of pFile.
-func NewReader[T any](ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*Reader[T], error) {
+// NewReader creates a row Reader[T] over r, a Parquet file of size bytes, using ctx; the caller retains ownership of r.
+func NewReader[T any](ctx context.Context, r io.ReaderAt, size int64, opts ...ReaderOption) (*Reader[T], error) {
 	return newReader[T](opts, func(schemaObj any, internalOpts []ireader.ReaderOption) (*ireader.ParquetReader, error) {
-		return ireader.NewParquetReader(ctx, pFile, schemaObj, internalOpts...)
+		return ireader.NewParquetReader(ctx, r, size, schemaObj, internalOpts...)
 	})
 }
 
@@ -295,7 +294,7 @@ func (r *Reader[T]) Close() error {
 	return r.CloseContext(context.Background())
 }
 
-// CloseContext drops the buffered rows, releases internal buffers and cloned column-file handles, and closes a file opened by OpenFile, then reports ctx cancellation; later reads, skips, and resets fail and later closes return nil.
+// CloseContext drops the buffered rows, releases internal buffers, and closes a file opened by OpenFile, then reports ctx cancellation; later reads, skips, and resets fail and later closes return nil.
 func (r *Reader[T]) CloseContext(ctx context.Context) error {
 	err := r.baseReader.CloseContext(ctx)
 	if r.closed {

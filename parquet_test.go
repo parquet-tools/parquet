@@ -11,7 +11,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 type testRow struct {
@@ -23,7 +22,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	ctx := context.Background()
 
 	// Exercise Writer and all WriterOptions.
-	bf := buffer.NewBufferWriter()
+	bf := &bytes.Buffer{}
 	key := []byte("0123456789012345")
 	kr := func([]byte) ([]byte, error) { return key, nil }
 
@@ -69,7 +68,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 
 	// Exercise Reader and all ReaderOptions.
 	pr, err := parquet.NewReader[testRow](
-		ctx, buffer.NewBufferReaderFromBytesNoAlloc(bf.Bytes()),
+		ctx, bytes.NewReader(bf.Bytes()), int64(len(bf.Bytes())),
 		nil,
 		parquet.WithNP(2),
 		parquet.WithByteSlices(false),
@@ -91,7 +90,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 
 	// Encrypted read exercising WithFooterKey, WithKeyRetriever, WithAADPrefix, WithColumnKey.
 	epr, err := parquet.NewReader[testRow](
-		ctx, buffer.NewBufferReaderFromBytesNoAlloc(encBuf.Bytes()),
+		ctx, bytes.NewReader(encBuf.Bytes()), int64(len(encBuf.Bytes())),
 		parquet.WithFooterKey(key),
 		parquet.WithKeyRetriever(nil),
 		parquet.WithKeyRetriever(kr),
@@ -108,7 +107,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	require.Equal(t, []testRow{{ID: 2, Name: "secret"}}, encRows)
 
 	// Column reader wrapper.
-	cr, err := parquet.NewColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(bf.Bytes()), parquet.WithNP(1))
+	cr, err := parquet.NewColumnReader(ctx, bytes.NewReader(bf.Bytes()), int64(len(bf.Bytes())), parquet.WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, cr.CloseContext(ctx)) }()
 	vals, _, _, err := cr.ReadColumnByIndex(ctx, 0, 1)

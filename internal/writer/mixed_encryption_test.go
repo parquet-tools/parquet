@@ -14,7 +14,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/reader"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 // mixedRecord schema: id (plaintext), name (column-key), score (plaintext).
@@ -146,7 +145,7 @@ func TestMixedEncryptedFooterRoundTrip(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
@@ -182,7 +181,7 @@ func TestMixedEncryptedFooterMetadata(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
@@ -229,7 +228,7 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 	)
@@ -274,7 +273,7 @@ func TestMixedAllColumnsPlaintextWithEncryptedFooter(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 	)
@@ -298,7 +297,7 @@ func TestMixedAllColumnsPlaintextWithEncryptedFooter(t *testing.T) {
 
 	//nolint:staticcheck
 	_, err = reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 	)
 	require.Error(t, err)
@@ -322,7 +321,7 @@ func TestMixedFooterKeyColumn(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 	)
@@ -367,7 +366,7 @@ func TestMixedPlaintextFooterRoundTrip(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
@@ -404,7 +403,7 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("name", nameKey),
@@ -429,7 +428,7 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 	// inspect the raw footer instead (parse a fresh copy).
 	//nolint:staticcheck
 	prRaw, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
 	)
@@ -486,7 +485,7 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(plaintextDictionaryRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("secret", secretKey),
@@ -530,7 +529,7 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 
 	//nolint:staticcheck
 	prNoColumnKey, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(plaintextDictionaryRecord),
 		reader.WithFooterKey(footerKey),
 	)
@@ -608,7 +607,7 @@ func TestThreeWayMixRoundTrip(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(threeWayRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("secret_name", nameKey),
@@ -659,7 +658,7 @@ func TestThreeWayBloomFilterAccess(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(threeWayRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("secret_name", nameKey),
@@ -713,7 +712,7 @@ func TestThreeWayColumnIndexAccess(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(threeWayRecord),
 		reader.WithFooterKey(footerKey),
 		reader.WithColumnKey("secret_name", nameKey),
@@ -754,7 +753,7 @@ func TestMixedPlaintextFooterNoKeyOpens(t *testing.T) {
 
 	//nolint:staticcheck
 	pr, err := reader.NewParquetReader(
-		context.Background(), buffer.NewBufferReaderFromBytesNoAlloc(data),
+		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		// no keys at all
 	)

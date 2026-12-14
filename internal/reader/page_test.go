@@ -14,8 +14,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 const (
@@ -79,9 +77,7 @@ func getTestParquetFile(t *testing.T) string {
 
 func TestReadAllPageHeaders(t *testing.T) {
 	testFile := getTestParquetFile(t)
-	buf, err := local.NewLocalFileReader(testFile)
-	require.NoError(t, err)
-	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -346,9 +342,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 func TestReadAllPageHeaders_NegativeCases(t *testing.T) {
 	t.Run("invalid row group index", func(t *testing.T) {
 		testFile := getTestParquetFile(t)
-		buf, err := local.NewLocalFileReader(testFile)
-		require.NoError(t, err)
-		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+		pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
 			_ = pr.ReadStop(context.Background())
@@ -365,9 +359,7 @@ func TestReadAllPageHeaders_NegativeCases(t *testing.T) {
 
 	t.Run("invalid column index", func(t *testing.T) {
 		testFile := getTestParquetFile(t)
-		buf, err := local.NewLocalFileReader(testFile)
-		require.NoError(t, err)
-		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+		pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
 			_ = pr.ReadStop(context.Background())
@@ -385,9 +377,7 @@ func TestReadAllPageHeaders_NegativeCases(t *testing.T) {
 
 func TestReadFirstDataPageHeader_NegativeCases(t *testing.T) {
 	testFile := getTestParquetFile(t)
-	buf, err := local.NewLocalFileReader(testFile)
-	require.NoError(t, err)
-	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -420,7 +410,7 @@ func TestReadFirstDataPageHeader_NegativeCases(t *testing.T) {
 
 func TestReadAllPageHeaders_NilMetadata(t *testing.T) {
 	// Test readAllPageHeaders with nil metadata returns error
-	buf := buffer.NewBufferReaderFromBytesNoAlloc(bytes.Repeat([]byte{0}, 100))
+	buf := bytes.NewReader(bytes.Repeat([]byte{0}, 100))
 
 	// Create a column chunk with nil metadata
 	cc := &format.ColumnChunk{

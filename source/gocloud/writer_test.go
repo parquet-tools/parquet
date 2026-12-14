@@ -5,144 +5,52 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gocloud.dev/blob"
 	"gocloud.dev/blob/memblob"
 )
 
-func TestBlobWriter_Write(t *testing.T) {
-	b := memblob.OpenBucket(nil)
-	defer func() {
-		_ = b.Close()
-	}()
-
+func TestWriter(t *testing.T) {
 	ctx := context.Background()
-	key := "test"
-	testData := []byte("test data")
-
-	bf, err := NewBlobWriter(ctx, b, key)
-	require.NoError(t, err)
-
-	n, err := bf.Write(testData)
-	require.NoError(t, err)
-	require.Equal(t, len(testData), n)
-
-	// All data is not guaranteed to exist prior to calling Close()
-	err = bf.Close()
-	require.NoError(t, err)
-
-	data, err := b.ReadAll(ctx, key)
-	require.NoError(t, err)
-	require.Equal(t, testData, data)
-
-	// Opening an existing blob and writing to it replaces the contents
-	bf, err = NewBlobWriter(ctx, b, key)
-	require.NoError(t, err)
-	testOverwrite := []byte("overwritten")
-	n, err = bf.Write(testOverwrite)
-	require.NoError(t, err)
-	require.Equal(t, len(testOverwrite), n)
-
-	// All data is not guaranteed to exist prior to calling Close()
-	err = bf.Close()
-	require.NoError(t, err)
-
-	data, err = b.ReadAll(ctx, key)
-	require.NoError(t, err)
-	require.Equal(t, testOverwrite, data)
-
-	// Don't write to things that don't exist
-	bf = &blobWriter{}
-	n, err = bf.Write(testData)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "writer not created")
-	require.Equal(t, 0, n)
-}
-
-func TestBlobWriter_WriteLazyInitError(t *testing.T) {
-	b := blob.NewBucket(&errorBucket{})
-	require.NoError(t, b.Close())
-
-	w := &blobWriter{
-		blobFile: blobFile{
-			ctx:    context.Background(),
-			bucket: b,
-			key:    "lazy-error",
-		},
-	}
-
-	n, err := w.Write([]byte("data"))
-	require.ErrorContains(t, err, "create blob writer key=lazy-error")
-	require.Equal(t, 0, n)
-}
-
-func TestBlobWriter_CloseNilWriter(t *testing.T) {
-	// Close on a writer with no underlying writer should succeed
-	w := &blobWriter{}
-	require.NoError(t, w.Close())
-}
-
-func TestBlobWriter_CreateEmptyName(t *testing.T) {
 	b := memblob.OpenBucket(nil)
-	defer func() {
-		_ = b.Close()
-	}()
+	defer func() { require.NoError(t, b.Close()) }()
 
-	ctx := context.Background()
-	w := &blobWriter{
-		blobFile: blobFile{
-			ctx:    ctx,
-			bucket: b,
-		},
-	}
+	var nilCtx context.Context
+	_, err := NewWriter(nilCtx, b, "out.parquet")
+	require.ErrorContains(t, err, "context is nil")
 
-	_, err := w.Create("")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "file name empty")
-}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = NewWriter(canceled, b, "out.parquet")
+	require.ErrorIs(t, err, context.Canceled)
 
-func TestBlobWriter_CreateNewWriterError(t *testing.T) {
-	b := memblob.OpenBucket(nil)
-	defer func() {
-		_ = b.Close()
-	}()
+	_, err = NewWriter(ctx, nil, "out.parquet")
+	require.ErrorContains(t, err, "bucket is nil")
 
-	w := &blobWriter{
-		blobFile: blobFile{
-			ctx:    context.Background(),
-			bucket: b,
-		},
-	}
+	_, err = NewWriter(ctx, b, "")
+	require.ErrorContains(t, err, "key is empty")
 
-	_, err := w.Create(string([]byte{0xff}))
-	require.Error(t, err)
-	require.ErrorContains(t, err, "create blob writer")
-}
-
-func TestBlobWriter_WriteLazyInit(t *testing.T) {
-	b := memblob.OpenBucket(nil)
-	defer func() {
-		_ = b.Close()
-	}()
-
-	ctx := context.Background()
-	testData := []byte("lazy init write")
-
-	// Create a writer with a key but nil writer to trigger lazy initialization
-	w := &blobWriter{
-		blobFile: blobFile{
-			ctx:    ctx,
-			bucket: b,
-			key:    "lazy-test",
-		},
-	}
-
-	n, err := w.Write(testData)
+	w, err := NewWriter(ctx, b, "out.parquet")
 	require.NoError(t, err)
-	require.Equal(t, len(testData), n)
 
-	require.NoError(t, w.Close())
+	_, err = w.WriteContext(nilCtx, []byte("a"))
+	require.ErrorContains(t, err, "context is nil")
+	_, err = w.WriteContext(canceled, []byte("a"))
+	require.ErrorIs(t, err, context.Canceled)
 
-	data, err := b.ReadAll(ctx, "lazy-test")
+	n, err := w.Write([]byte("hello "))
 	require.NoError(t, err)
-	require.Equal(t, testData, data)
+	require.Equal(t, 6, n)
+	n, err = w.WriteContext(ctx, []byte("world"))
+	require.NoError(t, err)
+	require.Equal(t, 5, n)
+
+	require.ErrorContains(t, w.CloseContext(nilCtx), "context is nil")
+	require.NoError(t, w.CloseContext(ctx))
+	require.NoError(t, w.Close()) // idempotent
+
+	_, err = w.Write([]byte("after"))
+	require.ErrorContains(t, err, "writer is closed")
+
+	got, err := b.ReadAll(ctx, "out.parquet")
+	require.NoError(t, err)
+	require.Equal(t, "hello world", string(got))
 }
