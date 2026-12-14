@@ -139,14 +139,29 @@ def run_coverage(root, build_dir):
     # A stale profile from the previous commit must not stand in for this one.
     tmp.unlink(missing_ok=True)
 
-    # Discover sub-modules (excluding example/) so multi-module commits match `make test`
-    # without needing a go.work file.
+    # Discover sub-modules (excluding example/) and synthesize a temporary workspace
+    # file so multi-module commits test against the checked-out root module without
+    # requiring a committed go.work or replace directives.
     mod_dirs = [root]
     for mod_file in sorted(root.rglob("go.mod")):
         d = mod_file.parent
         if d == root or "example" in d.relative_to(root).parts or "build" in d.relative_to(root).parts:
             continue
         mod_dirs.append(d)
+
+    gomod = root / "go.mod"
+    if len(mod_dirs) > 1:
+        go_ver = "1.25.0"
+        if gomod.exists():
+            for line in gomod.read_text().splitlines():
+                if line.startswith("go "):
+                    go_ver = line.split()[1].strip()
+                    break
+        cover_work = build_dir / "cover.work"
+        cover_work.write_text(
+            f"go {go_ver}\n" + "".join(f"use {d}\n" for d in mod_dirs)
+        )
+        env["GOWORK"] = str(cover_work)
 
     mod_tmp = build_dir / "mod.out"
     with open(tmp, "w") as merged:
@@ -178,7 +193,6 @@ def run_coverage(root, build_dir):
     # and skew the total. Anchor to the module path when go.mod exists so a
     # module ending in "/parquet" does not exclude every package.
     mod_prefixes = None
-    gomod = root / "go.mod"
     if gomod.exists():
         for line in gomod.read_text().splitlines():
             if line.startswith("module "):
@@ -194,23 +208,9 @@ def run_coverage(root, build_dir):
             elif "/parquet/" not in line and "/format/" not in line:
                 g.write(line)
 
-    cover_env = dict(env)
-    if len(mod_dirs) > 1:
-        go_ver = "1.25.0"
-        if gomod.exists():
-            for line in gomod.read_text().splitlines():
-                if line.startswith("go "):
-                    go_ver = line.split()[1].strip()
-                    break
-        cover_work = build_dir / "cover.work"
-        cover_work.write_text(
-            f"go {go_ver}\n" + "".join(f"use {d}\n" for d in mod_dirs)
-        )
-        cover_env["GOWORK"] = str(cover_work)
-
     result = subprocess.run(
         ["go", "tool", "cover", f"-func={out}"],
-        cwd=str(root), env=cover_env, capture_output=True, text=True, check=True,
+        cwd=str(root), env=env, capture_output=True, text=True, check=True,
     )
     for line in result.stdout.splitlines():
         if line.startswith("total:"):

@@ -19,5 +19,3 @@ require (
 require go.yaml.in/yaml/v3 v3.0.5 // indirect
 
 require github.com/parquet-tools/parquet v0.1.0
-
-replace github.com/parquet-tools/parquet => ../..

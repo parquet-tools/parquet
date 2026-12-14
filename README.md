@@ -1385,7 +1385,9 @@ go build -tags example ./example/all_types
 
 ## Local Development
 
-The direct large-string size regression is opt-in because it allocates a 2 GiB string. On a 64-bit system with at least 3 GiB of available memory, run `PARQUET_GO_TEST_LARGE_ALLOC=1 go test ./common -run '^TestStringFuncTable_MinMaxSizeLargeValue$' -count=1`. The test skips during ordinary runs and when `-short` is set.
+Run `make work` to generate a local, gitignored `go.work` wiring the root module, `source/*` sub-modules, and `example` together without `replace` directives in `go.mod`; targets such as `make all` and `make test` invoke it automatically. Run `make standalone-test` to verify each module builds and passes tests with `GOWORK=off` against its published `go.mod` requirements.
+
+The direct large-string size regression is opt-in because it allocates a 2 GiB string. On a 64-bit system with at least 3 GiB of available memory, run `PARQUET_GO_TEST_LARGE_ALLOC=1 go test ./internal/common -run '^TestStringFuncTable_MinMaxSizeLargeValue$' -count=1`. The test skips during ordinary runs and when `-short` is set.
 
 ### Generating GitHub Pages
 
