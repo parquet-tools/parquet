@@ -123,10 +123,6 @@ func (r *Reader[T]) Read(ctx context.Context, dst []T) (int, error) {
 		return written, io.EOF
 	}
 
-	if r.pr.HasFilter() {
-		return r.readFiltered(ctx, dst, written)
-	}
-
 	n, err := r.readRaw(ctx, dst[written:])
 	written += n
 	if err != nil {
@@ -135,41 +131,6 @@ func (r *Reader[T]) Read(ctx context.Context, dst []T) (int, error) {
 	if written < len(dst) {
 		r.eof = true
 		return written, io.EOF
-	}
-	return written, nil
-}
-
-func (r *Reader[T]) readFiltered(ctx context.Context, dst []T, written int) (int, error) {
-	need := len(dst) - written
-	gotVal, eof, err := r.pr.ReadFiltered(ctx, need, r.batchSize, r.elemType)
-	if err != nil {
-		return written, err
-	}
-	nGot := gotVal.Len()
-	for i := range nGot {
-		var row T
-		switch {
-		case r.isAny:
-			row = any(gotVal.Index(i).Interface()).(T)
-		case r.isPtr:
-			elem := reflect.New(r.elemType)
-			elem.Elem().Set(gotVal.Index(i))
-			row = elem.Interface().(T)
-		default:
-			row = gotVal.Index(i).Interface().(T)
-		}
-		if written < len(dst) {
-			dst[written] = row
-			written++
-		} else {
-			r.pending = append(r.pending, row)
-		}
-	}
-	if eof {
-		r.eof = true
-		if len(r.pending) == 0 && written < len(dst) {
-			return written, io.EOF
-		}
 	}
 	return written, nil
 }
@@ -239,14 +200,7 @@ func (r *Reader[T]) fillPending(ctx context.Context) error {
 	batch := make([]T, r.batchSize)
 	n, err := r.Read(ctx, batch)
 	if n > 0 {
-		if len(r.pending) == 0 {
-			r.pending = batch[:n]
-		} else {
-			combined := make([]T, 0, n+len(r.pending))
-			combined = append(combined, batch[:n]...)
-			combined = append(combined, r.pending...)
-			r.pending = combined
-		}
+		r.pending = batch[:n]
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
@@ -274,21 +228,6 @@ func (r *Reader[T]) SkipRows(ctx context.Context, num int64) error {
 		r.pending = nil
 	}
 	if r.eof {
-		return nil
-	}
-	if r.pr.HasFilter() {
-		buf := make([]T, min(r.batchSize, int(min(num, int64(r.batchSize)))))
-		for num > 0 {
-			want := min(len(buf), int(min(num, int64(len(buf)))))
-			n, err := r.Read(ctx, buf[:want])
-			num -= int64(n)
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-		}
 		return nil
 	}
 	return r.pr.SkipRows(ctx, num)

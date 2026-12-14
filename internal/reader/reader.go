@@ -62,13 +62,8 @@ type ParquetReader struct {
 	compressor           *compress.Compressor // nil uses the default decompressed-size limit
 
 	// Row-group prefetch coordination.
-	prefetchMu     sync.Mutex
-	prefetchedRG   map[int64]*rgPrefetchState
-	skipRGPrefetch map[int64]bool
-
-	// Optional row filter.
-	filterNode  *FilterNode
-	filterState *filterExecState
+	prefetchMu   sync.Mutex
+	prefetchedRG map[int64]*rgPrefetchState
 
 	// Encryption options.
 	footerKey         []byte
@@ -178,9 +173,6 @@ func NewParquetReader(ctx context.Context, r io.ReaderAt, size int64, obj any, o
 	res.ColumnBuffers = make(map[string]*ColumnBufferType)
 
 	if err := res.initSchema(obj); err != nil {
-		return res, err
-	}
-	if err := res.initFilter(); err != nil {
 		return res, err
 	}
 	return res, nil

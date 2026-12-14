@@ -28,7 +28,6 @@ func (pr *ParquetReader) setContext(ctx context.Context) error {
 		}
 		cb.PageReadOptions.Context = ctx
 	}
-	pr.setFilterContext(ctx)
 	return nil
 }
 

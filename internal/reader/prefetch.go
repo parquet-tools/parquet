@@ -21,10 +21,6 @@ func (pr *ParquetReader) ensureRowGroupPrefetched(ctx context.Context, rgIndex i
 	}
 
 	pr.prefetchMu.Lock()
-	if pr.skipRGPrefetch[rgIndex] {
-		pr.prefetchMu.Unlock()
-		return nil
-	}
 	if pr.prefetchedRG == nil {
 		pr.prefetchedRG = make(map[int64]*rgPrefetchState)
 	}
@@ -70,13 +66,6 @@ func (pr *ParquetReader) rowGroupPrefetchRanges(rgIndex int64) []pio.ByteRange {
 			continue
 		}
 		ranges = appendChunkPrefetchRange(ranges, cols[idx])
-	}
-	if pr.filterState != nil {
-		for _, fc := range pr.filterState.plan.extraCols {
-			if fc.leafIdx >= 0 && fc.leafIdx < len(cols) {
-				ranges = appendChunkPrefetchRange(ranges, cols[fc.leafIdx])
-			}
-		}
 	}
 	return ranges
 }

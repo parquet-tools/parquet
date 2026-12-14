@@ -36,7 +36,7 @@ parquet is a pure-Go library for reading and writing Apache Parquet files.
 - [Compression Support](#compression-support)
 - [Readers and Writers](#readers-and-writers)
   - [Reading a Subset of Columns](#reading-a-subset-of-columns)
-  - [Streaming Rows and Predicate Pushdown](#streaming-rows-and-predicate-pushdown)
+  - [Streaming Rows](#streaming-rows)
 - [File Sources](#file-sources)
   - [Swift Stream Limits](#swift-stream-limits)
 - [Advanced Features](#advanced-features)
@@ -62,7 +62,7 @@ parquet-go builds with the latest Go toolchain and is guaranteed to stay compati
 
 ## Package Layout
 
-The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `Writer[T]`, `CSVWriter`, `JSONWriter`, composable predicate pushdown (`Eq`, `And`, `Or`, `Not`, `WithFilter`), schema and type helpers, and sentinel errors (`ErrInvalidFile`, `ErrUnsupported`, `ErrSchemaMismatch`, `ErrInvalidOption`, `ErrMissingKey`, `ErrDecryption`, `ErrResetRequired`, `ErrWriterClosed`, `ErrIncompleteFile`, and `*RowError`). Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and optional remote/cloud storage adapters live in `source/http` and separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`.
+The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `Writer[T]`, `CSVWriter`, `JSONWriter`, schema and type helpers, and sentinel errors (`ErrInvalidFile`, `ErrUnsupported`, `ErrSchemaMismatch`, `ErrInvalidOption`, `ErrMissingKey`, `ErrDecryption`, `ErrResetRequired`, `ErrWriterClosed`, `ErrIncompleteFile`, and `*RowError`). Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and optional remote/cloud storage adapters live in `source/http` and separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`.
 
 ## Quick Start
 
@@ -177,7 +177,6 @@ Common reader options (in root `package parquet`):
 - `parquet.WithNP`
 - `parquet.WithSchema`
 - `parquet.WithBatchSize`
-- `parquet.WithFilter`
 - `parquet.WithByteSlices`
 - `parquet.WithCaseInsensitive`
 - `parquet.WithCRCMode`
@@ -863,18 +862,12 @@ rows = rows[:n]
 
 Each selected column must exist in the file. Its physical type, fixed byte-array length (for `FIXED_LEN_BYTE_ARRAY`), and repetition type (`REQUIRED`, `OPTIONAL`, or `REPEATED`) at each level of its path must match. Reader initialization names the column when any of these checks fails and wraps `parquet.ErrSchemaMismatch`.
 
-### Streaming Rows and Predicate Pushdown
+### Streaming Rows
 
-`parquet.Reader[T]` streams rows with bounded memory through `Rows(ctx) iter.Seq2[T, error]`. Breaking out of a `for row, err := range r.Rows(ctx)` loop stops reading immediately without draining the file.
-
-Pass `parquet.WithFilter(pred)` with composable predicates (`Eq`, `Ne`, `Lt`, `Le`, `Gt`, `Ge`, `In`, `IsNull`, `NotNull`, `And`, `Or`, `Not`) to prune non-matching row groups via column statistics and Bloom filters, prune non-matching pages via `ColumnIndex` and `OffsetIndex`, and filter remaining rows exactly—even when the filtered column is omitted from the projected struct `T`:
+`parquet.Reader[T]` streams rows with bounded memory through `Rows(ctx) iter.Seq2[T, error]`. Breaking out of a `for row, err := range r.Rows(ctx)` loop stops reading immediately without draining the file:
 
 ```go
-pred := parquet.And(
-    parquet.Ge("id", 1000),
-    parquet.Eq("status", "active"),
-)
-pr, err := parquet.OpenFile[Event](ctx, "events.parquet", parquet.WithFilter(pred))
+pr, err := parquet.OpenFile[Event](ctx, "events.parquet")
 if err != nil {
     log.Fatal(err)
 }

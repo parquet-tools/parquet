@@ -33,9 +33,6 @@ func (pr *ParquetReader) Reset(ctx context.Context) error {
 		}
 		pr.ColumnBuffers[pathStr] = newCB
 	}
-	if err := pr.resetFilterState(); err != nil {
-		return err
-	}
 	pr.resetRequired, pr.rowResetRequired = false, false
 	return nil
 }
@@ -47,7 +44,6 @@ func (pr *ParquetReader) ReadStop(ctx context.Context) error {
 		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	closeColumnBuffers(pr.ColumnBuffers)
-	pr.closeFilterBuffers()
 	if pr.coalesced != nil {
 		pr.coalesced.ReleaseAll()
 	}

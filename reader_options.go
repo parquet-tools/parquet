@@ -56,8 +56,6 @@ type readerConfig struct {
 	hasSchema    bool
 	batchSize    int
 	batchSizeSet bool
-	filter       Predicate
-	hasFilter    bool
 	optionErr    error
 }
 
@@ -73,9 +71,6 @@ func buildReaderConfig(opts []ReaderOption) (*readerConfig, error) {
 	}
 	if cfg.batchSizeSet && cfg.batchSize <= 0 {
 		return nil, perr.Errorf(perr.ErrInvalidOption, "WithBatchSize: value must be positive, got %d", cfg.batchSize)
-	}
-	if cfg.hasFilter && cfg.filter != nil {
-		cfg.internalOpts = append(cfg.internalOpts, ireader.WithFilter(cfg.filter.toFilterNode()))
 	}
 	return cfg, nil
 }
@@ -106,7 +101,7 @@ func WithSchema(schemaObj any) Option {
 	}
 }
 
-// WithBatchSize sets the internal row batch size used by Rows and filtered reads. Default is 256.
+// WithBatchSize sets the internal row batch size used by Rows. Default is 256.
 func WithBatchSize(n int) ReaderOption {
 	return readerOptionFunc(func(cfg *readerConfig) {
 		cfg.batchSize = n

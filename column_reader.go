@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 
-	"github.com/parquet-tools/parquet/internal/perr"
 	ireader "github.com/parquet-tools/parquet/internal/reader"
 )
 
@@ -24,9 +23,6 @@ func NewColumnReader(ctx context.Context, r io.ReaderAt, size int64, opts ...Rea
 	if err != nil {
 		return nil, err
 	}
-	if cfg.hasFilter {
-		return nil, perr.Errorf(perr.ErrInvalidOption, "WithFilter is not supported on ColumnReader")
-	}
 	pr, err := ireader.NewParquetColumnReader(ctx, r, size, cfg.internalOpts...)
 	if err != nil {
 		return nil, err
@@ -39,9 +35,6 @@ func OpenColumnFile(ctx context.Context, path string, opts ...ReaderOption) (*Co
 	cfg, err := buildReaderConfig(opts)
 	if err != nil {
 		return nil, err
-	}
-	if cfg.hasFilter {
-		return nil, perr.Errorf(perr.ErrInvalidOption, "WithFilter is not supported on ColumnReader")
 	}
 	pr, err := ireader.OpenColumnFile(ctx, path, cfg.internalOpts...)
 	if err != nil {

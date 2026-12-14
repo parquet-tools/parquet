@@ -167,7 +167,7 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, dictVals)
 
-		// Read satisfied purely from pending buffer + SkipRows past EOF with filter.
+		// Read and SkipRows satisfied purely from pending buffer.
 		require.NoError(t, r.Reset(ctx))
 		for _, iterErr := range r.Rows(ctx) {
 			require.NoError(t, iterErr)
@@ -179,14 +179,6 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		require.Equal(t, 1, n)
 		require.Equal(t, int64(1), oneFromPending[0].ID)
 		require.NoError(t, r.SkipRows(ctx, 1)) // skipped purely inside pending!
-
-		rFilt, err := parquet.NewReader[sampleStudent](ctx, bytes.NewReader(data), int64(len(data)), parquet.WithFilter(parquet.Ge("id", 0)))
-		require.NoError(t, err)
-		defer func() { require.NoError(t, rFilt.Close()) }()
-		require.NoError(t, rFilt.SkipRows(ctx, 1000)) // skips past EOF cleanly
-		n, err = rFilt.Read(ctx, make([]sampleStudent, 2))
-		require.ErrorIs(t, err, io.EOF)
-		require.Zero(t, n)
 	})
 
 	t.Run("pointer_struct_and_any_with_schema", func(t *testing.T) {
@@ -292,8 +284,6 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		_, err = parquet.NewColumnReader(ctx, nil, 0)
 		require.ErrorIs(t, err, parquet.ErrInvalidOption)
 		_, err = parquet.OpenColumnFile(ctx, path, parquet.WithBatchSize(0))
-		require.ErrorIs(t, err, parquet.ErrInvalidOption)
-		_, err = parquet.OpenColumnFile(ctx, path, parquet.WithFilter(parquet.Eq("id", 1)))
 		require.ErrorIs(t, err, parquet.ErrInvalidOption)
 		_, err = parquet.OpenColumnFile(ctx, filepath.Join(t.TempDir(), "missing.parquet"))
 		require.Error(t, err)
