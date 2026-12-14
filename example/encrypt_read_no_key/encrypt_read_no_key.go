@@ -55,13 +55,13 @@ func readPlaintextColumnsNoKeys() error {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, nil)
+	pr, err := parquet.NewColumnReader(context.Background(), fr)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.CloseContext(context.Background()) }()
 
-	numRows := pr.GetNumRows()
+	numRows := pr.NumRows()
 	log.Printf("opened %d-row file without any encryption key", numRows)
 	for _, path := range plaintextColumns {
 		values, _, _, err := pr.ReadColumnByPath(context.Background(), parquet.PathToStr(path), numRows)
@@ -84,13 +84,13 @@ func confirmEncryptedColumnReadFails() error {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, nil)
+	pr, err := parquet.NewColumnReader(context.Background(), fr)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.CloseContext(context.Background()) }()
 
-	if _, _, _, err := pr.ReadColumnByPath(context.Background(), parquet.PathToStr(encryptedColumn), pr.GetNumRows()); err != nil {
+	if _, _, _, err := pr.ReadColumnByPath(context.Background(), parquet.PathToStr(encryptedColumn), pr.NumRows()); err != nil {
 		log.Printf("expected failure reading encrypted column without key: %v", err)
 		return nil
 	}

@@ -78,15 +78,15 @@ func main() {
 	if err != nil {
 		log.Fatal("Can't create S3 file reader: ", err)
 	}
-	pr, err := parquet.NewParquetReader(ctx, fr, new(Student), parquet.WithNP(4))
+	pr, err := parquet.NewReader[Student](ctx, fr, parquet.WithNP(4))
 	if err != nil {
 		log.Fatal("Can't create parquet reader: ", err)
 	}
-	got := make([]Student, pr.GetNumRows())
-	if err = pr.Read(ctx, &got); err != nil {
+	got := make([]Student, pr.NumRows())
+	if _, err = pr.Read(ctx, got); err != nil {
 		log.Fatal("Read error: ", err)
 	}
-	if err = pr.ReadStop(ctx); err != nil {
+	if err = pr.CloseContext(ctx); err != nil {
 		log.Fatal("ReadStop error: ", err)
 	}
 	if err = fr.Close(); err != nil {

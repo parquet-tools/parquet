@@ -45,14 +45,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Row), parquet.WithNP(1))
+	pr, err := parquet.NewReader[Row](context.Background(), fr, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer pr.ReadStop(context.Background())
+	defer pr.CloseContext(context.Background())
 
-	rows := make([]Row, pr.GetNumRows())
-	if err := pr.Read(context.Background(), &rows); err != nil {
+	rows := make([]Row, pr.NumRows())
+	if _, err := pr.Read(context.Background(), rows); err != nil {
 		log.Fatal(err)
 	}
 	for _, r := range rows {

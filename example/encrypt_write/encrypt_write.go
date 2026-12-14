@@ -254,18 +254,18 @@ func readBack(path string, example encryptedFile) error {
 	}
 	defer fr.Close()
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, new(student), example.readerOpts...)
+	pr, err := parquet.NewReader[student](context.Background(), fr, example.readerOpts...)
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
 	defer func() {
-		if err := pr.ReadStop(context.Background()); err != nil {
+		if err := pr.CloseContext(context.Background()); err != nil {
 			log.Printf("close parquet reader: %v", err)
 		}
 	}()
 
 	got := make([]student, len(example.wantRows))
-	if err := pr.Read(context.Background(), &got); err != nil {
+	if _, err := pr.Read(context.Background(), got); err != nil {
 		return fmt.Errorf("read rows: %w", err)
 	}
 	if !reflect.DeepEqual(example.wantRows, got) {
@@ -273,7 +273,7 @@ func readBack(path string, example encryptedFile) error {
 	}
 
 	if example.checkIndex {
-		for rg, rowGroup := range pr.Footer.RowGroups {
+		for rg, rowGroup := range pr.Footer().RowGroups {
 			for col := range rowGroup.GetColumns() {
 				index, err := pr.ReadColumnIndex(context.Background(), rg, col)
 				if err != nil {

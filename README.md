@@ -62,7 +62,7 @@ parquet-go builds with the latest Go toolchain and is guaranteed to stay compati
 
 ## Package Layout
 
-The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `ParquetReader`, `ParquetWriter`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live under `source/` (with cloud adapters in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`).
+The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `ParquetWriter`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live under `source/` (with cloud adapters in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`).
 
 ## Quick Start
 
@@ -150,18 +150,16 @@ func main() {
     }
     defer fr.Close()
 
-    pr, err := parquet.NewParquetReader(ctx, fr, new(Student), parquet.WithNP(4))
+    pr, err := parquet.NewReader[Student](ctx, fr, parquet.WithNP(4))
     if err != nil {
         log.Fatal("can't create parquet reader: ", err)
     }
-    defer func() { _ = pr.ReadStop(ctx) }()
+    defer func() { _ = pr.CloseContext(ctx) }()
 
-    students := make([]Student, int(pr.GetNumRows()))
-    if err = pr.Read(ctx, &students); err != nil {
-        log.Fatal("read error: ", err)
-    }
-
-    for _, stu := range students {
+    for stu, err := range pr.Rows(ctx) {
+        if err != nil {
+            log.Fatal("read error: ", err)
+        }
         log.Printf("%+v\n", stu)
     }
 }

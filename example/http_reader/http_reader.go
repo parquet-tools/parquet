@@ -23,10 +23,10 @@ func main() {
 		fmt.Println("failed to create HTTP reader:", err.Error())
 		os.Exit(1)
 	}
-	parquetReader, err := parquet.NewParquetReader(context.Background(), httpReader, nil, parquet.WithNP(4))
+	parquetReader, err := parquet.NewReader[any](context.Background(), httpReader, parquet.WithNP(4))
 	if err != nil {
 		fmt.Println("failed to create Parquet reader:", err.Error())
 		os.Exit(1)
 	}
-	fmt.Println("Row count:", parquetReader.GetNumRows())
+	fmt.Println("Row count:", parquetReader.NumRows())
 }

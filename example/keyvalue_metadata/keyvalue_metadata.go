@@ -66,7 +66,7 @@ func main() {
 	keyValueGlobal.Key, keyValueGlobal.Value = "keyGlobal", &valueGlobal
 
 	// see column information
-	// log.Println(pw.SchemaHandler.MapIndex)
+	// log.Println(pw.Schema().MapIndex)
 
 	// add KeyValueMetadata in ColumnChunk
 	for _, rowGroup := range pw.Footer.RowGroups {
@@ -99,20 +99,20 @@ func main() {
 		return
 	}
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Student), parquet.WithNP(4))
+	pr, err := parquet.NewReader[Student](context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	num = int(pr.GetNumRows())
+	num = int(pr.NumRows())
 	for range num {
 		stus := make([]Student, 1)
-		if err = pr.Read(context.Background(), &stus); err != nil {
+		if _, err = pr.Read(context.Background(), stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)
 	}
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 }

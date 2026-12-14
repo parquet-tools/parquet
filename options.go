@@ -1,23 +1,27 @@
 package parquet
 
 import (
+	"fmt"
+
 	"github.com/parquet-tools/parquet/format"
 	ireader "github.com/parquet-tools/parquet/internal/reader"
 	itypes "github.com/parquet-tools/parquet/internal/types"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
 )
 
+const defaultBatchSize = 256
+
 // KeyRetriever resolves a Parquet encryption key from key metadata.
 type KeyRetriever = iwriter.KeyRetriever
 
-// ReaderOption configures a ParquetReader at construction time.
+// ReaderOption configures a Reader or ColumnReader at construction time.
 type ReaderOption interface {
-	applyReader(*[]ireader.ReaderOption)
+	applyReader(*readerConfig)
 }
 
-// WriterOption configures a ParquetWriter, CSVWriter, or JSONWriter at construction time.
+// WriterOption configures a Writer, CSVWriter, or JSONWriter at construction time.
 type WriterOption interface {
-	applyWriter(*[]iwriter.WriterOption)
+	applyWriter(*writerConfig)
 }
 
 // Option configures both readers and writers for shared settings.
@@ -55,29 +59,45 @@ type UTF8Option interface {
 	ValueOption
 }
 
-type readerOptFunc func(*[]ireader.ReaderOption)
-
-func (f readerOptFunc) applyReader(dst *[]ireader.ReaderOption) { f(dst) }
-
-type writerOptFunc func(*[]iwriter.WriterOption)
-
-func (f writerOptFunc) applyWriter(dst *[]iwriter.WriterOption) { f(dst) }
-
-type sharedOpt struct {
-	reader ireader.ReaderOption
-	writer iwriter.WriterOption
+type readerConfig struct {
+	internalOpts []ireader.ReaderOption
+	schemaObj    any
+	hasSchema    bool
+	batchSize    int
+	batchSizeSet bool
 }
 
-func (o sharedOpt) applyReader(dst *[]ireader.ReaderOption) { *dst = append(*dst, o.reader) }
-func (o sharedOpt) applyWriter(dst *[]iwriter.WriterOption) { *dst = append(*dst, o.writer) }
+type writerConfig struct {
+	internalOpts []iwriter.WriterOption
+	schemaObj    any
+	hasSchema    bool
+}
+
+type readerOptFunc func(*readerConfig)
+
+func (f readerOptFunc) applyReader(cfg *readerConfig) { f(cfg) }
+
+type writerOptFunc func(*writerConfig)
+
+func (f writerOptFunc) applyWriter(cfg *writerConfig) { f(cfg) }
+
+type sharedOpt struct {
+	reader func(*readerConfig)
+	writer func(*writerConfig)
+}
+
+func (o sharedOpt) applyReader(cfg *readerConfig) { o.reader(cfg) }
+func (o sharedOpt) applyWriter(cfg *writerConfig) { o.writer(cfg) }
 
 type valueModeOpt struct {
 	writer iwriter.WriterOption
 	value  itypes.ValueOption
 }
 
-func (o valueModeOpt) applyWriter(dst *[]iwriter.WriterOption) { *dst = append(*dst, o.writer) }
-func (o valueModeOpt) applyValue(dst *[]itypes.ValueOption)    { *dst = append(*dst, o.value) }
+func (o valueModeOpt) applyWriter(cfg *writerConfig) {
+	cfg.internalOpts = append(cfg.internalOpts, o.writer)
+}
+func (o valueModeOpt) applyValue(dst *[]itypes.ValueOption) { *dst = append(*dst, o.value) }
 
 type geospatialOpt struct {
 	json  ireader.JSONConvertOption
@@ -95,28 +115,33 @@ type utf8Opt struct {
 	value  itypes.ValueOption
 }
 
-func (o utf8Opt) applyWriter(dst *[]iwriter.WriterOption)           { *dst = append(*dst, o.writer) }
+func (o utf8Opt) applyWriter(cfg *writerConfig) {
+	cfg.internalOpts = append(cfg.internalOpts, o.writer)
+}
 func (o utf8Opt) applyJSONConvert(dst *[]ireader.JSONConvertOption) { *dst = append(*dst, o.json) }
 func (o utf8Opt) applyValue(dst *[]itypes.ValueOption)              { *dst = append(*dst, o.value) }
 
-func collectReaderOpts(opts []ReaderOption) []ireader.ReaderOption {
-	res := make([]ireader.ReaderOption, 0, len(opts))
+func buildReaderConfig(opts []ReaderOption) (*readerConfig, error) {
+	cfg := &readerConfig{batchSize: defaultBatchSize}
 	for _, opt := range opts {
 		if opt != nil {
-			opt.applyReader(&res)
+			opt.applyReader(cfg)
 		}
 	}
-	return res
+	if cfg.batchSizeSet && cfg.batchSize <= 0 {
+		return nil, fmt.Errorf("WithBatchSize: value must be positive, got %d", cfg.batchSize)
+	}
+	return cfg, nil
 }
 
-func collectWriterOpts(opts []WriterOption) []iwriter.WriterOption {
-	res := make([]iwriter.WriterOption, 0, len(opts))
+func buildWriterConfig(opts []WriterOption) *writerConfig {
+	cfg := &writerConfig{}
 	for _, opt := range opts {
 		if opt != nil {
-			opt.applyWriter(&res)
+			opt.applyWriter(cfg)
 		}
 	}
-	return res
+	return cfg
 }
 
 func collectJSONConvertOpts(opts []JSONConvertOption) []ireader.JSONConvertOption {
@@ -141,19 +166,49 @@ func collectValueOpts(opts []ValueOption) []itypes.ValueOption {
 
 // WithNP sets the number of goroutines for parallel processing.
 func WithNP(np int64) Option {
-	return sharedOpt{reader: ireader.WithNP(np), writer: iwriter.WithNP(np)}
+	return sharedOpt{
+		reader: func(cfg *readerConfig) { cfg.internalOpts = append(cfg.internalOpts, ireader.WithNP(np)) },
+		writer: func(cfg *writerConfig) { cfg.internalOpts = append(cfg.internalOpts, iwriter.WithNP(np)) },
+	}
+}
+
+// WithSchema overrides the row schema with a JSON schema string, *SchemaHandler, []*format.SchemaElement, or pointer to a tagged struct.
+func WithSchema(schemaObj any) Option {
+	return sharedOpt{
+		reader: func(cfg *readerConfig) {
+			cfg.schemaObj = schemaObj
+			cfg.hasSchema = true
+		},
+		writer: func(cfg *writerConfig) {
+			cfg.schemaObj = schemaObj
+			cfg.hasSchema = true
+		},
+	}
+}
+
+// WithBatchSize sets the internal row batch size used by Reader.Rows. Default is 256.
+func WithBatchSize(n int) ReaderOption {
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.batchSize = n
+		cfg.batchSizeSet = true
+	})
 }
 
 // WithAADPrefix sets the AAD prefix for encrypted Parquet files.
 func WithAADPrefix(prefix []byte) Option {
-	return sharedOpt{reader: ireader.WithAADPrefix(prefix), writer: iwriter.WithAADPrefix(prefix)}
+	return sharedOpt{
+		reader: func(cfg *readerConfig) { cfg.internalOpts = append(cfg.internalOpts, ireader.WithAADPrefix(prefix)) },
+		writer: func(cfg *writerConfig) { cfg.internalOpts = append(cfg.internalOpts, iwriter.WithAADPrefix(prefix)) },
+	}
 }
 
 // WithFooterKey sets the AES footer key (and optional key metadata for writers).
 func WithFooterKey(key []byte, keyMetadata ...[]byte) Option {
 	return sharedOpt{
-		reader: ireader.WithFooterKey(key),
-		writer: iwriter.WithFooterKey(key, keyMetadata...),
+		reader: func(cfg *readerConfig) { cfg.internalOpts = append(cfg.internalOpts, ireader.WithFooterKey(key)) },
+		writer: func(cfg *writerConfig) {
+			cfg.internalOpts = append(cfg.internalOpts, iwriter.WithFooterKey(key, keyMetadata...))
+		},
 	}
 }
 
@@ -164,8 +219,10 @@ func WithKeyRetriever(retriever KeyRetriever) Option {
 		rRet = ireader.KeyRetriever(retriever)
 	}
 	return sharedOpt{
-		reader: ireader.WithKeyRetriever(rRet),
-		writer: iwriter.WithKeyRetriever(retriever),
+		reader: func(cfg *readerConfig) { cfg.internalOpts = append(cfg.internalOpts, ireader.WithKeyRetriever(rRet)) },
+		writer: func(cfg *writerConfig) {
+			cfg.internalOpts = append(cfg.internalOpts, iwriter.WithKeyRetriever(retriever))
+		},
 	}
 }
 
@@ -190,135 +247,175 @@ func WithEnforceUTF8(enabled bool) UTF8Option {
 
 // WithByteSlices returns byte-backed values as []byte in inferred rows, columns, and dictionaries.
 func WithByteSlices(enabled bool) ReaderOption {
-	return readerOptFunc(func(dst *[]ireader.ReaderOption) { *dst = append(*dst, ireader.WithByteSlices(enabled)) })
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithByteSlices(enabled))
+	})
 }
 
 // WithCRCMode sets the CRC validation mode when reading pages.
 func WithCRCMode(mode CRCMode) ReaderOption {
-	return readerOptFunc(func(dst *[]ireader.ReaderOption) { *dst = append(*dst, ireader.WithCRCMode(mode)) })
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithCRCMode(mode))
+	})
 }
 
 // WithCaseInsensitive enables case-insensitive schema matching.
 func WithCaseInsensitive(enabled bool) ReaderOption {
-	return readerOptFunc(func(dst *[]ireader.ReaderOption) { *dst = append(*dst, ireader.WithCaseInsensitive(enabled)) })
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithCaseInsensitive(enabled))
+	})
 }
 
 // WithColumnKey sets the decryption key for a column identified by its rootless external path.
 func WithColumnKey(path string, key []byte) ReaderOption {
-	return readerOptFunc(func(dst *[]ireader.ReaderOption) { *dst = append(*dst, ireader.WithColumnKey(path, key)) })
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithColumnKey(path, key))
+	})
 }
 
 // WithMaxDecodedBatchBytes limits DELTA byte-array bytes decoded per 1,024 values.
 func WithMaxDecodedBatchBytes(size int64) ReaderOption {
-	return readerOptFunc(func(dst *[]ireader.ReaderOption) { *dst = append(*dst, ireader.WithMaxDecodedBatchBytes(size)) })
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithMaxDecodedBatchBytes(size))
+	})
 }
 
 // WithMaxDecompressedSize limits each page's decoded size.
 func WithMaxDecompressedSize(size int64) ReaderOption {
-	return readerOptFunc(func(dst *[]ireader.ReaderOption) { *dst = append(*dst, ireader.WithMaxDecompressedSize(size)) })
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithMaxDecompressedSize(size))
+	})
 }
 
 // WithMaxPageSize limits each page's stored size.
 func WithMaxPageSize(size int64) ReaderOption {
-	return readerOptFunc(func(dst *[]ireader.ReaderOption) { *dst = append(*dst, ireader.WithMaxPageSize(size)) })
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithMaxPageSize(size))
+	})
 }
 
 // WithRequireEncryption rejects unencrypted files and unverified plaintext footers at open.
 func WithRequireEncryption(enabled bool) ReaderOption {
-	return readerOptFunc(func(dst *[]ireader.ReaderOption) { *dst = append(*dst, ireader.WithRequireEncryption(enabled)) })
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithRequireEncryption(enabled))
+	})
 }
 
 // WithAADFileUnique sets the file-unique portion of the encryption AAD.
 func WithAADFileUnique(fileUnique []byte) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithAADFileUnique(fileUnique)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithAADFileUnique(fileUnique))
+	})
 }
 
 // WithBinaryMinMaxTruncateLength sets the truncation length for binary column statistics.
 func WithBinaryMinMaxTruncateLength(length int) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) {
-		*dst = append(*dst, iwriter.WithBinaryMinMaxTruncateLength(length))
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithBinaryMinMaxTruncateLength(length))
 	})
 }
 
 // WithColumnEncrypted marks a column for encryption with the supplied column encryption options.
 func WithColumnEncrypted(path string, opts ...ColumnEncryptionOption) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) {
-		*dst = append(*dst, iwriter.WithColumnEncrypted(path, opts...))
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithColumnEncrypted(path, opts...))
 	})
 }
 
 // WithCompressionCodec sets the default compression codec for written pages.
 func WithCompressionCodec(ct format.CompressionCodec) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithCompressionCodec(ct)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithCompressionCodec(ct))
+	})
 }
 
 // WithCompressionLevel sets the compression level for a specific codec.
 func WithCompressionLevel(codec format.CompressionCodec, level int) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) {
-		*dst = append(*dst, iwriter.WithCompressionLevel(codec, level))
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithCompressionLevel(codec, level))
 	})
 }
 
 // WithDataPageVersion sets the Parquet data page version (1 or 2).
 func WithDataPageVersion(v int32) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithDataPageVersion(v)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithDataPageVersion(v))
+	})
 }
 
 // WithEncryption configures Parquet modular encryption from an EncryptionConfig.
 func WithEncryption(config EncryptionConfig) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithEncryption(config)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithEncryption(config))
+	})
 }
 
 // WithEncryptionAlgorithm selects the Parquet modular encryption algorithm.
 func WithEncryptionAlgorithm(algorithm EncryptionAlgorithm) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) {
-		*dst = append(*dst, iwriter.WithEncryptionAlgorithm(algorithm))
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithEncryptionAlgorithm(algorithm))
 	})
 }
 
 // WithFooterKeyMetadata sets the key metadata stored alongside the footer encryption key.
 func WithFooterKeyMetadata(keyMetadata []byte) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) {
-		*dst = append(*dst, iwriter.WithFooterKeyMetadata(keyMetadata))
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithFooterKeyMetadata(keyMetadata))
 	})
 }
 
 // WithMaxDictionarySize sets the maximum dictionary page size in bytes before falling back to plain encoding.
 func WithMaxDictionarySize(size int64) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithMaxDictionarySize(size)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithMaxDictionarySize(size))
+	})
 }
 
 // WithPageSize sets the target uncompressed page size in bytes.
 func WithPageSize(size int64) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithPageSize(size)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithPageSize(size))
+	})
 }
 
 // WithPlaintextFooter writes encrypted files with a plaintext footer and HMAC signature.
 func WithPlaintextFooter(enabled bool) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithPlaintextFooter(enabled)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithPlaintextFooter(enabled))
+	})
 }
 
 // WithRowCopy deep-copies each written row so callers may reuse mutable row buffers safely.
 func WithRowCopy(enabled bool) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithRowCopy(enabled)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithRowCopy(enabled))
+	})
 }
 
 // WithRowGroupSize sets the target uncompressed row group size in bytes.
 func WithRowGroupSize(size int64) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithRowGroupSize(size)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithRowGroupSize(size))
+	})
 }
 
 // WithSortingColumns records sorting columns in row group metadata.
 func WithSortingColumns(columns ...*format.SortingColumn) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithSortingColumns(columns...)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithSortingColumns(columns...))
+	})
 }
 
 // WithSupplyAADPrefix omits AADPrefix from the file so readers must supply it explicitly.
 func WithSupplyAADPrefix(enabled bool) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithSupplyAADPrefix(enabled)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithSupplyAADPrefix(enabled))
+	})
 }
 
 // WithWriteCRC enables writing CRC32 checksums in page headers.
 func WithWriteCRC(enabled bool) WriterOption {
-	return writerOptFunc(func(dst *[]iwriter.WriterOption) { *dst = append(*dst, iwriter.WithWriteCRC(enabled)) })
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithWriteCRC(enabled))
+	})
 }

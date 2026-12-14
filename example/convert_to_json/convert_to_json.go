@@ -75,14 +75,15 @@ func main() {
 		return
 	}
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(4))
+	pr, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 
-	num = int(pr.GetNumRows())
-	res, err := pr.ReadByNumber(context.Background(), num)
+	num = int(pr.NumRows())
+	res := make([]any, num)
+	_, err = pr.Read(context.Background(), res)
 	if err != nil {
 		log.Println("Can't read", err)
 		return
@@ -96,6 +97,6 @@ func main() {
 
 	log.Println(string(jsonBs))
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 }

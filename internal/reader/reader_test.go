@@ -1224,6 +1224,39 @@ func TestNewParquetReaderMalformedSchemaList(t *testing.T) {
 	}
 }
 
+func TestNewParquetReaderSchemaHandler(t *testing.T) {
+	ctx := context.Background()
+	data := writeFooterRenamedColumnParquet(t)
+	file, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, file.ReadStop(ctx)) }()
+
+	tests := map[string]struct {
+		sh     *schema.SchemaHandler
+		errMsg string
+	}{
+		"file-schema":         {sh: file.SchemaHandler},
+		"nil":                 {sh: nil, errMsg: "build schema handler: schema handler is nil"},
+		"info-count-mismatch": {sh: &schema.SchemaHandler{SchemaElements: file.SchemaHandler.SchemaElements}, errMsg: "build schema handler: schema info count"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			pr, err := NewParquetReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), tt.sh)
+			if tt.errMsg != "" {
+				require.ErrorContains(t, err, tt.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+			require.NotSame(t, tt.sh, pr.SchemaHandler)
+			require.Equal(t, file.SchemaHandler.ValueColumns, pr.SchemaHandler.ValueColumns)
+			rows, err := pr.ReadByNumber(ctx, 1)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+		})
+	}
+}
+
 func TestParquetReaderFileSchemaHandlerFallback(t *testing.T) {
 	for _, valid := range []bool{false, true} {
 		t.Run(strconv.FormatBool(valid), func(t *testing.T) {

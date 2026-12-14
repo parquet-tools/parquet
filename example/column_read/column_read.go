@@ -66,12 +66,12 @@ func main() {
 		log.Println("Can't open file", err)
 		return
 	}
-	pr, err := parquet.NewParquetColumnReader(context.Background(), fr, parquet.WithNP(4))
+	pr, err := parquet.NewColumnReader(context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create column reader", err)
 		return
 	}
-	num = int64(pr.GetNumRows())
+	num = int64(pr.NumRows())
 
 	// skip the first five rows
 	_ = pr.SkipRowsByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "name"}), 5)
@@ -90,6 +90,6 @@ func main() {
 	ids, _, _, _ = pr.ReadColumnByIndex(context.Background(), 2, num)
 	log.Println(ids)
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 }

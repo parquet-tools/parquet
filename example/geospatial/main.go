@@ -66,17 +66,18 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
+	pr, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
-	n := int(pr.GetNumRows())
-	data, err := pr.ReadByNumber(context.Background(), n)
+	n := int(pr.NumRows())
+	data := make([]any, n)
+	_, err = pr.Read(context.Background(), data)
 	if err != nil {
 		log.Fatal(err)
 	}
 	// Default config: Hex for GEOMETRY, GeoJSON for GEOGRAPHY
-	out, err := parquet.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	out, err := parquet.ConvertToJSONFriendly(data, pr.Schema())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -88,7 +89,7 @@ func main() {
 		parquet.WithGeographyJSONMode(parquet.GeospatialModeGeoJSON),
 	)
 	out2, err := parquet.ConvertToJSONFriendly(
-		data, pr.SchemaHandler,
+		data, pr.Schema(),
 		parquet.WithGeospatialConfig(geoCfg),
 	)
 	if err != nil {
@@ -98,8 +99,8 @@ func main() {
 
 	// Display geospatial statistics for both geometry columns
 	fmt.Println("\nGeospatial Statistics:")
-	for i, col := range pr.Footer.RowGroups[0].Columns {
-		colName := pr.SchemaHandler.SchemaElements[i+1].Name // +1 to skip root element
+	for i, col := range pr.Footer().RowGroups[0].Columns {
+		colName := pr.Schema().SchemaElements[i+1].Name // +1 to skip root element
 		if col.MetaData.GeospatialStatistics != nil {
 			geoStats := col.MetaData.GeospatialStatistics
 			fmt.Printf("Column '%s':\n", colName)
@@ -115,7 +116,7 @@ func main() {
 			fmt.Printf("Column '%s': No geospatial statistics\n", colName)
 		}
 	}
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 }
 

@@ -64,20 +64,20 @@ func main() {
 		return
 	}
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, new(DateItem), parquet.WithNP(4))
+	pr, err := parquet.NewReader[DateItem](context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	num := int(pr.GetNumRows())
+	num := int(pr.NumRows())
 	dateItem := make([]DateItem, num)
-	if err = pr.Read(context.Background(), &dateItem); err != nil {
+	if _, err = pr.Read(context.Background(), dateItem); err != nil {
 		log.Println("Read error", err)
 	}
 	fmt.Printf("RequiredDate: %v\n", dateItem[0].RequiredDate)
 	fmt.Printf("OptionalDate %v\n", *dateItem[0].OptionalDate)
 	fmt.Printf("NullDate: %v\n", dateItem[0].NullDate)
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 }

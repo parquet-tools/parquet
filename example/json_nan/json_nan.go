@@ -147,14 +147,14 @@ func reportBounds(path string) error {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
+	pr, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(1))
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.CloseContext(context.Background()) }()
 
 	fmt.Println("\nfooter bounds, as decoded IEEE values:")
-	for _, rowGroup := range pr.Footer.RowGroups {
+	for _, rowGroup := range pr.Footer().RowGroups {
 		for _, chunk := range rowGroup.Columns {
 			meta := chunk.MetaData
 			name := strings.Join(meta.PathInSchema, ".")
@@ -250,20 +250,21 @@ func read(path string) ([]byte, error) {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
+	pr, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(1))
 	if err != nil {
 		return nil, fmt.Errorf("create parquet reader: %w", err)
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.CloseContext(context.Background()) }()
 
-	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
+	rows := make([]any, int(pr.NumRows()))
+	_, err = pr.Read(context.Background(), rows)
 	if err != nil {
 		return nil, fmt.Errorf("read rows: %w", err)
 	}
 
 	// Without this step the rows still hold native NaN/Inf floats, which
 	// encoding/json refuses to marshal.
-	friendly, err := parquet.ConvertToJSONFriendly(rows, pr.SchemaHandler)
+	friendly, err := parquet.ConvertToJSONFriendly(rows, pr.Schema())
 	if err != nil {
 		return nil, fmt.Errorf("convert to JSON friendly: %w", err)
 	}

@@ -67,20 +67,20 @@ func main() {
 		return
 	}
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, new(A), parquet.WithNP(4))
+	pr, err := parquet.NewReader[A](context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	num = int(pr.GetNumRows())
+	num = int(pr.NumRows())
 	os := make([]A, num)
 
-	if err = pr.Read(context.Background(), &os); err != nil {
+	if _, err = pr.Read(context.Background(), os); err != nil {
 		log.Println("Read error", err)
 	}
 	log.Println(os)
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 
 	///read column by path
@@ -90,19 +90,19 @@ func main() {
 		return
 	}
 
-	pr, err = parquet.NewParquetReader(context.Background(), fr, new(A), parquet.WithNP(4))
+	cr, err := parquet.NewColumnReader(context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	cn := pr.GetNumRows()
+	cn := cr.NumRows()
 	// "." is an ordinary character in a name, so "b.c" is a single component:
 	// this addresses the column literally named b.c, distinct from the nested b -> c.
-	v1, _, _, _ := pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b.c"}), cn)
-	v2, _, _, _ := pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b", "c"}), cn)
-	v3, _, _, _ := pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "c"}), cn)
+	v1, _, _, _ := cr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b.c"}), cn)
+	v2, _, _, _ := cr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b", "c"}), cn)
+	v3, _, _, _ := cr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "c"}), cn)
 	log.Println(v1, v2, v3)
 
-	_ = pr.ReadStop(context.Background())
+	_ = cr.CloseContext(context.Background())
 	_ = fr.Close()
 }

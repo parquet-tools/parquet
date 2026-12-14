@@ -67,9 +67,9 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	require.NoError(t, epw.Write(ctx, testRow{ID: 2, Name: "secret"}))
 	require.NoError(t, epw.WriteStop(ctx))
 
-	// Exercise ParquetReader and all ReaderOptions.
-	pr, err := parquet.NewParquetReader(
-		ctx, buffer.NewBufferReaderFromBytesNoAlloc(bf.Bytes()), new(testRow),
+	// Exercise Reader and all ReaderOptions.
+	pr, err := parquet.NewReader[testRow](
+		ctx, buffer.NewBufferReaderFromBytesNoAlloc(bf.Bytes()),
 		nil,
 		parquet.WithNP(2),
 		parquet.WithByteSlices(false),
@@ -81,15 +81,17 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 		parquet.WithRequireEncryption(false),
 	)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+	defer func() { require.NoError(t, pr.CloseContext(ctx)) }()
 
 	rows := make([]testRow, 1)
-	require.NoError(t, pr.Read(ctx, &rows))
+	n, err := pr.Read(ctx, rows)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
 	require.Equal(t, []testRow{{ID: 1, Name: "alice"}}, rows)
 
 	// Encrypted read exercising WithFooterKey, WithKeyRetriever, WithAADPrefix, WithColumnKey.
-	epr, err := parquet.NewParquetReader(
-		ctx, buffer.NewBufferReaderFromBytesNoAlloc(encBuf.Bytes()), new(testRow),
+	epr, err := parquet.NewReader[testRow](
+		ctx, buffer.NewBufferReaderFromBytesNoAlloc(encBuf.Bytes()),
 		parquet.WithFooterKey(key),
 		parquet.WithKeyRetriever(nil),
 		parquet.WithKeyRetriever(kr),
@@ -98,22 +100,24 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 		parquet.WithRequireEncryption(true),
 	)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, epr.ReadStop(ctx)) }()
+	defer func() { require.NoError(t, epr.CloseContext(ctx)) }()
 	encRows := make([]testRow, 1)
-	require.NoError(t, epr.Read(ctx, &encRows))
+	n, err = epr.Read(ctx, encRows)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
 	require.Equal(t, []testRow{{ID: 2, Name: "secret"}}, encRows)
 
 	// Column reader wrapper.
-	cr, err := parquet.NewParquetColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(bf.Bytes()), parquet.WithNP(1))
+	cr, err := parquet.NewColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(bf.Bytes()), parquet.WithNP(1))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, cr.ReadStop(ctx)) }()
+	defer func() { require.NoError(t, cr.CloseContext(ctx)) }()
 	vals, _, _, err := cr.ReadColumnByIndex(ctx, 0, 1)
 	require.NoError(t, err)
 	require.Equal(t, []any{int64(1)}, vals)
 
 	// ConvertToJSONFriendly wrapper.
 	converted, err := parquet.ConvertToJSONFriendly(
-		rows, pr.SchemaHandler,
+		rows, pr.Schema(),
 		nil,
 		parquet.WithGeospatialConfig(parquet.NewGeospatialConfig()),
 		parquet.WithEnforceUTF8(true),

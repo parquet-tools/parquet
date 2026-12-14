@@ -63,17 +63,17 @@ func main() {
 
 	// create readers
 	fr := source.NewMultipartFileWrapper(fileHeader, reqFile)
-	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Student), parquet.WithNP(4))
+	pr, err := parquet.NewReader[Student](context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.CloseContext(context.Background()) }()
 
 	// read contents
-	num := int(pr.GetNumRows())
+	num := int(pr.NumRows())
 	for range num {
 		stus := make([]Student, 1)
-		if err = pr.Read(context.Background(), &stus); err != nil {
+		if _, err = pr.Read(context.Background(), stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)

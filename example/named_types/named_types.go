@@ -298,20 +298,20 @@ func main() {
 	}
 
 	// Reading into the named struct, unlike all_types' schema-less read, keeps every value in its named type.
-	pr, err := parquet.NewParquetReader(ctx, fr, new(NamedTypes), parquet.WithNP(4))
+	pr, err := parquet.NewReader[NamedTypes](ctx, fr, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 
-	res := make([]NamedTypes, pr.GetNumRows())
-	if err = pr.Read(ctx, &res); err != nil {
+	res := make([]NamedTypes, pr.NumRows())
+	if _, err = pr.Read(ctx, res); err != nil {
 		log.Println("Can't read", err)
 		return
 	}
 
 	// The named values render as the built-ins would: decimals, dates, times and timestamps included.
-	jsonFriendly, err := parquet.ConvertToJSONFriendly(res, pr.SchemaHandler)
+	jsonFriendly, err := parquet.ConvertToJSONFriendly(res, pr.Schema())
 	if err != nil {
 		log.Println("Can't to json", err)
 		return
@@ -320,6 +320,6 @@ func main() {
 	jsonBs, _ := json.Marshal(jsonFriendly)
 	log.Println(string(jsonBs))
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 }

@@ -182,21 +182,22 @@ func TestSwiftWideParquetReader(t *testing.T) {
 	require.NoError(t, conn.ObjectPutBytes(testContainer, "wide.parquet", data.Bytes(), ""))
 	file, err := NewSwiftFileReader(testContainer, "wide.parquet", conn)
 	require.NoError(t, err)
-	pr, err := parquet.NewParquetReader(ctx, file, nil, parquet.WithNP(4))
+	pr, err := parquet.NewReader[any](ctx, file, parquet.WithNP(4))
 	require.NoError(t, err)
 	initialGets, _, _ := tracker.counts()
 	require.Less(t, initialGets, len(metadata), "initializing columns must not open a stream per column")
+	rows := make([]any, 1)
 	for range 2 {
-		rows, err := pr.ReadByNumber(ctx, 1)
+		n, err := pr.Read(ctx, rows)
 		require.NoError(t, err)
-		require.Len(t, rows, 1)
+		require.Equal(t, 1, n)
 		value := reflect.ValueOf(rows[0])
 		for i := range metadata {
 			require.EqualValues(t, i, value.Field(i).Int())
 		}
 		require.NoError(t, pr.Reset(ctx))
 	}
-	require.NoError(t, pr.ReadStop(ctx))
+	require.NoError(t, pr.CloseContext(ctx))
 	require.NoError(t, file.Close())
 	_, active, peak := tracker.counts()
 	require.Zero(t, active)

@@ -56,30 +56,30 @@ var (
 
 // NewParquetWriter creates a ParquetWriter over a ParquetFileWriter using ctx.
 func NewParquetWriter(ctx context.Context, pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error) {
-	return iwriter.NewParquetWriter(ctx, pFile, obj, collectWriterOpts(opts)...)
+	return iwriter.NewParquetWriter(ctx, pFile, obj, buildWriterConfig(opts).internalOpts...)
 }
 
 // NewParquetWriterFromWriter creates a ParquetWriter over an io.Writer using ctx.
 func NewParquetWriterFromWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error) {
-	return iwriter.NewParquetWriterFromWriter(ctx, w, obj, collectWriterOpts(opts)...)
+	return iwriter.NewParquetWriterFromWriter(ctx, w, obj, buildWriterConfig(opts).internalOpts...)
 }
 
 // NewCSVWriter creates a CSVWriter over a ParquetFileWriter using ctx.
 func NewCSVWriter(ctx context.Context, md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error) {
-	return iwriter.NewCSVWriter(ctx, md, pfile, collectWriterOpts(opts)...)
+	return iwriter.NewCSVWriter(ctx, md, pfile, buildWriterConfig(opts).internalOpts...)
 }
 
 // NewCSVWriterFromWriter creates a CSVWriter over an io.Writer using ctx.
 func NewCSVWriterFromWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error) {
-	return iwriter.NewCSVWriterFromWriter(ctx, md, w, collectWriterOpts(opts)...)
+	return iwriter.NewCSVWriterFromWriter(ctx, md, w, buildWriterConfig(opts).internalOpts...)
 }
 
 // NewJSONWriter creates a JSONWriter over a ParquetFileWriter using ctx.
 func NewJSONWriter(ctx context.Context, jsonSchema string, pfile source.ParquetFileWriter, opts ...WriterOption) (*JSONWriter, error) {
-	return iwriter.NewJSONWriter(ctx, jsonSchema, pfile, collectWriterOpts(opts)...)
+	return iwriter.NewJSONWriter(ctx, jsonSchema, pfile, buildWriterConfig(opts).internalOpts...)
 }
 
 // NewJSONWriterFromWriter creates a JSONWriter over an io.Writer using ctx.
 func NewJSONWriterFromWriter(ctx context.Context, jsonSchema string, w io.Writer, opts ...WriterOption) (*JSONWriter, error) {
-	return iwriter.NewJSONWriterFromWriter(ctx, jsonSchema, w, collectWriterOpts(opts)...)
+	return iwriter.NewJSONWriterFromWriter(ctx, jsonSchema, w, buildWriterConfig(opts).internalOpts...)
 }
