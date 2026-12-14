@@ -174,7 +174,7 @@ Common writer options:
 - `writer.WithNP`
 - `writer.WithPageSize`
 - `writer.WithRowGroupSize`
-- `writer.WithWriteMemoryLimit`
+- `writer.WithFlushThreshold`
 - `writer.WithMaxDictionarySize`
 - `writer.WithBinaryMinMaxTruncateLength`
 - `writer.WithCompressionCodec`
@@ -834,7 +834,7 @@ for {
 }
 ```
 
-Writers cut a row group when its buffered data reaches `WithRowGroupSize`; `Flush` cuts one early. `WithWriteMemoryLimit` bounds memory rather than file layout: once the estimated bytes of buffered rows and pages reach it, the writer converts the rows to pages and ends the row group. It is a threshold rather than a hard cap: the writer checks it between row batches and estimates row sizes, so buffered data can end up somewhat above it.
+Writers cut a row group when its buffered data reaches `WithRowGroupSize`; `Flush` cuts one early. `WithFlushThreshold` ends row groups sooner: once the estimated bytes of buffered rows and encoded pages reach it, the writer converts the rows to pages and ends the row group. It sets when the writer flushes, not how much memory it uses. Dictionaries, pages waiting for the row group write, and each `WithNP` goroutine's encoding and compression buffers are not counted, and row sizes are estimates, so memory use can be well above the threshold, especially for wide or dictionary-encoded schemas.
 
 ```go
 pw, err := parquet.NewWriter[MyStruct](ctx, fw,

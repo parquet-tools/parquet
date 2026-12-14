@@ -87,7 +87,7 @@ func TestNewWriter(t *testing.T) {
 		"bad-option":             {open: openWriter[testRow](parquet.WithNP(0)), errMsg: "WithNP: value must be positive"},
 		"nil-writer":             {open: openWriter[testRow](), nilWriter: true, errMsg: "writer is nil"},
 		"typed-nil-writer":       {open: openWriter[testRow](), typedNilWriter: true, errMsg: "writer is nil"},
-		"bad-memory-limit":       {open: openWriter[testRow](parquet.WithWriteMemoryLimit(0)), errMsg: "WithWriteMemoryLimit: value must be positive"},
+		"bad-flush-threshold":    {open: openWriter[testRow](parquet.WithFlushThreshold(0)), errMsg: "WithFlushThreshold: value must be positive"},
 	}
 
 	for name, tc := range testCases {
