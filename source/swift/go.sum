@@ -16,8 +16,8 @@ github.com/klauspost/compress v1.20.5 h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXl
 github.com/klauspost/compress v1.20.5/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/ncw/swift v1.0.53 h1:luHjjTNtekIEvHg5KdAFIBaH7bWfNkefwFnpDffSIks=
 github.com/ncw/swift v1.0.53/go.mod h1:23YIA4yWVnGwv2dQlN4bB7egfYX6YLn0Yo/S6zZO/ZM=
-github.com/parquet-tools/parquet v0.1.0 h1:q6KWpsfb3i5LBfoEym332+qnwD4Wvi9qXKTvY89S5iQ=
-github.com/parquet-tools/parquet v0.1.0/go.mod h1:HGuWQYknGTLo3/qwwDnFXMI8J0PAnRPgngU6qrcQhyI=
+github.com/parquet-tools/parquet v0.2.0 h1:Nf0Do6eTnjodU0BOALS8egNmXcyOu81vjldByWmoZhQ=
+github.com/parquet-tools/parquet v0.2.0/go.mod h1:HGuWQYknGTLo3/qwwDnFXMI8J0PAnRPgngU6qrcQhyI=
 github.com/pierrec/lz4/v4 v4.1.34 h1:5cPY8+z/ffHDpF6Pvv5FffjtZOJJQEiG75267Ol3QtU=
 github.com/pierrec/lz4/v4 v4.1.34/go.mod h1:R7aiqKav9M7+k1JW19D7y7rcavDvw9Te/YTdFJyNXBs=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
