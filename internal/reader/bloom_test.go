@@ -13,8 +13,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/internal/pio"
-	phttp "github.com/parquet-tools/parquet/source/http"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -509,73 +507,6 @@ func TestCheckFixedWidthInconsistentFooter(t *testing.T) {
 		err := pr.checkFixedWidth("other", ordinal, fixed, "abcd")
 		require.ErrorContains(t, err, "column [other]: chunk "+fmt.Sprint(ordinal)+" has no FIXED_LEN_BYTE_ARRAY leaf in the file schema")
 	}
-}
-
-func TestBloomFilterInterop(t *testing.T) {
-	t.Run("read_bloom_from_parquet_mr", func(t *testing.T) {
-		bloomURL := "https://github.com/apache/parquet-testing/raw/refs/heads/master/data/data_index_bloom_encoding_stats.parquet"
-		httpReader, err := phttp.NewReader(context.Background(), bloomURL)
-		require.NoError(t, err)
-		defer func() { _ = httpReader.Close() }()
-
-		pr, err := NewParquetReader(context.Background(), httpReader, httpReader.Size(), nil, WithNP(1))
-		require.NoError(t, err)
-		defer func() { _ = pr.ReadStop(context.Background()) }()
-
-		require.NotEmpty(t, pr.Footer.RowGroups)
-		rg := pr.Footer.RowGroups[0]
-
-		// Find a column with bloom filter metadata and read the bloom filter
-		foundBloom := false
-		for _, cc := range rg.Columns {
-			if !cc.MetaData.IsSetBloomFilterOffset() {
-				continue
-			}
-			foundBloom = true
-			offset := cc.MetaData.GetBloomFilterOffset()
-
-			rs, err := pio.NewSectionReader(context.Background(), httpReader, 0, httpReader.Size())
-			require.NoError(t, err)
-
-			filter, readErr := bloomfilter.ReadBloomFilter(context.Background(), rs, offset)
-			require.NoError(t, readErr)
-			require.Greater(t, filter.NumBytes(), int32(0))
-		}
-		require.True(t, foundBloom)
-	})
-
-	t.Run("bloom_filter_length_populated", func(t *testing.T) {
-		bloomWithLengthURL := "https://github.com/apache/parquet-testing/raw/refs/heads/master/data/data_index_bloom_encoding_with_length.parquet"
-		httpReader, err := phttp.NewReader(context.Background(), bloomWithLengthURL)
-		require.NoError(t, err)
-		defer func() { _ = httpReader.Close() }()
-
-		pr, err := NewParquetReader(context.Background(), httpReader, httpReader.Size(), nil, WithNP(1))
-		require.NoError(t, err)
-		defer func() { _ = pr.ReadStop(context.Background()) }()
-
-		require.NotEmpty(t, pr.Footer.RowGroups)
-		rg := pr.Footer.RowGroups[0]
-
-		foundLength := false
-		for _, cc := range rg.Columns {
-			if cc.MetaData.BloomFilterLength == nil {
-				continue
-			}
-			foundLength = true
-			require.Greater(t, *cc.MetaData.BloomFilterLength, int32(0))
-
-			// Also verify the bloom filter can be read using the offset
-			require.True(t, cc.MetaData.IsSetBloomFilterOffset())
-			rs, err := pio.NewSectionReader(context.Background(), httpReader, 0, httpReader.Size())
-			require.NoError(t, err)
-
-			filter, readErr := bloomfilter.ReadBloomFilter(context.Background(), rs, cc.MetaData.GetBloomFilterOffset())
-			require.NoError(t, readErr)
-			require.Greater(t, filter.NumBytes(), int32(0))
-		}
-		require.True(t, foundLength)
-	})
 }
 
 func TestBloomFilterSize(t *testing.T) {

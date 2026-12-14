@@ -36,7 +36,7 @@ parquet is a pure-Go library for reading and writing Apache Parquet files.
 - [Compression Support](#compression-support)
 - [Readers and Writers](#readers-and-writers)
   - [Reading a Subset of Columns](#reading-a-subset-of-columns)
-  - [Partial Reads](#partial-reads)
+  - [Streaming Rows and Predicate Pushdown](#streaming-rows-and-predicate-pushdown)
 - [File Sources](#file-sources)
   - [Swift Stream Limits](#swift-stream-limits)
 - [Advanced Features](#advanced-features)
@@ -69,16 +69,6 @@ Integer fields changed as follows; see [Primitive Types](#primitive-types).
 - The struct writer reports an integer its column cannot hold instead of truncating it. An `int64` or `int` holding 2³² + 5 in an `INT32` column used to be stored as 5, and a `uint32` above 2³¹−1 in an `INT32` column without an unsigned annotation as a negative number.
 - The struct writer also reports a value outside a narrow annotation such as `UINT_8` on an `INT32` column, which it used to store unchecked.
 - `types.InterfaceToParquetTypeWithLogical` applies these checks for a caller converting values itself. `types.InterfaceToParquetType` has no annotation to check, so it takes an unsigned value as the bit pattern it fits and rejects only a value too wide for the physical type.
-
-Partial reads are deprecated and will be removed in v4. This covers `ReadPartial`, `ReadPartialByNumber`, their `WithContext` variants, `ParquetReader.ObjPartialType`, and `marshal.WithPrefixPath`. Open the reader with a schema that lists only the columns you need instead; see [Reading a Subset of Columns](#reading-a-subset-of-columns).
-
-Until then, partial reads changed as follows.
-
-- `ReadPartialByNumber` now builds its result type from `prefixPath` on every call, so each prefix gets its own type. Setting `ParquetReader.ObjPartialType` no longer changes the result; the field only reports the type of the latest call.
-- A field below a repeated field, such as a field of a LIST element, now returns an error instead of dropping values. Read the repeated field or one of its ancestors instead.
-- A repeated field or LIST now returns one entry per file row, even when the row contains multiple values. Code that counted output entries may now see fewer entries.
-- An absent optional scalar, group, MAP, or LIST can now yield a nil pointer. Check for nil before dereferencing a result.
-- When reading a required scalar beneath an optional group into a slice of pointers, an absent group now leaves the pointer nil. See [Partial Reads](#partial-reads).
 
 ## Quick Start
 
@@ -139,7 +129,7 @@ import (
     "context"
     "log"
 
-    "github.com/parquet-tools/parquet/reader"
+    "github.com/parquet-tools/parquet"
 )
 
 type Student struct {
@@ -152,18 +142,16 @@ type Student struct {
 
 func main() {
     ctx := context.Background()
-    pr, err := reader.OpenFile(ctx, "output.parquet", new(Student), reader.WithNP(4))
+    pr, err := parquet.OpenFile[Student](ctx, "output.parquet", parquet.WithNP(4))
     if err != nil {
         log.Fatal("can't create parquet reader: ", err)
     }
-    defer func() { _ = pr.ReadStop(ctx) }()
+    defer func() { _ = pr.Close() }()
 
-    students := make([]Student, int(pr.GetNumRows()))
-    if err = pr.Read(ctx, &students); err != nil {
-        log.Fatal("read error: ", err)
-    }
-
-    for _, stu := range students {
+    for stu, err := range pr.Rows(ctx) {
+        if err != nil {
+            log.Fatal("read error: ", err)
+        }
         log.Printf("%+v\n", stu)
     }
 }
@@ -189,15 +177,24 @@ Common writer options:
 
 `writer.WithPageSize` accepts at most 2,147,483,647 bytes (`math.MaxInt32`), the largest size a page header can record; the writer constructor rejects larger values.
 
-Common reader options:
+Common reader options (in root `package parquet`):
 
-- `reader.WithByteSlices`
-- `reader.WithNP`
-- `reader.WithCaseInsensitive`
-- `reader.WithCRCMode`
-- `reader.WithMaxPageSize`
-- `reader.WithMaxDecompressedSize`
-- `reader.WithMaxDecodedBatchBytes`
+- `parquet.WithNP`
+- `parquet.WithSchema`
+- `parquet.WithBatchSize`
+- `parquet.WithFilter`
+- `parquet.WithByteSlices`
+- `parquet.WithCaseInsensitive`
+- `parquet.WithCRCMode`
+- `parquet.WithMaxPageSize`
+- `parquet.WithMaxDecompressedSize`
+- `parquet.WithMaxDecodedBatchBytes`
+- `parquet.WithTailPrefetchSize`
+- `parquet.WithReadCoalesceGap`
+- `parquet.WithMaxReadSpan`
+- `parquet.WithReadMemoryLimit`
+
+Stable sentinel errors exported in `package parquet` for matching with `errors.Is`: `ErrInvalidFile`, `ErrUnsupported`, `ErrSchemaMismatch`, `ErrInvalidOption`, `ErrMissingKey`, `ErrDecryption`, and `ErrResetRequired`.
 
 Each reader limit defaults to 256 MB. Parquet allows larger pages and values. If a read exceeds a configured limit, the error names the option you can raise.
 
@@ -857,48 +854,50 @@ type studentScores struct {
     Scores map[string]int32 `parquet:"name=scores, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
 }
 
-pr, err := reader.NewParquetReaderWithContext(ctx, fr, new(studentScores))
+pr, err := parquet.NewReader[studentScores](ctx, fr, size)
 if err != nil {
     log.Fatal(err) // names the column that does not match the file
 }
 rows := make([]studentScores, 100)
-if err := pr.ReadWithContext(ctx, &rows); err != nil {
+n, err := pr.Read(ctx, rows)
+if err != nil && !errors.Is(err, io.EOF) {
     log.Fatal(err)
+}
+rows = rows[:n]
+```
+
+Each selected column must exist in the file. Its physical type, fixed byte-array length (for `FIXED_LEN_BYTE_ARRAY`), and repetition type (`REQUIRED`, `OPTIONAL`, or `REPEATED`) at each level of its path must match. Reader initialization names the column when any of these checks fails and wraps `parquet.ErrSchemaMismatch`.
+
+### Streaming Rows and Predicate Pushdown
+
+`parquet.Reader[T]` streams rows with bounded memory through `Rows(ctx) iter.Seq2[T, error]`. Breaking out of a `for row, err := range r.Rows(ctx)` loop stops reading immediately without draining the file.
+
+Pass `parquet.WithFilter(pred)` with composable predicates (`Eq`, `Ne`, `Lt`, `Le`, `Gt`, `Ge`, `In`, `IsNull`, `NotNull`, `And`, `Or`, `Not`) to prune non-matching row groups via column statistics and Bloom filters, prune non-matching pages via `ColumnIndex` and `OffsetIndex`, and filter remaining rows exactly—even when the filtered column is omitted from the projected struct `T`:
+
+```go
+pred := parquet.And(
+    parquet.Ge("id", 1000),
+    parquet.Eq("status", "active"),
+)
+pr, err := parquet.OpenFile[Event](ctx, "events.parquet", parquet.WithFilter(pred))
+if err != nil {
+    log.Fatal(err)
+}
+defer func() { _ = pr.Close() }()
+
+for ev, err := range pr.Rows(ctx) {
+    if err != nil {
+        log.Fatal(err)
+    }
+    process(ev)
 }
 ```
 
-Each selected column must exist in the file. Its physical type, fixed byte-array length (for `FIXED_LEN_BYTE_ARRAY`), and repetition type (`REQUIRED`, `OPTIONAL`, or `REPEATED`) at each level of its path must match. Reader initialization names the column when any of these checks fails. A file without row groups has no data to misread, so readers, like the standalone `reader.NewColumnBuffer`, skip these checks for it and read no rows. v3.15.0 and v3.16.0 checked such a file too, and refused to open it.
-
-Each selected field reads the file column whose path matches the names in its tags, or failing that its internal Go names (struct field names). With `reader.WithCaseInsensitive(true)`, a path that differs only in case also matches, as long as the match is unique. A column that fits several fields that way is read by none of them. When several columns fit one field that way, or as LISTs whose wrappers have other names, reader initialization fails and names those columns. Up to v3.14.0 the Go names were tried first, so a field could read the column tagged for another one, and a case-insensitive tie was broken by map order. The standalone `reader.NewColumnBuffer` still tries Go names first, because a footer rewritten by the deprecated `RenameSchema` stores them.
-
-The examples [read_partial](example/read_partial) and [read_partial2](example/read_partial2) use a struct; [read_partial_without_schema_predefined](example/read_partial_without_schema_predefined) uses a JSON schema.
-
-### Partial Reads
-
-Partial reads are deprecated and will be removed in v4; read a subset of columns as [above](#reading-a-subset-of-columns) instead. That covers several columns in one read, fields below a repeated field, and JSON conversion without `WithPrefixPath`.
-
-A partial read returns one entry per file row and represents an absent optional field as nil when the destination type permits it.
-
-The selected field cannot sit below a repeated field, such as `l.list.element.x` in a LIST of groups, because one entry per row cannot hold that field's values. Such a read returns an error before it allocates results or consumes any rows. Read the repeated field (`l.list`) or one of its ancestors (`l`) instead.
-
-`ReadPartialByNumber` infers the result type from the selected field. When reading a required INT32 inside an optional group, both an absent group and a present zero yield `int32(0)`. To distinguish them, pass a sized `[]*int32` to `ReadPartialWithContext`. The corresponding entries will be nil and a pointer to zero.
-
-### Converting Partial Reads to JSON
-
-`WithPrefixPath` is deprecated along with partial reads. Rows from a reader opened with a subset of columns convert without it.
-
-A partial read needs to say where its data sits. `ReadPartial` and `ReadPartialByNumber` return objects rooted at the prefix they were given, while the reader's schema handler still describes the whole file, so every field resolves under the file root, where none of them exist. A path that resolves to nothing means "leave the value alone", which other callers rely on, so nothing is reported and no logical type is applied: a `DATE` comes back as its day count, and a `NaN` as the bare float that `json.Marshal` then refuses. From v3.9.0 pass the same prefix to the conversion:
-
-```go
-rows, err := pr.ReadPartialByNumber(1, prefixPath)
-friendly, err := marshal.ConvertToJSONFriendly(rows, pr.SchemaHandler, marshal.WithPrefixPath(prefixPath))
-```
-
-`WithPrefixPath` takes the path in either spelling `ReadPartial` accepts, internal or external names, and a prefix naming nothing in the schema is reported rather than silently converting nothing. It works wherever a partial read can be rooted: a group, a single column, or a `LIST` or `MAP` whose values carry a logical type. The data may be the rows a read returned or a single one of them, which only a `LIST` root leaves ambiguous, since both readings are slices: entries that are themselves slices are rows, and anything else is that list's own values. A full read needs no option.
+Per-column reads and skips live on the separate `parquet.ColumnReader` (`parquet.NewColumnReader` / `parquet.OpenColumnFile`), preventing accidental mixing of row-oriented and column-oriented cursors at compile time.
 
 ## File Sources
 
-Core constructors accept standard Go `io.ReaderAt` (with byte size) and `io.Writer` directly, and auto-detect optional context-aware interfaces (`parquet.ReaderAtContext`, `parquet.WriterContext`, `parquet.CloserContext`). Local files work via `reader.OpenFile` / `writer.CreateFile` or `*os.File`; in-memory buffers work via `*bytes.Reader` / `*bytes.Buffer`; multipart uploads work directly via `mime/multipart.File`.
+Core constructors accept standard Go `io.ReaderAt` (with byte size) and `io.Writer` directly, and auto-detect optional context-aware interfaces (`parquet.ReaderAtContext`, `parquet.WriterContext`, `parquet.CloserContext`). Local files work via `parquet.OpenFile` / `parquet.OpenColumnFile` / `writer.CreateFile` or `*os.File`; in-memory buffers work via `*bytes.Reader` / `*bytes.Buffer`; multipart uploads work directly via `mime/multipart.File`.
 
 Remote storage adapters live under `source/`:
 
@@ -1249,28 +1248,29 @@ The built-in converter reads and writes the seven basic geometries — `Point`, 
 
 Use `WithNP(n)` to set the number of parallel goroutines. The default is 4.
 
-`WithNP` controls parallel work performed inside a single operation. It does not make concurrent method calls on one reader or writer safe. Callers must serialize all operations on each `ParquetReader`, `ParquetWriter`, `CSVWriter`, or `JSONWriter` instance. In particular, writes must not overlap other writes, flushes, or finalization, and reads must not overlap other reads, skips, inspection operations, resets, or closing.
+`WithNP` controls parallel work performed inside a single operation. It does not make concurrent method calls on one reader or writer safe. Callers must serialize all operations on each `Reader[T]`, `ColumnReader`, `ParquetWriter`, `CSVWriter`, or `JSONWriter` instance. In particular, writes must not overlap other writes, flushes, or finalization, and reads must not overlap other reads, skips, inspection operations, resets, or closing.
 
-Separate reader or writer instances do not share mutable library state and may be used concurrently. Because `io.ReaderAt` is stateless and safe for concurrent calls, multiple `ParquetReader` instances can share the same `io.ReaderAt` (such as an `*os.File` or a cloud adapter `*Reader`) across goroutines:
+Separate reader or writer instances do not share mutable library state and may be used concurrently. Because `io.ReaderAt` is stateless and safe for concurrent calls, multiple `Reader[T]` instances can share the same `io.ReaderAt` (such as an `*os.File` or a cloud adapter `*Reader`) across goroutines:
 
 ```go
-reader1, err := reader.NewParquetReader(ctx, r, size, new(Row))
+reader1, err := parquet.NewReader[Row](ctx, r, size)
 if err != nil {
     return err
 }
-reader2, err := reader.NewParquetReader(ctx, r, size, new(Row))
+reader2, err := parquet.NewReader[Row](ctx, r, size)
 if err != nil {
-    _ = reader1.ReadStop(context.WithoutCancel(ctx))
+    _ = reader1.CloseContext(context.WithoutCancel(ctx))
     return err
 }
 
 // reader1 and reader2 may now be used by separate goroutines.
 ```
 
-Each `ParquetReader` has its own logical position; reads through one do not advance the other. Callers own any `io.ReaderAt` or `io.Writer` passed to a constructor; `ReadStop` and `WriteStop` close only files opened by `OpenFile`, `OpenColumnFile`, or `CreateFile`.
+Each `Reader[T]` has its own logical position; reads through one do not advance the other. Callers own any `io.ReaderAt` or `io.Writer` passed to a constructor; `Close` and `WriteStop` close only files opened by `OpenFile`, `OpenColumnFile`, or `CreateFile`.
 
 ```go
-func NewParquetReader(ctx context.Context, r io.ReaderAt, size int64, obj any, opts ...ReaderOption) (*ParquetReader, error)
+func NewReader[T any](ctx context.Context, r io.ReaderAt, size int64, opts ...ReaderOption) (*Reader[T], error)
+func NewColumnReader(ctx context.Context, r io.ReaderAt, size int64, opts ...ReaderOption) (*ColumnReader, error)
 func NewParquetWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error)
 func NewJSONWriter(ctx context.Context, jsonSchema string, w io.Writer, opts ...WriterOption) (*JSONWriter, error)
 func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error)
@@ -1278,7 +1278,7 @@ func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterO
 
 ### Cancellation
 
-Constructors and I/O methods accept `context.Context` directly. Readers and writers auto-detect `parquet.ReaderAtContext`, `parquet.WriterContext`, and `parquet.CloserContext` on caller-supplied handles to propagate cancellation to remote backends, and check `ctx.Err()` before calling plain `io.ReaderAt` / `io.Writer` handles. Cleanup and finalization (`ReadStop`, `WriteStop`) detach cancellation from close operations so resources are released cleanly and report cancellation afterward.
+Constructors and I/O methods accept `context.Context` directly. Readers and writers auto-detect `parquet.ReaderAtContext`, `parquet.WriterContext`, and `parquet.CloserContext` on caller-supplied handles to propagate cancellation to remote backends, and check `ctx.Err()` before calling plain `io.ReaderAt` / `io.Writer` handles. Cleanup and finalization (`CloseContext`, `WriteStop`) detach cancellation from close operations so resources are released cleanly and report cancellation afterward.
 
 ## Examples
 

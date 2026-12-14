@@ -12,7 +12,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/encoding"
 	internalEncryption "github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/schema"
 )
 

@@ -1,11 +1,11 @@
 package reader
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // lookupColumnKey returns the configured key for a metadata PathInSchema.
@@ -43,19 +43,22 @@ func (pr *ParquetReader) validateColumnKeyPaths() error {
 		fullPath := common.PathToStr(append([]string{rootExName}, parts...))
 		matchedPath, ok, ambiguous := pr.matchLeafColumnFullExternalPath(valid, fullPath)
 		if ambiguous {
-			return fmt.Errorf(
+			return perr.Errorf(
+				perr.ErrSchemaMismatch,
 				"WithColumnKey: path %s ambiguously matches multiple schema columns when WithCaseInsensitive is enabled",
 				columnpath.Format(parts),
 			)
 		}
 		if !ok {
-			return fmt.Errorf(
+			return perr.Errorf(
+				perr.ErrSchemaMismatch,
 				"WithColumnKey: path %s does not match any schema column",
 				columnpath.Format(parts),
 			)
 		}
 		if _, exists := normalized[matchedPath]; exists {
-			return fmt.Errorf(
+			return perr.Errorf(
+				perr.ErrSchemaMismatch,
 				"WithColumnKey: multiple configured paths resolve to schema column %s",
 				columnpath.Format(common.StrToPath(strings.TrimPrefix(matchedPath, rootExName+common.ParGoPathDelimiter))),
 			)

@@ -12,6 +12,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/schema"
 )
 
@@ -183,7 +184,7 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		return fmt.Errorf("[NextRowGroup] %w", err)
 	}
 	if i < 0 {
-		return fmt.Errorf("[NextRowGroup] Column not found: %v", columnDisplayName(cbt.SchemaHandler, cbt.PathStr))
+		return perr.Errorf(perr.ErrSchemaMismatch, "[NextRowGroup] Column not found: %v", columnDisplayName(cbt.SchemaHandler, cbt.PathStr))
 	}
 
 	columnChunks := rowGroups[cbt.RowGroupIndex-1].GetColumns()
@@ -196,7 +197,7 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		}
 	}
 	if columnChunks[i].FilePath != nil && *columnChunks[i].FilePath != "" {
-		return fmt.Errorf("external column chunk %q is not supported", *columnChunks[i].FilePath)
+		return perr.Errorf(perr.ErrUnsupported, "external column chunk %q is not supported", *columnChunks[i].FilePath)
 	}
 
 	offset := columnChunks[i].MetaData.DataPageOffset
@@ -204,7 +205,7 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		offset = *columnChunks[i].MetaData.DictionaryPageOffset
 	}
 	if offset < 0 {
-		return fmt.Errorf("negative column chunk offset %d", offset)
+		return perr.Errorf(perr.ErrInvalidFile, "negative column chunk offset %d", offset)
 	}
 
 	if cbt.ThriftReader != nil {
@@ -213,7 +214,7 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 
 	chunkSize := cbt.readMetaData().GetTotalCompressedSize()
 	if chunkSize < 0 {
-		return fmt.Errorf("column chunk compressed size is negative: %d", chunkSize)
+		return perr.Errorf(perr.ErrInvalidFile, "column chunk compressed size is negative: %d", chunkSize)
 	}
 	thriftTransport := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, offset: offset, remaining: chunkSize})
 	thriftReader := thrift.NewTBufferedTransport(thriftTransport, 4096)

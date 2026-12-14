@@ -7,8 +7,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -86,19 +86,19 @@ func main() {
 	log.Println("Write Finished")
 
 	///read
-	pr, err := reader.OpenFile(context.Background(), "/tmp/keyvalue.parquet", new(Student), reader.WithNP(4))
+	pr, err := parquet.OpenFile[Student](context.Background(), "/tmp/keyvalue.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	num = int(pr.GetNumRows())
+	num = int(pr.NumRows())
 	for range num {
 		stus := make([]Student, 1)
-		if err = pr.Read(context.Background(), &stus); err != nil {
+		if _, err = pr.Read(context.Background(), stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)
 	}
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.Close()
 }

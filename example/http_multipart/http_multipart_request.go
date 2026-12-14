@@ -13,7 +13,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 )
 
 type Student struct {
@@ -60,17 +60,17 @@ func main() {
 	}()
 
 	// multipart.File already implements io.ReaderAt
-	pr, err := reader.NewParquetReader(context.Background(), reqFile, fileHeader.Size, new(Student), reader.WithNP(4))
+	pr, err := parquet.NewReader[Student](context.Background(), reqFile, fileHeader.Size, parquet.WithNP(4))
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.Close() }()
 
 	// read contents
-	num := int(pr.GetNumRows())
+	num := int(pr.NumRows())
 	for range num {
 		stus := make([]Student, 1)
-		if err = pr.Read(context.Background(), &stus); err != nil {
+		if _, err = pr.Read(context.Background(), stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)

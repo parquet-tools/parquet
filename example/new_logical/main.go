@@ -11,7 +11,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -55,21 +55,22 @@ func main() {
 	}
 
 	// read + convert to JSON-friendly (applies logical-type conversions)
-	pr, err := reader.OpenFile(context.Background(), "/tmp/new-logical.parquet", nil, reader.WithNP(1))
+	pr, err := parquet.OpenFile[any](context.Background(), "/tmp/new-logical.parquet", parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
-	n := int(pr.GetNumRows())
-	data, err := pr.ReadByNumber(context.Background(), n)
+	n := int(pr.NumRows())
+	data := make([]any, n)
+	_, err = pr.Read(context.Background(), data)
 	if err != nil {
 		log.Fatal(err)
 	}
-	converted, err := reader.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	converted, err := parquet.ConvertToJSONFriendly(data, pr.Schema())
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("%v\n", converted)
-	_ = pr.ReadStop(context.Background())
+	_ = pr.Close()
 }
 
 // f32ToF16Bytes converts a float32 into IEEE 754 binary16 (big-endian 2 bytes) as string

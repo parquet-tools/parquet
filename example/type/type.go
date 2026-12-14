@@ -7,7 +7,7 @@ import (
 	"log"
 	"strconv"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/types"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -112,20 +112,20 @@ func main() {
 	log.Println("Write Finished")
 
 	///read
-	pr, err := reader.OpenFile(context.Background(), "/tmp/type.parquet", new(TypeList), reader.WithNP(10))
+	pr, err := parquet.OpenFile[TypeList](context.Background(), "/tmp/type.parquet", parquet.WithNP(10))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	num = int(pr.GetNumRows())
+	num = int(pr.NumRows())
 	for range num {
 		tps := make([]TypeList, 1)
-		if err = pr.Read(context.Background(), &tps); err != nil {
+		if _, err = pr.Read(context.Background(), tps); err != nil {
 			log.Println("Read error", err)
 		}
 		tps[0].Decimal3 = types.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal3), 10, 2)
 		tps[0].Decimal4 = types.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal4), 20, 2)
 		log.Println(tps)
 	}
-	_ = pr.ReadStop(context.Background())
+	_ = pr.Close()
 }

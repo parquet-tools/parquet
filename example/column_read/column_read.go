@@ -7,7 +7,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -56,12 +56,12 @@ func main() {
 	var rls, dls []int32
 
 	// read
-	pr, err := reader.OpenColumnFile(context.Background(), "/tmp/column.parquet", reader.WithNP(4))
+	pr, err := parquet.OpenColumnFile(context.Background(), "/tmp/column.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create column reader", err)
 		return
 	}
-	num = int64(pr.GetNumRows())
+	num = int64(pr.NumRows())
 
 	// skip the first five rows
 	_ = pr.SkipRowsByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "name"}), 5)
@@ -80,5 +80,5 @@ func main() {
 	ids, _, _, _ = pr.ReadColumnByIndex(context.Background(), 2, num)
 	log.Println(ids)
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.Close()
 }

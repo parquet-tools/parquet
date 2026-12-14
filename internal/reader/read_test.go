@@ -866,7 +866,7 @@ func TestRoundTrip_TwoLevelList(t *testing.T) {
 
 // parquet-testing's LIST<LIST<int32>> written by parquet-mr with nested two-level lists.
 func TestRead_OldListStructure(t *testing.T) {
-	const oldListFile = "../build/testdata/old_list_structure.parquet"
+	const oldListFile = "../../build/testdata/old_list_structure.parquet"
 	data, err := os.ReadFile(oldListFile)
 	require.NoError(t, err)
 

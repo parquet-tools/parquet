@@ -17,7 +17,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/pio"
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/internal/reader"
 )
 
 func TestParquetWriterContextCancellation(t *testing.T) {

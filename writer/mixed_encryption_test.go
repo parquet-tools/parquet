@@ -13,7 +13,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/internal/reader"
 )
 
 // mixedRecord schema: id (plaintext), name (column-key), score (plaintext).

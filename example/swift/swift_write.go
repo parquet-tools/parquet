@@ -10,7 +10,7 @@ import (
 
 	"github.com/ncw/swift"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/writer"
 
 	swiftsource "github.com/parquet-tools/parquet/source/swift"
@@ -88,20 +88,20 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(ctx, fr, fr.Size(), new(Student), reader.WithNP(4))
+	pr, err := parquet.NewReader[Student](ctx, fr, fr.Size(), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Failed to create parquet reader: ", err)
 		return
 	}
-	num = int(pr.GetNumRows())
+	num = int(pr.NumRows())
 	for range num / 10 {
 		stus := make([]Student, 10) // read 10 rows
-		if err = pr.Read(context.Background(), &stus); err != nil {
+		if _, err = pr.Read(context.Background(), stus); err != nil {
 			log.Println("Read error: ", err)
 		}
 		log.Println(stus)
 	}
-	_ = pr.ReadStop(context.Background())
+	_ = pr.Close()
 	if err = fr.Close(); err != nil {
 		log.Println("Failed to close reader: ", err)
 	}

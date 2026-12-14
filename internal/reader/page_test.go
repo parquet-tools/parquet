@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	validCRCFile   = "../build/testdata/datapage_v1-uncompressed-checksum.parquet"
-	corruptCRCFile = "../build/testdata/datapage_v1-corrupt-checksum.parquet"
+	validCRCFile   = "../../build/testdata/datapage_v1-uncompressed-checksum.parquet"
+	corruptCRCFile = "../../build/testdata/datapage_v1-corrupt-checksum.parquet"
 )
 
 type TestPageRecord struct {

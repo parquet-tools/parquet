@@ -21,7 +21,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/types"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -142,14 +142,14 @@ func main() {
 // ordered values and appear as bounds, while NaN has no position in the ordering and must be
 // left out of min/max entirely, so a column whose non-null values are all NaN carries none.
 func reportBounds(path string) error {
-	pr, err := reader.OpenFile(context.Background(), path, nil, reader.WithNP(1))
+	pr, err := parquet.OpenFile[any](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.Close() }()
 
 	fmt.Println("\nfooter bounds, as decoded IEEE values:")
-	for _, rowGroup := range pr.Footer.RowGroups {
+	for _, rowGroup := range pr.Footer().RowGroups {
 		for _, chunk := range rowGroup.Columns {
 			meta := chunk.MetaData
 			name := strings.Join(meta.PathInSchema, ".")
@@ -239,20 +239,21 @@ func write(path string, recs []string) error {
 }
 
 func read(path string) ([]byte, error) {
-	pr, err := reader.OpenFile(context.Background(), path, nil, reader.WithNP(1))
+	pr, err := parquet.OpenFile[any](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		return nil, fmt.Errorf("create parquet reader: %w", err)
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.Close() }()
 
-	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
+	rows := make([]any, int(pr.NumRows()))
+	_, err = pr.Read(context.Background(), rows)
 	if err != nil {
 		return nil, fmt.Errorf("read rows: %w", err)
 	}
 
 	// Without this step the rows still hold native NaN/Inf floats, which
 	// encoding/json refuses to marshal.
-	friendly, err := reader.ConvertToJSONFriendly(rows, pr.SchemaHandler)
+	friendly, err := parquet.ConvertToJSONFriendly(rows, pr.Schema())
 	if err != nil {
 		return nil, fmt.Errorf("convert to JSON friendly: %w", err)
 	}

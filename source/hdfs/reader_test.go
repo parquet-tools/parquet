@@ -14,7 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -323,11 +323,12 @@ func TestReaderParquetRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, r.Close()) }()
 
-	pr, err := reader.NewParquetReader(ctx, r, r.Size(), nil, reader.WithNP(4))
+	pr, err := parquet.NewReader[any](ctx, r, r.Size(), parquet.WithNP(4))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+	defer func() { require.NoError(t, pr.Close()) }()
 
-	rows, err := pr.ReadByNumber(ctx, 50)
+	rows := make([]any, 50)
+	n, err := pr.Read(ctx, rows)
 	require.NoError(t, err)
-	require.Len(t, rows, 50)
+	require.Equal(t, 50, n)
 }

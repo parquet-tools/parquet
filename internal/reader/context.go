@@ -3,6 +3,8 @@ package reader
 import (
 	"context"
 	"fmt"
+
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 func (pr *ParquetReader) context() context.Context {
@@ -14,7 +16,7 @@ func (pr *ParquetReader) context() context.Context {
 
 func (pr *ParquetReader) setContext(ctx context.Context) error {
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -26,6 +28,7 @@ func (pr *ParquetReader) setContext(ctx context.Context) error {
 		}
 		cb.PageReadOptions.Context = ctx
 	}
+	pr.setFilterContext(ctx)
 	return nil
 }
 

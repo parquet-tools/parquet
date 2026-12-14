@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -36,14 +36,14 @@ func main() {
 	}
 
 	// Read
-	pr, err := reader.OpenFile(context.Background(), path, new(Row), reader.WithNP(1))
+	pr, err := parquet.OpenFile[Row](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer pr.ReadStop(context.Background())
+	defer pr.Close()
 
-	rows := make([]Row, pr.GetNumRows())
-	if err := pr.Read(context.Background(), &rows); err != nil {
+	rows := make([]Row, pr.NumRows())
+	if _, err := pr.Read(context.Background(), rows); err != nil {
 		log.Fatal(err)
 	}
 	for _, r := range rows {

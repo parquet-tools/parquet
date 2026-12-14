@@ -5,9 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
-
-	"github.com/parquet-tools/parquet"
 )
+
+type readerAtContext interface {
+	ReadAtContext(ctx context.Context, p []byte, off int64) (int, error)
+}
+
+type writerContext interface {
+	WriteContext(ctx context.Context, p []byte) (int, error)
+}
+
+type closerContext interface {
+	CloseContext(ctx context.Context) error
+}
 
 // ReadAt reads len(p) bytes from r at off using ctx.
 func ReadAt(ctx context.Context, r io.ReaderAt, p []byte, off int64) (int, error) {
@@ -23,7 +33,7 @@ func ReadAt(ctx context.Context, r io.ReaderAt, p []byte, off int64) (int, error
 	if len(p) == 0 {
 		return 0, nil
 	}
-	if rc, ok := r.(parquet.ReaderAtContext); ok {
+	if rc, ok := r.(readerAtContext); ok {
 		return rc.ReadAtContext(ctx, p, off)
 	}
 	return r.ReadAt(p, off)
@@ -71,7 +81,7 @@ func Write(ctx context.Context, w io.Writer, p []byte) (int, error) {
 	if w == nil {
 		return 0, fmt.Errorf("writer is nil")
 	}
-	if wc, ok := w.(parquet.WriterContext); ok {
+	if wc, ok := w.(writerContext); ok {
 		return wc.WriteContext(ctx, p)
 	}
 	return w.Write(p)
@@ -86,7 +96,7 @@ func Close(ctx context.Context, c io.Closer) error {
 		return ctx.Err()
 	}
 	var closeErr error
-	if cc, ok := c.(parquet.CloserContext); ok {
+	if cc, ok := c.(closerContext); ok {
 		closeErr = cc.CloseContext(context.WithoutCancel(ctx))
 	} else {
 		closeErr = c.Close()

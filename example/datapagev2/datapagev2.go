@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -78,22 +78,22 @@ func writeDataPageV2(filename string) error {
 
 func readParquetFile(filename string) error {
 	// Create parquet reader
-	pr, err := reader.OpenFile(context.Background(), filename, new(User), reader.WithNP(4))
+	pr, err := parquet.OpenFile[User](context.Background(), filename, parquet.WithNP(4))
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
 	defer func() {
-		if stopErr := pr.ReadStop(context.Background()); stopErr != nil {
+		if stopErr := pr.Close(); stopErr != nil {
 			log.Printf("Warning: stop reader: %v", stopErr)
 		}
 	}()
 
 	fmt.Printf("\nReading parquet file %s...\n", filename)
-	fmt.Printf("Total rows: %d\n\n", pr.GetNumRows())
+	fmt.Printf("Total rows: %d\n\n", pr.NumRows())
 
 	// Read all users
-	users := make([]User, pr.GetNumRows())
-	if err := pr.Read(context.Background(), &users); err != nil {
+	users := make([]User, pr.NumRows())
+	if _, err := pr.Read(context.Background(), users); err != nil {
 		return fmt.Errorf("read users: %w", err)
 	}
 

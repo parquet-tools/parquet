@@ -9,7 +9,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -50,19 +50,19 @@ func main() {
 	fmt.Printf("Successfully wrote %d rows to %s with Bloom filters\n", numRows, filename)
 
 	// 2. Detect Schema and Verify Bloom Filters
-	// OpenFile with nil schema automatically detects the schema. Bloom filter state is not
+	// OpenFile[any] automatically detects the schema. Bloom filter state is not
 	// part of it and is queried per row group from the footer below.
-	pr, err := reader.OpenFile(context.Background(), filename, nil, reader.WithNP(4))
+	pr, err := parquet.OpenFile[any](context.Background(), filename, parquet.WithNP(4))
 	if err != nil {
 		log.Fatalf("Failed to create parquet reader: %v", err)
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.Close() }()
 
 	// Bloom filters are per row group, so they are inspected through the footer rather than
 	// through the schema. BloomFilterLength is the stored size of header plus bitset; the size
 	// lookup below reads the filter header alone to report the bitset size.
 	fmt.Println("\nDetected Bloom Filters:")
-	for rowGroupIndex, rowGroup := range pr.Footer.GetRowGroups() {
+	for rowGroupIndex, rowGroup := range pr.Footer().GetRowGroups() {
 		for _, columnChunk := range rowGroup.GetColumns() {
 			metaData := columnChunk.GetMetaData()
 			column := schema.PathToStr(metaData.GetPathInSchema())
@@ -109,11 +109,11 @@ func main() {
 
 	// Dump full schema as JSON for inspection
 	fmt.Println("\nFull Schema JSON (first 2 columns):")
-	if len(pr.SchemaHandler.Infos) > 3 {
-		schemaJSON, _ := json.MarshalIndent(pr.SchemaHandler.Infos[:3], "", "  ")
+	if len(pr.Schema().Infos) > 3 {
+		schemaJSON, _ := json.MarshalIndent(pr.Schema().Infos[:3], "", "  ")
 		fmt.Println(string(schemaJSON))
 	} else {
-		schemaJSON, _ := json.MarshalIndent(pr.SchemaHandler.Infos, "", "  ")
+		schemaJSON, _ := json.MarshalIndent(pr.Schema().Infos, "", "  ")
 		fmt.Println(string(schemaJSON))
 	}
 

@@ -13,6 +13,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/schema"
 )
@@ -61,8 +62,13 @@ type ParquetReader struct {
 	compressor           *compress.Compressor // nil uses the default decompressed-size limit
 
 	// Row-group prefetch coordination.
-	prefetchMu   sync.Mutex
-	prefetchedRG map[int64]*rgPrefetchState
+	prefetchMu     sync.Mutex
+	prefetchedRG   map[int64]*rgPrefetchState
+	skipRGPrefetch map[int64]bool
+
+	// Optional row filter.
+	filterNode  *FilterNode
+	filterState *filterExecState
 
 	// Encryption options.
 	footerKey         []byte
@@ -128,7 +134,7 @@ func OpenColumnFile(ctx context.Context, path string, opts ...ReaderOption) (*Pa
 
 func openLocalFile(ctx context.Context, path string) (*os.File, int64, error) {
 	if ctx == nil {
-		return nil, 0, fmt.Errorf("context is nil")
+		return nil, 0, perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
@@ -147,13 +153,13 @@ func openLocalFile(ctx context.Context, path string) (*os.File, int64, error) {
 // NewParquetReader creates a parquet reader over r of byte length size using ctx; the caller retains ownership of r.
 func NewParquetReader(ctx context.Context, r io.ReaderAt, size int64, obj any, opts ...ReaderOption) (*ParquetReader, error) {
 	if ctx == nil {
-		return nil, fmt.Errorf("context is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if r == nil {
-		return nil, fmt.Errorf("reader is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "reader is nil")
 	}
 	if size < 0 {
-		return nil, fmt.Errorf("negative file size %d", size)
+		return nil, perr.Errorf(perr.ErrInvalidOption, "negative file size %d", size)
 	}
 	res := new(ParquetReader)
 	res.r = r
@@ -172,6 +178,9 @@ func NewParquetReader(ctx context.Context, r io.ReaderAt, size int64, obj any, o
 	res.ColumnBuffers = make(map[string]*ColumnBufferType)
 
 	if err := res.initSchema(obj); err != nil {
+		return res, err
+	}
+	if err := res.initFilter(); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -212,13 +221,18 @@ func (pr *ParquetReader) initSchema(obj any) error {
 				return fmt.Errorf("set schema from JSON: %w", err)
 			}
 			return nil
+		} else if sa, ok := obj.(*schema.SchemaHandler); ok {
+			if sa == nil {
+				return perr.Errorf(perr.ErrInvalidOption, "schema handler is nil")
+			}
+			sh = sa
 		} else if sa, ok := obj.([]*format.SchemaElement); ok {
 			if sh, err = schema.NewSchemaHandlerFromSchemaList(sa); err != nil {
-				return fmt.Errorf("build schema handler: %w", err)
+				return perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
 			}
 		} else {
 			if sh, err = schema.NewSchemaHandlerFromStruct(obj); err != nil {
-				return fmt.Errorf("build schema handler: %w", err)
+				return perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
 			}
 
 			objType = reflect.TypeOf(obj).Elem()
@@ -237,7 +251,7 @@ func (pr *ParquetReader) SetSchemaHandlerFromJSON(jsonSchema string) error {
 func (pr *ParquetReader) setSchemaHandlerFromJSON(ctx context.Context, jsonSchema string) error {
 	sh, err := schema.NewSchemaHandlerFromJSON(jsonSchema)
 	if err != nil {
-		return fmt.Errorf("parse JSON schema: %w", err)
+		return perr.Errorf(perr.ErrSchemaMismatch, "parse JSON schema: %w", err)
 	}
 	return pr.useSchema(ctx, sh, nil)
 }

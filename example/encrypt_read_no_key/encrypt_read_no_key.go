@@ -7,7 +7,7 @@ import (
 	"errors"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/schema"
 	sourcehttp "github.com/parquet-tools/parquet/source/http"
 )
@@ -56,13 +56,13 @@ func readPlaintextColumnsNoKeys() error {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, fr.Size(), nil)
+	pr, err := parquet.NewColumnReader(context.Background(), fr, fr.Size())
 	if err != nil {
 		return err
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.Close() }()
 
-	numRows := pr.GetNumRows()
+	numRows := pr.NumRows()
 	log.Printf("opened %d-row file without any encryption key", numRows)
 	for _, path := range plaintextColumns {
 		values, _, _, err := pr.ReadColumnByPath(context.Background(), schema.PathToStr(path), numRows)
@@ -85,13 +85,13 @@ func confirmEncryptedColumnReadFails() error {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, fr.Size(), nil)
+	pr, err := parquet.NewColumnReader(context.Background(), fr, fr.Size())
 	if err != nil {
 		return err
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.Close() }()
 
-	if _, _, _, err := pr.ReadColumnByPath(context.Background(), schema.PathToStr(encryptedColumn), pr.GetNumRows()); err != nil {
+	if _, _, _, err := pr.ReadColumnByPath(context.Background(), schema.PathToStr(encryptedColumn), pr.NumRows()); err != nil {
 		log.Printf("expected failure reading encrypted column without key: %v", err)
 		return nil
 	}

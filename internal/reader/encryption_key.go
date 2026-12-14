@@ -1,17 +1,17 @@
 package reader
 
 import (
-	"errors"
 	"fmt"
 	"sync"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // ErrColumnKeyRequired reports encrypted data, either a column or the file
 // footer, with no configured or retrievable key. Match with errors.Is.
-var ErrColumnKeyRequired = errors.New("decryption key required")
+var ErrColumnKeyRequired = perr.ErrMissingKey
 
 func (pr *ParquetReader) resolveFooterKeyFromMetadata(keyMetadata []byte) ([]byte, error) {
 	if len(pr.footerKey) > 0 {
@@ -99,14 +99,14 @@ func (pr *ParquetReader) retrieveKeyFromMetadata(keyMetadata []byte) ([]byte, er
 func (pr *ParquetReader) resolveColumnKey(chunk *format.ColumnChunk) ([]byte, error) {
 	cryptoMeta := chunk.GetCryptoMetadata()
 	if cryptoMeta == nil {
-		return nil, fmt.Errorf("column crypto metadata is required")
+		return nil, perr.Errorf(perr.ErrInvalidFile, "column crypto metadata is required")
 	}
 	if cryptoMeta.IsSetENCRYPTION_WITH_FOOTER_KEY() {
 		return pr.resolveFooterKey()
 	}
 	columnKeyMeta := cryptoMeta.GetENCRYPTION_WITH_COLUMN_KEY()
 	if columnKeyMeta == nil {
-		return nil, fmt.Errorf("unsupported column crypto metadata")
+		return nil, perr.Errorf(perr.ErrUnsupported, "unsupported column crypto metadata")
 	}
 	pathInSchema := columnKeyMeta.GetPathInSchema()
 	if key, ok := pr.lookupColumnKey(pathInSchema); ok {

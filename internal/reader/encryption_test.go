@@ -40,11 +40,11 @@ func applyReaderOptionsForTest(t *testing.T, pr *ParquetReader, opts ...ReaderOp
 }
 
 const (
-	encryptedFooterFile  = "../build/testdata/encrypt_columns_and_footer.parquet.encrypted"
-	plaintextFooterFile  = "../build/testdata/encrypt_columns_plaintext_footer.parquet.encrypted"
-	aadDisabledFile      = "../build/testdata/encrypt_columns_and_footer_disable_aad_storage.parquet.encrypted"
-	ctrFile              = "../build/testdata/encrypt_columns_and_footer_ctr.parquet.encrypted"
-	uniformEncryptedFile = "../build/testdata/uniform_encryption.parquet.encrypted"
+	encryptedFooterFile  = "../../build/testdata/encrypt_columns_and_footer.parquet.encrypted"
+	plaintextFooterFile  = "../../build/testdata/encrypt_columns_plaintext_footer.parquet.encrypted"
+	aadDisabledFile      = "../../build/testdata/encrypt_columns_and_footer_disable_aad_storage.parquet.encrypted"
+	ctrFile              = "../../build/testdata/encrypt_columns_and_footer_ctr.parquet.encrypted"
+	uniformEncryptedFile = "../../build/testdata/uniform_encryption.parquet.encrypted"
 )
 
 var encryptionKeys = map[string][]byte{

@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"reflect"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -37,7 +37,7 @@ type student struct {
 type encryptedFile struct {
 	name        string
 	writerOpts  []writer.WriterOption
-	readerOpts  []reader.ReaderOption
+	readerOpts  []parquet.ReaderOption
 	wantRows    []student
 	checkBloom  bool
 	checkIndex  bool
@@ -68,8 +68,8 @@ func main() {
 				writer.WithAADPrefix([]byte("encrypt-write")),
 				writer.WithAADFileUnique([]byte("encrypted01")),
 			},
-			readerOpts: []reader.ReaderOption{
-				reader.WithFooterKey(footerKey),
+			readerOpts: []parquet.ReaderOption{
+				parquet.WithFooterKey(footerKey),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -85,10 +85,10 @@ func main() {
 				writer.WithAADPrefix([]byte("encrypt-write")),
 				writer.WithAADFileUnique([]byte("columnkeys1")),
 			},
-			readerOpts: []reader.ReaderOption{
-				reader.WithFooterKey(footerKey),
-				reader.WithColumnKey("name", nameKey),
-				reader.WithColumnKey("score", scoreKey),
+			readerOpts: []parquet.ReaderOption{
+				parquet.WithFooterKey(footerKey),
+				parquet.WithColumnKey("name", nameKey),
+				parquet.WithColumnKey("score", scoreKey),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -105,10 +105,10 @@ func main() {
 				writer.WithAADFileUnique([]byte("plaintext1")),
 				writer.WithPlaintextFooter(true),
 			},
-			readerOpts: []reader.ReaderOption{
-				reader.WithFooterKey(footerKey),
-				reader.WithColumnKey("name", nameKey),
-				reader.WithColumnKey("score", scoreKey),
+			readerOpts: []parquet.ReaderOption{
+				parquet.WithFooterKey(footerKey),
+				parquet.WithColumnKey("name", nameKey),
+				parquet.WithColumnKey("score", scoreKey),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -125,10 +125,10 @@ func main() {
 				writer.WithAADFileUnique([]byte("gcmctrfile1")),
 				writer.WithSupplyAADPrefix(true),
 			},
-			readerOpts: []reader.ReaderOption{
-				reader.WithFooterKey(footerKey),
-				reader.WithColumnKey("name", nameKey),
-				reader.WithAADPrefix([]byte("external-prefix")),
+			readerOpts: []parquet.ReaderOption{
+				parquet.WithFooterKey(footerKey),
+				parquet.WithColumnKey("name", nameKey),
+				parquet.WithAADPrefix([]byte("external-prefix")),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -144,8 +144,8 @@ func main() {
 				writer.WithAADPrefix([]byte("encrypt-write")),
 				writer.WithAADFileUnique([]byte("retriever01")),
 			},
-			readerOpts: []reader.ReaderOption{
-				reader.WithKeyRetriever(keyRetriever),
+			readerOpts: []parquet.ReaderOption{
+				parquet.WithKeyRetriever(keyRetriever),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -164,9 +164,9 @@ func main() {
 				writer.WithAADPrefix([]byte("encrypt-write")),
 				writer.WithAADFileUnique([]byte("mixed-cols1")),
 			},
-			readerOpts: []reader.ReaderOption{
-				reader.WithFooterKey(footerKey),
-				reader.WithColumnKey("name", nameKey),
+			readerOpts: []parquet.ReaderOption{
+				parquet.WithFooterKey(footerKey),
+				parquet.WithColumnKey("name", nameKey),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -183,8 +183,8 @@ func main() {
 				writer.WithAADPrefix([]byte("encrypt-write")),
 				writer.WithAADFileUnique([]byte("only-footer1")),
 			},
-			readerOpts: []reader.ReaderOption{
-				reader.WithFooterKey(footerKey),
+			readerOpts: []parquet.ReaderOption{
+				parquet.WithFooterKey(footerKey),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -242,18 +242,18 @@ func writeEncrypted(path string, rows []student, opts []writer.WriterOption) err
 }
 
 func readBack(path string, example encryptedFile) error {
-	pr, err := reader.OpenFile(context.Background(), path, new(student), example.readerOpts...)
+	pr, err := parquet.OpenFile[student](context.Background(), path, example.readerOpts...)
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
 	defer func() {
-		if err := pr.ReadStop(context.Background()); err != nil {
+		if err := pr.Close(); err != nil {
 			log.Printf("close parquet reader: %v", err)
 		}
 	}()
 
 	got := make([]student, len(example.wantRows))
-	if err := pr.Read(context.Background(), &got); err != nil {
+	if _, err := pr.Read(context.Background(), got); err != nil {
 		return fmt.Errorf("read rows: %w", err)
 	}
 	if !reflect.DeepEqual(example.wantRows, got) {
@@ -261,7 +261,7 @@ func readBack(path string, example encryptedFile) error {
 	}
 
 	if example.checkIndex {
-		for rg, rowGroup := range pr.Footer.RowGroups {
+		for rg, rowGroup := range pr.Footer().RowGroups {
 			for col := range rowGroup.GetColumns() {
 				index, err := pr.ReadColumnIndex(context.Background(), rg, col)
 				if err != nil {

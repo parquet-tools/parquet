@@ -3,6 +3,7 @@ package reader
 import (
 	"context"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/pio"
 )
 
@@ -20,6 +21,10 @@ func (pr *ParquetReader) ensureRowGroupPrefetched(ctx context.Context, rgIndex i
 	}
 
 	pr.prefetchMu.Lock()
+	if pr.skipRGPrefetch[rgIndex] {
+		pr.prefetchMu.Unlock()
+		return nil
+	}
 	if pr.prefetchedRG == nil {
 		pr.prefetchedRG = make(map[int64]*rgPrefetchState)
 	}
@@ -64,18 +69,29 @@ func (pr *ParquetReader) rowGroupPrefetchRanges(rgIndex int64) []pio.ByteRange {
 		if err != nil || idx < 0 || idx >= len(cols) {
 			continue
 		}
-		chunk := cols[idx]
-		if chunk == nil || chunk.MetaData == nil {
-			continue
+		ranges = appendChunkPrefetchRange(ranges, cols[idx])
+	}
+	if pr.filterState != nil {
+		for _, fc := range pr.filterState.plan.extraCols {
+			if fc.leafIdx >= 0 && fc.leafIdx < len(cols) {
+				ranges = appendChunkPrefetchRange(ranges, cols[fc.leafIdx])
+			}
 		}
-		start := chunk.MetaData.GetDataPageOffset()
-		if chunk.MetaData.IsSetDictionaryPageOffset() && chunk.MetaData.GetDictionaryPageOffset() < start {
-			start = chunk.MetaData.GetDictionaryPageOffset()
-		}
-		length := chunk.MetaData.GetTotalCompressedSize()
-		if start >= 0 && length > 0 {
-			ranges = append(ranges, pio.ByteRange{Offset: start, Length: length})
-		}
+	}
+	return ranges
+}
+
+func appendChunkPrefetchRange(ranges []pio.ByteRange, chunk *format.ColumnChunk) []pio.ByteRange {
+	if chunk == nil || chunk.MetaData == nil {
+		return ranges
+	}
+	start := chunk.MetaData.GetDataPageOffset()
+	if chunk.MetaData.IsSetDictionaryPageOffset() && chunk.MetaData.GetDictionaryPageOffset() < start {
+		start = chunk.MetaData.GetDictionaryPageOffset()
+	}
+	length := chunk.MetaData.GetTotalCompressedSize()
+	if start >= 0 && length > 0 {
+		ranges = append(ranges, pio.ByteRange{Offset: start, Length: length})
 	}
 	return ranges
 }

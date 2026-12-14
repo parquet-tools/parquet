@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 )
 
@@ -14,7 +15,7 @@ func (pr *ParquetReader) GetNumRows() int64 {
 }
 
 // ErrResetRequired reports reads and skips blocked by an earlier failure until [ParquetReader.Reset] or [ParquetReader.SetSchemaHandlerFromJSON]; replacing a failed column's buffer unblocks only that column.
-var ErrResetRequired = errors.New("reader cursor is invalid; reset required")
+var ErrResetRequired = perr.ErrResetRequired
 
 // Reset restarts at row zero, clearing [ErrResetRequired] on success and reporting it if reset fails.
 func (pr *ParquetReader) Reset(ctx context.Context) error {
@@ -32,6 +33,9 @@ func (pr *ParquetReader) Reset(ctx context.Context) error {
 		}
 		pr.ColumnBuffers[pathStr] = newCB
 	}
+	if err := pr.resetFilterState(); err != nil {
+		return err
+	}
 	pr.resetRequired, pr.rowResetRequired = false, false
 	return nil
 }
@@ -40,9 +44,10 @@ func (pr *ParquetReader) Reset(ctx context.Context) error {
 // Caller-supplied io.ReaderAt handles are never closed.
 func (pr *ParquetReader) ReadStop(ctx context.Context) error {
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	closeColumnBuffers(pr.ColumnBuffers)
+	pr.closeFilterBuffers()
 	if pr.coalesced != nil {
 		pr.coalesced.ReleaseAll()
 	}

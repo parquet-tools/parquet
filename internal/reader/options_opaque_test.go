@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/internal/reader"
 )
 
 func TestReaderOptionIsOpaque(t *testing.T) {

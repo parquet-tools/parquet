@@ -6,7 +6,7 @@ import (
 	"context"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/writer"
 
 	"github.com/parquet-tools/parquet/source/hdfs"
@@ -60,19 +60,19 @@ func main() {
 		log.Println("Can't open hdfs file", err)
 		return
 	}
-	pr, err := reader.NewParquetReader(ctx, fr, fr.Size(), new(Student), reader.WithNP(4))
+	pr, err := parquet.NewReader[Student](ctx, fr, fr.Size(), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	num = int(pr.GetNumRows())
+	num = int(pr.NumRows())
 	for range num {
 		stus := make([]Student, 1)
-		if err = pr.Read(context.Background(), &stus); err != nil {
+		if _, err = pr.Read(context.Background(), stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)
 	}
-	_ = pr.ReadStop(context.Background())
+	_ = pr.Close()
 	_ = fr.Close()
 }

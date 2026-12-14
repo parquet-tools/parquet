@@ -212,6 +212,15 @@ func (cbt *ColumnBufferType) ReadPage() error {
 // is normal completion and returns a nil error; any other failure (including an
 // io.EOF from a truncated page) is returned.
 func (cbt *ColumnBufferType) ReadRows(num int64) (*layout.Table, int64, error) {
+	return cbt.readRows(num, false)
+}
+
+// ReadRowsInRowGroup reads up to num rows without advancing past the current row group.
+func (cbt *ColumnBufferType) ReadRowsInRowGroup(num int64) (*layout.Table, int64, error) {
+	return cbt.readRows(num, true)
+}
+
+func (cbt *ColumnBufferType) readRows(num int64, stayInRowGroup bool) (*layout.Table, int64, error) {
 	if cbt.Footer.NumRows == 0 {
 		return &layout.Table{}, 0, nil
 	}
@@ -219,6 +228,14 @@ func (cbt *ColumnBufferType) ReadRows(num int64) (*layout.Table, int64, error) {
 	var err error
 
 	for cbt.DataTableNumRows < num && err == nil {
+		if stayInRowGroup && cbt.ChunkHeader != nil && cbt.ChunkHeader.MetaData != nil &&
+			cbt.ChunkReadValues >= cbt.ChunkHeader.MetaData.NumValues {
+			if !cbt.dataTableNumRowsNormalized && cbt.DataTableNumRows >= 0 {
+				cbt.DataTableNumRows++
+				cbt.dataTableNumRowsNormalized = true
+			}
+			break
+		}
 		err = cbt.ReadPage()
 	}
 

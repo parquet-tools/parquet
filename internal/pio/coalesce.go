@@ -7,8 +7,6 @@ import (
 	"slices"
 	"sort"
 	"sync"
-
-	"github.com/parquet-tools/parquet"
 )
 
 const (
@@ -68,8 +66,8 @@ type CoalescedReader struct {
 }
 
 var (
-	_ io.ReaderAt             = (*CoalescedReader)(nil)
-	_ parquet.ReaderAtContext = (*CoalescedReader)(nil)
+	_ io.ReaderAt     = (*CoalescedReader)(nil)
+	_ readerAtContext = (*CoalescedReader)(nil)
 )
 
 // NewCoalescedReader wraps base with tail prefetch and coalesced range caching.

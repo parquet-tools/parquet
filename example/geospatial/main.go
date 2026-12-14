@@ -9,9 +9,8 @@ import (
 	"log"
 	"math"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-
-	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/types"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -58,17 +57,16 @@ func main() {
 	}
 
 	// Read and convert to JSON-friendly (applies our geospatial JSON mode)
-	pr, err := reader.OpenFile(context.Background(), "/tmp/geospatial.parquet", nil, reader.WithNP(1))
+	pr, err := parquet.OpenFile[any](context.Background(), "/tmp/geospatial.parquet", parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
-	n := int(pr.GetNumRows())
-	data, err := pr.ReadByNumber(context.Background(), n)
-	if err != nil {
+	data := make([]any, pr.NumRows())
+	if _, err := pr.Read(context.Background(), data); err != nil {
 		log.Fatal(err)
 	}
 	// Default config: Hex for GEOMETRY, GeoJSON for GEOGRAPHY
-	out, err := reader.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	out, err := parquet.ConvertToJSONFriendly(data, pr.Schema())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -79,9 +77,9 @@ func main() {
 		types.WithGeometryJSONMode(types.GeospatialModeGeoJSON),
 		types.WithGeographyJSONMode(types.GeospatialModeGeoJSON),
 	)
-	out2, err := reader.ConvertToJSONFriendly(
-		data, pr.SchemaHandler,
-		reader.WithGeospatialConfig(geoCfg),
+	out2, err := parquet.ConvertToJSONFriendly(
+		data, pr.Schema(),
+		parquet.WithGeospatialConfig(geoCfg),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -90,8 +88,8 @@ func main() {
 
 	// Display geospatial statistics for both geometry columns
 	fmt.Println("\nGeospatial Statistics:")
-	for i, col := range pr.Footer.RowGroups[0].Columns {
-		colName := pr.SchemaHandler.SchemaElements[i+1].Name // +1 to skip root element
+	for i, col := range pr.Footer().RowGroups[0].Columns {
+		colName := pr.Schema().SchemaElements[i+1].Name // +1 to skip root element
 		if col.MetaData.GeospatialStatistics != nil {
 			geoStats := col.MetaData.GeospatialStatistics
 			fmt.Printf("Column '%s':\n", colName)
@@ -107,7 +105,7 @@ func main() {
 			fmt.Printf("Column '%s': No geospatial statistics\n", colName)
 		}
 	}
-	_ = pr.ReadStop(context.Background())
+	_ = pr.Close()
 }
 
 // Helpers to build minimal WKB (little-endian) for Point/LineString/Polygon

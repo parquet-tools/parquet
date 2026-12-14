@@ -6,8 +6,8 @@ import (
 	"context"
 	"log"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -55,34 +55,34 @@ func main() {
 	log.Println("Write Finished")
 
 	///read all
-	pr, err := reader.OpenFile(context.Background(), "/tmp/a.parquet", new(A), reader.WithNP(4))
+	pr, err := parquet.OpenFile[A](context.Background(), "/tmp/a.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	num = int(pr.GetNumRows())
+	num = int(pr.NumRows())
 	os := make([]A, num)
 
-	if err = pr.Read(context.Background(), &os); err != nil {
+	if _, err = pr.Read(context.Background(), os); err != nil {
 		log.Println("Read error", err)
 	}
 	log.Println(os)
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.Close()
 
 	///read column by path
-	pr, err = reader.OpenFile(context.Background(), "/tmp/a.parquet", new(A), reader.WithNP(4))
+	cr, err := parquet.OpenColumnFile(context.Background(), "/tmp/a.parquet", parquet.WithNP(4))
 	if err != nil {
-		log.Println("Can't create parquet reader", err)
+		log.Println("Can't create column reader", err)
 		return
 	}
-	cn := pr.GetNumRows()
+	cn := cr.NumRows()
 	// "." is an ordinary character in a name, so "b.c" is a single component:
 	// this addresses the column literally named b.c, distinct from the nested b -> c.
-	v1, _, _, _ := pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "b.c"}), cn)
-	v2, _, _, _ := pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "b", "c"}), cn)
-	v3, _, _, _ := pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "c"}), cn)
+	v1, _, _, _ := cr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "b.c"}), cn)
+	v2, _, _, _ := cr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "b", "c"}), cn)
+	v3, _, _, _ := cr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "c"}), cn)
 	log.Println(v1, v2, v3)
 
-	_ = pr.ReadStop(context.Background())
+	_ = cr.Close()
 }

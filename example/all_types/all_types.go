@@ -16,7 +16,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/types"
 	"github.com/parquet-tools/parquet/writer"
 )
@@ -312,20 +312,21 @@ func main() {
 	}
 
 	///read
-	pr, err := reader.OpenFile(context.Background(), "/tmp/all-types.parquet", nil, reader.WithNP(4))
+	pr, err := parquet.OpenFile[any](context.Background(), "/tmp/all-types.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
 
-	num := int(pr.GetNumRows())
-	res, err := pr.ReadByNumber(context.Background(), num)
+	num := int(pr.NumRows())
+	res := make([]any, num)
+	_, err = pr.Read(context.Background(), res)
 	if err != nil {
 		log.Println("Can't read", err)
 		return
 	}
 
-	jsonFriendly, err := reader.ConvertToJSONFriendly(res, pr.SchemaHandler)
+	jsonFriendly, err := parquet.ConvertToJSONFriendly(res, pr.Schema())
 	if err != nil {
 		log.Println("Can't to json", err)
 		return
@@ -334,5 +335,5 @@ func main() {
 	jsonBs, _ := json.Marshal(jsonFriendly)
 	log.Println(string(jsonBs))
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.Close()
 }

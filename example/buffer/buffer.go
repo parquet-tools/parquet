@@ -9,7 +9,7 @@ import (
 	"log"
 	"slices"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/writer"
 )
 
@@ -54,15 +54,15 @@ func main() {
 
 	// read: the bytes written above are a complete parquet file
 	fr := bytes.NewReader(buf.Bytes())
-	pr, err := reader.NewParquetReader(ctx, fr, fr.Size(), new(Student), reader.WithNP(4))
+	pr, err := parquet.NewReader[Student](ctx, fr, fr.Size(), parquet.WithNP(4))
 	if err != nil {
 		log.Fatal("Can't create parquet reader: ", err)
 	}
-	got := make([]Student, pr.GetNumRows())
-	if err = pr.Read(ctx, &got); err != nil {
+	got := make([]Student, pr.NumRows())
+	if _, err = pr.Read(ctx, got); err != nil {
 		log.Fatal("Read error: ", err)
 	}
-	if err = pr.ReadStop(ctx); err != nil {
+	if err = pr.Close(); err != nil {
 		log.Fatal("ReadStop error: ", err)
 	}
 

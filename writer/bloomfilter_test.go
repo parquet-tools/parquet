@@ -15,7 +15,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/pio"
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/schema"
 )
 
