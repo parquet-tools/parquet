@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -125,6 +126,41 @@ func TestCSVWriterWrite(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, w.Close())
 			require.Equal(t, tc.want, readTestRows(t, out.Bytes()))
+		})
+	}
+}
+
+func TestCreateCSVFile(t *testing.T) {
+	var nilCtx context.Context
+	testCases := map[string]struct {
+		ctx    context.Context
+		dir    string
+		md     []string
+		errMsg string
+	}{
+		"valid":        {ctx: context.Background(), md: testRowCSVMetadata},
+		"bad-metadata": {ctx: context.Background(), md: []string{"bad"}, errMsg: "expect 'key=value' but got 'bad'"},
+		"missing-dir":  {ctx: context.Background(), dir: filepath.Join(t.TempDir(), "missing"), md: testRowCSVMetadata, errMsg: "create file"},
+		"nil-context":  {ctx: nilCtx, md: testRowCSVMetadata, errMsg: "context is nil"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			dir := tc.dir
+			if dir == "" {
+				dir = t.TempDir()
+			}
+			path := filepath.Join(dir, "rows.parquet")
+			w, err := parquet.CreateCSVFile(tc.ctx, path, tc.md)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				require.Nil(t, w)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, w.Write(context.Background(), []any{int64(1), "a"}))
+			require.NoError(t, w.Close())
+			require.Equal(t, []testRow{{ID: 1, Name: "a"}}, readTestFile(t, path))
 		})
 	}
 }

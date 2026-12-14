@@ -8,7 +8,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 func main() {
@@ -22,12 +21,7 @@ func main() {
 	}
 
 	// write
-	fw, err := local.NewLocalFileWriter("/tmp/csv.parquet")
-	if err != nil {
-		log.Println("Can't open file", err)
-		return
-	}
-	pw, err := parquet.NewCSVWriter(context.Background(), md, fw)
+	pw, err := parquet.CreateCSVFile(context.Background(), "/tmp/csv.parquet", md)
 	if err != nil {
 		log.Println("Can't create csv writer", err)
 		return
@@ -66,5 +60,4 @@ func main() {
 		log.Println("Close error", err)
 	}
 	log.Println("Write Finished")
-	_ = fw.Close()
 }

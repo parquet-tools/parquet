@@ -9,7 +9,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 type DateItem struct {
@@ -22,13 +21,8 @@ func main() {
 	var err error
 
 	outputFile := "/tmp/date.parquet"
-	fw, err := local.NewLocalFileWriter(outputFile)
-	if err != nil {
-		log.Println("Can't create local file", err)
-		return
-	}
-	pw, err := parquet.NewWriter[DateItem](
-		context.Background(), fw,
+	pw, err := parquet.CreateFile[DateItem](
+		context.Background(), outputFile,
 		parquet.WithNP(2),
 		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -55,16 +49,9 @@ func main() {
 	}
 
 	log.Println("Write Finished")
-	_ = fw.Close()
 
 	///read
-	fr, err := local.NewLocalFileReader("/tmp/date.parquet")
-	if err != nil {
-		log.Println("Can't open file")
-		return
-	}
-
-	pr, err := parquet.NewReader[DateItem](context.Background(), fr, parquet.WithNP(4))
+	pr, err := parquet.OpenFile[DateItem](context.Background(), "/tmp/date.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -79,5 +66,4 @@ func main() {
 	fmt.Printf("NullDate: %v\n", dateItem[0].NullDate)
 
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 }

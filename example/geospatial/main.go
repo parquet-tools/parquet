@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 type Row struct {
@@ -30,12 +29,8 @@ func main() {
 	// Custom configs can be passed to ConvertToJSONFriendly via parquet.WithGeospatialConfig(...).
 
 	// Write a few rows
-	fw, err := local.NewLocalFileWriter("/tmp/geospatial.parquet")
-	if err != nil {
-		log.Fatal(err)
-	}
-	pw, err := parquet.NewWriter[Row](
-		context.Background(), fw,
+	pw, err := parquet.CreateFile[Row](
+		context.Background(), "/tmp/geospatial.parquet",
 		parquet.WithNP(1),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
@@ -59,14 +54,9 @@ func main() {
 	if err := pw.Close(); err != nil {
 		log.Fatal(err)
 	}
-	_ = fw.Close()
 
 	// Read and convert to JSON-friendly (applies our geospatial JSON mode)
-	fr, err := local.NewLocalFileReader("/tmp/geospatial.parquet")
-	if err != nil {
-		log.Fatal(err)
-	}
-	pr, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(1))
+	pr, err := parquet.OpenFile[any](context.Background(), "/tmp/geospatial.parquet", parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -117,7 +107,6 @@ func main() {
 		}
 	}
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 }
 
 // Helpers to build minimal WKB (little-endian) for Point/LineString/Polygon

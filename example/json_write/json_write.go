@@ -8,7 +8,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 func main() {
@@ -56,12 +55,7 @@ func main() {
 `
 
 	// write
-	fw, err := local.NewLocalFileWriter("/tmp/json.parquet")
-	if err != nil {
-		log.Println("Can't create file", err)
-		return
-	}
-	pw, err := parquet.NewJSONWriter(context.Background(), md, fw)
+	pw, err := parquet.CreateJSONFile(context.Background(), "/tmp/json.parquet", md)
 	if err != nil {
 		log.Println("Can't create json writer", err)
 		return
@@ -104,5 +98,4 @@ func main() {
 		log.Println("Close error", err)
 	}
 	log.Println("Write Finished")
-	_ = fw.Close()
 }

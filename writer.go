@@ -2,11 +2,14 @@ package parquet
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/pio"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
 )
 
@@ -55,7 +58,8 @@ var (
 
 // baseWriter holds shared metadata, flush, and close methods for Writer, CSVWriter, and JSONWriter.
 type baseWriter struct {
-	pw *iwriter.ParquetWriter
+	pw        *iwriter.ParquetWriter
+	ownedFile io.Closer // opened by CreateFile, CreateCSVFile, or CreateJSONFile
 }
 
 // Footer returns the Parquet FileMetaData being constructed by the writer.
@@ -73,14 +77,36 @@ func (b *baseWriter) Flush(ctx context.Context) error {
 	return b.pw.Flush(ctx, true)
 }
 
-// Close flushes pending rows and writes the Parquet footer; the caller still closes the underlying file.
+// Close is CloseContext with context.Background().
 func (b *baseWriter) Close() error {
-	return b.pw.WriteStop(context.Background())
+	return b.CloseContext(context.Background())
 }
 
-// CloseContext flushes pending rows and writes the Parquet footer, reporting ctx cancellation after finishing.
+// CloseContext flushes pending rows and writes the footer, reporting ctx cancellation after finishing; it closes only a file the writer created.
 func (b *baseWriter) CloseContext(ctx context.Context) error {
-	return b.pw.WriteStop(ctx)
+	err := b.pw.WriteStop(ctx)
+	// A footer schema rejected before finalization can be fixed and retried, so the file stays open until the writer stops.
+	if b.ownedFile == nil || !b.pw.Stopped() {
+		return err
+	}
+	f := b.ownedFile
+	b.ownedFile = nil
+	return errors.Join(err, pio.Close(context.WithoutCancel(ctx), f))
+}
+
+// createLocalFile creates or truncates the file at path for a writer that owns it.
+func createLocalFile(ctx context.Context, path string) (*os.File, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, fmt.Errorf("create file %q: %w", path, err)
+	}
+	return f, nil
 }
 
 // Writer writes typed Parquet rows of type T: a struct, pointer to struct, or any with WithSchema or SetSchemaFromJSON.
@@ -100,6 +126,24 @@ func NewWriter[T any](ctx context.Context, w io.Writer, opts ...WriterOption) (*
 		return nil, err
 	}
 	return &Writer[T]{baseWriter: baseWriter{pw: pw}}, nil
+}
+
+// CreateFile creates or truncates the local file at path and returns a Writer[T] that closes it on Close.
+func CreateFile[T any](ctx context.Context, path string, opts ...WriterOption) (*Writer[T], error) {
+	// Resolving T first keeps a rejected type from truncating the file.
+	if _, err := resolveWriterType[T](buildWriterConfig(opts)); err != nil {
+		return nil, err
+	}
+	f, err := createLocalFile(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	w, err := NewWriter[T](ctx, f, opts...)
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	w.ownedFile = f
+	return w, nil
 }
 
 // Write buffers one row using ctx.

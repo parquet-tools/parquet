@@ -3,6 +3,7 @@ package reader
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -1645,4 +1646,68 @@ func TestRoundTripVariantCollections(t *testing.T) {
 		}
 		require.NoError(t, pr.ReadStop(context.Background()))
 	}
+}
+
+type errCloser struct{}
+
+func (errCloser) Close() error { return errors.New("close failed") }
+
+func TestOpenFile(t *testing.T) {
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	var nilCtx context.Context
+	testCases := map[string]struct {
+		ctx    context.Context
+		path   string
+		opts   []ReaderOption
+		errMsg string
+		errIs  error
+	}{
+		"valid":        {ctx: context.Background(), path: validCRCFile},
+		"missing-file": {ctx: context.Background(), path: "../../build/testdata/missing.parquet", errMsg: "open file"},
+		"nil-context":  {ctx: nilCtx, path: validCRCFile, errMsg: "context is nil"},
+		"canceled":     {ctx: canceled, path: validCRCFile, errIs: context.Canceled},
+		"bad-option":   {ctx: context.Background(), path: validCRCFile, opts: []ReaderOption{WithNP(0)}, errMsg: "WithNP: value must be positive"},
+	}
+	opens := map[string]func(ctx context.Context, path string, opts []ReaderOption) (*ParquetReader, error){
+		"row": func(ctx context.Context, path string, opts []ReaderOption) (*ParquetReader, error) {
+			return OpenFile(ctx, path, nil, opts...)
+		},
+		"column": func(ctx context.Context, path string, opts []ReaderOption) (*ParquetReader, error) {
+			return OpenColumnFile(ctx, path, opts...)
+		},
+	}
+
+	for name, tc := range testCases {
+		for kind, open := range opens {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				pr, err := open(tc.ctx, tc.path, tc.opts)
+				switch {
+				case tc.errIs != nil:
+					require.ErrorIs(t, err, tc.errIs)
+					require.Nil(t, pr)
+					return
+				case tc.errMsg != "":
+					require.ErrorContains(t, err, tc.errMsg)
+					require.Nil(t, pr)
+					return
+				}
+				require.NoError(t, err)
+				require.NotNil(t, pr.ownedCloser)
+				require.Positive(t, pr.GetNumRows())
+				require.NoError(t, pr.ReadStop(context.Background()))
+				require.Nil(t, pr.ownedCloser)
+				require.NoError(t, pr.ReadStop(context.Background()))
+			})
+		}
+	}
+
+	t.Run("close-error", func(t *testing.T) {
+		pr, err := OpenFile(context.Background(), validCRCFile, nil)
+		require.NoError(t, err)
+		f := pr.ownedCloser
+		pr.ownedCloser = errCloser{}
+		require.ErrorContains(t, pr.ReadStop(context.Background()), "close failed")
+		require.NoError(t, f.Close())
+	})
 }

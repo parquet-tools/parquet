@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -84,6 +85,41 @@ func TestJSONWriterWrite(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tc.want, readTestRows(t, out.Bytes()))
+		})
+	}
+}
+
+func TestCreateJSONFile(t *testing.T) {
+	var nilCtx context.Context
+	testCases := map[string]struct {
+		ctx    context.Context
+		dir    string
+		schema string
+		errMsg string
+	}{
+		"valid":       {ctx: context.Background(), schema: testRowJSONSchema},
+		"bad-schema":  {ctx: context.Background(), schema: "bad", errMsg: "create schema from JSON"},
+		"missing-dir": {ctx: context.Background(), dir: filepath.Join(t.TempDir(), "missing"), schema: testRowJSONSchema, errMsg: "create file"},
+		"nil-context": {ctx: nilCtx, schema: testRowJSONSchema, errMsg: "context is nil"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			dir := tc.dir
+			if dir == "" {
+				dir = t.TempDir()
+			}
+			path := filepath.Join(dir, "rows.parquet")
+			w, err := parquet.CreateJSONFile(tc.ctx, path, tc.schema)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				require.Nil(t, w)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, w.Write(context.Background(), `{"id": 1, "name": "a"}`))
+			require.NoError(t, w.Close())
+			require.Equal(t, []testRow{{ID: 1, Name: "a"}}, readTestFile(t, path))
 		})
 	}
 }

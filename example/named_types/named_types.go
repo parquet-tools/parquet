@@ -15,7 +15,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 // Each type below is defined from a built-in and writes, reads and renders as that built-in.
@@ -155,14 +154,9 @@ func float32ToFloat16(f float32) string {
 
 func main() {
 	ctx := context.Background()
-	fw, err := local.NewLocalFileWriter("/tmp/named-types.parquet")
-	if err != nil {
-		fmt.Println("Can't create local file", err)
-		return
-	}
 
-	pw, err := parquet.NewWriter[NamedTypes](
-		ctx, fw,
+	pw, err := parquet.CreateFile[NamedTypes](
+		ctx, "/tmp/named-types.parquet",
 		parquet.WithRowGroupSize(128*1024*1024),
 		parquet.WithPageSize(8*1024),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -288,17 +282,10 @@ func main() {
 		fmt.Println("Close error", err)
 		return
 	}
-	_ = fw.Close()
 
 	///read
-	fr, err := local.NewLocalFileReader("/tmp/named-types.parquet")
-	if err != nil {
-		log.Println("Can't open file")
-		return
-	}
-
 	// Reading into the named struct, unlike all_types' schema-less read, keeps every value in its named type.
-	pr, err := parquet.NewReader[NamedTypes](ctx, fr, parquet.WithNP(4))
+	pr, err := parquet.OpenFile[NamedTypes](ctx, "/tmp/named-types.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -321,5 +308,4 @@ func main() {
 	log.Println(string(jsonBs))
 
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 }

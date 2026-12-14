@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -318,4 +320,90 @@ func TestBaseWriter(t *testing.T) {
 			require.Error(t, writeRow(3))
 		})
 	}
+}
+
+// readTestFile reads every row of the Parquet file at path as testRow.
+func readTestFile(t *testing.T, path string) []testRow {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return readTestRows(t, data)
+}
+
+func TestCreateFile(t *testing.T) {
+	want := []testRow{{ID: 1, Name: "a"}, {ID: 2, Name: "b"}}
+	var nilCtx context.Context
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	testCases := map[string]struct {
+		ctx    context.Context
+		dir    string // parent directory; empty means a fresh temporary directory
+		opts   []parquet.WriterOption
+		errMsg string
+	}{
+		"valid":       {ctx: context.Background()},
+		"missing-dir": {ctx: context.Background(), dir: filepath.Join(t.TempDir(), "missing"), errMsg: "create file"},
+		"nil-context": {ctx: nilCtx, errMsg: "context is nil"},
+		"canceled":    {ctx: canceled, errMsg: "context canceled"},
+		"bad-option":  {ctx: context.Background(), opts: []parquet.WriterOption{parquet.WithNP(0)}, errMsg: "WithNP: value must be positive"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			dir := tc.dir
+			if dir == "" {
+				dir = t.TempDir()
+			}
+			path := filepath.Join(dir, "rows.parquet")
+			w, err := parquet.CreateFile[testRow](tc.ctx, path, tc.opts...)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				require.Nil(t, w)
+				return
+			}
+			require.NoError(t, err)
+			for _, row := range want {
+				require.NoError(t, w.Write(context.Background(), row))
+			}
+			require.NoError(t, w.Close())
+			require.NoError(t, w.Close())
+			require.Equal(t, want, readTestFile(t, path))
+		})
+	}
+
+	t.Run("rejected-type-leaves-file-alone", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "rows.parquet")
+		require.NoError(t, os.WriteFile(path, []byte("keep"), 0o600))
+		_, err := parquet.CreateFile[int](context.Background(), path)
+		require.EqualError(t, err, "writer type int must be a struct, pointer to struct, or any")
+		got, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, "keep", string(got))
+	})
+
+	// A close rejected before finalization keeps the file open, so the writer can still be fixed and closed.
+	t.Run("retry-after-missing-schema", func(t *testing.T) {
+		ctx := context.Background()
+		path := filepath.Join(t.TempDir(), "rows.parquet")
+		w, err := parquet.CreateFile[any](ctx, path)
+		require.NoError(t, err)
+		require.ErrorContains(t, w.Close(), "schema")
+		require.NoError(t, w.SetSchemaFromJSON(testRowSchema))
+		for _, row := range want {
+			require.NoError(t, w.Write(ctx, row))
+		}
+		require.NoError(t, w.Close())
+		require.Equal(t, want, readTestFile(t, path))
+	})
+
+	t.Run("canceled-close-still-closes-file", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "rows.parquet")
+		w, err := parquet.CreateFile[testRow](context.Background(), path)
+		require.NoError(t, err)
+		require.NoError(t, w.Write(context.Background(), want[0]))
+		canceled, cancel := context.WithCancel(context.Background())
+		cancel()
+		require.ErrorIs(t, w.CloseContext(canceled), context.Canceled)
+		require.Equal(t, want[:1], readTestFile(t, path))
+	})
 }
