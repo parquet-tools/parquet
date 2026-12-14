@@ -1,6 +1,6 @@
 module github.com/parquet-tools/parquet
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/andybalholm/brotli v1.3.0
@@ -12,7 +12,7 @@ require (
 	github.com/pierrec/lz4/v4 v4.1.34
 	github.com/stretchr/testify v1.12.1
 	go.mongodb.org/mongo-driver/v2 v2.10.1
-	golang.org/x/sync v0.22.0
+	golang.org/x/sync v0.25.0
 )
 
 require (
