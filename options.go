@@ -399,6 +399,13 @@ func WithRowGroupSize(size int64) WriterOption {
 	})
 }
 
+// WithWriteMemoryLimit ends row groups early once the estimated bytes of buffered rows and pages reach size, keeping writer memory near it.
+func WithWriteMemoryLimit(size int64) WriterOption {
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithWriteMemoryLimit(size))
+	})
+}
+
 // WithSortingColumns records sorting columns in row group metadata.
 func WithSortingColumns(columns ...*format.SortingColumn) WriterOption {
 	return writerOptFunc(func(cfg *writerConfig) {

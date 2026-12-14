@@ -167,6 +167,9 @@ func (pw *ParquetWriter) bufferRow(ctx context.Context, src any, shared bool) er
 
 	// Without columns the threshold would be zero and every row would flush
 	criSize := pw.np * pw.pageSize * max(pw.SchemaHandler.GetColumnNum(), 1)
+	if pw.writeMemoryLimit > 0 {
+		criSize = min(criSize, pw.writeMemoryLimit)
+	}
 
 	// Pages split only between rows. This batch can add at most one page per row to each column.
 	if pw.objsSize >= criSize || len(pw.objs) >= pw.remainingEncryptedDataPages() {
@@ -252,7 +255,11 @@ func (pw *ParquetWriter) Flush(ctx context.Context, flag bool) error {
 		pw.objsSize = 0
 	}
 	hasRows := len(pw.pagesMapBuf) > 0 || (noColumns && pw.numRows > 0)
-	flushGroup := hasRows && (flag || pw.size+pw.objsSize >= pw.rowGroupSize || pw.remainingEncryptedDataPages() <= 0)
+	rowGroupLimit := pw.rowGroupSize
+	if pw.writeMemoryLimit > 0 {
+		rowGroupLimit = min(rowGroupLimit, pw.writeMemoryLimit)
+	}
+	flushGroup := hasRows && (flag || pw.size+pw.objsSize >= rowGroupLimit || pw.remainingEncryptedDataPages() <= 0)
 	if len(pw.objs) > 0 {
 		// The pages now own these rows. Release them before attempting the row group write.
 		pw.Footer.NumRows += int64(len(pw.objs))
