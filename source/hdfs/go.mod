@@ -30,6 +30,6 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-require github.com/parquet-tools/parquet v0.0.0
+require github.com/parquet-tools/parquet v0.1.0
 
 replace github.com/parquet-tools/parquet => ../..
