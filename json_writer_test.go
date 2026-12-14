@@ -4,44 +4,44 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 const testRowJSONSchema = `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=INT64"},{"Tag":"name=name, type=BYTE_ARRAY, convertedtype=UTF8"}]}`
 
 func TestNewJSONWriter(t *testing.T) {
 	testCases := map[string]struct {
-		schema string
-		opts   []parquet.WriterOption
-		errMsg string
+		schema    string
+		opts      []parquet.WriterOption
+		nilWriter bool
+		errMsg    string
 	}{
 		"valid":      {schema: testRowJSONSchema},
 		"nil-option": {schema: testRowJSONSchema, opts: []parquet.WriterOption{nil}},
 		"bad-schema": {schema: "bad", errMsg: "create schema from JSON"},
 		"bad-option": {schema: testRowJSONSchema, opts: []parquet.WriterOption{parquet.WithNP(0)}, errMsg: "WithNP: value must be positive"},
+		"nil-writer": {schema: testRowJSONSchema, nilWriter: true, errMsg: "writer is nil"},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
-			fromFile, err := parquet.NewJSONWriter(ctx, tc.schema, buffer.NewBufferWriter(), tc.opts...)
-			fromWriter, err2 := parquet.NewJSONWriterFromWriter(ctx, tc.schema, &bytes.Buffer{}, tc.opts...)
+			var out io.Writer = &bytes.Buffer{}
+			if tc.nilWriter {
+				out = nil
+			}
+			w, err := parquet.NewJSONWriter(context.Background(), tc.schema, out, tc.opts...)
 			if tc.errMsg != "" {
 				require.ErrorContains(t, err, tc.errMsg)
-				require.ErrorContains(t, err2, tc.errMsg)
-				require.Nil(t, fromFile)
-				require.Nil(t, fromWriter)
+				require.Nil(t, w)
 				return
 			}
 			require.NoError(t, err)
-			require.NoError(t, err2)
-			require.NotNil(t, fromFile.Schema())
-			require.NotNil(t, fromWriter.Schema())
+			require.NotNil(t, w.Schema())
 		})
 	}
 }
@@ -64,7 +64,7 @@ func TestJSONWriterWrite(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			var out bytes.Buffer
-			w, err := parquet.NewJSONWriterFromWriter(ctx, testRowJSONSchema, &out, parquet.WithNP(1))
+			w, err := parquet.NewJSONWriter(ctx, testRowJSONSchema, &out, parquet.WithNP(1))
 			require.NoError(t, err)
 			var errs []error
 			for _, row := range tc.rows {

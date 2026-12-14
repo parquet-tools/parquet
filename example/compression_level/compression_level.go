@@ -31,7 +31,7 @@ func main() {
 	// 1. Default compression set to SNAPPY
 	// 2. GZIP compression level set to 9 (will be used by 'Description' column)
 	// 3. ZSTD compression level set to 10 (will be used by 'Content' column)
-	pw, err := parquet.NewWriterFromWriter[Data](
+	pw, err := parquet.NewWriter[Data](
 		context.Background(), f,
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 		parquet.WithCompressionLevel(format.CompressionCodec_GZIP, 9),

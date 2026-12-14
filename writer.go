@@ -8,7 +8,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/source"
 )
 
 const (
@@ -89,28 +88,14 @@ type Writer[T any] struct {
 	baseWriter
 }
 
-// NewWriter creates a typed Writer[T] over pFile using ctx; the caller retains ownership of pFile.
-func NewWriter[T any](ctx context.Context, pFile source.ParquetFileWriter, opts ...WriterOption) (*Writer[T], error) {
+// NewWriter creates a typed Writer[T] over w using ctx; the caller retains ownership of w.
+func NewWriter[T any](ctx context.Context, w io.Writer, opts ...WriterOption) (*Writer[T], error) {
 	cfg := buildWriterConfig(opts)
 	schemaObj, err := resolveWriterType[T](cfg)
 	if err != nil {
 		return nil, err
 	}
-	pw, err := iwriter.NewParquetWriter(ctx, pFile, schemaObj, cfg.internalOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return &Writer[T]{baseWriter: baseWriter{pw: pw}}, nil
-}
-
-// NewWriterFromWriter creates a typed Writer[T] over w using ctx; the caller retains ownership of w.
-func NewWriterFromWriter[T any](ctx context.Context, w io.Writer, opts ...WriterOption) (*Writer[T], error) {
-	cfg := buildWriterConfig(opts)
-	schemaObj, err := resolveWriterType[T](cfg)
-	if err != nil {
-		return nil, err
-	}
-	pw, err := iwriter.NewParquetWriterFromWriter(ctx, w, schemaObj, cfg.internalOpts...)
+	pw, err := iwriter.NewParquetWriter(ctx, w, schemaObj, cfg.internalOpts...)
 	if err != nil {
 		return nil, err
 	}

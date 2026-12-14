@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestSkipRows_OffsetIndexRoundTrip(t *testing.T) {
@@ -465,7 +464,7 @@ func writeOffsetIndexRecords[T any](t *testing.T, schema *T, rows []T, options .
 		writer.WithRowGroupSize(1 << 30),
 		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	}, options...)
-	pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&out), schema, options...)
+	pw, err := writer.NewParquetWriter(context.Background(), &out, schema, options...)
 	require.NoError(t, err)
 	for _, row := range rows {
 		require.NoError(t, pw.Write(context.Background(), row))
@@ -481,7 +480,7 @@ func BenchmarkSkipRowsOffsetIndex(b *testing.B) {
 	var out bytes.Buffer
 	pw, err := writer.NewParquetWriter(
 		context.Background(),
-		writerfile.NewWriterFile(&out),
+		&out,
 		new(record),
 		writer.WithNP(1),
 		writer.WithRowGroupSize(1<<30),

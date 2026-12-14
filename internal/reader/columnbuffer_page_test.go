@@ -16,7 +16,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func tinyRunParquet(t *testing.T, count int32) []byte {
@@ -103,7 +102,7 @@ func TestColumnBufferBatchesPreserveRepeatedRows(t *testing.T) {
 				}
 			}
 			var data bytes.Buffer
-			pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&data), new(row), writer.WithNP(1), writer.WithPageSize(1<<20), writer.WithDataPageVersion(version))
+			pw, err := writer.NewParquetWriter(context.Background(), &data, new(row), writer.WithNP(1), writer.WithPageSize(1<<20), writer.WithDataPageVersion(version))
 			require.NoError(t, err)
 			for _, r := range rows {
 				require.NoError(t, pw.Write(context.Background(), r))
@@ -130,7 +129,7 @@ func TestColumnBufferSkipDropsRepeatedRowContinuation(t *testing.T) {
 		Values []int64 `parquet:"name=values, type=INT64, repetitiontype=REPEATED"`
 	}
 	var data bytes.Buffer
-	pw, err := writer.NewParquetWriter(context.Background(), writerfile.NewWriterFile(&data), new(row), writer.WithNP(1), writer.WithPageSize(1<<20))
+	pw, err := writer.NewParquetWriter(context.Background(), &data, new(row), writer.WithNP(1), writer.WithPageSize(1<<20))
 	require.NoError(t, err)
 	for i := int64(0); i < 4; i++ {
 		values := make([]int64, 1301)

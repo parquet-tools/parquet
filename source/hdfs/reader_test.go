@@ -265,7 +265,7 @@ func TestHdfsWideParquetReader(t *testing.T) {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64", i)
 		row[i] = int64(i)
 	}
-	w, err := parquet.NewCSVWriterFromWriter(ctx, metadata, &data)
+	w, err := parquet.NewCSVWriter(ctx, metadata, &data)
 	require.NoError(t, err)
 	require.NoError(t, w.Write(ctx, row))
 	require.NoError(t, w.CloseContext(ctx))
@@ -321,7 +321,7 @@ func BenchmarkHdfsColumnReads(b *testing.B) {
 	for i := range metadata {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64, encoding=PLAIN", i)
 	}
-	w, err := parquet.NewCSVWriterFromWriter(ctx, metadata, &buf)
+	w, err := parquet.NewCSVWriter(ctx, metadata, &buf)
 	require.NoError(b, err)
 	for i := range 131072 {
 		for j := range row {

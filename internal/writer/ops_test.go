@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"reflect"
 	"testing"
 
@@ -14,9 +15,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/schema"
-	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestWriteStopRetriesAfterSchemaRepair(t *testing.T) {
@@ -94,16 +93,16 @@ func TestWriteStopAcceptsEmptyColumnName(t *testing.T) {
 	ctx := t.Context()
 	for _, tc := range []struct {
 		name string
-		open func(source.ParquetFileWriter) (finalizer, error)
+		open func(io.Writer) (finalizer, error)
 	}{
-		{"raw", func(f source.ParquetFileWriter) (finalizer, error) {
+		{"raw", func(f io.Writer) (finalizer, error) {
 			elements := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "", Type: common.ToPtr(format.Type_INT32)}}
 			return NewParquetWriter(ctx, f, elements)
 		}},
-		{"json", func(f source.ParquetFileWriter) (finalizer, error) {
+		{"json", func(f io.Writer) (finalizer, error) {
 			return NewJSONWriter(ctx, `{"Tag":"name=root","Fields":[{"Tag":"name=, type=INT32"}]}`, f)
 		}},
-		{"csv", func(f source.ParquetFileWriter) (finalizer, error) {
+		{"csv", func(f io.Writer) (finalizer, error) {
 			return NewCSVWriter(ctx, []string{"name=, type=INT32"}, f)
 		}},
 	} {
@@ -202,7 +201,7 @@ func TestColumnOrders(t *testing.T) {
 		}
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		cw, err := NewCSVWriter(context.Background(), md, fw, WithNP(1))
 		require.NoError(t, err)
 
@@ -233,7 +232,7 @@ func TestColumnOrders(t *testing.T) {
 		}`
 
 		var buf bytes.Buffer
-		fw := writerfile.NewWriterFile(&buf)
+		fw := &buf
 		jw, err := NewJSONWriter(context.Background(), jsonSchema, fw, WithNP(1))
 		require.NoError(t, err)
 
@@ -272,7 +271,7 @@ func TestWrite_AfterStop(t *testing.T) {
 
 func TestWrite_NilSchemaHandler(t *testing.T) {
 	var buf bytes.Buffer
-	pw, err := NewParquetWriterFromWriter(context.Background(), &buf, nil, WithNP(1))
+	pw, err := NewParquetWriter(context.Background(), &buf, nil, WithNP(1))
 	require.NoError(t, err)
 	require.NotNil(t, pw)
 
@@ -558,12 +557,6 @@ func (w *failOnWriteN) Write(data []byte) (int, error) {
 		return 0, errWrite
 	}
 	return len(data), nil
-}
-
-func (w *failOnWriteN) Close() error { return nil }
-
-func (w *failOnWriteN) Create(string) (source.ParquetFileWriter, error) {
-	return w, nil
 }
 
 func TestBuildChunkMapMissingDictionaryRecorder(t *testing.T) {

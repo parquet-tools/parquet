@@ -173,7 +173,7 @@ func TestSwiftWideParquetReader(t *testing.T) {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64", i)
 		row[i] = int64(i)
 	}
-	pw, err := parquet.NewCSVWriterFromWriter(ctx, metadata, &data)
+	pw, err := parquet.NewCSVWriter(ctx, metadata, &data)
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, row))
 	require.NoError(t, pw.CloseContext(ctx))

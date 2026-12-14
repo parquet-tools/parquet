@@ -5,7 +5,6 @@ import (
 	"io"
 
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/source"
 )
 
 // CSVWriter writes CSV-style rows defined by metadata tags to Parquet output.
@@ -14,18 +13,9 @@ type CSVWriter struct {
 	cw *iwriter.CSVWriter
 }
 
-// NewCSVWriter creates a CSVWriter over a ParquetFileWriter using ctx.
-func NewCSVWriter(ctx context.Context, md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error) {
-	cw, err := iwriter.NewCSVWriter(ctx, md, pfile, buildWriterConfig(opts).internalOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return &CSVWriter{baseWriter: baseWriter{pw: &cw.ParquetWriter}, cw: cw}, nil
-}
-
-// NewCSVWriterFromWriter creates a CSVWriter over an io.Writer using ctx.
-func NewCSVWriterFromWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error) {
-	cw, err := iwriter.NewCSVWriterFromWriter(ctx, md, w, buildWriterConfig(opts).internalOpts...)
+// NewCSVWriter creates a CSVWriter over w using ctx; the caller retains ownership of w.
+func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error) {
+	cw, err := iwriter.NewCSVWriter(ctx, md, w, buildWriterConfig(opts).internalOpts...)
 	if err != nil {
 		return nil, err
 	}

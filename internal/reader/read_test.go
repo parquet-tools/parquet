@@ -25,7 +25,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 func TestParquetReader_SkipRows(t *testing.T) {
@@ -60,7 +59,7 @@ type partialTypeRecord struct {
 
 func writePartialTypeFile(t *testing.T) []byte {
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(t.Context(), writerfile.NewWriterFile(&buf), new(partialTypeRecord), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(t.Context(), &buf, new(partialTypeRecord), writer.WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(t.Context(), partialTypeRecord{Small: 1, Big: 5000000000, Text: "a"}))
 	require.NoError(t, pw.Write(t.Context(), partialTypeRecord{Small: 2, Big: -1, Text: "b"}))
@@ -235,7 +234,7 @@ func roundTripComplexRows(t *testing.T, dataPageVersion int32) []rtComplexRow {
 	}
 
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	opts := []writer.WriterOption{writer.WithNP(1)}
 	if dataPageVersion == 2 {
 		opts = append(opts, writer.WithDataPageVersion(2))
@@ -294,7 +293,7 @@ func TestReadUnknownLogicalType(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Row), writer.WithNP(1))
 	require.NoError(t, err)
@@ -329,7 +328,7 @@ func TestReadUnknownLogicalType_LooseRead(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(WriterRow), writer.WithNP(1))
 	require.NoError(t, err)
@@ -525,7 +524,7 @@ func TestNestedListWithEmptyStrings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Write to buffer
 			var buf bytes.Buffer
-			fw := writerfile.NewWriterFile(&buf)
+			fw := &buf
 			//nolint:staticcheck
 			pw, err := writer.NewParquetWriter(context.Background(), fw, jsonSchema, writer.WithNP(1), writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
 			require.NoError(t, err)
@@ -573,7 +572,7 @@ func TestGeospatialConfigRoundTrip(t *testing.T) {
 
 	// Write
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(GeoRow), writer.WithNP(1))
 	require.NoError(t, err)
@@ -581,7 +580,6 @@ func TestGeospatialConfigRoundTrip(t *testing.T) {
 	require.NoError(t, pw.Write(context.Background(), GeoRow{Geom: wkbPoint}))
 	//nolint:staticcheck
 	require.NoError(t, pw.WriteStop(context.Background()))
-	require.NoError(t, fw.Close())
 
 	// Read
 	fr := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
@@ -657,7 +655,7 @@ func TestNonFiniteFloatJSONRoundTrip(t *testing.T) {
 
 	ctx := context.Background()
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	jw, err := writer.NewJSONWriter(ctx, jsonSchema, fw, writer.WithNP(1))
 	require.NoError(t, err)
 
@@ -671,7 +669,6 @@ func TestNonFiniteFloatJSONRoundTrip(t *testing.T) {
 		require.NoError(t, jw.Write(ctx, row))
 	}
 	require.NoError(t, jw.WriteStop(ctx))
-	require.NoError(t, fw.Close())
 
 	fr := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 	pr, err := NewParquetReader(context.Background(), fr, nil, WithNP(1))
@@ -723,12 +720,11 @@ func TestLegacyRepeatedJSONRoundTrip(t *testing.T) {
 
 	ctx := context.Background()
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	jw, err := writer.NewJSONWriter(ctx, jsonSchema, fw, writer.WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, jw.Write(ctx, `{"scores": ["NaN", "+Inf", 1.5], "days": [19000], "groups": [{"value": "-Inf"}]}`))
 	require.NoError(t, jw.WriteStop(ctx))
-	require.NoError(t, fw.Close())
 
 	fr := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
 	pr, err := NewParquetReader(context.Background(), fr, nil, WithNP(1))
@@ -759,7 +755,7 @@ func TestReadInferredRowsIgnoreRootRepetition(t *testing.T) {
 		V int32 `parquet:"name=v, type=INT32"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(row), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(row), writer.WithNP(1))
 	require.NoError(t, err)
 	for _, v := range []int32{1, 2, 3} {
 		require.NoError(t, pw.Write(context.Background(), row{V: v}))
@@ -1040,7 +1036,7 @@ func TestDeltaByteArrayRoundTrip(t *testing.T) {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
 			ctx := context.Background()
 			var out bytes.Buffer
-			pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&out), new(record), writer.WithNP(1), writer.WithDataPageVersion(version), writer.WithPageSize(1024))
+			pw, err := writer.NewParquetWriter(ctx, &out, new(record), writer.WithNP(1), writer.WithDataPageVersion(version), writer.WithPageSize(1024))
 			require.NoError(t, err)
 			for _, r := range records {
 				require.NoError(t, pw.Write(ctx, r))
@@ -1074,7 +1070,7 @@ func TestReadListWithRepeatedElementField(t *testing.T) {
 		} `parquet:"name=v"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(record), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(record), writer.WithNP(1))
 	require.NoError(t, err)
 	var row record
 	row.V.List = append(row.V.List, struct {
@@ -1108,7 +1104,7 @@ func TestReadMapAnnotatedByLogicalTypeOnly(t *testing.T) {
 		M map[string]int32 `parquet:"name=m, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(context.Background(), &buf, new(record), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(record), writer.WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(context.Background(), record{M: map[string]int32{"a": 1}}))
 	require.NoError(t, pw.WriteStop(context.Background()))
@@ -1146,7 +1142,7 @@ func TestReadOptionalGroupWithVariant(t *testing.T) {
 	}
 	rows := []row{{}, {G: &group{Number: 7}}, {G: &group{Inner: &inner{}}}, {G: &group{Inner: &inner{V: "hello"}}}}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(t.Context(), &buf, new(row))
+	pw, err := writer.NewParquetWriter(t.Context(), &buf, new(row))
 	require.NoError(t, err)
 	for _, r := range rows {
 		require.NoError(t, pw.Write(t.Context(), r))
@@ -1596,7 +1592,7 @@ func TestReadOptionalVariantPointers(t *testing.T) {
 	null := types.Variant{Metadata: types.EncodeVariantMetadata(nil), Value: types.EncodeVariantNull()}
 	input := []row[any]{{G: &group[any]{}}, {V: null, G: &group[any]{V: null}}}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(t.Context(), &buf, new(row[any]))
+	pw, err := writer.NewParquetWriter(t.Context(), &buf, new(row[any]))
 	require.NoError(t, err)
 	for _, r := range input {
 		require.NoError(t, pw.Write(t.Context(), r))
@@ -1802,7 +1798,7 @@ func TestReadNumericConversions(t *testing.T) {
 			src := reflect.New(reflect.StructOf([]reflect.StructField{field}))
 			src.Elem().Field(0).Set(reflect.ValueOf(tc.value))
 			var buf bytes.Buffer
-			pw, err := writer.NewParquetWriterFromWriter(t.Context(), &buf, src.Interface())
+			pw, err := writer.NewParquetWriter(t.Context(), &buf, src.Interface())
 			require.NoError(t, err)
 			require.NoError(t, pw.Write(t.Context(), src.Interface()))
 			require.NoError(t, pw.WriteStop(t.Context()))

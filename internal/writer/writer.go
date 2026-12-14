@@ -3,6 +3,7 @@ package writer
 import (
 	"context"
 	"fmt"
+	"io"
 	"sync"
 
 	"github.com/parquet-tools/parquet/format"
@@ -24,7 +25,7 @@ import (
 type ParquetWriter struct {
 	SchemaHandler *schema.SchemaHandler
 	Footer        *format.FileMetaData
-	PFile         source.ParquetFileWriter
+	PFile         io.Writer
 
 	np                            int64 // parallel number
 	pageSize                      int64

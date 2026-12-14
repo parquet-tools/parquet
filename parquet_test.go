@@ -48,9 +48,9 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	require.NoError(t, pw.Write(ctx, testRow{ID: 1, Name: "alice"}))
 	require.NoError(t, pw.CloseContext(ctx))
 
-	// Exercise encryption options via NewWriterFromWriter.
+	// Exercise encryption options via NewWriter.
 	var encBuf bytes.Buffer
-	epw, err := parquet.NewWriterFromWriter[testRow](
+	epw, err := parquet.NewWriter[testRow](
 		ctx, &encBuf,
 		parquet.WithEncryption(parquet.EncryptionConfig{FooterKey: key}),
 		parquet.WithFooterKey(key, []byte("kf")),

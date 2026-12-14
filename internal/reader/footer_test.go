@@ -17,7 +17,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source"
 	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/writerfile"
 )
 
 type footerRenamedColumnRecord struct {
@@ -93,7 +92,7 @@ func writeFooterRenamedColumnParquet(t *testing.T) []byte {
 	t.Helper()
 
 	var buf bytes.Buffer
-	fw := writerfile.NewWriterFile(&buf)
+	fw := &buf
 	//nolint:staticcheck
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(footerRenamedColumnRecord), writer.WithNP(1))
 	require.NoError(t, err)
@@ -229,7 +228,7 @@ func TestReadFooterTypedGroups(t *testing.T) {
 	var row record
 	row.Outer.Inner.Value = 42
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriterFromWriter(ctx, &buf, new(record))
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(record))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, row))
 	require.NoError(t, pw.WriteStop(ctx))
@@ -397,7 +396,7 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 		ctx := context.Background()
 		var out bytes.Buffer
 		opts = append([]writer.WriterOption{writer.WithNP(1)}, opts...)
-		pw, err := writer.NewParquetWriter(ctx, writerfile.NewWriterFile(&out), new(footerRenamedColumnRecord), opts...)
+		pw, err := writer.NewParquetWriter(ctx, &out, new(footerRenamedColumnRecord), opts...)
 		require.NoError(t, err)
 		require.NoError(t, pw.Write(ctx, footerRenamedColumnRecord{ColL1: "value"}))
 		require.NoError(t, pw.WriteStop(ctx))
