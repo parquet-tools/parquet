@@ -63,4 +63,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-require github.com/parquet-tools/parquet v0.2.0
+require github.com/parquet-tools/parquet v0.3.0

@@ -73,8 +73,8 @@ github.com/googleapis/gax-go/v2 v2.24.0 h1:myMaPYyF9MecEmvQqMqomIwn9t/4KCZN9qnws
 github.com/googleapis/gax-go/v2 v2.24.0/go.mod h1:IaTHBDd7NHxSCiu0vEs8pQZu4dGZrWwuSoxCnk16OFM=
 github.com/klauspost/compress v1.20.5 h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=
 github.com/klauspost/compress v1.20.5/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
-github.com/parquet-tools/parquet v0.2.0 h1:Nf0Do6eTnjodU0BOALS8egNmXcyOu81vjldByWmoZhQ=
-github.com/parquet-tools/parquet v0.2.0/go.mod h1:HGuWQYknGTLo3/qwwDnFXMI8J0PAnRPgngU6qrcQhyI=
+github.com/parquet-tools/parquet v0.3.0 h1:oCb7jaHA/vthSp8JV0YIYxoi41TXqX0BI8PrxONOUaU=
+github.com/parquet-tools/parquet v0.3.0/go.mod h1:HGuWQYknGTLo3/qwwDnFXMI8J0PAnRPgngU6qrcQhyI=
 github.com/pierrec/lz4/v4 v4.1.34 h1:5cPY8+z/ffHDpF6Pvv5FffjtZOJJQEiG75267Ol3QtU=
 github.com/pierrec/lz4/v4 v4.1.34/go.mod h1:R7aiqKav9M7+k1JW19D7y7rcavDvw9Te/YTdFJyNXBs=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgmp0tecUJ0sJuv4pzYCqS9+RGSn52M3FUwPs+uo=
