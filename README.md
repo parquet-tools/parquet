@@ -174,6 +174,7 @@ Common writer options:
 - `writer.WithNP`
 - `writer.WithPageSize`
 - `writer.WithRowGroupSize`
+- `writer.WithWriteMemoryLimit`
 - `writer.WithMaxDictionarySize`
 - `writer.WithBinaryMinMaxTruncateLength`
 - `writer.WithCompressionCodec`
@@ -833,7 +834,7 @@ for {
 }
 ```
 
-Writers cut a row group when its buffered data reaches `WithRowGroupSize`; `Flush` cuts one early.
+Writers cut a row group when its buffered data reaches `WithRowGroupSize`; `Flush` cuts one early. `WithWriteMemoryLimit` bounds memory rather than file layout: once the estimated bytes of buffered rows and pages reach it, the writer converts the rows to pages and ends the row group. It is a threshold rather than a hard cap: the writer checks it between row batches and estimates row sizes, so buffered data can end up somewhat above it.
 
 ```go
 pw, err := parquet.NewWriter[MyStruct](ctx, fw,

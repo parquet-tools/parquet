@@ -85,6 +85,7 @@ func TestNewWriter(t *testing.T) {
 		"bad-schema":             {open: openWriter[testRow](parquet.WithSchema("bad")), errMsg: "set schema from JSON"},
 		"bad-option":             {open: openWriter[testRow](parquet.WithNP(0)), errMsg: "WithNP: value must be positive"},
 		"nil-writer":             {open: openWriter[testRow](), nilWriter: true, errMsg: "writer is nil"},
+		"bad-memory-limit":       {open: openWriter[testRow](parquet.WithWriteMemoryLimit(0)), errMsg: "WithWriteMemoryLimit: value must be positive"},
 	}
 
 	for name, tc := range testCases {

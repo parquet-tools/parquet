@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -800,4 +801,32 @@ func TestWriteSnapshotsNestedByteFields(t *testing.T) {
 	got := make([]row, len(want))
 	require.NoError(t, pr.Read(ctx, &got))
 	require.Equal(t, want, got)
+}
+
+func TestWriteMemoryLimit(t *testing.T) {
+	type row struct {
+		Payload string `parquet:"name=payload, type=BYTE_ARRAY, convertedtype=UTF8"`
+	}
+	testCases := map[string]struct {
+		opts          []WriterOption
+		wantRowGroups int
+	}{
+		"no-limit": {wantRowGroups: 1},
+		// The default 8 KiB pages would hold all 50 rows, so the groups split only if the limit caps both thresholds.
+		"limit-256": {opts: []WriterOption{WithWriteMemoryLimit(256)}, wantRowGroups: 3},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			pw, err := NewParquetWriter(context.Background(), &buf, new(row), append([]WriterOption{WithNP(1)}, tc.opts...)...)
+			require.NoError(t, err)
+			for i := range 50 {
+				require.NoError(t, pw.Write(context.Background(), row{Payload: strconv.Itoa(i) + "_0123456789abcdef"}))
+			}
+			require.NoError(t, pw.WriteStop(context.Background()))
+			require.Len(t, pw.Footer.RowGroups, tc.wantRowGroups)
+			require.Equal(t, int64(50), pw.Footer.NumRows)
+		})
+	}
 }

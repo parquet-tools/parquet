@@ -465,7 +465,15 @@ func TestOptionValidation(t *testing.T) {
 			[]WriterOption{WithBinaryMinMaxTruncateLength(-1)},
 			"WithBinaryMinMaxTruncateLength: value must be positive",
 		},
-		"row_group_size_zero":  {[]WriterOption{WithRowGroupSize(0)}, "WithRowGroupSize: value must be positive"},
+		"row_group_size_zero": {[]WriterOption{WithRowGroupSize(0)}, "WithRowGroupSize: value must be positive"},
+		"write_memory_limit_zero": {
+			[]WriterOption{WithWriteMemoryLimit(0)},
+			"WithWriteMemoryLimit: value must be positive",
+		},
+		"write_memory_limit_negative": {
+			[]WriterOption{WithWriteMemoryLimit(-10)},
+			"WithWriteMemoryLimit: value must be positive",
+		},
 		"dictionary_size_zero": {[]WriterOption{WithMaxDictionarySize(0)}, "WithMaxDictionarySize: value must be positive"},
 		"dictionary_size_negative": {
 			[]WriterOption{WithMaxDictionarySize(-1)},
