@@ -62,12 +62,14 @@ func TestNewParquetWriter(t *testing.T) {
 	}
 	var nilCtx context.Context
 	testCases := map[string]struct {
-		ctx       context.Context
-		nilWriter bool
-		errMsg    string
+		ctx            context.Context
+		nilWriter      bool
+		typedNilWriter bool
+		errMsg         string
 	}{
 		"io-writer":              {ctx: context.Background()},
 		"nil-writer":             {ctx: context.Background(), nilWriter: true, errMsg: "writer is nil"},
+		"typed-nil-writer":       {ctx: context.Background(), typedNilWriter: true, errMsg: "writer is nil"},
 		"nil-context-nil-writer": {ctx: nilCtx, nilWriter: true, errMsg: "context is nil"},
 	}
 
@@ -77,6 +79,10 @@ func TestNewParquetWriter(t *testing.T) {
 			var out io.Writer = &buf
 			if tc.nilWriter {
 				out = nil
+			}
+			if tc.typedNilWriter {
+				var typedNil *bytes.Buffer
+				out = typedNil
 			}
 			pw, err := NewParquetWriter(tc.ctx, out, new(TestStruct), WithNP(1))
 			if tc.errMsg != "" {
