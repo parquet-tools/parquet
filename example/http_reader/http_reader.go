@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 
 	"github.com/parquet-tools/parquet/source/http"
 )
@@ -23,7 +23,7 @@ func main() {
 		fmt.Println("failed to create HTTP reader:", err.Error())
 		os.Exit(1)
 	}
-	parquetReader, err := reader.NewParquetReader(context.Background(), httpReader, nil, reader.WithNP(4))
+	parquetReader, err := parquet.NewParquetReader(context.Background(), httpReader, nil, parquet.WithNP(4))
 	if err != nil {
 		fmt.Println("failed to create Parquet reader:", err.Error())
 		os.Exit(1)

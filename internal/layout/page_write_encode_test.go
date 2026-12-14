@@ -8,7 +8,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // newPageWithEncoding builds a minimal Page with a given physical type and encoding.

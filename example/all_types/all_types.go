@@ -16,10 +16,8 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type InnerMap struct {
@@ -180,20 +178,20 @@ func main() {
 		return
 	}
 
-	// Geospatial JSON rendering is configured per-instance via types.GeospatialConfig.
-	// Example: types.NewGeospatialConfig(
-	//   types.WithGeometryJSONMode(types.GeospatialModeHybrid),
-	//   types.WithGeographyJSONMode(types.GeospatialModeHybrid),
-	//   types.WithGeospatialHybridRawBase64(true),
-	//   types.WithGeospatialCoordinatePrecision(6),
+	// Geospatial JSON rendering is configured per-instance via parquet.GeospatialConfig.
+	// Example: parquet.NewGeospatialConfig(
+	//   parquet.WithGeometryJSONMode(parquet.GeospatialModeHybrid),
+	//   parquet.WithGeographyJSONMode(parquet.GeospatialModeHybrid),
+	//   parquet.WithGeospatialHybridRawBase64(true),
+	//   parquet.WithGeospatialCoordinatePrecision(6),
 	// )
 
-	pw, err := writer.NewParquetWriter(
+	pw, err := parquet.NewParquetWriter(
 		context.Background(), fw, new(AllTypes),
-		writer.WithRowGroupSize(128*1024*1024),
-		writer.WithPageSize(8*1024),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
-		writer.WithDataPageVersion(2),
+		parquet.WithRowGroupSize(128*1024*1024),
+		parquet.WithPageSize(8*1024),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithDataPageVersion(2),
 	)
 	if err != nil {
 		fmt.Println("Can't create parquet writer", err)
@@ -217,7 +215,7 @@ func main() {
 			Bool:              i%2 == 0,
 			Int32:             int32(i),
 			Int64:             int64(i),
-			Int96:             types.TimeToINT96(ts),
+			Int96:             parquet.TimeToINT96(ts),
 			Float:             float32(i) * 0.5,
 			Double:            float64(i) * 0.5,
 			ByteArray:         fmt.Sprintf("ByteArray-%d", i),
@@ -256,8 +254,8 @@ func main() {
 			Uint16Logical:     int32(i * 1000),
 			Decimal1:          decimals[i],
 			Decimal2:          int64(decimals[i]),
-			Decimal3:          types.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 12, true),
-			Decimal4:          types.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 0, true),
+			Decimal3:          parquet.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 12, true),
+			Decimal4:          parquet.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 0, true),
 			Decimal5:          decimals[i],
 			DecimalPointer:    nil,
 			Map:               map[string]int32{},
@@ -303,7 +301,7 @@ func main() {
 			for k := range j {
 				key := fmt.Sprintf("Embedded-%d", k)
 				nested.Map[key] = int32(k)
-				nested.List = append(nested.List, types.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[k]/100.0)), "BigEndian", 12, true))
+				nested.List = append(nested.List, parquet.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[k]/100.0)), "BigEndian", 12, true))
 			}
 			value.NestedMap[key] = nested
 			value.NestedList = append(value.NestedList, nested)
@@ -326,7 +324,7 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -339,7 +337,7 @@ func main() {
 		return
 	}
 
-	jsonFriendly, err := reader.ConvertToJSONFriendly(res, pr.SchemaHandler)
+	jsonFriendly, err := parquet.ConvertToJSONFriendly(res, pr.SchemaHandler)
 	if err != nil {
 		log.Println("Can't to json", err)
 		return

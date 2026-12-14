@@ -12,9 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // mockFileReader implements hdfsFileReaderIface for testing.
@@ -266,7 +265,7 @@ func TestHdfsWideParquetReader(t *testing.T) {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64", i)
 		row[i] = int64(i)
 	}
-	w, err := writer.NewCSVWriterFromWriter(ctx, metadata, &data)
+	w, err := parquet.NewCSVWriterFromWriter(ctx, metadata, &data)
 	require.NoError(t, err)
 	require.NoError(t, w.Write(ctx, row))
 	require.NoError(t, w.WriteStop(ctx))
@@ -274,7 +273,7 @@ func TestHdfsWideParquetReader(t *testing.T) {
 	client := &mockHdfsClient{openResult: file, openFn: func(string) (hdfsFileReaderIface, error) { return bytesHandle(file.data), nil }}
 	root, err := newReaderPool(client, defaultStreamLimit).open("wide.parquet")
 	require.NoError(t, err)
-	columns, err := reader.NewParquetColumnReader(ctx, root)
+	columns, err := parquet.NewParquetColumnReader(ctx, root)
 	require.NoError(t, err)
 	metadataOpens := client.opens
 	require.LessOrEqual(t, metadataOpens, 2)
@@ -322,7 +321,7 @@ func BenchmarkHdfsColumnReads(b *testing.B) {
 	for i := range metadata {
 		metadata[i] = fmt.Sprintf("name=c%d, type=INT64, encoding=PLAIN", i)
 	}
-	w, err := writer.NewCSVWriterFromWriter(ctx, metadata, &buf)
+	w, err := parquet.NewCSVWriterFromWriter(ctx, metadata, &buf)
 	require.NoError(b, err)
 	for i := range 131072 {
 		for j := range row {
@@ -339,7 +338,7 @@ func BenchmarkHdfsColumnReads(b *testing.B) {
 			for b.Loop() {
 				root, err := newReaderPool(client, defaultStreamLimit).open("bench")
 				require.NoError(b, err)
-				r, err := reader.NewParquetReader(ctx, root, nil, reader.WithNP(np))
+				r, err := parquet.NewParquetReader(ctx, root, nil, parquet.WithNP(np))
 				require.NoError(b, err)
 				for range 128 {
 					rows, err := r.ReadByNumber(ctx, 1024)

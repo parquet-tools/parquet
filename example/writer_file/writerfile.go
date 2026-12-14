@@ -8,8 +8,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/writer"
 
 	"github.com/parquet-tools/parquet/source/writerfile"
 )
@@ -29,10 +29,10 @@ func main() {
 	fw := writerfile.NewWriterFile(buf)
 
 	// write
-	pw, err := writer.NewParquetWriter(
+	pw, err := parquet.NewParquetWriter(
 		context.Background(), fw, new(Student),
-		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)

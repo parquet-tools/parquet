@@ -9,10 +9,8 @@ import (
 	"log"
 	"os"
 
-	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Student represents our data model with parquet tags.
@@ -33,7 +31,7 @@ func main() {
 		log.Fatalf("Failed to create local file writer: %v", err)
 	}
 
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Student))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Student))
 	if err != nil {
 		log.Fatalf("Failed to create parquet writer: %v", err)
 	}
@@ -65,7 +63,7 @@ func main() {
 	}
 	defer fr.Close()
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(4))
 	if err != nil {
 		log.Fatalf("Failed to create parquet reader: %v", err)
 	}
@@ -78,7 +76,7 @@ func main() {
 	for rowGroupIndex, rowGroup := range pr.Footer.GetRowGroups() {
 		for _, columnChunk := range rowGroup.GetColumns() {
 			metaData := columnChunk.GetMetaData()
-			column := schema.PathToStr(metaData.GetPathInSchema())
+			column := parquet.PathToStr(metaData.GetPathInSchema())
 			if !metaData.IsSetBloomFilterOffset() {
 				fmt.Printf("Row group %d | Column: %-10s | BloomFilter: Disabled\n", rowGroupIndex, column)
 				continue

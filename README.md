@@ -20,7 +20,7 @@ parquet is a pure-Go library for reading and writing Apache Parquet files.
 ## Contents
 
 - [Installation](#installation)
-- [Unreleased API Changes](#unreleased-api-changes)
+- [Package Layout](#package-layout)
 - [Quick Start](#quick-start)
   - [Write a File](#write-a-file)
   - [Read a File](#read-a-file)
@@ -60,25 +60,9 @@ go get github.com/parquet-tools/parquet
 
 parquet-go builds with the latest Go toolchain and is guaranteed to stay compatible two releases back, so `go.mod` never requires anything newer than the current Go release minus two. CI enforces that floor and runs the test suite against it and the two releases above it. See [go.mod](go.mod) for the exact minimum, currently Go 1.25.
 
-## Unreleased API Changes
+## Package Layout
 
-`common.FuncTable.MinMaxSize` now returns `(any, any, int64)` so page size estimates remain exact for individual values of 2 GiB or larger. Custom `FuncTable` implementations must change their size return type from `int32` to `int64`; callers storing the returned size must also use `int64`. For string-backed values, return `int64(len(value))` without an intermediate `int32` conversion. The encoders and page headers continue to reject values that exceed Parquet’s 32-bit limits.
-
-Integer fields changed as follows; see [Primitive Types](#primitive-types).
-
-- The struct writer reports an integer its column cannot hold instead of truncating it. An `int64` or `int` holding 2³² + 5 in an `INT32` column used to be stored as 5, and a `uint32` above 2³¹−1 in an `INT32` column without an unsigned annotation as a negative number.
-- The struct writer also reports a value outside a narrow annotation such as `UINT_8` on an `INT32` column, which it used to store unchecked.
-- `types.InterfaceToParquetTypeWithLogical` applies these checks for a caller converting values itself. `types.InterfaceToParquetType` has no annotation to check, so it takes an unsigned value as the bit pattern it fits and rejects only a value too wide for the physical type.
-
-Partial reads are deprecated and will be removed in v4. This covers `ReadPartial`, `ReadPartialByNumber`, their `WithContext` variants, `ParquetReader.ObjPartialType`, and `marshal.WithPrefixPath`. Open the reader with a schema that lists only the columns you need instead; see [Reading a Subset of Columns](#reading-a-subset-of-columns).
-
-Until then, partial reads changed as follows.
-
-- `ReadPartialByNumber` now builds its result type from `prefixPath` on every call, so each prefix gets its own type. Setting `ParquetReader.ObjPartialType` no longer changes the result; the field only reports the type of the latest call.
-- A field below a repeated field, such as a field of a LIST element, now returns an error instead of dropping values. Read the repeated field or one of its ancestors instead.
-- A repeated field or LIST now returns one entry per file row, even when the row contains multiple values. Code that counted output entries may now see fewer entries.
-- An absent optional scalar, group, MAP, or LIST can now yield a nil pointer. Check for nil before dereferencing a result.
-- When reading a required scalar beneath an optional group into a slice of pointers, an absent group now leaves the pointer nil. See [Partial Reads](#partial-reads).
+The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `ParquetReader`, `ParquetWriter`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live under `source/` (with cloud adapters in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`).
 
 ## Quick Start
 
@@ -88,10 +72,11 @@ Until then, partial reads changed as follows.
 package main
 
 import (
+    "context"
     "log"
 
+    "github.com/parquet-tools/parquet"
     "github.com/parquet-tools/parquet/source/local"
-    "github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -103,18 +88,19 @@ type Student struct {
 }
 
 func main() {
+    ctx := context.Background()
     fw, err := local.NewLocalFileWriter("output.parquet")
     if err != nil {
         log.Fatal("can't create file: ", err)
     }
     defer fw.Close()
 
-    pw, err := writer.NewParquetWriter(fw, new(Student))
+    pw, err := parquet.NewParquetWriter(ctx, fw, new(Student))
     if err != nil {
         log.Fatal("can't create parquet writer: ", err)
     }
 
-    for i := 0; i < 10; i++ {
+    for i := range 10 {
         stu := Student{
             Name:   "StudentName",
             Age:    int32(20 + i%5),
@@ -122,12 +108,12 @@ func main() {
             Weight: float32(50.0 + float32(i)*0.1),
             Sex:    i%2 == 0,
         }
-        if err = pw.Write(stu); err != nil {
+        if err = pw.Write(ctx, stu); err != nil {
             log.Fatal("write error: ", err)
         }
     }
 
-    if err = pw.WriteStop(); err != nil {
+    if err = pw.WriteStop(ctx); err != nil {
         log.Fatal("writestop error: ", err)
     }
 }
@@ -141,9 +127,10 @@ func main() {
 package main
 
 import (
+    "context"
     "log"
 
-    "github.com/parquet-tools/parquet/reader"
+    "github.com/parquet-tools/parquet"
     "github.com/parquet-tools/parquet/source/local"
 )
 
@@ -156,20 +143,21 @@ type Student struct {
 }
 
 func main() {
+    ctx := context.Background()
     fr, err := local.NewLocalFileReader("output.parquet")
     if err != nil {
         log.Fatal("can't open file: ", err)
     }
     defer fr.Close()
 
-    pr, err := reader.NewParquetReader(fr, new(Student), reader.WithNP(4))
+    pr, err := parquet.NewParquetReader(ctx, fr, new(Student), parquet.WithNP(4))
     if err != nil {
         log.Fatal("can't create parquet reader: ", err)
     }
-    defer func() { _ = pr.ReadStop() }()
+    defer func() { _ = pr.ReadStop(ctx) }()
 
     students := make([]Student, int(pr.GetNumRows()))
-    if err = pr.Read(&students); err != nil {
+    if err = pr.Read(ctx, &students); err != nil {
         log.Fatal("read error: ", err)
     }
 

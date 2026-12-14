@@ -6,11 +6,9 @@ import (
 	"context"
 	"log"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/schema"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type A struct {
@@ -32,11 +30,11 @@ func main() {
 	}
 
 	// write
-	pw, err := writer.NewParquetWriter(
+	pw, err := parquet.NewParquetWriter(
 		context.Background(), fw, new(A),
-		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
-		writer.WithPageSize(writer.DefaultPageSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithPageSize(parquet.DefaultPageSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -69,7 +67,7 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(A), reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, new(A), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -92,7 +90,7 @@ func main() {
 		return
 	}
 
-	pr, err = reader.NewParquetReader(context.Background(), fr, new(A), reader.WithNP(4))
+	pr, err = parquet.NewParquetReader(context.Background(), fr, new(A), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -100,9 +98,9 @@ func main() {
 	cn := pr.GetNumRows()
 	// "." is an ordinary character in a name, so "b.c" is a single component:
 	// this addresses the column literally named b.c, distinct from the nested b -> c.
-	v1, _, _, _ := pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "b.c"}), cn)
-	v2, _, _, _ := pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "b", "c"}), cn)
-	v3, _, _, _ := pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "c"}), cn)
+	v1, _, _, _ := pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b.c"}), cn)
+	v2, _, _, _ := pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b", "c"}), cn)
+	v3, _, _, _ := pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "c"}), cn)
 	log.Println(v1, v2, v3)
 
 	_ = pr.ReadStop(context.Background())

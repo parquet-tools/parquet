@@ -7,10 +7,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -32,7 +30,7 @@ func main() {
 		log.Println("Can't create file", err)
 		return
 	}
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Student))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Student))
 	if err != nil {
 		log.Println("Can't create parquet writer")
 		return
@@ -68,7 +66,7 @@ func main() {
 		log.Println("Can't open file", err)
 		return
 	}
-	pr, err := reader.NewParquetColumnReader(context.Background(), fr, reader.WithNP(4))
+	pr, err := parquet.NewParquetColumnReader(context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create column reader", err)
 		return
@@ -76,15 +74,15 @@ func main() {
 	num = int64(pr.GetNumRows())
 
 	// skip the first five rows
-	_ = pr.SkipRowsByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "name"}), 5)
-	names, rls, dls, err = pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "name"}), num)
+	_ = pr.SkipRowsByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "name"}), 5)
+	names, rls, dls, err = pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "name"}), num)
 	log.Println("name", names, rls, dls, err)
 
-	classes, rls, dls, err = pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "class", "list", "element"}), num)
+	classes, rls, dls, err = pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "class", "list", "element"}), num)
 	log.Println("class", classes, rls, dls, err)
 
-	_, _, _, _ = pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "score", "key_value", "key"}), num)
-	_, _, _, err = pr.ReadColumnByPath(context.Background(), schema.PathToStr([]string{"parquet_go_root", "score", "key_value", "value"}), num)
+	_, _, _, _ = pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "score", "key_value", "key"}), num)
+	_, _, _, err = pr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "score", "key_value", "value"}), num)
 	log.Println("parquet_go_root.scores_key", scores_key, err)
 	log.Println("parquet_go_root.scores_value", scores_value, err)
 

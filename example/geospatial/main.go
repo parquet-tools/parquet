@@ -11,10 +11,8 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Row struct {
@@ -29,17 +27,17 @@ type Row struct {
 func main() {
 	// Geospatial JSON rendering is configured per-instance via GeospatialConfig.
 	// The default config uses Hex mode for GEOMETRY and GeoJSON for GEOGRAPHY.
-	// Custom configs can be passed to ConvertToJSONFriendly via reader.WithGeospatialConfig(...).
+	// Custom configs can be passed to ConvertToJSONFriendly via parquet.WithGeospatialConfig(...).
 
 	// Write a few rows
 	fw, err := local.NewLocalFileWriter("/tmp/geospatial.parquet")
 	if err != nil {
 		log.Fatal(err)
 	}
-	pw, err := writer.NewParquetWriter(
+	pw, err := parquet.NewParquetWriter(
 		context.Background(), fw, new(Row),
-		writer.WithNP(1),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithNP(1),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -68,7 +66,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -78,20 +76,20 @@ func main() {
 		log.Fatal(err)
 	}
 	// Default config: Hex for GEOMETRY, GeoJSON for GEOGRAPHY
-	out, err := reader.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	out, err := parquet.ConvertToJSONFriendly(data, pr.SchemaHandler)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("Default config:\n%v\n", out)
 
 	// Custom config: GeoJSON for both GEOMETRY and GEOGRAPHY
-	geoCfg := types.NewGeospatialConfig(
-		types.WithGeometryJSONMode(types.GeospatialModeGeoJSON),
-		types.WithGeographyJSONMode(types.GeospatialModeGeoJSON),
+	geoCfg := parquet.NewGeospatialConfig(
+		parquet.WithGeometryJSONMode(parquet.GeospatialModeGeoJSON),
+		parquet.WithGeographyJSONMode(parquet.GeospatialModeGeoJSON),
 	)
-	out2, err := reader.ConvertToJSONFriendly(
+	out2, err := parquet.ConvertToJSONFriendly(
 		data, pr.SchemaHandler,
-		reader.WithGeospatialConfig(geoCfg),
+		parquet.WithGeospatialConfig(geoCfg),
 	)
 	if err != nil {
 		log.Fatal(err)

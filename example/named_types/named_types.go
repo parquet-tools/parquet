@@ -14,10 +14,8 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Each type below is defined from a built-in and writes, reads and renders as that built-in.
@@ -163,12 +161,12 @@ func main() {
 		return
 	}
 
-	pw, err := writer.NewParquetWriter(
+	pw, err := parquet.NewParquetWriter(
 		ctx, fw, new(NamedTypes),
-		writer.WithRowGroupSize(128*1024*1024),
-		writer.WithPageSize(8*1024),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
-		writer.WithDataPageVersion(2),
+		parquet.WithRowGroupSize(128*1024*1024),
+		parquet.WithPageSize(8*1024),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithDataPageVersion(2),
 	)
 	if err != nil {
 		fmt.Println("Can't create parquet writer", err)
@@ -190,7 +188,7 @@ func main() {
 			Bool:              i%2 == 0,
 			Int32:             NamedInt32(i),
 			Int64:             NamedInt64(i),
-			Int96:             NamedString(types.TimeToINT96(ts)),
+			Int96:             NamedString(parquet.TimeToINT96(ts)),
 			Float:             NamedFloat32(i) * 0.5,
 			Double:            NamedFloat64(i) * 0.5,
 			ByteArray:         NamedString(fmt.Sprintf("ByteArray-%d", i)),
@@ -229,8 +227,8 @@ func main() {
 			Uint16Logical:     NamedInt32(i * 1000),
 			Decimal1:          decimals[i],
 			Decimal2:          NamedInt64(decimals[i]),
-			Decimal3:          NamedString(types.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 12, true)),
-			Decimal4:          NamedString(types.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 0, true)),
+			Decimal3:          NamedString(parquet.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 12, true)),
+			Decimal4:          NamedString(parquet.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 0, true)),
 			Decimal5:          decimals[i],
 			DecimalPointer:    nil,
 			Map:               map[NamedString]NamedInt32{},
@@ -276,7 +274,7 @@ func main() {
 			for k := range j {
 				key := NamedString(fmt.Sprintf("Embedded-%d", k))
 				nested.Map[key] = NamedInt32(k)
-				nested.List = append(nested.List, NamedString(types.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[k]/100.0)), "BigEndian", 12, true)))
+				nested.List = append(nested.List, NamedString(parquet.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[k]/100.0)), "BigEndian", 12, true)))
 			}
 			value.NestedMap[key] = nested
 			value.NestedList = append(value.NestedList, nested)
@@ -300,7 +298,7 @@ func main() {
 	}
 
 	// Reading into the named struct, unlike all_types' schema-less read, keeps every value in its named type.
-	pr, err := reader.NewParquetReader(ctx, fr, new(NamedTypes), reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(ctx, fr, new(NamedTypes), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -313,7 +311,7 @@ func main() {
 	}
 
 	// The named values render as the built-ins would: decimals, dates, times and timestamps included.
-	jsonFriendly, err := reader.ConvertToJSONFriendly(res, pr.SchemaHandler)
+	jsonFriendly, err := parquet.ConvertToJSONFriendly(res, pr.SchemaHandler)
 	if err != nil {
 		log.Println("Can't to json", err)
 		return

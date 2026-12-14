@@ -5,7 +5,7 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 // variantElementWindow tracks the physical range of one logical occurrence in each descendant column.

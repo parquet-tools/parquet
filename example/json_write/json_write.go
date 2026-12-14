@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 func main() {
@@ -61,7 +61,7 @@ func main() {
 		log.Println("Can't create file", err)
 		return
 	}
-	pw, err := writer.NewJSONWriter(context.Background(), md, fw)
+	pw, err := parquet.NewJSONWriter(context.Background(), md, fw)
 	if err != nil {
 		log.Println("Can't create json writer", err)
 		return

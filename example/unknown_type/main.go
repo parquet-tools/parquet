@@ -7,9 +7,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Row contains an always-null column using the UNKNOWN logical type.
@@ -27,7 +26,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Row), writer.WithNP(1))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Row), parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -46,7 +45,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Row), reader.WithNP(1))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Row), parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}

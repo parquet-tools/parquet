@@ -6,7 +6,7 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 func processVariantReconstruction(variantReconstructors map[string]*variantReconstructor, root reflect.Value, tableBgn, tableEnd map[string]int, sliceRecords map[any]*SliceRecord) error {

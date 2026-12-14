@@ -13,7 +13,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 
 	source "github.com/parquet-tools/parquet/source/http"
 )
@@ -63,7 +63,7 @@ func main() {
 
 	// create readers
 	fr := source.NewMultipartFileWrapper(fileHeader, reqFile)
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Student), reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Student), parquet.WithNP(4))
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -6,8 +6,8 @@ import (
 	"context"
 	"log"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // VariantRaw allows fine-grained control over the underlying physical columns
@@ -47,7 +47,7 @@ func main() {
 		},
 	}
 
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Record), writer.WithNP(1))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Record), parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}

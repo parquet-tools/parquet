@@ -10,8 +10,7 @@ import (
 
 	"github.com/ncw/swift"
 
-	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/writer"
+	"github.com/parquet-tools/parquet"
 
 	swiftsource "github.com/parquet-tools/parquet/source/swift"
 )
@@ -50,7 +49,7 @@ func main() {
 	}
 
 	// write
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Student))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Student))
 	if err != nil {
 		log.Println("Failed to create parquet writer: ", err)
 		return
@@ -87,7 +86,7 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Student), reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Student), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Failed to create parquet reader: ", err)
 		return

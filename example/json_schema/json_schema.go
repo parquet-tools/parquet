@@ -6,10 +6,9 @@ import (
 	"context"
 	"log"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/reader"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Student struct {
@@ -87,10 +86,10 @@ func main() {
 	}
 
 	// write
-	pw, err := writer.NewParquetWriter(
+	pw, err := parquet.NewParquetWriter(
 		context.Background(), fw, jsonSchema,
-		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
@@ -148,7 +147,7 @@ func main() {
 		return
 	}
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, jsonSchema, reader.WithNP(4))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, jsonSchema, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return

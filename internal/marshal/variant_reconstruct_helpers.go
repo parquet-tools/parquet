@@ -3,7 +3,7 @@ package marshal
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 func toByteSlice(val any, label string) ([]byte, error) {

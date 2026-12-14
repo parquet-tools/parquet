@@ -10,9 +10,9 @@ import (
 	"log"
 	"os"
 
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 type Shoe struct {
@@ -29,11 +29,11 @@ func main() {
 		return
 	}
 
-	pw, err := writer.NewParquetWriter(
+	pw, err := parquet.NewParquetWriter(
 		context.Background(), fw, new(Shoe),
-		writer.WithNP(2),
-		writer.WithRowGroupSize(writer.DefaultRowGroupSize),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithNP(2),
+		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Println("Can't create parquet writer", err)

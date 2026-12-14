@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	sourcehttp "github.com/parquet-tools/parquet/source/http"
 )
 
@@ -38,7 +38,7 @@ func main() {
 	}
 	defer fr.Close()
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithKeyRetriever(keyRetriever))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithKeyRetriever(keyRetriever))
 	if err != nil {
 		log.Fatal("create parquet reader: ", err)
 	}

@@ -7,8 +7,7 @@ import (
 	"errors"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet"
 	sourcehttp "github.com/parquet-tools/parquet/source/http"
 )
 
@@ -23,7 +22,7 @@ const fileURL = "https://raw.githubusercontent.com/apache/parquet-testing/master
 
 // plaintextColumns lists schema paths the reader will touch in the positive
 // demo. None of them are encrypted, so no encryption key is required. Each path
-// is given as its components; join them with schema.PathToStr for the API.
+// is given as its components; join them with parquet.PathToStr for the API.
 var plaintextColumns = [][]string{
 	{"Schema", "Boolean_field"},
 	{"Schema", "Int32_field"},
@@ -56,7 +55,7 @@ func readPlaintextColumnsNoKeys() error {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil)
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil)
 	if err != nil {
 		return err
 	}
@@ -65,7 +64,7 @@ func readPlaintextColumnsNoKeys() error {
 	numRows := pr.GetNumRows()
 	log.Printf("opened %d-row file without any encryption key", numRows)
 	for _, path := range plaintextColumns {
-		values, _, _, err := pr.ReadColumnByPath(context.Background(), schema.PathToStr(path), numRows)
+		values, _, _, err := pr.ReadColumnByPath(context.Background(), parquet.PathToStr(path), numRows)
 		if err != nil {
 			return err
 		}
@@ -85,13 +84,13 @@ func confirmEncryptedColumnReadFails() error {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil)
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
-	if _, _, _, err := pr.ReadColumnByPath(context.Background(), schema.PathToStr(encryptedColumn), pr.GetNumRows()); err != nil {
+	if _, _, _, err := pr.ReadColumnByPath(context.Background(), parquet.PathToStr(encryptedColumn), pr.GetNumRows()); err != nil {
 		log.Printf("expected failure reading encrypted column without key: %v", err)
 		return nil
 	}

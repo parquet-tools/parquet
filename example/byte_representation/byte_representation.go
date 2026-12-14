@@ -2,7 +2,7 @@
 
 // Demonstrates how string and []byte relate on byte-backed columns: which Go
 // representations a typed struct may use, what a schema-inferred read produces, and
-// how reader.ConvertToJSONFriendly renders each column.
+// how parquet.ConvertToJSONFriendly renders each column.
 package main
 
 import (
@@ -10,9 +10,8 @@ import (
 	"encoding/json"
 	"log"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Named types defined from string and []byte are written and read like the types they
@@ -52,7 +51,7 @@ func main() {
 		log.Println("Can't create local file", err)
 		return
 	}
-	pw, err := writer.NewParquetWriter(context.Background(), fw, new(Record), writer.WithNP(1))
+	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Record), parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -86,7 +85,7 @@ func main() {
 		log.Println("Can't open file", err)
 		return
 	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, new(Record), reader.WithNP(1))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Record), parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -101,7 +100,7 @@ func main() {
 
 	// JSON-friendly conversion renders by the column, not by the Go type: text columns as
 	// strings, unannotated byte-backed ones as base64, the UUID in its dashed form.
-	friendly, err := reader.ConvertToJSONFriendly(records, pr.SchemaHandler)
+	friendly, err := parquet.ConvertToJSONFriendly(records, pr.SchemaHandler)
 	if err != nil {
 		log.Println("ConvertToJSONFriendly error", err)
 		return
@@ -122,7 +121,7 @@ func main() {
 		log.Println("Can't open file", err)
 		return
 	}
-	ir, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
+	ir, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return

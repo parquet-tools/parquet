@@ -11,9 +11,8 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 // Row showcases newly added logical types
@@ -35,10 +34,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pw, err := writer.NewParquetWriter(
+	pw, err := parquet.NewParquetWriter(
 		context.Background(), fw, new(Row),
-		writer.WithNP(1),
-		writer.WithCompressionCodec(format.CompressionCodec_SNAPPY),
+		parquet.WithNP(1),
+		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -65,7 +64,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -74,7 +73,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	converted, err := reader.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	converted, err := parquet.ConvertToJSONFriendly(data, pr.SchemaHandler)
 	if err != nil {
 		log.Fatal(err)
 	}

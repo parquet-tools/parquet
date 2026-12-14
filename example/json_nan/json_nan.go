@@ -21,10 +21,8 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 
-	"github.com/parquet-tools/parquet/reader"
+	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/source/local"
-	"github.com/parquet-tools/parquet/types"
-	"github.com/parquet-tools/parquet/writer"
 )
 
 const schema = `
@@ -149,7 +147,7 @@ func reportBounds(path string) error {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}
@@ -184,7 +182,7 @@ func reportBounds(path string) error {
 func boundDecoder(meta *format.ColumnMetaData) (func([]byte) float64, bool) {
 	if isFloat16Column(meta) {
 		return func(b []byte) float64 {
-			f, ok := types.ConvertFloat16LogicalValue(string(b)).(float32)
+			f, ok := parquet.ConvertFloat16LogicalValue(string(b)).(float32)
 			if !ok {
 				return math.NaN()
 			}
@@ -230,7 +228,7 @@ func write(path string, recs []string) error {
 	}
 	defer func() { _ = fw.Close() }()
 
-	pw, err := writer.NewJSONWriter(context.Background(), schema, fw, writer.WithNP(1))
+	pw, err := parquet.NewJSONWriter(context.Background(), schema, fw, parquet.WithNP(1))
 	if err != nil {
 		return fmt.Errorf("create JSON writer: %w", err)
 	}
@@ -252,7 +250,7 @@ func read(path string) ([]byte, error) {
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := reader.NewParquetReader(context.Background(), fr, nil, reader.WithNP(1))
+	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
 	if err != nil {
 		return nil, fmt.Errorf("create parquet reader: %w", err)
 	}
@@ -265,7 +263,7 @@ func read(path string) ([]byte, error) {
 
 	// Without this step the rows still hold native NaN/Inf floats, which
 	// encoding/json refuses to marshal.
-	friendly, err := reader.ConvertToJSONFriendly(rows, pr.SchemaHandler)
+	friendly, err := parquet.ConvertToJSONFriendly(rows, pr.SchemaHandler)
 	if err != nil {
 		return nil, fmt.Errorf("convert to JSON friendly: %w", err)
 	}
