@@ -1,6 +1,7 @@
 package writer
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"sync"
@@ -13,10 +14,9 @@ import (
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/schema"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func makeBloomPW(size int32) *ParquetWriter {
@@ -249,10 +249,10 @@ func TestInsertBloomValues(t *testing.T) {
 }
 
 // readBloomFilter reads a bloom filter at the given offset and returns the header and bitset.
-func readBloomFilter(pf source.ParquetFileReader, offset int64) (*format.BloomFilterHeader, []byte, error) {
+func readBloomFilter(r *bytes.Reader, offset int64) (*format.BloomFilterHeader, []byte, error) {
 	header := format.NewBloomFilterHeader()
 	tpf := thrift.NewTCompactProtocolFactoryConf(nil)
-	triftReader, err := source.ConvertToThriftReader(context.Background(), pf, offset)
+	triftReader, err := pio.NewThriftReader(context.Background(), r, offset, r.Size()-offset)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -271,12 +271,9 @@ func readBloomFilter(pf source.ParquetFileReader, offset int64) (*format.BloomFi
 	}
 	headerLen := int64(len(headerBuf))
 
-	// Seek to the bitset start and read it.
-	if _, err := pf.Seek(offset+headerLen, 0); err != nil {
-		return nil, nil, err
-	}
+	// Read the bitset starting after the header.
 	bitset := make([]byte, header.NumBytes)
-	if _, err := pf.Read(bitset); err != nil {
+	if _, err := pio.ReadFullAt(context.Background(), r, bitset, offset+headerLen); err != nil {
 		return nil, nil, err
 	}
 	return header, bitset, nil
@@ -298,8 +295,8 @@ func TestBloomFilter(t *testing.T) {
 		require.NoError(t, pw.WriteStop(context.Background()))
 
 		// Read footer and verify bloom filter metadata
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-		pr, err := reader.NewParquetReader(context.Background(), pf, new(BloomRecord), reader.WithNP(1))
+		pf := bytes.NewReader(buf.Bytes())
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), new(BloomRecord), reader.WithNP(1))
 		require.NoError(t, err)
 
 		require.Len(t, pr.Footer.RowGroups, 1)
@@ -333,8 +330,8 @@ func TestBloomFilter(t *testing.T) {
 		require.NoError(t, pw.WriteStop(context.Background()))
 
 		// Read the bloom filter data and verify it works
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-		pr, err := reader.NewParquetReader(context.Background(), pf, new(BloomRecord), reader.WithNP(1))
+		pf := bytes.NewReader(buf.Bytes())
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), new(BloomRecord), reader.WithNP(1))
 		require.NoError(t, err)
 
 		rg := pr.Footer.RowGroups[0]
@@ -374,8 +371,8 @@ func TestBloomFilter(t *testing.T) {
 		require.NoError(t, pw.WriteStop(context.Background()))
 
 		// Read and verify bloom filter works for dict-encoded column
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-		pr, err := reader.NewParquetReader(context.Background(), pf, new(BloomRecord), reader.WithNP(1))
+		pf := bytes.NewReader(buf.Bytes())
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), new(BloomRecord), reader.WithNP(1))
 		require.NoError(t, err)
 
 		rg := pr.Footer.RowGroups[0]
@@ -409,9 +406,9 @@ func TestBloomFilter(t *testing.T) {
 		require.NoError(t, pw.Write(context.Background(), BloomRecord{ID: 42}))
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+		pf := bytes.NewReader(buf.Bytes())
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(context.Background(), pf, new(BloomRecord), reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), new(BloomRecord), reader.WithNP(1))
 		require.NoError(t, err)
 
 		rg := pr.Footer.RowGroups[0]
@@ -440,9 +437,9 @@ func TestBloomFilter(t *testing.T) {
 		require.NoError(t, pw.Write(context.Background(), BloomRecord{ID: &v2}))
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+		pf := bytes.NewReader(buf.Bytes())
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(context.Background(), pf, new(BloomRecord), reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), new(BloomRecord), reader.WithNP(1))
 		require.NoError(t, err)
 
 		rg := pr.Footer.RowGroups[0]
@@ -486,9 +483,9 @@ func TestBloomFilter(t *testing.T) {
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+		pf := bytes.NewReader(buf.Bytes())
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(context.Background(), pf, new(BloomRecord), reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), new(BloomRecord), reader.WithNP(1))
 		require.NoError(t, err)
 
 		require.Greater(t, len(pr.Footer.RowGroups), 1)
@@ -515,9 +512,9 @@ func TestBloomFilter(t *testing.T) {
 		require.NoError(t, pw.Write(context.Background(), NoBloomRecord{ID: 1, Name: "test"}))
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
+		pf := bytes.NewReader(buf.Bytes())
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(context.Background(), pf, new(NoBloomRecord), reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), new(NoBloomRecord), reader.WithNP(1))
 		require.NoError(t, err)
 
 		for _, col := range pr.Footer.RowGroups[0].Columns {

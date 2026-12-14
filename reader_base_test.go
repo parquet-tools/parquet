@@ -1,6 +1,7 @@
 package parquet_test
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"testing"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 // testReader is the method set Reader[T] and ColumnReader share through baseReader.
@@ -36,14 +36,14 @@ func TestBaseReader(t *testing.T) {
 	data := writeSampleStudents(t, 25)
 	testCases := map[string]func(ctx context.Context) (testReader, error){
 		"reader": func(ctx context.Context) (testReader, error) {
-			r, err := parquet.NewReader[sampleStudent](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithNP(2))
+			r, err := parquet.NewReader[sampleStudent](ctx, bytes.NewReader(data), int64(len(data)), parquet.WithNP(2))
 			if err != nil {
 				return nil, err
 			}
 			return r, nil
 		},
 		"column-reader": func(ctx context.Context) (testReader, error) {
-			r, err := parquet.NewColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithNP(2))
+			r, err := parquet.NewColumnReader(ctx, bytes.NewReader(data), int64(len(data)), parquet.WithNP(2))
 			if err != nil {
 				return nil, err
 			}

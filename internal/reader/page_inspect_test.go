@@ -7,14 +7,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 func TestGetAllPageHeaders(t *testing.T) {
 	testFile := getTestParquetFile(t)
-	buf, err := local.NewLocalFileReader(testFile)
-	require.NoError(t, err)
-	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -67,9 +64,7 @@ func TestGetAllPageHeaders(t *testing.T) {
 
 func TestReadDictionaryPageValues(t *testing.T) {
 	testFile := getTestParquetFile(t)
-	buf, err := local.NewLocalFileReader(testFile)
-	require.NoError(t, err)
-	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -119,9 +114,7 @@ func TestReadDictionaryPageValues(t *testing.T) {
 
 func TestGetAllPageHeaders_AllPageTypes(t *testing.T) {
 	testFile := getTestParquetFile(t)
-	buf, err := local.NewLocalFileReader(testFile)
-	require.NoError(t, err)
-	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -144,9 +137,7 @@ func TestGetAllPageHeaders_AllPageTypes(t *testing.T) {
 
 func TestReadDictionaryPageValues_NegativeCases(t *testing.T) {
 	testFile := getTestParquetFile(t)
-	buf, err := local.NewLocalFileReader(testFile)
-	require.NoError(t, err)
-	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -200,9 +191,7 @@ func TestReadDictionaryPageValues_NegativeCases(t *testing.T) {
 
 func TestGetFirstDataPageHeader(t *testing.T) {
 	testFile := getTestParquetFile(t)
-	buf, err := local.NewLocalFileReader(testFile)
-	require.NoError(t, err)
-	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -353,9 +342,7 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 func TestReadAllPageHeaders_ViaGetAllPageHeaders(t *testing.T) {
 	// Test using the non-deprecated GetAllPageHeaders API
 	testFile := getTestParquetFile(t)
-	buf, err := local.NewLocalFileReader(testFile)
-	require.NoError(t, err)
-	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())

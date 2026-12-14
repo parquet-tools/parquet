@@ -2,139 +2,128 @@ package azblob
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
-	"net/url"
+	"sync"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
-
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet"
 )
 
-// Compile time check that *azBlockBlob implement the source.ParquetFileWriter interface.
-var _ source.ParquetFileWriter = (*azBlobWriter)(nil)
+var (
+	_ io.Writer             = (*Writer)(nil)
+	_ parquet.WriterContext = (*Writer)(nil)
+	_ io.Closer             = (*Writer)(nil)
+	_ parquet.CloserContext = (*Writer)(nil)
+)
 
-// azBlobWriter is ParquetFileWriter for azblob
-type azBlobWriter struct {
-	azBlockBlob
-	writeDone  chan error
-	pipeReader *io.PipeReader
+// Writer streams writes to an Azure Block Blob.
+type Writer struct {
 	pipeWriter *io.PipeWriter
+	writeDone  chan error
+
+	mu        sync.Mutex
+	uploadErr error
+	closed    bool
+
+	closeOnce sync.Once
+	closeErr  error
 }
 
-var errWriteNotOpened = fmt.Errorf("write url not opened")
-
-// NewAzBlobFileWriter creates an Azure Blob FileWriter, to be used with NewParquetWriter
-func NewAzBlobFileWriter(ctx context.Context, URL string, credential any, clientOptions blockblob.ClientOptions) (source.ParquetFileWriter, error) {
-	var err error
-	var client *blockblob.Client
-	if credential == nil {
-		client, err = blockblob.NewClientWithNoCredential(URL, &clientOptions)
-	} else {
-		switch v := credential.(type) {
-		case azcore.TokenCredential:
-			client, err = blockblob.NewClient(URL, v, &clientOptions)
-		case *blob.SharedKeyCredential:
-			client, err = blockblob.NewClientWithSharedKeyCredential(URL, v, &clientOptions)
-		default:
-			return nil, fmt.Errorf("invalid credential type")
-		}
+// NewWriter starts a streaming upload to blobURL using ctx.
+func NewWriter(ctx context.Context, blobURL string, opts ...Option) (*Writer, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	client, err := resolveClient(blobURL, opts)
 	if err != nil {
-		return nil, fmt.Errorf("init azblob client: %w", err)
+		return nil, err
 	}
 
-	return NewAzBlobFileWriterWithClient(ctx, URL, client)
-}
-
-// NewAzBlobFileWriterWithClient creates an Azure Blob FileWriter, to be used with NewParquetWriter
-func NewAzBlobFileWriterWithClient(ctx context.Context, URL string, client *blockblob.Client) (source.ParquetFileWriter, error) {
-	if client == nil {
-		return nil, fmt.Errorf("client is nil")
+	pr, pw := io.Pipe()
+	w := &Writer{
+		pipeWriter: pw,
+		writeDone:  make(chan error, 1),
 	}
-	file := &azBlobWriter{
-		azBlockBlob: azBlockBlob{
-			ctx:             ctx,
-			blockBlobClient: client,
-		},
-	}
-
-	return file.Create(URL)
-}
-
-// Write len(p) bytes from p
-func (s *azBlobWriter) Write(p []byte) (n int, err error) {
-	if s.blockBlobClient == nil {
-		return 0, errWriteNotOpened
-	}
-
-	bytesWritten, writeError := s.pipeWriter.Write(p)
-	if writeError != nil {
-		s.pipeWriter.CloseWithError(err)
-		return 0, writeError
-	}
-
-	return bytesWritten, nil
-}
-
-// Close signals write completion and cleans up any
-// open streams. Will block until pending uploads are complete.
-func (s *azBlobWriter) Close() error {
-	var err error
-
-	if s.pipeWriter != nil {
-		if err = s.pipeWriter.Close(); err != nil {
-			return fmt.Errorf("close Azure Blob pipe writer: %w", err)
+	go func() {
+		defer close(w.writeDone)
+		_, uploadErr := client.UploadStream(ctx, pr, nil)
+		if uploadErr != nil {
+			w.mu.Lock()
+			w.uploadErr = uploadErr
+			w.mu.Unlock()
+			_ = pr.CloseWithError(uploadErr)
 		}
+		w.writeDone <- uploadErr
+	}()
+	return w, nil
+}
 
-		// wait for pending uploads
-		err = <-s.writeDone
+// Write implements io.Writer.
+func (w *Writer) Write(p []byte) (int, error) {
+	return w.WriteContext(context.Background(), p)
+}
+
+// WriteContext writes p to the blob upload stream after checking ctx.
+func (w *Writer) WriteContext(ctx context.Context, p []byte) (int, error) {
+	if ctx == nil {
+		return 0, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	w.mu.Lock()
+	closed := w.closed
+	uploadErr := w.uploadErr
+	w.mu.Unlock()
+	if closed {
+		return 0, fmt.Errorf("writer is closed")
+	}
+	if uploadErr != nil {
+		return 0, uploadErr
 	}
 
+	n, err := w.pipeWriter.Write(p)
 	if err != nil {
-		return fmt.Errorf("azure blob upload: %w", err)
-	}
-	return nil
-}
-
-// Create a new blob url to perform writes
-func (s *azBlobWriter) Create(URL string) (source.ParquetFileWriter, error) {
-	return s.CreateContext(s.ctx, URL)
-}
-
-func (s *azBlobWriter) CreateContext(ctx context.Context, URL string) (source.ParquetFileWriter, error) {
-	var u *url.URL
-	if len(URL) == 0 && s.url != nil {
-		// ColumnBuffer passes in an empty string for name
-		u = s.url
-	} else {
-		var err error
-		if u, err = url.Parse(URL); err != nil {
-			return s, fmt.Errorf("parse url: %w", err)
+		w.mu.Lock()
+		if w.uploadErr != nil {
+			err = w.uploadErr
 		}
+		w.mu.Unlock()
+		return n, err
 	}
+	return n, nil
+}
 
-	pf := &azBlobWriter{
-		azBlockBlob: azBlockBlob{
-			ctx:             ctx,
-			url:             u,
-			blockBlobClient: s.blockBlobClient,
-		},
-		writeDone: make(chan error),
+// Close commits the upload and waits for completion. Repeated calls return the first result.
+func (w *Writer) Close() error {
+	w.closeOnce.Do(func() {
+		w.mu.Lock()
+		w.closed = true
+		w.mu.Unlock()
+
+		var pipeErr error
+		if w.pipeWriter != nil {
+			pipeErr = w.pipeWriter.Close()
+		}
+		var uploadErr error
+		if w.writeDone != nil {
+			if err := <-w.writeDone; err != nil {
+				uploadErr = fmt.Errorf("azure blob upload: %w", err)
+			}
+		}
+		w.closeErr = errors.Join(pipeErr, uploadErr)
+	})
+	return w.closeErr
+}
+
+// CloseContext commits the upload and reports both ctx.Err() and any close error.
+func (w *Writer) CloseContext(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("context is nil")
 	}
-
-	pf.pipeReader, pf.pipeWriter = io.Pipe()
-
-	go func(ctx context.Context, blobURL *blockblob.Client, reader *io.PipeReader, done chan error) {
-		defer close(done)
-
-		// upload data and signal done when complete
-		_, err := blobURL.UploadStream(ctx, reader, &blockblob.UploadStreamOptions{})
-
-		done <- err
-	}(pf.ctx, pf.blockBlobClient, pf.pipeReader, pf.writeDone)
-
-	return pf, nil
+	return errors.Join(ctx.Err(), w.Close())
 }

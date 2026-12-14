@@ -280,6 +280,34 @@ func WithMaxDecodedBatchBytes(size int64) ReaderOption {
 	})
 }
 
+// WithTailPrefetchSize sets how many trailing bytes a reader fetches in one read when opening a file; default 64 KiB, -1 disables.
+func WithTailPrefetchSize(size int64) ReaderOption {
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithTailPrefetchSize(size))
+	})
+}
+
+// WithReadCoalesceGap sets the largest gap a reader merges between nearby column-chunk reads; default 64 KiB, -1 disables coalescing.
+func WithReadCoalesceGap(gap int64) ReaderOption {
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithReadCoalesceGap(gap))
+	})
+}
+
+// WithMaxReadSpan sets the largest byte span of one coalesced read; default 8 MiB.
+func WithMaxReadSpan(size int64) ReaderOption {
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithMaxReadSpan(size))
+	})
+}
+
+// WithReadMemoryLimit bounds the prefetched bytes a reader caches across row groups; default 64 MiB, -1 for unlimited.
+func WithReadMemoryLimit(size int64) ReaderOption {
+	return readerOptFunc(func(cfg *readerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, ireader.WithReadMemoryLimit(size))
+	})
+}
+
 // WithMaxDecompressedSize limits each page's decoded size.
 func WithMaxDecompressedSize(size int64) ReaderOption {
 	return readerOptFunc(func(cfg *readerConfig) {

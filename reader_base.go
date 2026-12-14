@@ -104,7 +104,7 @@ func (b *baseReader) Close() error {
 	return b.CloseContext(context.Background())
 }
 
-// CloseContext releases internal buffers and cloned column-file handles and closes a file opened by OpenFile or OpenColumnFile, then reports ctx cancellation; later reads, skips, and resets fail and later closes return nil.
+// CloseContext releases internal buffers and closes a file opened by OpenFile or OpenColumnFile, then reports ctx cancellation; later reads, skips, and resets fail and later closes return nil.
 func (b *baseReader) CloseContext(ctx context.Context) error {
 	if b.closed {
 		return nil
@@ -112,7 +112,7 @@ func (b *baseReader) CloseContext(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("context is nil")
 	}
-	// The handles are closed even when ctx is done, so the reader counts as closed whatever ReadStop reports.
+	// ReadStop releases everything even when ctx is done, so the reader counts as closed whatever it reports.
 	b.closed = true
 	return b.pr.ReadStop(ctx)
 }

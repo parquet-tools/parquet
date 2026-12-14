@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"reflect"
 	"sync"
 
@@ -12,9 +13,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/schema"
-	"github.com/parquet-tools/parquet/source"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 // ParquetReader reads parquet files.
@@ -29,11 +29,12 @@ type ParquetReader struct {
 	SchemaHandler *schema.SchemaHandler
 	// Footer is loaded once by ReadFooter and then treated as immutable for the
 	// reader lifetime. Direct mutation or reassignment by callers is unsupported.
-	Footer     *format.FileMetaData
-	PFile      source.ParquetFileReader
-	FileCrypto *format.FileCryptoMetaData
-	// ownedCloser is the file opened by OpenFile or OpenColumnFile, closed by ReadStop.
+	Footer      *format.FileMetaData
+	r           io.ReaderAt
+	fileSize    int64
+	coalesced   *pio.CoalescedReader
 	ownedCloser io.Closer
+	FileCrypto  *format.FileCryptoMetaData
 
 	ColumnBuffers map[string]*ColumnBufferType
 
@@ -41,15 +42,27 @@ type ParquetReader struct {
 	ObjType reflect.Type
 
 	// Reader options.
-	np              int64   // parallel number
-	caseInsensitive bool    // case-insensitive schema matching
-	crcMode         CRCMode // CRC validation when reading pages
+	np                  int64   // parallel number
+	caseInsensitive     bool    // case-insensitive schema matching
+	crcMode             CRCMode // CRC validation when reading pages
+	tailPrefetchSize    int64
+	tailPrefetchSizeSet bool
+	coalesceGap         int64
+	coalesceGapSet      bool
+	maxReadSpan         int64
+	maxReadSpanSet      bool
+	readMemoryLimit     int64
+	readMemoryLimitSet  bool
 
 	// Page size limits; -1 means unlimited.
 	maxPageSize          int64
 	maxDecompressedSize  int64
 	maxDecodedBatchBytes int64
 	compressor           *compress.Compressor // nil uses the default decompressed-size limit
+
+	// Row-group prefetch coordination.
+	prefetchMu   sync.Mutex
+	prefetchedRG map[int64]*rgPrefetchState
 
 	// Encryption options.
 	footerKey         []byte
@@ -85,37 +98,13 @@ type ParquetReader struct {
 	encryptedPageOffsetsErr error
 }
 
-// NewParquetReader creates a parquet reader using ctx for footer, schema, and column-buffer initialization.
-func NewParquetReader(ctx context.Context, pFile source.ParquetFileReader, obj any, opts ...ReaderOption) (*ParquetReader, error) {
-	if ctx == nil {
-		return nil, fmt.Errorf("context is nil")
-	}
-	var err error
-	res := new(ParquetReader)
-	res.PFile = pFile
-	res.ctx = ctx
-
-	if err = applyReaderDefaults(res, opts); err != nil {
-		return nil, fmt.Errorf("apply reader options: %w", err)
-	}
-	if err = res.ReadFooter(ctx); err != nil {
-		return nil, fmt.Errorf("read footer: %w", err)
-	}
-	res.ColumnBuffers = make(map[string]*ColumnBufferType)
-
-	if err = res.initSchema(obj); err != nil {
-		return res, err
-	}
-	return res, nil
-}
-
 // OpenFile opens the local file at path and returns a ParquetReader that owns and closes it on ReadStop.
 func OpenFile(ctx context.Context, path string, obj any, opts ...ReaderOption) (*ParquetReader, error) {
-	f, err := openLocalFile(ctx, path)
+	f, size, err := openLocalFile(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	pr, err := NewParquetReader(ctx, f, obj, opts...)
+	pr, err := NewParquetReader(ctx, f, size, obj, opts...)
 	if err != nil {
 		return nil, errors.Join(err, f.Close())
 	}
@@ -125,11 +114,11 @@ func OpenFile(ctx context.Context, path string, obj any, opts ...ReaderOption) (
 
 // OpenColumnFile opens the local file at path and returns a column ParquetReader that owns and closes it on ReadStop.
 func OpenColumnFile(ctx context.Context, path string, opts ...ReaderOption) (*ParquetReader, error) {
-	f, err := openLocalFile(ctx, path)
+	f, size, err := openLocalFile(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	pr, err := NewParquetColumnReader(ctx, f, opts...)
+	pr, err := NewParquetColumnReader(ctx, f, size, opts...)
 	if err != nil {
 		return nil, errors.Join(err, f.Close())
 	}
@@ -137,18 +126,78 @@ func OpenColumnFile(ctx context.Context, path string, opts ...ReaderOption) (*Pa
 	return pr, nil
 }
 
-func openLocalFile(ctx context.Context, path string) (source.ParquetFileReader, error) {
+func openLocalFile(ctx context.Context, path string) (*os.File, int64, error) {
+	if ctx == nil {
+		return nil, 0, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, fmt.Errorf("open file %q: %w", path, err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return nil, 0, errors.Join(fmt.Errorf("stat file %q: %w", path, err), f.Close())
+	}
+	return f, info.Size(), nil
+}
+
+// NewParquetReader creates a parquet reader over r of byte length size using ctx; the caller retains ownership of r.
+func NewParquetReader(ctx context.Context, r io.ReaderAt, size int64, obj any, opts ...ReaderOption) (*ParquetReader, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context is nil")
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if common.IsNil(r) {
+		return nil, fmt.Errorf("reader is nil")
 	}
-	f, err := local.NewLocalFileReader(path)
+	if size < 0 {
+		return nil, fmt.Errorf("negative file size %d", size)
+	}
+	res := new(ParquetReader)
+	res.r = r
+	res.fileSize = size
+	res.ctx = ctx
+
+	if err := applyReaderDefaults(res, opts); err != nil {
+		return nil, fmt.Errorf("apply reader options: %w", err)
+	}
+	if err := res.initCoalescedReader(); err != nil {
+		return nil, fmt.Errorf("init coalesced reader: %w", err)
+	}
+	if err := res.ReadFooter(ctx); err != nil {
+		return nil, fmt.Errorf("read footer: %w", err)
+	}
+	res.ColumnBuffers = make(map[string]*ColumnBufferType)
+
+	if err := res.initSchema(obj); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+func (pr *ParquetReader) initCoalescedReader() error {
+	cr, err := pio.NewCoalescedReader(pr.r, pr.fileSize, pio.CoalesceOptions{
+		TailPrefetchSize: pr.tailPrefetchSize,
+		CoalesceGap:      pr.coalesceGap,
+		MaxReadSpan:      pr.maxReadSpan,
+		MemoryLimit:      pr.readMemoryLimit,
+		Parallelism:      int(pr.np),
+	})
 	if err != nil {
-		return nil, fmt.Errorf("open file %q: %w", path, err)
+		return err
 	}
-	return f, nil
+	pr.coalesced = cr
+	pr.prefetchedRG = make(map[int64]*rgPrefetchState)
+	return nil
+}
+
+func (pr *ParquetReader) readerAt() io.ReaderAt {
+	if pr.coalesced != nil {
+		return pr.coalesced
+	}
+	return pr.r
 }
 
 // initSchema builds the reader schema from obj and opens a column buffer for each of its leaves.
@@ -184,7 +233,7 @@ func (pr *ParquetReader) initSchema(obj any) error {
 	return pr.useSchema(pr.context(), sh, objType)
 }
 
-// SetSchemaHandlerFromJSON installs the reader schema using the latest operation's context values, restarts at row zero, and clears ObjType and [ErrResetRequired]. A rejected schema leaves the reader unchanged. If closing the old buffers fails, the new schema stays installed and the method returns the close error.
+// SetSchemaHandlerFromJSON installs the reader schema using the latest operation's context values, restarts at row zero, and clears ObjType and [ErrResetRequired]. A rejected schema leaves the reader unchanged.
 func (pr *ParquetReader) SetSchemaHandlerFromJSON(jsonSchema string) error {
 	return pr.setSchemaHandlerFromJSON(context.WithoutCancel(pr.context()), jsonSchema)
 }
@@ -211,12 +260,11 @@ func (pr *ParquetReader) useSchema(ctx context.Context, sh *schema.SchemaHandler
 	}
 	replaced := pr.ColumnBuffers
 	pr.ColumnBuffers = buffers
+	pr.releaseAllPrefetchedGroups()
 	pr.resetRequired, pr.rowResetRequired = false, false
 	pr.noColumnRowsRead = 0
 	pr.ObjType = objType
-	if errs := closeColumnBuffers(context.WithoutCancel(pr.context()), replaced); len(errs) > 0 {
-		return fmt.Errorf("schema replaced; close previous column buffers: %w", errors.Join(errs...))
-	}
+	closeColumnBuffers(replaced)
 	return nil
 }
 
@@ -229,9 +277,7 @@ func (pr *ParquetReader) openColumnBuffers() (map[string]*ColumnBufferType, erro
 	for _, pathStr := range pr.SchemaHandler.ValueColumns {
 		cb, err := pr.newColumnBuffer(pathStr)
 		if err != nil {
-			if errs := closeColumnBuffers(context.WithoutCancel(pr.context()), buffers); len(errs) > 0 {
-				err = errors.Join(append([]error{err}, errs...)...)
-			}
+			closeColumnBuffers(buffers)
 			return nil, err
 		}
 		buffers[pathStr] = cb
@@ -240,13 +286,13 @@ func (pr *ParquetReader) openColumnBuffers() (map[string]*ColumnBufferType, erro
 }
 
 func (pr *ParquetReader) newColumnBuffer(pathStr string) (*ColumnBufferType, error) {
-	cb, err := newColumnBuffer(pr.PFile, pr.Footer, pr.SchemaHandler, pr.fileSchemaHandler, &pr.columnSchema, pathStr, pr.pageReadOptions(pr.context(), nil), pr.caseInsensitive)
+	cb, err := newColumnBuffer(pr.readerAt(), pr.fileSize, pr.Footer, pr.SchemaHandler, pr.fileSchemaHandler, &pr.columnSchema, pathStr, pr.pageReadOptions(pr.context(), nil), pr.caseInsensitive)
 	if err != nil {
 		return nil, err
 	}
 	cb.Reader = pr
 	if err := pr.reconfigureOptionalDecryptorForBuffer(cb); err != nil {
-		_ = cb.PFile.Close()
+		closeColumnBuffer(cb)
 		return nil, fmt.Errorf("configure decryptor for %s: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
 	}
 	return cb, nil

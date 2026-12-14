@@ -49,10 +49,10 @@ func main() {
 		}
 	}
 
-	// write: use s3.NewS3FileWriterWithClient to supply your own S3 client
-	fw, err := s3.NewS3FileWriter(ctx, bucket, key, nil)
+	// write: use s3.WithWriteClient to supply your own S3 client
+	fw, err := s3.NewWriter(ctx, bucket, key)
 	if err != nil {
-		log.Fatal("Can't create S3 file writer: ", err)
+		log.Fatal("Can't create S3 writer: ", err)
 	}
 	pw, err := parquet.NewWriter[Student](ctx, fw)
 	if err != nil {
@@ -69,16 +69,16 @@ func main() {
 	}
 	// Close blocks until the upload completes
 	if err = fw.Close(); err != nil {
-		log.Fatal("Can't close S3 file writer: ", err)
+		log.Fatal("Can't close S3 writer: ", err)
 	}
 	log.Printf("Wrote %d rows to s3://%s/%s", len(students), bucket, key)
 
-	// read: a nil version reads the latest version of the object
-	fr, err := s3.NewS3FileReader(ctx, bucket, key, nil)
+	// read: omit s3.WithVersion to read the latest version of the object
+	fr, err := s3.NewReader(ctx, bucket, key)
 	if err != nil {
-		log.Fatal("Can't create S3 file reader: ", err)
+		log.Fatal("Can't create S3 reader: ", err)
 	}
-	pr, err := parquet.NewReader[Student](ctx, fr, parquet.WithNP(4))
+	pr, err := parquet.NewReader[Student](ctx, fr, fr.Size(), parquet.WithNP(4))
 	if err != nil {
 		log.Fatal("Can't create parquet reader: ", err)
 	}
@@ -90,7 +90,7 @@ func main() {
 		log.Fatal("Close error: ", err)
 	}
 	if err = fr.Close(); err != nil {
-		log.Fatal("Can't close S3 file reader: ", err)
+		log.Fatal("Can't close S3 reader: ", err)
 	}
 
 	if !slices.Equal(students, got) {

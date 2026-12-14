@@ -2,14 +2,12 @@ package reader
 
 import (
 	"fmt"
-	"io"
 	"sort"
 
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/source"
 )
 
 // Offset-index skipping trusts the writer-provided FirstRowIndex values to position the
@@ -177,25 +175,17 @@ func validateIndexedPageLocation(meta *format.ColumnMetaData, locations []*forma
 }
 
 func (cbt *ColumnBufferType) seekToIndexedPage(target indexedSkipTarget, loadDictionary bool) error {
-	pageFile, err := source.CloneWithContext(cbt.context(), cbt.PFile)
-	if err != nil {
-		return fmt.Errorf("clone column file: %w", err)
-	}
-	keepFile := false
-	defer func() {
-		if !keepFile {
-			_ = source.CloseWithContext(cbt.context(), pageFile)
-		}
-	}()
-
-	var dictionary *layout.Page
+	var (
+		dictionary *layout.Page
+		err        error
+	)
 	if loadDictionary && cbt.ChunkHeader.MetaData.IsSetDictionaryPageOffset() {
-		dictionary, err = cbt.readIndexedDictionary(pageFile)
+		dictionary, err = cbt.readIndexedDictionary()
 		if err != nil {
 			return err
 		}
 	}
-	transport, err := cbt.newIndexedTransport(pageFile, target.offset, target.chunkEnd-target.offset)
+	transport, err := cbt.newIndexedTransport(target.offset, target.chunkEnd-target.offset)
 	if err != nil {
 		return err
 	}
@@ -203,29 +193,25 @@ func (cbt *ColumnBufferType) seekToIndexedPage(target indexedSkipTarget, loadDic
 		cbt.PageReadOptions.Decryptor.PageOrdinal = int16(target.pageIndex)
 	}
 
-	oldFile := cbt.PFile
 	if cbt.ThriftReader != nil {
 		_ = cbt.ThriftReader.Close()
 	}
-	cbt.PFile = pageFile
 	cbt.ThriftReader = transport
 	cbt.DictPage = dictionary
 	cbt.pendingPage = nil
 	cbt.discardRowContinuation = false
 	cbt.indexedPagesRemaining = target.pageCount
 	cbt.indexedDictionaryPending = dictionary == nil && cbt.ChunkHeader.MetaData.IsSetDictionaryPageOffset()
-	keepFile = true
-	_ = source.CloseWithContext(cbt.context(), oldFile)
 	return nil
 }
 
-func (cbt *ColumnBufferType) readIndexedDictionary(pageFile source.ParquetFileReader) (*layout.Page, error) {
+func (cbt *ColumnBufferType) readIndexedDictionary() (*layout.Page, error) {
 	dictionaryOffset := cbt.ChunkHeader.MetaData.GetDictionaryPageOffset()
 	dataOffset := cbt.ChunkHeader.MetaData.GetDataPageOffset()
 	if dictionaryOffset < 0 || dictionaryOffset >= dataOffset {
 		return nil, fmt.Errorf("invalid dictionary page offset %d for data page offset %d", dictionaryOffset, dataOffset)
 	}
-	transport, err := cbt.newIndexedTransport(pageFile, dictionaryOffset, dataOffset-dictionaryOffset)
+	transport, err := cbt.newIndexedTransport(dictionaryOffset, dataOffset-dictionaryOffset)
 	if err != nil {
 		return nil, fmt.Errorf("prepare dictionary page: %w", err)
 	}
@@ -252,15 +238,14 @@ func (cbt *ColumnBufferType) readIndexedDictionary(pageFile source.ParquetFileRe
 	return page, nil
 }
 
-func (cbt *ColumnBufferType) newIndexedTransport(pageFile source.ParquetFileReader, offset, remaining int64) (*thrift.TBufferedTransport, error) {
-	position, err := source.SeekWithContext(cbt.context(), pageFile, offset, io.SeekStart)
-	if err != nil {
-		return nil, fmt.Errorf("seek to offset %d: %w", offset, err)
+func (cbt *ColumnBufferType) newIndexedTransport(offset, remaining int64) (*thrift.TBufferedTransport, error) {
+	if err := cbt.context().Err(); err != nil {
+		return nil, err
 	}
-	if position != offset {
-		return nil, fmt.Errorf("seek to offset %d stopped at %d", offset, position)
+	if offset < 0 {
+		return nil, fmt.Errorf("negative offset %d", offset)
 	}
-	stream := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, file: pageFile, remaining: remaining})
+	stream := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, offset: offset, remaining: remaining})
 	return thrift.NewTBufferedTransport(stream, 4096), nil
 }
 
@@ -268,12 +253,7 @@ func (cbt *ColumnBufferType) ensureIndexedDictionary() error {
 	if !cbt.indexedDictionaryPending {
 		return nil
 	}
-	pageFile, err := source.CloneWithContext(cbt.context(), cbt.PFile)
-	if err != nil {
-		return fmt.Errorf("clone column file: %w", err)
-	}
-	defer func() { _ = source.CloseWithContext(cbt.context(), pageFile) }()
-	dictionary, err := cbt.readIndexedDictionary(pageFile)
+	dictionary, err := cbt.readIndexedDictionary()
 	if err != nil {
 		return err
 	}

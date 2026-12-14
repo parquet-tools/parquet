@@ -4,13 +4,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"log"
 	"slices"
 
 	"github.com/parquet-tools/parquet"
-
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 type Student struct {
@@ -36,8 +35,8 @@ func main() {
 	}
 
 	// write
-	fw := buffer.NewBufferWriter()
-	pw, err := parquet.NewWriter[Student](ctx, fw)
+	var buf bytes.Buffer
+	pw, err := parquet.NewWriter[Student](ctx, &buf)
 	if err != nil {
 		log.Fatal("Can't create parquet writer: ", err)
 	}
@@ -50,14 +49,10 @@ func main() {
 	if err = pw.CloseContext(ctx); err != nil {
 		log.Fatal("Close error: ", err)
 	}
-	if err = fw.Close(); err != nil {
-		log.Fatal("Can't close buffer writer: ", err)
-	}
-	log.Printf("Wrote %d rows to a %d byte buffer", len(students), len(fw.Bytes()))
+	log.Printf("Wrote %d rows to a %d byte buffer", len(students), buf.Len())
 
 	// read: the bytes written above are a complete parquet file
-	fr := buffer.NewBufferReaderFromBytes(fw.Bytes())
-	pr, err := parquet.NewReader[Student](ctx, fr, parquet.WithNP(4))
+	pr, err := parquet.NewReader[Student](ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()), parquet.WithNP(4))
 	if err != nil {
 		log.Fatal("Can't create parquet reader: ", err)
 	}
@@ -67,9 +62,6 @@ func main() {
 	}
 	if err = pr.CloseContext(ctx); err != nil {
 		log.Fatal("Close error: ", err)
-	}
-	if err = fr.Close(); err != nil {
-		log.Fatal("Can't close buffer reader: ", err)
 	}
 
 	if !slices.Equal(students, got) {

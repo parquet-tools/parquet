@@ -1,385 +1,170 @@
 package s3
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/require"
-
-	"github.com/parquet-tools/parquet/source"
 )
 
-// Mock S3 Write Client
 type mockS3WriteClient struct {
 	uploads     map[string][]byte
 	uploadError error
-	callCounts  map[string]int
 	mu          sync.Mutex
 }
 
 func newMockS3WriteClient() *mockS3WriteClient {
-	return &mockS3WriteClient{
-		uploads:    make(map[string][]byte),
-		callCounts: make(map[string]int),
+	return &mockS3WriteClient{uploads: make(map[string][]byte)}
+}
+
+func (m *mockS3WriteClient) PutObject(_ context.Context, input *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+	m.mu.Lock()
+	uploadErr := m.uploadError
+	m.mu.Unlock()
+	if uploadErr != nil {
+		return nil, uploadErr
 	}
-}
-
-func (m *mockS3WriteClient) setUploadError(err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.uploadError = err
-}
-
-func (m *mockS3WriteClient) getUploadedData(bucket, key string) []byte {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.uploads[bucket+"/"+key]
-}
-
-func (m *mockS3WriteClient) PutObject(ctx context.Context, input *s3.PutObjectInput, opts ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.callCounts["PutObject"]++
-
-	if m.uploadError != nil {
-		return nil, m.uploadError
-	}
-
-	// Read the body data
 	data, err := io.ReadAll(input.Body)
 	if err != nil {
 		return nil, err
 	}
-
-	objKey := *input.Bucket + "/" + *input.Key
-	m.uploads[objKey] = data
-
+	m.mu.Lock()
+	m.uploads[*input.Bucket+"/"+*input.Key] = data
+	m.mu.Unlock()
 	return &s3.PutObjectOutput{}, nil
 }
 
-func (m *mockS3WriteClient) UploadPart(ctx context.Context, input *s3.UploadPartInput, opts ...func(*s3.Options)) (*s3.UploadPartOutput, error) {
+func (m *mockS3WriteClient) UploadPart(_ context.Context, _ *s3.UploadPartInput, _ ...func(*s3.Options)) (*s3.UploadPartOutput, error) {
 	return &s3.UploadPartOutput{}, nil
 }
 
-func (m *mockS3WriteClient) CreateMultipartUpload(ctx context.Context, input *s3.CreateMultipartUploadInput, opts ...func(*s3.Options)) (*s3.CreateMultipartUploadOutput, error) {
+func (m *mockS3WriteClient) CreateMultipartUpload(_ context.Context, _ *s3.CreateMultipartUploadInput, _ ...func(*s3.Options)) (*s3.CreateMultipartUploadOutput, error) {
 	return &s3.CreateMultipartUploadOutput{}, nil
 }
 
-func (m *mockS3WriteClient) CompleteMultipartUpload(ctx context.Context, input *s3.CompleteMultipartUploadInput, opts ...func(*s3.Options)) (*s3.CompleteMultipartUploadOutput, error) {
+func (m *mockS3WriteClient) CompleteMultipartUpload(_ context.Context, _ *s3.CompleteMultipartUploadInput, _ ...func(*s3.Options)) (*s3.CompleteMultipartUploadOutput, error) {
 	return &s3.CompleteMultipartUploadOutput{}, nil
 }
 
-func (m *mockS3WriteClient) AbortMultipartUpload(ctx context.Context, input *s3.AbortMultipartUploadInput, opts ...func(*s3.Options)) (*s3.AbortMultipartUploadOutput, error) {
+func (m *mockS3WriteClient) AbortMultipartUpload(_ context.Context, _ *s3.AbortMultipartUploadInput, _ ...func(*s3.Options)) (*s3.AbortMultipartUploadOutput, error) {
 	return &s3.AbortMultipartUploadOutput{}, nil
 }
 
-func (m *mockS3WriteClient) GetObject(ctx context.Context, input *s3.GetObjectInput, opts ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+func (m *mockS3WriteClient) GetObject(_ context.Context, _ *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 	return &s3.GetObjectOutput{}, nil
 }
 
-func (m *mockS3WriteClient) HeadObject(ctx context.Context, input *s3.HeadObjectInput, opts ...func(*s3.Options)) (*s3.HeadObjectOutput, error) {
+func (m *mockS3WriteClient) HeadObject(_ context.Context, _ *s3.HeadObjectInput, _ ...func(*s3.Options)) (*s3.HeadObjectOutput, error) {
 	return &s3.HeadObjectOutput{}, nil
 }
 
-func (m *mockS3WriteClient) ListObjectsV2(ctx context.Context, input *s3.ListObjectsV2Input, opts ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
+func (m *mockS3WriteClient) ListObjectsV2(_ context.Context, _ *s3.ListObjectsV2Input, _ ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
 	return &s3.ListObjectsV2Output{}, nil
 }
 
-// Test data
-var testDataWriter = []byte("Hello, this is test data for S3v2 parquet file reader and writer testing with comprehensive coverage")
-
-func TestNewS3FileWriterWithClient_Success(t *testing.T) {
+func TestWriter(t *testing.T) {
 	ctx := context.Background()
 	client := newMockS3WriteClient()
-	bucket := "test-bucket"
-	key := "test-file.parquet"
 
-	writer, err := NewS3FileWriterWithClient(ctx, client, bucket, key, nil)
+	var nilCtx context.Context
+	_, err := NewWriter(nilCtx, "b", "k", WithWriteClient(client))
+	require.ErrorContains(t, err, "context is nil")
+
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = NewWriter(canceled, "b", "k", WithWriteClient(client))
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = NewWriter(ctx, "", "k", WithWriteClient(client))
+	require.ErrorContains(t, err, "bucket is empty")
+	_, err = NewWriter(ctx, "b", "", WithWriteClient(client))
+	require.ErrorContains(t, err, "key is empty")
+	_, err = NewWriter(ctx, "b", "k", WithWriteClient(nil))
+	require.ErrorContains(t, err, "client is nil")
+
+	var customContentType string
+	w, err := NewWriter(
+		ctx, "b", "k.parquet",
+		WithWriteClient(client),
+		WithTransferManagerOptions(func(o *transfermanager.Options) { o.Concurrency = 1 }),
+		WithUploadInputOptions(func(in *transfermanager.UploadObjectInput) {
+			in.ContentType = aws.String("application/octet-stream")
+			customContentType = aws.ToString(in.ContentType)
+		}),
+	)
 	require.NoError(t, err)
-	require.NotNil(t, writer)
+	require.Equal(t, "application/octet-stream", customContentType)
 
-	// Test that it implements the interface
-	_ = source.ParquetFileWriter(writer)
-}
+	_, err = w.WriteContext(nilCtx, []byte("a"))
+	require.ErrorContains(t, err, "context is nil")
+	_, err = w.WriteContext(canceled, []byte("a"))
+	require.ErrorIs(t, err, context.Canceled)
 
-func TestS3Writer_CloseWithoutWrite(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-	bucket := "test-bucket"
-	key := "test-file.parquet"
-
-	writer, err := NewS3FileWriterWithClient(ctx, client, bucket, key, nil)
+	n, err := w.Write([]byte("hello "))
 	require.NoError(t, err)
-
-	// Close without writing anything
-	err = writer.Close()
+	require.Equal(t, 6, n)
+	n, err = w.WriteContext(ctx, []byte("s3"))
 	require.NoError(t, err)
-}
+	require.Equal(t, 2, n)
 
-func TestS3Writer_Create(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-	bucket := "test-bucket"
-	key := "test-file.parquet"
+	require.ErrorContains(t, w.CloseContext(nilCtx), "context is nil")
+	require.NoError(t, w.CloseContext(ctx))
+	require.NoError(t, w.Close()) // idempotent
+	require.Equal(t, []byte("hello s3"), client.uploads["b/k.parquet"])
 
-	writer, err := NewS3FileWriterWithClient(ctx, client, bucket, key, nil)
+	_, err = w.Write([]byte("after"))
+	require.ErrorContains(t, err, "writer is closed")
+
+	// Upload failure propagates cleanly on Close, and WriteContext surfaces async upload errors.
+	failClient := newMockS3WriteClient()
+	failClient.uploadError = errors.New("upload rejected")
+	fw, err := NewWriter(ctx, "b", "fail.parquet", WithWriteClient(failClient))
 	require.NoError(t, err)
-
-	// Test Create method
-	newWriter, err := writer.Create("new-file.parquet")
+	_, err = fw.Write([]byte("data"))
 	require.NoError(t, err)
-	require.NotNil(t, newWriter)
+	require.ErrorContains(t, fw.Close(), "upload rejected")
 
-	// Verify it's a different instance
-	require.NotEqual(t, writer, newWriter)
-}
+	pr, pw := io.Pipe()
+	_ = pr.Close()
+	broken := &Writer{pipeWriter: pw}
+	_, err = broken.Write([]byte("x"))
+	require.ErrorIs(t, err, io.ErrClosedPipe)
 
-func TestS3Writer_UploadError(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-	bucket := "test-bucket"
-	key := "test-file.parquet"
+	broken.uploadErr = errors.New("async upload error")
+	_, err = broken.Write([]byte("x"))
+	require.ErrorContains(t, err, "async upload error")
 
-	// Set upload error
-	client.setUploadError(errors.New("upload failed"))
-
-	writer, err := NewS3FileWriterWithClient(ctx, client, bucket, key, nil)
-	require.NoError(t, err)
-
-	// Write some data
-	_, err = writer.Write(testDataWriter)
-	require.NoError(t, err)
-
-	// Close should return the upload error
-	err = writer.Close()
-	require.Error(t, err)
-
-	expectedError := "upload failed"
-	require.Contains(t, err.Error(), expectedError)
-}
-
-func TestS3Writer_WithPutObjectInputOptions(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-	bucket := "test-bucket"
-	key := "test-file.parquet"
-
-	// Create upload input options
-	uploadInputOptions := []func(*transfermanager.UploadObjectInput){
-		func(input *transfermanager.UploadObjectInput) {
-			input.ContentType = aws.String("application/octet-stream")
-		},
+	// WithWriteAWSConfig and default AWS config paths against a local HTTP stub.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	cfg := aws.Config{
+		Region:           "us-east-1",
+		Credentials:      aws.AnonymousCredentials{},
+		BaseEndpoint:     aws.String(srv.URL),
+		HTTPClient:       srv.Client(),
+		RetryMaxAttempts: 1,
 	}
-
-	writer, err := NewS3FileWriterWithClient(ctx, client, bucket, key, nil, uploadInputOptions...)
+	wCfg, err := NewWriter(ctx, "b", "k", WithWriteAWSConfig(cfg))
 	require.NoError(t, err)
-	require.NotNil(t, writer)
-}
+	require.ErrorContains(t, wCfg.Close(), "S3 upload")
 
-func TestS3Writer_WithUploaderOptions(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-	bucket := "test-bucket"
-	key := "test-file.parquet"
-
-	// Create transfer manager options
-	tmOptions := []func(*transfermanager.Options){
-		func(o *transfermanager.Options) {
-			o.PartSizeBytes = 1024 * 1024 // 1MB parts
-		},
-	}
-
-	writer, err := NewS3FileWriterWithClient(ctx, client, bucket, key, tmOptions)
-	require.NoError(t, err)
-	require.NotNil(t, writer)
-}
-
-func TestS3Writer_WriteAfterError(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-	bucket := "test-bucket"
-	key := "test-file.parquet"
-
-	writer, err := NewS3FileWriterWithClient(ctx, client, bucket, key, nil)
-	require.NoError(t, err)
-
-	// Simulate error by setting upload error after creation
-	client.setUploadError(errors.New("upload failed"))
-
-	// First write should succeed (error happens in background)
-	_, err = writer.Write(testDataWriter[:10])
-	require.NoError(t, err)
-
-	// Give background goroutine time to detect error
-	time.Sleep(10 * time.Millisecond)
-
-	// Second write should fail due to background error
-	_, err = writer.Write(testDataWriter[10:])
-	if err == nil {
-		// If no immediate error, close should still return error
-		err = writer.Close()
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "upload failed")
-	}
-}
-
-func TestS3Writer_WriteOpensWriter(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-
-	writer := &s3Writer{
-		s3File: s3File{
-			ctx:        ctx,
-			bucketName: "test-bucket",
-			key:        "test-file.parquet",
-		},
-		client:    client,
-		writeDone: make(chan error),
-	}
-
-	n, err := writer.Write(testDataWriter)
-	require.NoError(t, err)
-	require.Equal(t, len(testDataWriter), n)
-	require.True(t, writer.writeOpened)
-
-	require.NoError(t, writer.Close())
-	require.Equal(t, testDataWriter, client.getUploadedData("test-bucket", "test-file.parquet"))
-}
-
-func TestS3Writer_WritePipeError(t *testing.T) {
-	_, pipeWriter := io.Pipe()
-	require.NoError(t, pipeWriter.Close())
-
-	writer := &s3Writer{
-		writeOpened: true,
-		pipeWriter:  pipeWriter,
-	}
-
-	n, err := writer.Write([]byte("data"))
-	require.Error(t, err)
-	require.Equal(t, 0, n)
-	require.ErrorIs(t, writer.err, err)
-}
-
-func TestS3Writer_Write_Multiple(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-	bucket := "test-bucket"
-	key := "test-file.parquet"
-
-	writer, err := NewS3FileWriterWithClient(ctx, client, bucket, key, nil)
-	require.NoError(t, err)
-
-	// Write in multiple chunks
-	chunk1 := testDataWriter[:30]
-	chunk2 := testDataWriter[30:]
-
-	n1, err := writer.Write(chunk1)
-	require.NoError(t, err)
-	require.Equal(t, len(chunk1), n1)
-
-	n2, err := writer.Write(chunk2)
-	require.NoError(t, err)
-	require.Equal(t, len(chunk2), n2)
-
-	// Close to complete upload
-	err = writer.Close()
-	require.NoError(t, err)
-
-	// Verify combined data was uploaded
-	uploadedData := client.getUploadedData(bucket, key)
-	require.True(t, bytes.Equal(uploadedData, testDataWriter))
-}
-
-func TestS3Writer_Write_Success(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-	bucket := "test-bucket"
-	key := "test-file.parquet"
-
-	writer, err := NewS3FileWriterWithClient(ctx, client, bucket, key, nil)
-	require.NoError(t, err)
-
-	// Write test data
-	n, err := writer.Write(testDataWriter)
-	require.NoError(t, err)
-
-	require.Equal(t, len(testDataWriter), n)
-
-	// Close to complete upload
-	err = writer.Close()
-	require.NoError(t, err)
-
-	// Verify data was uploaded
-	uploadedData := client.getUploadedData(bucket, key)
-	require.True(t, bytes.Equal(uploadedData, testDataWriter))
-}
-
-func TestNewS3FileWriter_GetConfigError(t *testing.T) {
-	origGetConfig := getConfig
-	defer func() { getConfig = origGetConfig }()
-
-	getConfig = func() (aws.Config, error) {
-		return aws.Config{}, errors.New("config load error")
-	}
-
-	_, err := NewS3FileWriter(context.Background(), "bucket", "key", nil)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "config load error")
-}
-
-func TestS3Writer_WriteWithPreExistingError(t *testing.T) {
-	ctx := context.Background()
-	client := newMockS3WriteClient()
-
-	writer, err := NewS3FileWriterWithClient(ctx, client, "bucket", "key", nil)
-	require.NoError(t, err)
-
-	// Inject a pre-existing error
-	s3w := writer.(*s3Writer)
-	s3w.lock.Lock()
-	s3w.err = errors.New("prior failure")
-	s3w.lock.Unlock()
-
-	_, err = writer.Write([]byte("data"))
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "prior failure")
-}
-
-func TestS3Writer_CloseNilWriteDone(t *testing.T) {
-	// Test Close on a writer with nil pipeWriter and nil writeDone
-	w := &s3Writer{}
-	err := w.Close()
-	require.NoError(t, err)
-}
-
-func TestNewS3FileWriter_Success(t *testing.T) {
-	origGetConfig := getConfig
-	defer func() { getConfig = origGetConfig }()
-
-	t.Setenv("AWS_ACCESS_KEY_ID", "fake")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "fake")
 	t.Setenv("AWS_REGION", "us-east-1")
-
-	getConfig = func() (aws.Config, error) {
-		return config.LoadDefaultConfig(context.Background())
-	}
-
-	writer, err := NewS3FileWriter(context.Background(), "bucket", "key", nil)
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	t.Setenv("AWS_ENDPOINT_URL", srv.URL)
+	t.Setenv("AWS_MAX_ATTEMPTS", "1")
+	wDef, err := NewWriter(ctx, "b", "k")
 	require.NoError(t, err)
-	require.NotNil(t, writer)
-
-	// Close will fail because there's no real S3 endpoint, but the writer
-	// was successfully created through the full getConfig → s3.NewFromConfig path.
-	_ = writer.Close()
+	require.ErrorContains(t, wDef.Close(), "S3 upload")
 }

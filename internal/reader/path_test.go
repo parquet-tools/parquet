@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func testPathSchemaHandler() *schema.SchemaHandler {
@@ -323,7 +322,7 @@ func TestReadListWithAlternateWrapperNames(t *testing.T) {
 		data := writeListWrapperParquet(t, rows, tt.mutate)
 
 		t.Run(tt.name+"/typed", func(t *testing.T) {
-			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1), WithCaseInsensitive(tt.caseInsensitive))
+			pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(listWrapperRecord), WithNP(1), WithCaseInsensitive(tt.caseInsensitive))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -333,7 +332,7 @@ func TestReadListWithAlternateWrapperNames(t *testing.T) {
 		})
 
 		t.Run(tt.name+"/inferred", func(t *testing.T) {
-			pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1), WithCaseInsensitive(tt.caseInsensitive))
+			pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), nil, WithNP(1), WithCaseInsensitive(tt.caseInsensitive))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
@@ -358,7 +357,7 @@ func legacyArrayList(footer *format.FileMetaData) {
 // footerSchemaHandler returns a schema handler for the footer of data.
 func footerSchemaHandler(t *testing.T, data []byte) *schema.SchemaHandler {
 	t.Helper()
-	pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), nil, WithNP(1))
+	pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), nil, WithNP(1))
 	require.NoError(t, err)
 	require.NoError(t, pr.ReadStop(context.Background()))
 	return pr.fileSchemaHandler()
@@ -382,18 +381,18 @@ func TestReadLegacyListElementGroup(t *testing.T) {
 	}
 
 	t.Run("typed_value_list", func(t *testing.T) {
-		_, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(listWrapperRecord), WithNP(1))
+		_, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(listWrapperRecord), WithNP(1))
 		require.ErrorContains(t, err, "column not found")
 	})
 
 	t.Run("typed_struct_list", func(t *testing.T) {
 		// The struct layer must not be skipped as a wrapper to fit the four-level destination.
-		_, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(structList), WithNP(1))
+		_, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(structList), WithNP(1))
 		require.ErrorContains(t, err, "column not found")
 	})
 
 	t.Run("mirrored_layout", func(t *testing.T) {
-		pr, err := NewParquetReader(context.Background(), buffer.NewBufferReaderFromBytes(data), new(mirrored), WithNP(1))
+		pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(mirrored), WithNP(1))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 

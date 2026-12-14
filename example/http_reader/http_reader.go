@@ -13,17 +13,14 @@ import (
 )
 
 func main() {
-	httpReader, err := http.NewHttpReader(
+	httpReader, err := http.NewReader(
 		context.Background(), "https://pandemicdatalake.blob.core.windows.net/public/curated/covid-19/bing_covid-19_data/latest/bing_covid-19_data.parquet",
-		false,
-		false,
-		map[string]string{},
 	)
 	if err != nil {
 		fmt.Println("failed to create HTTP reader:", err.Error())
 		os.Exit(1)
 	}
-	parquetReader, err := parquet.NewReader[any](context.Background(), httpReader, parquet.WithNP(4))
+	parquetReader, err := parquet.NewReader[any](context.Background(), httpReader, httpReader.Size(), parquet.WithNP(4))
 	if err != nil {
 		fmt.Println("failed to create Parquet reader:", err.Error())
 		os.Exit(1)

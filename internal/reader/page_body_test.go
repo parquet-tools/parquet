@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -12,15 +13,11 @@ import (
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/source/buffer"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 func TestReadPageData(t *testing.T) {
 	testFile := getTestParquetFile(t)
-	buf, err := local.NewLocalFileReader(testFile)
-	require.NoError(t, err)
-	pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -45,7 +42,7 @@ func TestReadPageData(t *testing.T) {
 	pageHeader.CompressedPageSize = firstPage.CompressedSize
 	pageHeader.UncompressedPageSize = firstPage.UncompressedSize
 
-	pageData, err := ReadPageData(pr.PFile, firstPage.Offset, pageHeader, col.MetaData.Codec, nil)
+	pageData, err := ReadPageData(io.NewSectionReader(pr.r, 0, pr.fileSize), firstPage.Offset, pageHeader, col.MetaData.Codec, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, pageData)
 	require.Equal(t, firstPage.UncompressedSize, int32(len(pageData)))
@@ -74,8 +71,8 @@ func TestReadPageData_V2(t *testing.T) {
 
 	// Read back and verify ReadPageData handles V2 pages with level data
 	data := buf.Bytes()
-	pf := buffer.NewBufferReaderFromBytesNoAlloc(data)
-	pr, err := NewParquetReader(context.Background(), pf, new(Record), WithNP(1))
+	pf := bytes.NewReader(data)
+	pr, err := NewParquetReader(context.Background(), pf, pf.Size(), new(Record), WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
@@ -111,7 +108,7 @@ func TestReadPageData_V2(t *testing.T) {
 			}
 		}
 
-		pageData, err := ReadPageData(pr.PFile, h.Offset, pageHeader, col.MetaData.Codec, nil)
+		pageData, err := ReadPageData(io.NewSectionReader(pr.r, 0, pr.fileSize), h.Offset, pageHeader, col.MetaData.Codec, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, pageData)
 		require.Equal(t, h.UncompressedSize, int32(len(pageData)),
@@ -120,7 +117,7 @@ func TestReadPageData_V2(t *testing.T) {
 		if h.PageType == format.PageType_DATA_PAGE_V2 && h.DefLevelBytes > 0 {
 			// The values fit; the level bytes push the decoded page one byte over.
 			opts := &layout.PageReadOptions{Compressor: compress.DefaultCompressor().WithMaxDecompressedSize(int64(h.UncompressedSize) - 1)}
-			_, err := ReadPageData(pr.PFile, h.Offset, pageHeader, col.MetaData.Codec, opts)
+			_, err := ReadPageData(io.NewSectionReader(pr.r, 0, pr.fileSize), h.Offset, pageHeader, col.MetaData.Codec, opts)
 			require.ErrorIs(t, err, compress.ErrDecompressedSizeExceeded)
 		}
 	}
@@ -129,9 +126,7 @@ func TestReadPageData_V2(t *testing.T) {
 func TestDecodeDictionaryPage(t *testing.T) {
 	t.Run("decode from real parquet file", func(t *testing.T) {
 		testFile := getTestParquetFile(t)
-		buf, err := local.NewLocalFileReader(testFile)
-		require.NoError(t, err)
-		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+		pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
 			_ = pr.ReadStop(context.Background())
@@ -154,7 +149,7 @@ func TestDecodeDictionaryPage(t *testing.T) {
 		pageHeader.DictionaryPageHeader = dictHeader
 
 		// Read and decode the dictionary page using the building block functions
-		pageData, err := ReadPageData(pr.PFile, dictPageHeader.Offset, pageHeader, dictCol.MetaData.Codec, nil)
+		pageData, err := ReadPageData(io.NewSectionReader(pr.r, 0, pr.fileSize), dictPageHeader.Offset, pageHeader, dictCol.MetaData.Codec, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, pageData)
 
@@ -341,7 +336,7 @@ func TestDecodeDictionaryPage(t *testing.T) {
 func TestReadPageData_NegativeCases(t *testing.T) {
 	t.Run("invalid offset - cannot seek", func(t *testing.T) {
 		data := []byte{0x00}
-		buf := buffer.NewBufferReaderFromBytesNoAlloc(data)
+		buf := bytes.NewReader(data)
 
 		pageHeader := format.NewPageHeader()
 		pageHeader.CompressedPageSize = 100
@@ -355,9 +350,7 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 	t.Run("cannot read compressed data - EOF", func(t *testing.T) {
 		// Create valid parquet file
 		testFile := getTestParquetFile(t)
-		buf, err := local.NewLocalFileReader(testFile)
-		require.NoError(t, err)
-		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+		pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
 			_ = pr.ReadStop(context.Background())
@@ -377,12 +370,12 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 		pageHeader.CompressedPageSize = 999
 		pageHeader.UncompressedPageSize = 999
 
-		_, err = ReadPageData(pr.PFile, firstPage.Offset, pageHeader, col.MetaData.Codec, nil)
+		_, err = ReadPageData(io.NewSectionReader(pr.r, 0, pr.fileSize), firstPage.Offset, pageHeader, col.MetaData.Codec, nil)
 		require.ErrorContains(t, err, "decompress page data")
 	})
 
 	t.Run("compressed size out of range", func(t *testing.T) {
-		buf := buffer.NewBufferReaderFromBytesNoAlloc(serializeThrift(t, &format.PageHeader{Type: format.PageType_DATA_PAGE}))
+		buf := bytes.NewReader(serializeThrift(t, &format.PageHeader{Type: format.PageType_DATA_PAGE}))
 		for size, limit := range map[int32]int64{-1: 0, 17: 16} {
 			pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE, CompressedPageSize: size}
 			_, err := ReadPageData(buf, 0, pageHeader, format.CompressionCodec_UNCOMPRESSED, &layout.PageReadOptions{MaxPageSize: limit})
@@ -392,15 +385,13 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 
 	t.Run("invalid size limit", func(t *testing.T) {
 		pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE}
-		_, err := ReadPageData(buffer.NewBufferReaderFromBytesNoAlloc(nil), 0, pageHeader, format.CompressionCodec_UNCOMPRESSED, &layout.PageReadOptions{MaxPageSize: -2})
+		_, err := ReadPageData(bytes.NewReader(nil), 0, pageHeader, format.CompressionCodec_UNCOMPRESSED, &layout.PageReadOptions{MaxPageSize: -2})
 		require.ErrorContains(t, err, "MaxPageSize: value must be positive, 0 or -1, got -2")
 	})
 
 	t.Run("decompressed size mismatch", func(t *testing.T) {
 		testFile := getTestParquetFile(t)
-		buf, err := local.NewLocalFileReader(testFile)
-		require.NoError(t, err)
-		pr, err := NewParquetReader(context.Background(), buf, new(TestPageRecord), WithNP(4))
+		pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
 			_ = pr.ReadStop(context.Background())
@@ -419,7 +410,7 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 		pageHeader.CompressedPageSize = firstPage.CompressedSize
 		pageHeader.UncompressedPageSize = firstPage.UncompressedSize + 10
 
-		_, err = ReadPageData(pr.PFile, firstPage.Offset, pageHeader, col.MetaData.Codec, nil)
+		_, err = ReadPageData(io.NewSectionReader(pr.r, 0, pr.fileSize), firstPage.Offset, pageHeader, col.MetaData.Codec, nil)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "decompress page data")
 	})
@@ -437,7 +428,7 @@ func TestReadPageData_NegativeCases(t *testing.T) {
 			// 8 bytes of invalid "compressed" data
 			0xDE, 0xAD, 0xBE, 0xEF, 0xCA, 0xFE, 0xBA, 0xBE,
 		}
-		buf := buffer.NewBufferReaderFromBytesNoAlloc(mockData)
+		buf := bytes.NewReader(mockData)
 
 		pageHeader := format.NewPageHeader()
 		pageHeader.Type = format.PageType_DATA_PAGE
@@ -530,13 +521,7 @@ func TestCRCValidation_ValidFile(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			pf, err := local.NewLocalFileReader(validCRCFile)
-			require.NoError(t, err)
-			defer func() {
-				_ = pf.Close()
-			}()
-
-			pr, err := NewParquetReader(context.Background(), pf, nil,
+			pr, err := OpenFile(context.Background(), validCRCFile, nil,
 				WithNP(1), WithCRCMode(tc.mode))
 			require.NoError(t, err)
 			defer func() { _ = pr.ReadStop(context.Background()) }()
@@ -560,13 +545,7 @@ func TestCRCValidation_CorruptFile(t *testing.T) {
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
-			pf, err := local.NewLocalFileReader(corruptCRCFile)
-			require.NoError(t, err)
-			defer func() {
-				_ = pf.Close()
-			}()
-
-			pr, err := NewParquetReader(context.Background(), pf, nil,
+			pr, err := OpenFile(context.Background(), corruptCRCFile, nil,
 				WithNP(1), WithCRCMode(tc.mode))
 			require.NoError(t, err)
 			defer func() { _ = pr.ReadStop(context.Background()) }()

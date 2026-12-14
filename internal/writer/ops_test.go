@@ -16,7 +16,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/schema"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 func TestWriteStopRetriesAfterSchemaRepair(t *testing.T) {
@@ -110,12 +109,12 @@ func TestWriteStopAcceptsEmptyColumnName(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			buf := buffer.NewBufferWriter()
+			buf := &bytes.Buffer{}
 			pw, err := tc.open(buf)
 			require.NoError(t, err)
 			require.NoError(t, pw.WriteStop(ctx))
-			pr := reader.ParquetReader{PFile: buffer.NewBufferReaderFromBytes(buf.Bytes())}
-			require.NoError(t, pr.ReadFooter(ctx))
+			pr, err := reader.NewParquetColumnReader(ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+			require.NoError(t, err)
 			require.Len(t, pr.Footer.Schema, 2)
 			require.Empty(t, pr.Footer.Schema[1].Name)
 		})
@@ -136,11 +135,8 @@ func TestColumnOrders(t *testing.T) {
 		require.NoError(t, pw.Write(context.Background(), Entry{Name: "alice", Age: 30, Score: 100}))
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() {
-			require.NoError(t, pf.Close())
-		}()
 
 		require.NotNil(t, pr.Footer.ColumnOrders, "ColumnOrders should be set in footer")
 		require.Equal(t, 3, len(pr.Footer.ColumnOrders), "one ColumnOrder per leaf column")
@@ -160,11 +156,8 @@ func TestColumnOrders(t *testing.T) {
 
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(Entry), reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() {
-			require.NoError(t, pf.Close())
-		}()
 
 		require.NotNil(t, pr.Footer.ColumnOrders)
 		require.Equal(t, 2, len(pr.Footer.ColumnOrders))
@@ -186,11 +179,8 @@ func TestColumnOrders(t *testing.T) {
 		require.NoError(t, pw.Write(context.Background(), Outer{Name: "test", Inner: Inner{A: 1, B: 2}}))
 		require.NoError(t, pw.WriteStop(context.Background()))
 
-		pr, pf, err := createTestParquetReader(buf.Bytes(), new(Outer), reader.WithNP(1))
+		pr, _, err := createTestParquetReader(buf.Bytes(), new(Outer), reader.WithNP(1))
 		require.NoError(t, err)
-		defer func() {
-			require.NoError(t, pf.Close())
-		}()
 
 		// 3 leaf columns: name, inner.a, inner.b
 		require.NotNil(t, pr.Footer.ColumnOrders)
@@ -213,12 +203,9 @@ func TestColumnOrders(t *testing.T) {
 		require.NoError(t, cw.WriteString(context.Background(), []*string{&name, &age}))
 		require.NoError(t, cw.WriteStop(context.Background()))
 
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-		defer func() {
-			require.NoError(t, pf.Close())
-		}()
+		pf := bytes.NewReader(buf.Bytes())
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 		require.NoError(t, err)
 
 		require.NotNil(t, pr.Footer.ColumnOrders)
@@ -242,12 +229,9 @@ func TestColumnOrders(t *testing.T) {
 		require.NoError(t, jw.Write(context.Background(), `{"name":"alice","age":30}`))
 		require.NoError(t, jw.WriteStop(context.Background()))
 
-		pf := buffer.NewBufferReaderFromBytesNoAlloc(buf.Bytes())
-		defer func() {
-			require.NoError(t, pf.Close())
-		}()
+		pf := bytes.NewReader(buf.Bytes())
 		//nolint:staticcheck
-		pr, err := reader.NewParquetReader(context.Background(), pf, nil, reader.WithNP(1))
+		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 		require.NoError(t, err)
 
 		require.NotNil(t, pr.Footer.ColumnOrders)
@@ -346,9 +330,8 @@ func TestWrite_CopiesCallerValues(t *testing.T) {
 			fill(&reused, rows)
 			require.NoError(t, pw.WriteStop(context.Background()))
 
-			pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
+			pr, _, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 			require.NoError(t, err)
-			defer func() { _ = pf.Close() }()
 			got := make([]record, rows)
 			//nolint:staticcheck
 			require.NoError(t, pr.Read(context.Background(), &got))
@@ -410,9 +393,8 @@ func TestWrite_CopiesOnlySchemaFields(t *testing.T) {
 			require.NoError(t, pw.Write(context.Background(), tc.row))
 			require.NoError(t, pw.WriteStop(context.Background()))
 
-			pr, pf, err := createTestParquetReader(buf.Bytes(), tc.want, reader.WithNP(1))
+			pr, _, err := createTestParquetReader(buf.Bytes(), tc.want, reader.WithNP(1))
 			require.NoError(t, err)
-			defer func() { _ = pf.Close() }()
 			got := reflect.New(reflect.SliceOf(reflect.TypeOf(tc.want).Elem()))
 			got.Elem().Set(reflect.MakeSlice(got.Elem().Type(), 1, 1))
 			//nolint:staticcheck
@@ -465,9 +447,8 @@ func TestWrite_RowCopyOption(t *testing.T) {
 			reused.Bytes[0] = 'z'
 			require.NoError(t, pw.WriteStop(context.Background()))
 
-			pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
+			pr, _, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 			require.NoError(t, err)
-			defer func() { _ = pf.Close() }()
 			got := make([]record, len(tc.want))
 			//nolint:staticcheck
 			require.NoError(t, pr.Read(context.Background(), &got))
@@ -499,9 +480,8 @@ func TestWrite_NilAndEmptySlices(t *testing.T) {
 	}
 	require.NoError(t, pw.WriteStop(context.Background()))
 
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(record), reader.WithNP(1))
 	require.NoError(t, err)
-	defer func() { _ = pf.Close() }()
 	got := make([]record, len(rows))
 	//nolint:staticcheck
 	require.NoError(t, pr.Read(context.Background(), &got))
@@ -796,9 +776,8 @@ func TestWriteSnapshotsNestedByteFields(t *testing.T) {
 	}
 	require.Len(t, pw.objs, len(want), "rows must still be buffered when the caller mutates them")
 	require.NoError(t, pw.WriteStop(ctx))
-	pr, pf, err := createTestParquetReader(buf.Bytes(), new(row))
+	pr, _, err := createTestParquetReader(buf.Bytes(), new(row))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, pf.Close()) }()
 	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 	got := make([]row, len(want))
 	require.NoError(t, pr.Read(ctx, &got))

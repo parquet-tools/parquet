@@ -8,7 +8,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/internal/pio"
 )
 
 // BloomFilterCheck checks if a value might exist in the given column of the given row group using ctx.
@@ -29,13 +29,7 @@ func (pr *ParquetReader) BloomFilterCheck(ctx context.Context, columnPath string
 		return true, nil
 	}
 
-	pf, err := source.CloneWithContext(ctx, pr.PFile)
-	if err != nil {
-		return false, fmt.Errorf("clone file reader: %w", err)
-	}
-	defer func() { _ = source.CloseWithContext(ctx, pf) }()
-
-	filter, err := pr.readBloomFilterForColumn(pf, rowGroupIndex, columnOrdinal, rg, columnChunk)
+	filter, err := pr.readBloomFilterForColumn(rowGroupIndex, columnOrdinal, rg, columnChunk)
 	if err != nil {
 		return false, fmt.Errorf("read bloom filter: %w", err)
 	}
@@ -62,14 +56,8 @@ func (pr *ParquetReader) BloomFilterSize(ctx context.Context, columnPath string,
 		return 0, nil
 	}
 
-	pf, err := source.CloneWithContext(ctx, pr.PFile)
-	if err != nil {
-		return 0, fmt.Errorf("clone file reader: %w", err)
-	}
-	defer func() { _ = source.CloseWithContext(ctx, pf) }()
-
 	// Only the header is fetched: a bitset reaches 128MB, and an inventory walks every row group.
-	size, err := pr.readBloomFilterSizeForColumn(pf, rowGroupIndex, columnOrdinal, rg, columnChunk)
+	size, err := pr.readBloomFilterSizeForColumn(rowGroupIndex, columnOrdinal, rg, columnChunk)
 	if err != nil {
 		return 0, fmt.Errorf("read bloom filter: %w", err)
 	}
@@ -152,24 +140,30 @@ func fileLeaf(footer *format.FileMetaData, columnOrdinal int) *format.SchemaElem
 	return nil
 }
 
-func (pr *ParquetReader) readBloomFilterForColumn(pf source.ParquetFileReader, rowGroupIndex, columnOrdinal int, rowGroup *format.RowGroup, columnChunk *format.ColumnChunk) (*bloomfilter.Filter, error) {
+func (pr *ParquetReader) readBloomFilterForColumn(rowGroupIndex, columnOrdinal int, rowGroup *format.RowGroup, columnChunk *format.ColumnChunk) (*bloomfilter.Filter, error) {
 	offset, opt, err := pr.bloomFilterLocation(rowGroupIndex, columnOrdinal, rowGroup, columnChunk)
 	if err != nil {
 		return nil, err
 	}
-	rs := source.ReadSeekerWithContext{Ctx: pr.context(), ReadSeeker: pf}
+	rs, err := pio.NewSectionReader(pr.context(), pr.readerAt(), 0, pr.fileSize)
+	if err != nil {
+		return nil, err
+	}
 	if opt == nil {
 		return bloomfilter.ReadBloomFilter(pr.context(), rs, offset)
 	}
 	return bloomfilter.ReadEncryptedBloomFilter(rs, offset, *opt)
 }
 
-func (pr *ParquetReader) readBloomFilterSizeForColumn(pf source.ParquetFileReader, rowGroupIndex, columnOrdinal int, rowGroup *format.RowGroup, columnChunk *format.ColumnChunk) (int32, error) {
+func (pr *ParquetReader) readBloomFilterSizeForColumn(rowGroupIndex, columnOrdinal int, rowGroup *format.RowGroup, columnChunk *format.ColumnChunk) (int32, error) {
 	offset, opt, err := pr.bloomFilterLocation(rowGroupIndex, columnOrdinal, rowGroup, columnChunk)
 	if err != nil {
 		return 0, err
 	}
-	rs := source.ReadSeekerWithContext{Ctx: pr.context(), ReadSeeker: pf}
+	rs, err := pio.NewSectionReader(pr.context(), pr.readerAt(), 0, pr.fileSize)
+	if err != nil {
+		return 0, err
+	}
 	if opt == nil {
 		return bloomfilter.ReadBloomFilterSize(pr.context(), rs, offset)
 	}

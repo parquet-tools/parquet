@@ -49,13 +49,13 @@ func main() {
 // work on encrypted column chunks until they are touched, so this succeeds
 // with no key options at all.
 func readPlaintextColumnsNoKeys() error {
-	fr, err := sourcehttp.NewHttpReader(context.Background(), fileURL, false, false, map[string]string{})
+	fr, err := sourcehttp.NewReader(context.Background(), fileURL)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := parquet.NewColumnReader(context.Background(), fr)
+	pr, err := parquet.NewColumnReader(context.Background(), fr, fr.Size())
 	if err != nil {
 		return err
 	}
@@ -78,13 +78,13 @@ func readPlaintextColumnsNoKeys() error {
 // to fail with a clear key-related error: the no-key property only holds
 // when encrypted columns stay untouched.
 func confirmEncryptedColumnReadFails() error {
-	fr, err := sourcehttp.NewHttpReader(context.Background(), fileURL, false, false, map[string]string{})
+	fr, err := sourcehttp.NewReader(context.Background(), fileURL)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = fr.Close() }()
 
-	pr, err := parquet.NewColumnReader(context.Background(), fr)
+	pr, err := parquet.NewColumnReader(context.Background(), fr, fr.Size())
 	if err != nil {
 		return err
 	}

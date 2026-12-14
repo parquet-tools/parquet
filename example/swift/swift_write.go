@@ -42,7 +42,8 @@ func main() {
 	num := 100
 
 	log.Println("Write started")
-	fw, err := swiftsource.NewSwiftFileWriter(containerName, fileName, &connection)
+	ctx := context.Background()
+	fw, err := swiftsource.NewWriter(ctx, &connection, containerName, fileName)
 	if err != nil {
 		log.Println("Failed to create file: ", err)
 		return
@@ -80,13 +81,13 @@ func main() {
 
 	///read
 	log.Println("Read started")
-	fr, err := swiftsource.NewSwiftFileReader(containerName, fileName, &connection)
+	fr, err := swiftsource.NewReader(ctx, &connection, containerName, fileName)
 	if err != nil {
 		log.Println("Failed to open file: ", err)
 		return
 	}
 
-	pr, err := parquet.NewReader[Student](context.Background(), fr, parquet.WithNP(4))
+	pr, err := parquet.NewReader[Student](context.Background(), fr, fr.Size(), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Failed to create parquet reader: ", err)
 		return

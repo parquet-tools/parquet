@@ -1,47 +1,40 @@
-// Package gcs provides Google Cloud Storage file handles. Serialize calls on each handle. Separate handles may be used concurrently.
+// Package gcs provides Google Cloud Storage Reader and Writer adapters.
 package gcs
 
-import (
-	"context"
-	"fmt"
-	"sync/atomic"
+import "cloud.google.com/go/storage"
 
-	"cloud.google.com/go/storage"
-)
+// Option configures a GCS Reader or Writer.
+type Option func(*options)
 
-type gcsFile struct {
-	projectID  string
-	bucketName string
-	filePath   string
-
-	gcsClient  *storage.Client
-	clientRefs *atomic.Int64 // nil for a caller-owned client
-	object     *storage.ObjectHandle
-	ctx        context.Context //nolint:containedctx // Needed to create new readers and writers
+type options struct {
+	client        *storage.Client
+	clientSet     bool
+	generation    int64
+	generationSet bool
 }
 
-func (g *gcsFile) ownClient() {
-	g.clientRefs = new(atomic.Int64)
-	g.clientRefs.Store(1)
-}
-
-func (g *gcsFile) retainClient(parent *gcsFile) {
-	g.clientRefs = parent.clientRefs
-	if g.clientRefs != nil {
-		g.clientRefs.Add(1)
+// WithClient supplies a caller-owned storage.Client; Close will not close it.
+func WithClient(client *storage.Client) Option {
+	return func(o *options) {
+		o.client = client
+		o.clientSet = true
 	}
 }
 
-func (g *gcsFile) closeClient() error {
-	if g.clientRefs == nil || g.gcsClient == nil {
-		return nil
+// WithGeneration selects a specific object generation for NewReader.
+func WithGeneration(generation int64) Option {
+	return func(o *options) {
+		o.generation = generation
+		o.generationSet = true
 	}
-	client := g.gcsClient
-	g.gcsClient = nil
-	if g.clientRefs.Add(-1) == 0 {
-		if err := client.Close(); err != nil {
-			return fmt.Errorf("close GCS client: %w", err)
+}
+
+func applyOptions(opts []Option) options {
+	var cfg options
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
 		}
 	}
-	return nil
+	return cfg
 }

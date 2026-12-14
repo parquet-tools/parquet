@@ -15,7 +15,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/schema"
-	"github.com/parquet-tools/parquet/source/buffer"
 )
 
 // flbaSchemaList builds a one-column schema list whose FLBA column declares length.
@@ -456,7 +455,7 @@ func TestValidateOptionalFields_AcceptedRoundTrip(t *testing.T) {
 	}
 	require.NoError(t, pw.WriteStop(ctx))
 
-	pr, err := reader.NewParquetReader(ctx, buffer.NewBufferReaderFromBytes(buf.Bytes()), new(row), reader.WithNP(1))
+	pr, err := reader.NewParquetReader(ctx, bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), new(row), reader.WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(ctx) }()
 	rows := make([]row, len(in))
