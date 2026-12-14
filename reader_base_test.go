@@ -1,0 +1,114 @@
+package parquet_test
+
+import (
+	"context"
+	"io"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/parquet-tools/parquet"
+	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/source/buffer"
+)
+
+// testReader is the method set Reader[T] and ColumnReader share through baseReader.
+type testReader interface {
+	io.Closer
+	CloseContext(ctx context.Context) error
+	NumRows() int64
+	Footer() *format.FileMetaData
+	InternalFooter() (*format.FileMetaData, error)
+	GetFooterSize(ctx context.Context) (uint32, error)
+	Schema() *parquet.SchemaHandler
+	RowGroupSortingColumns(rowGroupIndex int) ([]*format.SortingColumn, error)
+	ReadColumnIndex(ctx context.Context, rowGroupIndex, columnIndex int) (*format.ColumnIndex, error)
+	ReadOffsetIndex(ctx context.Context, rowGroupIndex, columnIndex int) (*format.OffsetIndex, error)
+	BloomFilterCheck(ctx context.Context, columnPath string, rowGroupIndex int, value any) (bool, error)
+	BloomFilterSize(ctx context.Context, columnPath string, rowGroupIndex int) (int32, error)
+	DecodeStatisticsMinMax(se *format.SchemaElement, stats *format.Statistics) (minVal, maxVal any, err error)
+	GetAllPageHeaders(ctx context.Context, rowGroupIndex, columnIndex int) ([]parquet.PageHeaderInfo, error)
+	GetFirstDataPageHeader(ctx context.Context, rowGroupIndex, columnIndex int) (*parquet.PageHeaderInfo, error)
+	ReadDictionaryPageValues(ctx context.Context, rowGroupIndex, columnIndex int) ([]any, error)
+}
+
+func TestBaseReader(t *testing.T) {
+	data := writeSampleStudents(t, 25)
+	testCases := map[string]func(ctx context.Context) (testReader, error){
+		"reader": func(ctx context.Context) (testReader, error) {
+			r, err := parquet.NewReader[sampleStudent](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithNP(2))
+			if err != nil {
+				return nil, err
+			}
+			return r, nil
+		},
+		"column-reader": func(ctx context.Context) (testReader, error) {
+			r, err := parquet.NewColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithNP(2))
+			if err != nil {
+				return nil, err
+			}
+			return r, nil
+		},
+	}
+
+	for name, open := range testCases {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			r, err := open(ctx)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.Close()) }()
+
+			require.Equal(t, int64(25), r.NumRows())
+			require.NotNil(t, r.Footer())
+			require.NotNil(t, r.Schema())
+			ifooter, err := r.InternalFooter()
+			require.NoError(t, err)
+			require.NotNil(t, ifooter)
+			fsize, err := r.GetFooterSize(ctx)
+			require.NoError(t, err)
+			require.Positive(t, fsize)
+
+			sortCols, err := r.RowGroupSortingColumns(0)
+			require.NoError(t, err)
+			require.Len(t, sortCols, 1)
+			colIdx, err := r.ReadColumnIndex(ctx, 0, 0)
+			require.NoError(t, err)
+			require.NotNil(t, colIdx)
+			offIdx, err := r.ReadOffsetIndex(ctx, 0, 0)
+			require.NoError(t, err)
+			require.NotNil(t, offIdx)
+			found, err := r.BloomFilterCheck(ctx, "id", 0, int64(10))
+			require.NoError(t, err)
+			require.True(t, found)
+			bfSize, err := r.BloomFilterSize(ctx, "id", 0)
+			require.NoError(t, err)
+			require.Positive(t, bfSize)
+			minVal, maxVal, err := r.DecodeStatisticsMinMax(r.Footer().Schema[1], r.Footer().RowGroups[0].Columns[0].MetaData.Statistics)
+			require.NoError(t, err)
+			require.Equal(t, int64(0), minVal)
+			require.Equal(t, int64(24), maxVal)
+			headers, err := r.GetAllPageHeaders(ctx, 0, 1)
+			require.NoError(t, err)
+			require.NotEmpty(t, headers)
+			firstHdr, err := r.GetFirstDataPageHeader(ctx, 0, 1)
+			require.NoError(t, err)
+			require.NotNil(t, firstHdr)
+			dictVals, err := r.ReadDictionaryPageValues(ctx, 0, 1)
+			require.NoError(t, err)
+			require.NotEmpty(t, dictVals)
+
+			// Out-of-range row groups and unknown columns are errors, not panics.
+			_, err = r.RowGroupSortingColumns(1)
+			require.Error(t, err)
+			_, err = r.ReadColumnIndex(ctx, 0, 99)
+			require.Error(t, err)
+			_, err = r.BloomFilterCheck(ctx, "missing", 0, int64(1))
+			require.Error(t, err)
+			_, err = r.GetAllPageHeaders(ctx, 1, 0)
+			require.Error(t, err)
+
+			var nilCtx context.Context
+			require.ErrorContains(t, r.CloseContext(nilCtx), "context is nil")
+		})
+	}
+}

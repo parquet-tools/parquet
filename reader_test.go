@@ -1,0 +1,333 @@
+package parquet_test
+
+import (
+	"context"
+	"io"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/parquet-tools/parquet"
+	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/buffer"
+)
+
+type sampleStudent struct {
+	ID   int64   `parquet:"name=id, type=INT64, bloomfilter=true"`
+	Name string  `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8, encoding=PLAIN_DICTIONARY"`
+	Age  *int32  `parquet:"name=age, type=INT32"`
+	Rate float64 `parquet:"name=rate, type=DOUBLE"`
+}
+
+func writeSampleStudents(t *testing.T, n int) []byte {
+	t.Helper()
+	ctx := context.Background()
+	bf := buffer.NewBufferWriter()
+	pw, err := parquet.NewParquetWriter(
+		ctx, bf, new(sampleStudent),
+		parquet.WithNP(1),
+		parquet.WithPageSize(256),
+		parquet.WithWriteCRC(true),
+		parquet.WithSortingColumns(&format.SortingColumn{ColumnIdx: 0}),
+	)
+	require.NoError(t, err)
+	for i := range n {
+		var age *int32
+		if i%3 != 0 {
+			v := int32(20 + i%10)
+			age = &v
+		}
+		require.NoError(t, pw.Write(ctx, sampleStudent{
+			ID:   int64(i),
+			Name: "stu_" + string(rune('a'+(i%26))),
+			Age:  age,
+			Rate: float64(i) * 0.5,
+		}))
+	}
+	require.NoError(t, pw.WriteStop(ctx))
+	return bf.Bytes()
+}
+
+func TestReaderTypedPointerAndDynamic(t *testing.T) {
+	ctx := context.Background()
+	data := writeSampleStudents(t, 25)
+
+	t.Run("typed_struct_read_skip_rows_and_reset", func(t *testing.T) {
+		r, err := parquet.NewReader[sampleStudent](
+			ctx, buffer.NewBufferReaderFromBytesNoAlloc(data),
+			nil,
+			parquet.WithNP(2),
+			parquet.WithBatchSize(4),
+			parquet.WithCRCMode(parquet.CRCStrict),
+			parquet.WithMaxPageSize(1<<20),
+			parquet.WithMaxDecompressedSize(1<<20),
+			parquet.WithMaxDecodedBatchBytes(1<<20),
+		)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, r.Close()) }()
+
+		// Nil / canceled context guards.
+		var nilCtx context.Context
+		_, err = r.Read(nilCtx, make([]sampleStudent, 1))
+		require.Error(t, err)
+		require.Error(t, r.SkipRows(nilCtx, 1))
+
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		_, err = r.Read(canceled, make([]sampleStudent, 1))
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorIs(t, r.SkipRows(canceled, 1), context.Canceled)
+
+		// Zero-length read and non-positive skip are no-ops.
+		n, err := r.Read(ctx, nil)
+		require.NoError(t, err)
+		require.Zero(t, n)
+		require.NoError(t, r.SkipRows(ctx, 0))
+
+		// Stream first 3 rows with Rows(ctx), break early, then resume via SkipRows and Read.
+		var first3 []sampleStudent
+		for row, iterErr := range r.Rows(ctx) {
+			require.NoError(t, iterErr)
+			first3 = append(first3, row)
+			if len(first3) == 3 {
+				break
+			}
+		}
+		require.Len(t, first3, 3)
+		require.Equal(t, int64(2), first3[2].ID)
+
+		// Skip 2 rows (1 from pending + 1 from underlying) -> next row is ID 5.
+		require.NoError(t, r.SkipRows(ctx, 2))
+		batch := make([]sampleStudent, 3)
+		n, err = r.Read(ctx, batch)
+		require.NoError(t, err)
+		require.Equal(t, 3, n)
+		require.Equal(t, int64(5), batch[0].ID)
+		require.Equal(t, int64(7), batch[2].ID)
+
+		// Drain remainder with Rows(ctx).
+		var rest []sampleStudent
+		for row, iterErr := range r.Rows(ctx) {
+			require.NoError(t, iterErr)
+			rest = append(rest, row)
+		}
+		require.Len(t, rest, 17)
+		require.Equal(t, int64(8), rest[0].ID)
+		require.Equal(t, int64(24), rest[16].ID)
+
+		// Subsequent Read returns (0, io.EOF); SkipRows at EOF is no-op.
+		n, err = r.Read(ctx, make([]sampleStudent, 2))
+		require.ErrorIs(t, err, io.EOF)
+		require.Zero(t, n)
+		require.NoError(t, r.SkipRows(ctx, 5))
+
+		// Reset restarts at row 0.
+		require.NoError(t, r.Reset(ctx))
+		one := make([]sampleStudent, 1)
+		n, err = r.Read(ctx, one)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+		require.Equal(t, int64(0), one[0].ID)
+
+		// Read and SkipRows satisfied purely from pending buffer.
+		require.NoError(t, r.Reset(ctx))
+		for _, iterErr := range r.Rows(ctx) {
+			require.NoError(t, iterErr)
+			break // leaves 3 rows pending in batchSize=4
+		}
+		oneFromPending := make([]sampleStudent, 1)
+		n, err = r.Read(ctx, oneFromPending)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+		require.Equal(t, int64(1), oneFromPending[0].ID)
+		require.NoError(t, r.SkipRows(ctx, 1))
+	})
+
+	t.Run("pointer_struct_and_any_with_schema", func(t *testing.T) {
+		prPtr, err := parquet.NewReader[*sampleStudent](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithNP(1))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, prPtr.CloseContext(ctx)) }()
+
+		gotPtrs := make([]*sampleStudent, 30)
+		n, err := prPtr.Read(ctx, gotPtrs)
+		require.ErrorIs(t, err, io.EOF)
+		require.Equal(t, 25, n)
+		require.Equal(t, int64(0), gotPtrs[0].ID)
+		require.Equal(t, int64(24), gotPtrs[24].ID)
+
+		// Dynamic Reader[any] without schema.
+		prAny, err := parquet.NewReader[any](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithByteSlices(true), parquet.WithCaseInsensitive(true))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, prAny.Close()) }()
+
+		var dynRows []any
+		for row, iterErr := range prAny.Rows(ctx) {
+			require.NoError(t, iterErr)
+			dynRows = append(dynRows, row)
+		}
+		require.Len(t, dynRows, 25)
+
+		// Reader[any] with WithSchema and SetSchemaFromJSON.
+		projJSON := `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=INT64"}]}`
+		prJSON, err := parquet.NewReader[any](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithSchema(projJSON))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, prJSON.Close()) }()
+		one := make([]any, 1)
+		n, err = prJSON.Read(ctx, one)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+
+		require.NoError(t, prJSON.SetSchemaFromJSON(projJSON))
+		require.Error(t, prJSON.SetSchemaFromJSON("not-json"))
+	})
+
+	t.Run("validation_and_error_paths", func(t *testing.T) {
+		_, err := parquet.NewReader[int](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))
+		require.Error(t, err)
+		_, err = parquet.NewReader[*int](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))
+		require.Error(t, err)
+		_, err = parquet.NewReader[sampleStudent](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithBatchSize(0))
+		require.Error(t, err)
+		_, err = parquet.NewReader[sampleStudent](ctx, nil)
+		require.Error(t, err)
+
+		// Rows surfaces context cancellation error cleanly.
+		r2, err := parquet.NewReader[sampleStudent](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, r2.Close()) }()
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		var gotErr error
+		for _, iterErr := range r2.Rows(canceled) {
+			gotErr = iterErr
+			break
+		}
+		require.ErrorIs(t, gotErr, context.Canceled)
+
+		// Read surfaces underlying I/O errors for struct, pointer, and any readers.
+		for _, tc := range []struct {
+			name string
+			fn   func(f *failingFileReader) error
+		}{
+			{"struct", func(f *failingFileReader) error {
+				r, openErr := parquet.NewReader[sampleStudent](ctx, f)
+				require.NoError(t, openErr)
+				defer func() { _ = r.Close() }()
+				*f.fail = true
+				_, readErr := r.Read(ctx, make([]sampleStudent, 2))
+				return readErr
+			}},
+			{"ptr", func(f *failingFileReader) error {
+				r, openErr := parquet.NewReader[*sampleStudent](ctx, f)
+				require.NoError(t, openErr)
+				defer func() { _ = r.Close() }()
+				*f.fail = true
+				_, readErr := r.Read(ctx, make([]*sampleStudent, 2))
+				return readErr
+			}},
+			{"any", func(f *failingFileReader) error {
+				r, openErr := parquet.NewReader[any](ctx, f)
+				require.NoError(t, openErr)
+				defer func() { _ = r.Close() }()
+				*f.fail = true
+				_, readErr := r.Read(ctx, make([]any, 2))
+				return readErr
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				fail := false
+				f := &failingFileReader{ParquetFileReader: buffer.NewBufferReaderFromBytesNoAlloc(data), fail: &fail}
+				require.Error(t, tc.fn(f))
+			})
+		}
+	})
+}
+
+type failingFileReader struct {
+	source.ParquetFileReader
+	fail *bool
+}
+
+func (f *failingFileReader) Read(p []byte) (int, error) {
+	if *f.fail {
+		return 0, io.ErrUnexpectedEOF
+	}
+	return f.ParquetFileReader.Read(p)
+}
+
+func (f *failingFileReader) Clone() (source.ParquetFileReader, error) {
+	cloned, err := f.ParquetFileReader.Clone()
+	if err != nil {
+		return nil, err
+	}
+	return &failingFileReader{ParquetFileReader: cloned, fail: f.fail}, nil
+}
+
+func TestReaderResetFailureKeepsPosition(t *testing.T) {
+	ctx := context.Background()
+	data := writeSampleStudents(t, 10)
+	r, err := parquet.NewReader[sampleStudent](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithBatchSize(4))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+
+	// Leave three rows buffered, then fail a reset before it starts.
+	for _, iterErr := range r.Rows(ctx) {
+		require.NoError(t, iterErr)
+		break
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.ErrorIs(t, r.Reset(canceled), context.Canceled)
+
+	got := make([]sampleStudent, 2)
+	n, err := r.Read(ctx, got)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []int64{1, 2}, []int64{got[0].ID, got[1].ID})
+}
+
+func TestReaderWithSchema(t *testing.T) {
+	ctx := context.Background()
+	data := writeSampleStudents(t, 3)
+	file, err := parquet.NewReader[sampleStudent](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, file.Close()) }()
+
+	// Rows of an inferred type convert with the file's column names, rows of a Go struct with its field names.
+	testCases := map[string]struct {
+		schema any
+		idKey  string
+		errMsg string
+	}{
+		"json":               {schema: `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=INT64"}]}`, idKey: "id"},
+		"schema-elements":    {schema: file.Footer().Schema, idKey: "id"},
+		"schema-handler":     {schema: file.Schema(), idKey: "id"},
+		"struct-pointer":     {schema: new(sampleStudent), idKey: "ID"},
+		"nil-schema-handler": {schema: (*parquet.SchemaHandler)(nil), errMsg: "schema handler is nil"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			r, err := parquet.NewReader[any](ctx, buffer.NewBufferReaderFromBytesNoAlloc(data), parquet.WithSchema(tc.schema))
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.Close()) }()
+
+			rows := make([]any, 3)
+			n, err := r.Read(ctx, rows)
+			require.NoError(t, err)
+			require.Equal(t, 3, n)
+			converted, err := parquet.ConvertToJSONFriendly(rows, r.Schema())
+			require.NoError(t, err)
+			var ids []any
+			for _, row := range converted.([]any) {
+				ids = append(ids, row.(map[string]any)[tc.idKey])
+			}
+			require.Equal(t, []any{int64(0), int64(1), int64(2)}, ids)
+		})
+	}
+}

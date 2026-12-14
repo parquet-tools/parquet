@@ -121,6 +121,10 @@ func (pr *ParquetReader) initSchema(obj any) error {
 			if sh, err = schema.NewSchemaHandlerFromSchemaList(sa); err != nil {
 				return fmt.Errorf("build schema handler: %w", err)
 			}
+		} else if sa, ok := obj.(*schema.SchemaHandler); ok {
+			if sh, err = schema.NewSchemaHandlerFromSchemaHandler(sa); err != nil {
+				return fmt.Errorf("build schema handler: %w", err)
+			}
 		} else {
 			if sh, err = schema.NewSchemaHandlerFromStruct(obj); err != nil {
 				return fmt.Errorf("build schema handler: %w", err)

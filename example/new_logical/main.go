@@ -64,21 +64,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(1))
+	pr, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
-	n := int(pr.GetNumRows())
-	data, err := pr.ReadByNumber(context.Background(), n)
+	n := int(pr.NumRows())
+	data := make([]any, n)
+	_, err = pr.Read(context.Background(), data)
 	if err != nil {
 		log.Fatal(err)
 	}
-	converted, err := parquet.ConvertToJSONFriendly(data, pr.SchemaHandler)
+	converted, err := parquet.ConvertToJSONFriendly(data, pr.Schema())
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("%v\n", converted)
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 }
 

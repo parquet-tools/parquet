@@ -69,24 +69,24 @@ func main() {
 		return
 	}
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, new(Student), parquet.WithNP(4))
+	pr, err := parquet.NewReader[Student](context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	num = int(pr.GetNumRows())
+	num = int(pr.NumRows())
 	for i := range num / 10 {
 		if i%2 == 0 {
 			_ = pr.SkipRows(context.Background(), 10) // skip 10 rows
 			continue
 		}
 		stus := make([]Student, 10) // read 10 rows
-		if err = pr.Read(context.Background(), &stus); err != nil {
+		if _, err = pr.Read(context.Background(), stus); err != nil {
 			log.Println("Read error", err)
 		}
 		log.Println(stus)
 	}
 
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 }

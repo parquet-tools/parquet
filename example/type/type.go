@@ -122,21 +122,21 @@ func main() {
 		log.Println("Can't create file reader", err)
 		return
 	}
-	pr, err := parquet.NewParquetReader(context.Background(), fr, new(TypeList), parquet.WithNP(10))
+	pr, err := parquet.NewReader[TypeList](context.Background(), fr, parquet.WithNP(10))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
 	}
-	num = int(pr.GetNumRows())
+	num = int(pr.NumRows())
 	for range num {
 		tps := make([]TypeList, 1)
-		if err = pr.Read(context.Background(), &tps); err != nil {
+		if _, err = pr.Read(context.Background(), tps); err != nil {
 			log.Println("Read error", err)
 		}
 		tps[0].Decimal3 = parquet.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal3), 10, 2)
 		tps[0].Decimal4 = parquet.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal4), 20, 2)
 		log.Println(tps)
 	}
-	_ = pr.ReadStop(context.Background())
+	_ = pr.CloseContext(context.Background())
 	_ = fr.Close()
 }

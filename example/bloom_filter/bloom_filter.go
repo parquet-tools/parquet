@@ -63,17 +63,17 @@ func main() {
 	}
 	defer fr.Close()
 
-	pr, err := parquet.NewParquetReader(context.Background(), fr, nil, parquet.WithNP(4))
+	pr, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(4))
 	if err != nil {
 		log.Fatalf("Failed to create parquet reader: %v", err)
 	}
-	defer func() { _ = pr.ReadStop(context.Background()) }()
+	defer func() { _ = pr.CloseContext(context.Background()) }()
 
 	// Bloom filters are per row group, so they are inspected through the footer rather than
 	// through the schema. BloomFilterLength is the stored size of header plus bitset; the size
 	// lookup below reads the filter header alone to report the bitset size.
 	fmt.Println("\nDetected Bloom Filters:")
-	for rowGroupIndex, rowGroup := range pr.Footer.GetRowGroups() {
+	for rowGroupIndex, rowGroup := range pr.Footer().GetRowGroups() {
 		for _, columnChunk := range rowGroup.GetColumns() {
 			metaData := columnChunk.GetMetaData()
 			column := parquet.PathToStr(metaData.GetPathInSchema())
@@ -120,11 +120,11 @@ func main() {
 
 	// Dump full schema as JSON for inspection
 	fmt.Println("\nFull Schema JSON (first 2 columns):")
-	if len(pr.SchemaHandler.Infos) > 3 {
-		schemaJSON, _ := json.MarshalIndent(pr.SchemaHandler.Infos[:3], "", "  ")
+	if len(pr.Schema().Infos) > 3 {
+		schemaJSON, _ := json.MarshalIndent(pr.Schema().Infos[:3], "", "  ")
 		fmt.Println(string(schemaJSON))
 	} else {
-		schemaJSON, _ := json.MarshalIndent(pr.SchemaHandler.Infos, "", "  ")
+		schemaJSON, _ := json.MarshalIndent(pr.Schema().Infos, "", "  ")
 		fmt.Println(string(schemaJSON))
 	}
 

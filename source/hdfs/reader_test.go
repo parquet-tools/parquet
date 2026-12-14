@@ -273,7 +273,7 @@ func TestHdfsWideParquetReader(t *testing.T) {
 	client := &mockHdfsClient{openResult: file, openFn: func(string) (hdfsFileReaderIface, error) { return bytesHandle(file.data), nil }}
 	root, err := newReaderPool(client, defaultStreamLimit).open("wide.parquet")
 	require.NoError(t, err)
-	columns, err := parquet.NewParquetColumnReader(ctx, root)
+	columns, err := parquet.NewColumnReader(ctx, root)
 	require.NoError(t, err)
 	metadataOpens := client.opens
 	require.LessOrEqual(t, metadataOpens, 2)
@@ -283,7 +283,7 @@ func TestHdfsWideParquetReader(t *testing.T) {
 		require.Equal(t, []any{index}, values)
 	}
 	require.Equal(t, metadataOpens+2, client.opens)
-	require.NoError(t, columns.ReadStop(ctx))
+	require.NoError(t, columns.CloseContext(ctx))
 	require.Zero(t, file.closed)
 	require.NoError(t, root.Close())
 	require.Equal(t, 1, client.closed)
@@ -338,14 +338,15 @@ func BenchmarkHdfsColumnReads(b *testing.B) {
 			for b.Loop() {
 				root, err := newReaderPool(client, defaultStreamLimit).open("bench")
 				require.NoError(b, err)
-				r, err := parquet.NewParquetReader(ctx, root, nil, parquet.WithNP(np))
+				r, err := parquet.NewReader[any](ctx, root, parquet.WithNP(np))
 				require.NoError(b, err)
+				rows := make([]any, 1024)
 				for range 128 {
-					rows, err := r.ReadByNumber(ctx, 1024)
+					n, err := r.Read(ctx, rows)
 					require.NoError(b, err)
-					require.Len(b, rows, 1024)
+					require.Equal(b, 1024, n)
 				}
-				require.NoError(b, r.ReadStop(ctx))
+				require.NoError(b, r.CloseContext(ctx))
 				require.NoError(b, root.Close())
 			}
 		})
