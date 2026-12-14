@@ -3,8 +3,6 @@ package parquet
 import (
 	ireader "github.com/parquet-tools/parquet/internal/reader"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/types"
 )
 
 // JSONConvertOption configures ConvertToJSONFriendly.
@@ -37,7 +35,7 @@ func (o utf8Option) applyWriter(cfg *writerConfig) {
 }
 
 // WithGeospatialConfig sets a custom GeospatialConfig for geospatial type rendering.
-func WithGeospatialConfig(cfg *types.GeospatialConfig) JSONConvertOption {
+func WithGeospatialConfig(cfg *GeospatialConfig) JSONConvertOption {
 	return jsonConvertOptionFunc(func(dst *[]ireader.JSONConvertOption) {
 		*dst = append(*dst, ireader.WithGeospatialConfig(cfg))
 	})
@@ -49,7 +47,7 @@ func WithEnforceUTF8(enabled bool) UTF8Option {
 }
 
 // ConvertToJSONFriendly converts Parquet rows or values to a JSON-friendly representation by applying logical type conversions.
-func ConvertToJSONFriendly(data any, schemaHandler *schema.SchemaHandler, opts ...JSONConvertOption) (any, error) {
+func ConvertToJSONFriendly(data any, schemaHandler *SchemaHandler, opts ...JSONConvertOption) (any, error) {
 	var internalOpts []ireader.JSONConvertOption
 	for _, opt := range opts {
 		if opt != nil {

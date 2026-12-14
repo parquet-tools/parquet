@@ -5,7 +5,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	ireader "github.com/parquet-tools/parquet/internal/reader"
-	"github.com/parquet-tools/parquet/schema"
 )
 
 // PageHeaderInfo contains metadata about a page extracted from its header.
@@ -49,7 +48,7 @@ func (b *baseReader) Footer() *format.FileMetaData {
 }
 
 // Schema returns the SchemaHandler governing this reader.
-func (b *baseReader) Schema() *schema.SchemaHandler {
+func (b *baseReader) Schema() *SchemaHandler {
 	return b.pr.SchemaHandler
 }
 

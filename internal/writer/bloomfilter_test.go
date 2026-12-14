@@ -16,7 +16,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/reader"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func makeBloomPW(size int32) *ParquetWriter {

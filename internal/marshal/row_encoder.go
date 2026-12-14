@@ -8,8 +8,8 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/cycle"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/internal/schema"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 const levelPairOverhead = 8

@@ -10,7 +10,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func TestGetRLDLFromRawData(t *testing.T) {

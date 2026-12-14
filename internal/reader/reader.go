@@ -15,7 +15,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // ParquetReader reads parquet files.

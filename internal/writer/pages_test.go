@@ -15,7 +15,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/reader"
-	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 // TestNaNExcludedFromBounds verifies the Parquet spec rule that min/max statistics must be

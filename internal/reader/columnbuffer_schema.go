@@ -11,7 +11,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // columnSchemaMapping indexes the original file leaves, by ordinal, by their paths in a reader schema.

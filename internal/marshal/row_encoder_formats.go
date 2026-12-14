@@ -5,7 +5,7 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 // AppendCSV converts one CSV row ([]any) into the column buffers, rolling back completely on error.

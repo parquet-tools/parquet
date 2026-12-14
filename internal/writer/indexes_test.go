@@ -11,7 +11,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/reader"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func TestExtractPageStats(t *testing.T) {

@@ -20,7 +20,7 @@ parquet is a pure-Go library for reading and writing Apache Parquet files.
 ## Contents
 
 - [Installation](#installation)
-- [Unreleased API Changes](#unreleased-api-changes)
+- [Package Layout](#package-layout)
 - [Quick Start](#quick-start)
   - [Write a File](#write-a-file)
   - [Read a File](#read-a-file)
@@ -60,15 +60,9 @@ go get github.com/parquet-tools/parquet
 
 parquet-go builds with the latest Go toolchain and is guaranteed to stay compatible two releases back, so `go.mod` never requires anything newer than the current Go release minus two. CI enforces that floor and runs the test suite against it and the two releases above it. See [go.mod](go.mod) for the exact minimum, currently Go 1.25.
 
-## Unreleased API Changes
+## Package Layout
 
-`common.FuncTable.MinMaxSize` now returns `(any, any, int64)` so page size estimates remain exact for individual values of 2 GiB or larger. Custom `FuncTable` implementations must change their size return type from `int32` to `int64`; callers storing the returned size must also use `int64`. For string-backed values, return `int64(len(value))` without an intermediate `int32` conversion. The encoders and page headers continue to reject values that exceed Parquet’s 32-bit limits.
-
-Integer fields changed as follows; see [Primitive Types](#primitive-types).
-
-- The struct writer reports an integer its column cannot hold instead of truncating it. An `int64` or `int` holding 2³² + 5 in an `INT32` column used to be stored as 5, and a `uint32` above 2³¹−1 in an `INT32` column without an unsigned annotation as a negative number.
-- The struct writer also reports a value outside a narrow annotation such as `UINT_8` on an `INT32` column, which it used to store unchecked.
-- `types.InterfaceToParquetTypeWithLogical` applies these checks for a caller converting values itself. `types.InterfaceToParquetType` has no annotation to check, so it takes an unsigned value as the bit pattern it fits and rejects only a value too wide for the physical type.
+The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `Writer[T]`, `CSVWriter`, `JSONWriter`, composable predicate pushdown (`Eq`, `And`, `Or`, `Not`, `WithFilter`), schema and type helpers, and sentinel errors (`ErrInvalidFile`, `ErrUnsupported`, `ErrSchemaMismatch`, `ErrInvalidOption`, `ErrMissingKey`, `ErrDecryption`, `ErrResetRequired`, `ErrWriterClosed`, `ErrIncompleteFile`, and `*RowError`). Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and optional remote/cloud storage adapters live in `source/http` and separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`.
 
 ## Quick Start
 

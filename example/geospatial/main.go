@@ -11,7 +11,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/types"
 )
 
 type Row struct {
@@ -71,9 +70,9 @@ func main() {
 	fmt.Printf("Default config:\n%v\n", out)
 
 	// Custom config: GeoJSON for both GEOMETRY and GEOGRAPHY
-	geoCfg := types.NewGeospatialConfig(
-		types.WithGeometryJSONMode(types.GeospatialModeGeoJSON),
-		types.WithGeographyJSONMode(types.GeospatialModeGeoJSON),
+	geoCfg := parquet.NewGeospatialConfig(
+		parquet.WithGeometryJSONMode(parquet.GeospatialModeGeoJSON),
+		parquet.WithGeographyJSONMode(parquet.GeospatialModeGeoJSON),
 	)
 	out2, err := parquet.ConvertToJSONFriendly(
 		data, pr.Schema(),

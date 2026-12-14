@@ -10,7 +10,6 @@ import (
 	"os"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/schema"
 )
 
 // Student represents our data model with parquet tags.
@@ -49,7 +48,7 @@ func main() {
 	fmt.Printf("Successfully wrote %d rows to %s with Bloom filters\n", numRows, filename)
 
 	// 2. Detect Schema and Verify Bloom Filters
-	// OpenFile[any] automatically detects the schema. Bloom filter state is not
+	// OpenFile[any] automatically detects the parquet. Bloom filter state is not
 	// part of it and is queried per row group from the footer below.
 	pr, err := parquet.OpenFile[any](context.Background(), filename, parquet.WithNP(4))
 	if err != nil {
@@ -58,13 +57,13 @@ func main() {
 	defer func() { _ = pr.Close() }()
 
 	// Bloom filters are per row group, so they are inspected through the footer rather than
-	// through the schema. BloomFilterLength is the stored size of header plus bitset; the size
+	// through the parquet. BloomFilterLength is the stored size of header plus bitset; the size
 	// lookup below reads the filter header alone to report the bitset size.
 	fmt.Println("\nDetected Bloom Filters:")
 	for rowGroupIndex, rowGroup := range pr.Footer().GetRowGroups() {
 		for _, columnChunk := range rowGroup.GetColumns() {
 			metaData := columnChunk.GetMetaData()
-			column := schema.PathToStr(metaData.GetPathInSchema())
+			column := parquet.PathToStr(metaData.GetPathInSchema())
 			if !metaData.IsSetBloomFilterOffset() {
 				fmt.Printf("Row group %d | Column: %-10s | BloomFilter: Disabled\n", rowGroupIndex, column)
 				continue

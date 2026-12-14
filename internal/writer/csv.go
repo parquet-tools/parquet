@@ -7,8 +7,8 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/internal/perr"
-	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/internal/schema"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 // CSVWriter writes CSV-style data to parquet files.

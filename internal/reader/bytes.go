@@ -4,7 +4,7 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func (pr *ParquetReader) inferredType(path string) (reflect.Type, error) {

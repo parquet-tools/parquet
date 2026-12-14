@@ -6,7 +6,7 @@ import (
 	"io"
 
 	"github.com/parquet-tools/parquet/internal/perr"
-	"github.com/parquet-tools/parquet/schema"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // JSONWriter writes JSON-schema-defined data to parquet files.

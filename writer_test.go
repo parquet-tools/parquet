@@ -11,7 +11,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/types"
 )
 
 func TestWriterGenericAndOptions(t *testing.T) {
@@ -167,7 +166,7 @@ func TestWriterGenericAndOptions(t *testing.T) {
 	t.Run("csv_and_json_writers", func(t *testing.T) {
 		csvPath := filepath.Join(t.TempDir(), "out.csv.parquet")
 		md := []string{"name=id, type=INT32", "name=name, type=BYTE_ARRAY, convertedtype=UTF8"}
-		cw, err := parquet.CreateCSVFile(ctx, csvPath, md, parquet.WithNP(1), parquet.WithValueMode(types.ValueModeInterpreted), parquet.WithEnforceUTF8(true))
+		cw, err := parquet.CreateCSVFile(ctx, csvPath, md, parquet.WithNP(1), parquet.WithValueMode(parquet.ValueModeInterpreted), parquet.WithEnforceUTF8(true))
 		require.NoError(t, err)
 		require.NoError(t, cw.Write(ctx, []any{int32(1), "alice"}))
 		id2, name2 := "2", "bob"

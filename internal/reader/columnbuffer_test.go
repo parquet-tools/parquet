@@ -12,8 +12,8 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/schema"
 )
 
 func (m *mockColumnBufferFileReader) SetShouldFail(shouldFail bool) {

@@ -14,8 +14,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
-	"github.com/parquet-tools/parquet/schema"
-	"github.com/parquet-tools/parquet/types"
+	"github.com/parquet-tools/parquet/internal/schema"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 // ParquetWriter writes parquet files.

@@ -22,7 +22,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/types"
 )
 
 const schema = `
@@ -176,7 +175,7 @@ func reportBounds(path string) error {
 func boundDecoder(meta *format.ColumnMetaData) (func([]byte) float64, bool) {
 	if isFloat16Column(meta) {
 		return func(b []byte) float64 {
-			f, ok := types.ConvertFloat16LogicalValue(string(b)).(float32)
+			f, ok := parquet.ConvertFloat16LogicalValue(string(b)).(float32)
 			if !ok {
 				return math.NaN()
 			}

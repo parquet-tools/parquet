@@ -11,9 +11,7 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/schema"
 	phttp "github.com/parquet-tools/parquet/source/http"
-	"github.com/parquet-tools/parquet/types"
 )
 
 type sampleStudent struct {
@@ -216,7 +214,7 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		require.Len(t, dynRows, 25)
 		friendly, err := parquet.ConvertToJSONFriendly(
 			dynRows, prAny.Schema(),
-			parquet.WithGeospatialConfig(types.NewGeospatialConfig()),
+			parquet.WithGeospatialConfig(parquet.NewGeospatialConfig()),
 			parquet.WithEnforceUTF8(true),
 		)
 		require.NoError(t, err)
@@ -232,8 +230,8 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 1, n)
 
-		// Reader with *schema.SchemaHandler via WithSchema.
-		sh, err := schema.NewSchemaHandlerFromJSON(projJSON)
+		// Reader with *parquet.SchemaHandler via WithSchema.
+		sh, err := parquet.NewSchemaHandlerFromJSON(projJSON)
 		require.NoError(t, err)
 		prSH, err := parquet.NewReader[any](ctx, bytes.NewReader(data), int64(len(data)), parquet.WithSchema(sh))
 		require.NoError(t, err)
@@ -269,8 +267,8 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		cr, err := parquet.OpenColumnFile(ctx, path, parquet.WithNP(2))
 		require.NoError(t, err)
 		require.Equal(t, int64(10), cr.NumRows())
-		require.NoError(t, cr.SkipRowsByPath(ctx, schema.PathToStr([]string{"parquet_go_root", "id"}), 3))
-		vals, _, _, err := cr.ReadColumnByPath(ctx, schema.PathToStr([]string{"parquet_go_root", "id"}), 4)
+		require.NoError(t, cr.SkipRowsByPath(ctx, parquet.PathToStr([]string{"parquet_go_root", "id"}), 3))
+		vals, _, _, err := cr.ReadColumnByPath(ctx, parquet.PathToStr([]string{"parquet_go_root", "id"}), 4)
 		require.NoError(t, err)
 		require.Equal(t, []any{int64(3), int64(4), int64(5), int64(6)}, vals)
 
@@ -445,7 +443,7 @@ func TestBloomFilterInteropHTTP(t *testing.T) {
 					require.NotNil(t, cc.MetaData.BloomFilterLength)
 					require.Greater(t, *cc.MetaData.BloomFilterLength, int32(0))
 				}
-				sz, szErr := pr.BloomFilterSize(ctx, schema.PathToStr(cc.MetaData.PathInSchema), 0)
+				sz, szErr := pr.BloomFilterSize(ctx, parquet.PathToStr(cc.MetaData.PathInSchema), 0)
 				require.NoError(t, szErr)
 				require.Greater(t, sz, int32(0))
 			}

@@ -7,8 +7,8 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/schematree"
-	"github.com/parquet-tools/parquet/schema"
 )
 
 // validateFooterSchema checks the mutable footer and the names RenameSchema will write.

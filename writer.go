@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/schema"
 )
 
 type baseWriter struct {
@@ -26,7 +25,7 @@ func (b *baseWriter) Footer() *format.FileMetaData {
 }
 
 // Schema returns the SchemaHandler describing the writer's Parquet schema.
-func (b *baseWriter) Schema() *schema.SchemaHandler {
+func (b *baseWriter) Schema() *SchemaHandler {
 	return b.pw.SchemaHandler
 }
 

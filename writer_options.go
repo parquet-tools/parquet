@@ -3,7 +3,6 @@ package parquet
 import (
 	"github.com/parquet-tools/parquet/format"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
-	"github.com/parquet-tools/parquet/types"
 )
 
 const (
@@ -161,7 +160,7 @@ func WithWriteCRC(enabled bool) WriterOption {
 }
 
 // WithValueMode selects how JSONWriter and CSVWriter parse logical values.
-func WithValueMode(m types.ValueMode) WriterOption {
+func WithValueMode(m ValueMode) WriterOption {
 	return writerOptionFunc(func(cfg *writerConfig) {
 		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithValueMode(m))
 	})

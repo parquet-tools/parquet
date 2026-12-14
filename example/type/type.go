@@ -8,7 +8,6 @@ import (
 	"strconv"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/types"
 )
 
 type TypeList struct {
@@ -69,7 +68,7 @@ func main() {
 			Bool:              bool(i%2 == 0),
 			Int32:             int32(i),
 			Int64:             int64(i),
-			Int96:             types.StrIntToBinary("12345", "LittleEndian", 12, true),
+			Int96:             parquet.StrIntToBinary("12345", "LittleEndian", 12, true),
 			Float:             float32(float32(i) * 0.5),
 			Double:            float64(float64(i) * 0.5),
 			ByteArray:         "ByteArray",
@@ -90,12 +89,12 @@ func main() {
 			TimeMicros:      int64(i),
 			TimestampMillis: int64(i),
 			TimestampMicros: int64(i),
-			Interval:        types.StrIntToBinary("12345", "LittleEndian", 12, false),
+			Interval:        parquet.StrIntToBinary("12345", "LittleEndian", 12, false),
 
 			Decimal1: int32(12345),
 			Decimal2: int64(12345),
-			Decimal3: types.StrIntToBinary("-12345", "BigEndian", 12, true),
-			Decimal4: types.StrIntToBinary("12345", "BigEndian", 0, true),
+			Decimal3: parquet.StrIntToBinary("-12345", "BigEndian", 12, true),
+			Decimal4: parquet.StrIntToBinary("12345", "BigEndian", 0, true),
 
 			Map:      map[string]int32{"One": 1, "Two": 2},
 			List:     []string{"item1", "item2"},
@@ -122,8 +121,8 @@ func main() {
 		if _, err = pr.Read(context.Background(), tps); err != nil {
 			log.Println("Read error", err)
 		}
-		tps[0].Decimal3 = types.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal3), 10, 2)
-		tps[0].Decimal4 = types.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal4), 20, 2)
+		tps[0].Decimal3 = parquet.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal3), 10, 2)
+		tps[0].Decimal4 = parquet.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal4), 20, 2)
 		log.Println(tps)
 	}
 	_ = pr.Close()
