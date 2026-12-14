@@ -15,16 +15,18 @@ var testRowCSVMetadata = []string{"name=id, type=INT64", "name=name, type=BYTE_A
 
 func TestNewCSVWriter(t *testing.T) {
 	testCases := map[string]struct {
-		md        []string
-		opts      []parquet.WriterOption
-		nilWriter bool
-		errMsg    string
+		md             []string
+		opts           []parquet.WriterOption
+		nilWriter      bool
+		typedNilWriter bool
+		errMsg         string
 	}{
 		"valid":        {md: testRowCSVMetadata},
 		"nil-option":   {md: testRowCSVMetadata, opts: []parquet.WriterOption{nil}},
 		"bad-metadata": {md: []string{"bad"}, errMsg: "expect 'key=value' but got 'bad'"},
 		"bad-option":   {md: testRowCSVMetadata, opts: []parquet.WriterOption{parquet.WithNP(0)}, errMsg: "WithNP: value must be positive"},
 		"nil-writer":   {md: testRowCSVMetadata, nilWriter: true, errMsg: "writer is nil"},
+		"typed-nil":    {md: testRowCSVMetadata, typedNilWriter: true, errMsg: "writer is nil"},
 	}
 
 	for name, tc := range testCases {
@@ -32,6 +34,10 @@ func TestNewCSVWriter(t *testing.T) {
 			var out io.Writer = &bytes.Buffer{}
 			if tc.nilWriter {
 				out = nil
+			}
+			if tc.typedNilWriter {
+				var buf *bytes.Buffer
+				out = buf
 			}
 			w, err := parquet.NewCSVWriter(context.Background(), tc.md, out, tc.opts...)
 			if tc.errMsg != "" {

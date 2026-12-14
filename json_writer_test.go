@@ -16,16 +16,18 @@ const testRowJSONSchema = `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=IN
 
 func TestNewJSONWriter(t *testing.T) {
 	testCases := map[string]struct {
-		schema    string
-		opts      []parquet.WriterOption
-		nilWriter bool
-		errMsg    string
+		schema         string
+		opts           []parquet.WriterOption
+		nilWriter      bool
+		typedNilWriter bool
+		errMsg         string
 	}{
 		"valid":      {schema: testRowJSONSchema},
 		"nil-option": {schema: testRowJSONSchema, opts: []parquet.WriterOption{nil}},
 		"bad-schema": {schema: "bad", errMsg: "create schema from JSON"},
 		"bad-option": {schema: testRowJSONSchema, opts: []parquet.WriterOption{parquet.WithNP(0)}, errMsg: "WithNP: value must be positive"},
 		"nil-writer": {schema: testRowJSONSchema, nilWriter: true, errMsg: "writer is nil"},
+		"typed-nil":  {schema: testRowJSONSchema, typedNilWriter: true, errMsg: "writer is nil"},
 	}
 
 	for name, tc := range testCases {
@@ -33,6 +35,10 @@ func TestNewJSONWriter(t *testing.T) {
 			var out io.Writer = &bytes.Buffer{}
 			if tc.nilWriter {
 				out = nil
+			}
+			if tc.typedNilWriter {
+				var buf *bytes.Buffer
+				out = buf
 			}
 			w, err := parquet.NewJSONWriter(context.Background(), tc.schema, out, tc.opts...)
 			if tc.errMsg != "" {

@@ -31,7 +31,7 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 	if err := pw.setContext(ctx); err != nil {
 		return err
 	}
-	if w == nil {
+	if common.IsNil(w) {
 		return fmt.Errorf("writer is nil")
 	}
 	pw.np = 4                                    // default parallel number

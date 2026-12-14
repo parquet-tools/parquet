@@ -67,9 +67,10 @@ func writeAll[T any](ctx context.Context, out io.Writer, rows []T, opts ...parqu
 
 func TestNewWriter(t *testing.T) {
 	testCases := map[string]struct {
-		open      func(ctx context.Context, out io.Writer) (testWriter, error)
-		nilWriter bool
-		errMsg    string
+		open           func(ctx context.Context, out io.Writer) (testWriter, error)
+		nilWriter      bool
+		typedNilWriter bool
+		errMsg         string
 	}{
 		"struct":                 {open: openWriter[testRow]()},
 		"pointer-to-struct":      {open: openWriter[*testRow]()},
@@ -85,6 +86,7 @@ func TestNewWriter(t *testing.T) {
 		"bad-schema":             {open: openWriter[testRow](parquet.WithSchema("bad")), errMsg: "set schema from JSON"},
 		"bad-option":             {open: openWriter[testRow](parquet.WithNP(0)), errMsg: "WithNP: value must be positive"},
 		"nil-writer":             {open: openWriter[testRow](), nilWriter: true, errMsg: "writer is nil"},
+		"typed-nil-writer":       {open: openWriter[testRow](), typedNilWriter: true, errMsg: "writer is nil"},
 		"bad-memory-limit":       {open: openWriter[testRow](parquet.WithWriteMemoryLimit(0)), errMsg: "WithWriteMemoryLimit: value must be positive"},
 	}
 
@@ -93,6 +95,10 @@ func TestNewWriter(t *testing.T) {
 			var out io.Writer = &bytes.Buffer{}
 			if tc.nilWriter {
 				out = nil
+			}
+			if tc.typedNilWriter {
+				var buf *bytes.Buffer
+				out = buf
 			}
 			w, err := tc.open(context.Background(), out)
 			if tc.errMsg != "" {
