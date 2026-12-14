@@ -11,9 +11,9 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
-	"github.com/parquet-tools/parquet/source"
 )
 
 // ParquetWriter writes parquet files.
@@ -101,7 +101,7 @@ func (pw *ParquetWriter) setContext(ctx context.Context) error {
 }
 
 func (pw *ParquetWriter) write(p []byte) (int, error) {
-	return source.WriteWithContext(pw.context(), pw.PFile, p)
+	return pio.Write(pw.context(), pw.PFile, p)
 }
 
 // SetSchemaHandlerFromJSON replaces the schema before any row is written; a rejected schema leaves the writer unchanged.
