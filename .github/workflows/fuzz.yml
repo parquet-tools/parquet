@@ -32,13 +32,13 @@ jobs:
       matrix:
         include:
           - shard: types
-            pkgs: ./types
+            pkgs: ./internal/types
           - shard: encoding
             pkgs: ./internal/encoding
           # Exclusion keeps packages that gain fuzz tests later covered.
           - shard: other
             pkgs: ./...
-            skip: '.*/(types|internal/encoding)'
+            skip: '.*/internal/(types|encoding)'
     steps:
       - uses: actions/checkout@v7
       - name: Setup Go
@@ -46,7 +46,7 @@ jobs:
         with:
           # Go 1.27.3 includes the fuzz timeout race fix (golang/go#75804).
           go-version: "1.27.3"
-          cache-dependency-path: go.sum
+          cache-dependency-path: '**/go.sum'
       - name: Installing Dependencies
         run: make deps
       - name: Locate fuzz corpus cache
