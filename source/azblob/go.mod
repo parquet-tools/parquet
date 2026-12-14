@@ -20,6 +20,6 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-require github.com/parquet-tools/parquet v0.0.0
+require github.com/parquet-tools/parquet v0.1.0
 
 replace github.com/parquet-tools/parquet => ../..

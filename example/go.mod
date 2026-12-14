@@ -109,7 +109,7 @@ require (
 )
 
 require (
-	github.com/parquet-tools/parquet v0.0.0
+	github.com/parquet-tools/parquet v0.1.0
 	github.com/parquet-tools/parquet/source/azblob v0.0.0
 	github.com/parquet-tools/parquet/source/gcs v0.0.0
 	github.com/parquet-tools/parquet/source/gocloud v0.0.0
