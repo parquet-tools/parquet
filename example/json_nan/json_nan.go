@@ -237,7 +237,7 @@ func write(path string, recs []string) error {
 			return fmt.Errorf("write record: %w", err)
 		}
 	}
-	if err := pw.WriteStop(context.Background()); err != nil {
+	if err := pw.Close(); err != nil {
 		return fmt.Errorf("finalize file: %w", err)
 	}
 	return nil

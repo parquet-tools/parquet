@@ -62,7 +62,7 @@ parquet-go builds with the latest Go toolchain and is guaranteed to stay compati
 
 ## Package Layout
 
-The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `ParquetWriter`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live under `source/` (with cloud adapters in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`).
+The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `Writer[T]`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live under `source/` (with cloud adapters in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`).
 
 ## Quick Start
 
@@ -95,7 +95,7 @@ func main() {
     }
     defer fw.Close()
 
-    pw, err := parquet.NewParquetWriter(ctx, fw, new(Student))
+    pw, err := parquet.NewWriter[Student](ctx, fw)
     if err != nil {
         log.Fatal("can't create parquet writer: ", err)
     }
@@ -113,13 +113,13 @@ func main() {
         }
     }
 
-    if err = pw.WriteStop(ctx); err != nil {
-        log.Fatal("writestop error: ", err)
+    if err = pw.CloseContext(ctx); err != nil {
+        log.Fatal("close error: ", err)
     }
 }
 ```
 
-`WriteStop` is idempotent after successful finalization. If the footer schema fails validation, correct it and retry. A failure after finalization begins leaves the writer stopped. Later `WriteStop` calls report that the file is incomplete.
+`Close` and `CloseContext` write the footer but leave the underlying file open for the caller to close. They are idempotent after successful finalization. If the footer schema fails validation, correct it and retry. A failure after finalization begins leaves the writer stopped, and later calls report that the file is incomplete.
 
 ### Read a File
 
@@ -218,16 +218,16 @@ A reader schema may select a subset of columns; see [Reading a Subset of Columns
 
 A row group's column chunks follow the file schema's leaves in order, as the format requires, so the reader takes each column's chunk from its leaf's position rather than from the chunk's stored `path_in_schema`, like `InternalFooter`. A row group whose chunk count differs from the file's leaf count fails the read. `ReadColumnIndex` also checks page bounds against the leaf at the chunk's position, for every column. Up to v3.14.0, row reads, column reads, and bloom filter lookups matched chunks by stored path, so a corrupt path failed with `Column not found` and two swapped paths read each other's data; `ReadColumnIndex` checked bounds against the column the stored path named, skipping columns outside a projected reader schema.
 
-Reader footers expose schema and column paths as stored in the Parquet file. Use `ParquetReader.InternalFooter()` when a tool needs a copy with internal Go schema names:
+Reader footers expose schema and column paths as stored in the Parquet file. Use `InternalFooter()` on a `Reader` or `ColumnReader` when a tool needs a copy with internal Go schema names:
 
 - Columns outside a projected reader schema keep their file names.
 - It returns an error when the converted names would be ambiguous, such as two siblings sharing a name.
 
-Use `writer.WithSortingColumns` to declare that the caller supplies rows in a known order. Each `parquet.SortingColumn.ColumnIdx` is a zero-based leaf-column ordinal; the option applies the same declaration to every row group, and the writer records but does not enforce or produce that ordering. A writer using this option must be constructed with a schema so the column ordinals can be validated.
+Use `parquet.WithSortingColumns` to declare that the caller supplies rows in a known order. Each `format.SortingColumn.ColumnIdx` is a zero-based leaf-column ordinal; the option applies the same declaration to every row group, and the writer records but does not enforce or produce that ordering. A writer using this option must be constructed with a schema so the column ordinals can be validated.
 
 ```go
-pw, err := writer.NewParquetWriter(fw, new(Student), writer.WithSortingColumns(
-    &parquet.SortingColumn{ColumnIdx: 2, Descending: false, NullsFirst: false},
+pw, err := parquet.NewWriter[Student](ctx, fw, parquet.WithSortingColumns(
+    &format.SortingColumn{ColumnIdx: 2, Descending: false, NullsFirst: false},
 ))
 ```
 
@@ -273,9 +273,9 @@ jsonSchema := `{
 }`
 ```
 
-A writer created without a schema takes one from `pw.SetSchemaHandlerFromJSON` before its first row. A schema the writer rejects, such as a BOOLEAN column with dictionary encoding, leaves its current schema in place, and the schema cannot change once rows are written. `WithColumnEncrypted` paths are resolved against each new schema, which must contain them. Through v3.16.0 a rejected schema was installed anyway, and a later change produced a footer that did not match the rows.
+A `Writer[any]` created without a schema takes one from `SetSchemaFromJSON` before its first row. A schema the writer rejects, such as a BOOLEAN column with dictionary encoding, leaves its current schema in place, and the schema cannot change once rows are written. `WithColumnEncrypted` paths are resolved against each new schema, which must contain them. Through v3.16.0 a rejected schema was installed anyway, and a later change produced a footer that did not match the rows.
 
-Installing a schema with `pr.SetSchemaHandlerFromJSON` clears `pr.ObjType`. By default, the next `ReadByNumber` returns rows of an anonymous struct type, even when the new schema matches every field of the original named struct. To keep receiving rows of a compatible named type, set `pr.ObjType = reflect.TypeOf(MyStruct{})` after each replacement and before reading.
+On a `Reader[any]`, `SetSchemaFromJSON` makes later rows an anonymous struct type inferred from the new schema, even when that schema matches every field of a named struct. To keep receiving a named type, read with `Reader[T]` for that struct; its rows stay `T` across schema replacements.
 
 ### CSV Metadata
 
@@ -299,7 +299,7 @@ Readers check footer tree completeness even when a struct, JSON schema, or schem
 - `InName` is the Go field name. `ExName` is the Parquet field name.
 - Avoid field names that differ only by first-letter case. Sibling fields must have distinct names: schema construction rejects two siblings sharing a Parquet name, or names that map to the same Go name, while the same name under different parent groups is allowed.
 - `PARGO_PREFIX_` is reserved and should not be used as a field prefix.
-- Column paths separate their components with `common.ParGoPathDelimiter` (`\x01`); build a path with `common.PathToStr`. `.` is an ordinary character in a field name, never a separator, so a name may contain `.` (it stays a single path component). This applies to every path-taking API, including `ParquetReader.ReadPartial`, `ReadColumnByPath`, `SkipRowsByPath`, `BloomFilterCheck`, `BloomFilterSize`, `reader.WithColumnKey`, and `writer.WithColumnEncrypted`.
+- Column paths separate their components with `\x01`; build a path with `parquet.PathToStr`. `.` is an ordinary character in a field name, never a separator, so a name may contain `.` (it stays a single path component). This applies to every path-taking API, including `ReadColumnByPath`, `SkipRowsByPath`, `BloomFilterCheck`, `BloomFilterSize`, `WithColumnKey`, and `WithColumnEncrypted`.
 - Column errors use external Parquet names joined by dots, quoting empty names and names containing whitespace, dots, double quotes, or backslashes. Non-printable characters and invalid UTF-8 bytes appear as Go string escapes inside quotes. For example, `customer.id` identifies the field `id` inside `customer`, while `"customer.id"` identifies a single field with a literal dot in its name.
 - `UNKNOWN` columns represent always-null columns per the Parquet spec. The Go field must be `*int32` with `repetitiontype=OPTIONAL`. The writer rejects any non-nil value with an error. For a well-formed file every read returns `nil`; a malformed file that stores a non-null INT32 value in an UNKNOWN column will have that value returned as-is.
 
@@ -409,11 +409,11 @@ An `INTERVAL` is written as `2 mon 3 day 4.500 sec`, the form the read path rend
 
 A `FIXED_LEN_BYTE_ARRAY` column must declare a positive `length`. The declared width is what values are encoded and decoded with, so a zero-width column is unusable in either direction: everything written to it comes back empty, and reading an existing file through such a declaration decodes every value as empty. A tag, CSV metadata entry, or JSON schema that omits `length` or sets `length=0` is now rejected when the schema is built, which includes building a reader over a struct whose tag left it out; a raw `[]*parquet.SchemaElement` or `*schema.SchemaHandler`, which never passes through tag validation, is rejected when the writer is created.
 
-Every value written to such a column must be exactly that wide, annotated (`DECIMAL`, `INTERVAL`, `FLOAT16`, `UUID`) or not. A value of any other width is rejected while the page is built, by `Write`, `Flush`, or `WriteStop` depending on when the row group is flushed; up to v3.8.3 it was written verbatim, so a longer value came back truncated and a shorter one left the column chunk unreadable. The Go zero value is not exempt: an empty string in a `FIXED_LEN_BYTE_ARRAY` field is an error, and a column that has to carry no value needs `repetitiontype=OPTIONAL` and a `nil` pointer.
+Every value written to such a column must be exactly that wide, annotated (`DECIMAL`, `INTERVAL`, `FLOAT16`, `UUID`) or not. A value of any other width is rejected while the page is built, by `Write`, `Flush`, or `Close` depending on when the row group is flushed; up to v3.8.3 it was written verbatim, so a longer value came back truncated and a shorter one left the column chunk unreadable. The Go zero value is not exempt: an empty string in a `FIXED_LEN_BYTE_ARRAY` field is an error, and a column that has to carry no value needs `repetitiontype=OPTIONAL` and a `nil` pointer.
 
 An `INT96` value must be exactly 12 bytes, as a `string` or a `[]byte`, and is rejected the same way otherwise. Up to v3.13.0 the writer concatenated whatever it was given and the reader splits every 12 bytes, so a wrong-width value shifted the bytes of the values around it: an 11-byte value followed by a 13-byte one wrote without error and read back as two different 12-byte values.
 
-Writers that take string input read an unannotated `FIXED_LEN_BYTE_ARRAY` value as base64 and check the decoded width against the column, rejecting anything that is not base64 or does not decode to the declared width, naming the string that was supplied. `CSVWriter` converts each row as it is handed over, so that error returns from `WriteString`; `JSONWriter` converts while the row group is flushed, so its error arrives from `Write`, `Flush`, or `WriteStop` like the width check above. Up to v3.8.3 the reading was guessed per value, base64 first and the literal string as a fallback, so `0123456789abcdef` for an `FLBA(16)` column was stored as the 12 bytes it decodes to while `abc bcd` for an `FLBA(7)` column was stored as its own seven characters. See [Value Modes](#value-modes) for the rule that replaced the guess.
+Writers that take string input read an unannotated `FIXED_LEN_BYTE_ARRAY` value as base64 and check the decoded width against the column, rejecting anything that is not base64 or does not decode to the declared width, naming the string that was supplied. `CSVWriter` converts each row as it is handed over, so that error returns from `WriteString`; `JSONWriter` converts while the row group is flushed, so its error arrives from `Write`, `Flush`, or `Close` like the width check above. Up to v3.8.3 the reading was guessed per value, base64 first and the literal string as a fallback, so `0123456789abcdef` for an `FLBA(16)` column was stored as the 12 bytes it decodes to while `abc bcd` for an `FLBA(7)` column was stored as its own seven characters. See [Value Modes](#value-modes) for the rule that replaced the guess.
 
 `CSVWriter.Write` takes typed values rather than text. A `BYTE_ARRAY`, `FIXED_LEN_BYTE_ARRAY`, or `INT96` column accepts a `[]byte` there as well as a `string`; up to v3.12.0 a `[]byte` panicked while the page statistics were computed. Only an untyped `nil` is a null: a nil `[]byte` is an empty value, as is a struct field pointing at a nil slice.
 
@@ -514,22 +514,22 @@ rendered, err := types.ConvertValue(v, schemaElement, types.WithEnforceUTF8(true
 friendly, err := marshal.ConvertToJSONFriendly(rows, schemaHandler, marshal.WithEnforceUTF8(true))
 ```
 
-`writer.WithEnforceUTF8(true)` forwards the same check to `CSVWriter` string conversion and `JSONWriter` decoded value conversion. With enforcement enabled, `JSONWriter` deliberately validates the complete input document before schema projection, including object names and fields the schema does not select; it rejects invalid UTF-8 and unpaired Unicode escapes. Both JSON decoding paths reject a leading UTF-8 BOM. JSON numbers retain their exact text, and the decoder reuses its buffers and string cache within each batch. Typed `ParquetWriter` input is unaffected because its values bypass text conversion; callers that require this guarantee must validate strings before `Write`. Go 1.27 uses standard-library jsonv2; Go 1.25 and 1.26 use a pinned, verified upstream commit compatible with Go 1.25 without requiring `GOEXPERIMENT`. Validation cannot recover bytes already replaced by an upstream JSON encoder. With enforcement off, existing conversion behavior is unchanged: malformed text bytes can survive conversion but are replaced by U+FFFD when `json.Marshal` encodes the string. Raw mode also keeps text columns as text and does not prevent that loss; neither mode silently switches malformed text to base64.
+`parquet.WithEnforceUTF8(true)` forwards the same check to `CSVWriter` string conversion and `JSONWriter` decoded value conversion. With enforcement enabled, `JSONWriter` deliberately validates the complete input document before schema projection, including object names and fields the schema does not select; it rejects invalid UTF-8 and unpaired Unicode escapes. Both JSON decoding paths reject a leading UTF-8 BOM. JSON numbers retain their exact text, and the decoder reuses its buffers and string cache within each batch. Typed `Writer[T]` input is unaffected because its values bypass text conversion; callers that require this guarantee must validate strings before `Write`. Go 1.27 uses standard-library jsonv2; Go 1.25 and 1.26 use a pinned, verified upstream commit compatible with Go 1.25 without requiring `GOEXPERIMENT`. Validation cannot recover bytes already replaced by an upstream JSON encoder. With enforcement off, existing conversion behavior is unchanged: malformed text bytes can survive conversion but are replaced by U+FFFD when `json.Marshal` encodes the string. Raw mode also keeps text columns as text and does not prevent that loss; neither mode silently switches malformed text to base64.
 
 ### Value Modes
 
-`JSONWriter` and `CSVWriter` take values as text, so every logical column has two readings: the canonical text of the logical type, and the physical value the column actually stores. Up to v3.8.3 the reading was guessed per value, by attempting a base64 decode and keeping the literal string when that failed. `writer.WithValueMode` replaces the guess with a choice the caller makes:
+`JSONWriter` and `CSVWriter` take values as text, so every logical column has two readings: the canonical text of the logical type, and the physical value the column actually stores. Up to v3.8.3 the reading was guessed per value, by attempting a base64 decode and keeping the literal string when that failed. `parquet.WithValueMode` replaces the guess with a choice the caller makes:
 
 ```go
-jw, err := writer.NewJSONWriterWithContext(ctx, jsonSchema, fw,
-    writer.WithValueMode(types.ValueModeRaw),
+jw, err := parquet.NewJSONWriter(ctx, jsonSchema, fw,
+    parquet.WithValueMode(parquet.ValueModeRaw),
 )
 ```
 
 | Mode | Input grammar |
 | --- | --- |
-| `types.ValueModeInterpreted` (default) | The canonical text of the logical type: `550e8400-e29b-41d4-a716-446655440000` for `UUID`, `2023-12-25` for `DATE`, `2 mon 3 day 4.500 sec` for `INTERVAL`, Extended JSON for `BSON`. `DATE`, `TIMESTAMP`, `TIME`, `INT96` and `INTERVAL` also still accept the bare number their column stores, which predates the mode. For `INT96` that number is the whole 96-bit value, not a day: its low eight bytes are nanoseconds within the day and its high four the Julian day, so `12345` is 12,345 nanoseconds on Julian day 0. |
-| `types.ValueModeRaw` | The physical value: base64 for every byte-backed column, the underlying number for `INT32` and `INT64` backed ones. |
+| `parquet.ValueModeInterpreted` (default) | The canonical text of the logical type: `550e8400-e29b-41d4-a716-446655440000` for `UUID`, `2023-12-25` for `DATE`, `2 mon 3 day 4.500 sec` for `INTERVAL`, Extended JSON for `BSON`. `DATE`, `TIMESTAMP`, `TIME`, `INT96` and `INTERVAL` also still accept the bare number their column stores, which predates the mode. For `INT96` that number is the whole 96-bit value, not a day: its low eight bytes are nanoseconds within the day and its high four the Julian day, so `12345` is 12,345 nanoseconds on Julian day 0. |
+| `parquet.ValueModeRaw` | The physical value: base64 for every byte-backed column, the underlying number for `INT32` and `INT64` backed ones. |
 
 Three rules hold in both modes. A column annotated `UTF8`, `ENUM`, or `JSON` is text and is stored verbatim, whether the annotation is the converted type or the logical type, since there is nothing to interpret; an unannotated `BYTE_ARRAY` or `FIXED_LEN_BYTE_ARRAY` is base64, matching what the read path renders for it; and `INT96` keeps its own timestamp form in interpreted mode and is base64 in raw mode.
 
@@ -557,7 +557,7 @@ An 8- or 16-bit annotation is checked in raw mode as well, since every value it 
 
 A column whose value travels as text taken at face value — base64 for a byte-backed column with nothing to interpret, the string itself for one annotated as text — requires an actual JSON string. A number or boolean is rejected rather than rendered to text and read as if it had been one: `true` is valid base64, so a JSON `true` used to be stored as the three bytes `b6 bb 9e`, and a number under `UseNumber` went the same way because `json.Number` is a string to Go. This is the change most likely to reach existing JSON data: `{"zip": 94110}` into a `UTF8` column now fails, where it used to be stored as `"94110"`. Quote such a value, or declare the column as the type it holds. `INT96` is not in that set: it reads its timestamp form and falls back to the bare 96-bit integer the column stores, so a number is a value it holds.
 
-The mode reaches the conversion helpers as `types.ValueOption`, which `types.StrToParquetTypeWithLogical` and `types.JSONTypeToParquetTypeWithLogical` accept as trailing arguments. `types.ValueConfig` and `types.ValueOption` are the former `types.JSONTypeConfig` and `types.JSONTypeOption`, which remain as deprecated aliases. `ParquetWriter` over structs and maps is unaffected: its values are already typed, so there is no text to read either way.
+The mode reaches the conversion helpers as `types.ValueOption`, which `types.StrToParquetTypeWithLogical` and `types.JSONTypeToParquetTypeWithLogical` accept as trailing arguments. `types.ValueConfig` and `types.ValueOption` are the former `types.JSONTypeConfig` and `types.JSONTypeOption`, which remain as deprecated aliases. `Writer[T]` over structs and maps is unaffected: its values are already typed, so there is no text to read either way.
 
 `types.ConvertValue` takes the mode too, so a value reads back in the form it was written: raw rendering emits base64 for a byte-backed column and the underlying number otherwise, which is exactly what the raw write path takes.
 
@@ -617,7 +617,7 @@ The check is also the one way the reader can hand you a value it will not take b
 
 ### UUID Values
 
-A `UUID` column is a `FIXED_LEN_BYTE_ARRAY(16)`, and its Go representation is a `string` holding the 16 raw bytes. Writers that take Go values directly, such as `ParquetWriter` over structs or maps, write that string as-is: convert to the raw 16 bytes before handing a value to those writers, since a string of any other width is rejected when the page is built.
+A `UUID` column is a `FIXED_LEN_BYTE_ARRAY(16)`, and its Go representation is a `string` holding the 16 raw bytes. Writers that take Go values directly, such as `Writer[T]` over structs or maps, write that string as-is: convert to the raw 16 bytes before handing a value to those writers, since a string of any other width is rejected when the page is built.
 
 Writers that take string input parse the value instead. `JSONWriter`, `CSVWriter`, and the `types.StrToParquetTypeWithLogical` helper accept these textual forms:
 
@@ -646,7 +646,7 @@ A `DECIMAL` column stores an unscaled integer and a fixed `scale`. Every convers
 | Too large for the physical type or the column width | `does not fit` |
 | Not decimal text, such as `1/2`, `0x10`, or `NaN` | `parse DECIMAL` |
 
-The precision check needs the `DECIMAL` logical type. Every schema built from a struct tag, JSON schema, or CSV metadata entry carries one, so it is skipped only for a caller that passes a bare `convertedtype=DECIMAL` to the helpers. `ParquetWriter` over structs and maps stores the unscaled integer as given, checking neither precision nor width, the same way it handles `UUID`.
+The precision check needs the `DECIMAL` logical type. Every schema built from a struct tag, JSON schema, or CSV metadata entry carries one, so it is skipped only for a caller that passes a bare `convertedtype=DECIMAL` to the helpers. `Writer[T]` over structs and maps stores the unscaled integer as given, checking neither precision nor width, the same way it handles `UUID`.
 
 JSON output is the exact decimal text, trailing zeros included, carried in a `json.Number`. `encoding/json` writes that as a bare number, so a `DECIMAL(38, 2)` reads back as `123456789012345678901234.56` and can be written back unchanged. Decoding into a Go `float64` still yields one, with the rounding that implies.
 
@@ -656,7 +656,7 @@ Releases up to v3.8.3 routed DECIMAL through `float64`, silently rounding anythi
 
 A `TIME` column holds elapsed time since midnight, so the only legal values are `[0, 24h)`: for `TIME_MILLIS` that is `0` through `86399999`, and `86400000` is already out of range.
 
-`JSONWriter`, `CSVWriter`, and the `types.StrToParquetType` helpers accept either a clock string (`23:59:59.999`, `12:34:56.789012345`, or `12:34:56` with no fraction) or a bare count of the column's unit since midnight. A value past the end of the day, or a negative one, fails the write with an `outside [0, 24h)` error, and input that is neither form, `12abc` included, fails with a `parse TIME_MILLIS` error rather than being stored as the digits it happens to start with. `ParquetWriter` over structs and maps stores the integer as given, checking nothing, the same way it handles `UUID` and `DECIMAL`.
+`JSONWriter`, `CSVWriter`, and the `types.StrToParquetType` helpers accept either a clock string (`23:59:59.999`, `12:34:56.789012345`, or `12:34:56` with no fraction) or a bare count of the column's unit since midnight. A value past the end of the day, or a negative one, fails the write with an `outside [0, 24h)` error, and input that is neither form, `12abc` included, fails with a `parse TIME_MILLIS` error rather than being stored as the digits it happens to start with. `Writer[T]` over structs and maps stores the integer as given, checking nothing, the same way it handles `UUID` and `DECIMAL`.
 
 `types.JSONTypeToParquetTypeWithLogical` also takes a TIME as a Go number rather than text, and checks it the same way: a fractional or non-finite value fails with a `not a whole number of ticks` error instead of being truncated into the column.
 
@@ -800,7 +800,7 @@ Writer types:
 
 | Writer | Use |
 | --- | --- |
-| `ParquetWriter` | Write Go structs |
+| `Writer[T]` | Write Go structs, or rows matching a runtime schema |
 | `JSONWriter` | Convert JSON rows to Parquet |
 | `CSVWriter` | Write flat CSV-like data |
 
@@ -808,64 +808,81 @@ Reader types:
 
 | Reader | Use |
 | --- | --- |
-| `ParquetReader` | Read rows into Go structs or inferred schemas |
+| `Reader[T]` | Read rows into Go structs or inferred schemas |
 | `ColumnReader` | Read raw column values with repetition and definition levels |
+
+`Reader[T]` and `Writer[T]` take a struct, a pointer to a struct, or `any` as `T`; their constructors reject any other type. A struct `T` supplies the schema through its tags unless `WithSchema` replaces it with a JSON schema string, a `*SchemaHandler`, a `[]*format.SchemaElement`, or a pointer to another tagged struct. `Writer[any]` takes its schema from `WithSchema` or a later `SetSchemaFromJSON` and writes any row that schema can marshal: a struct, a pointer to one, or a `map[string]any` keyed by the schema's Go field names (`inname`), not its column names. `Reader[any]` without `WithSchema` returns rows of a struct type inferred from the file; `ConvertToJSONFriendly` turns them into `map[string]any` values. `map[string]any` is not a valid `T`: write maps through `Writer[any]` and read them through `ConvertToJSONFriendly`.
 
 When a reader infers its schema or a writer takes `[]*parquet.SchemaElement`, each sibling column gets a distinct Go field name. If multiple file names map to the same Go name, an exact spelling keeps it. Otherwise, the first sibling in schema order keeps it. The others get the first available numeric suffix starting at `_1`. For example, `foo` and `Foo` become `Foo_1` and `Foo`, while `a-b` and `a45b` in that order become `A45b` and `A45b_1`.
 
 Inferred structs keep the original file names as JSON tags. The generated Go names are also the field names a schema-element writer expects and the components of internal paths accepted by `ReadColumnByPath`, `SkipRowsByPath`, and `ReadPartialByNumber`.
 
-For large files, read in chunks rather than loading all rows at once.
+For large files, read in chunks rather than loading all rows at once. `Reader.Rows` yields rows one at a time, fetching `WithBatchSize` rows (default 256) per batch; breaking out of the loop stops reading, and rows already fetched stay buffered for the next `Read`, `Rows`, or `SkipRows`. `Reader.Read` fills a slice the caller sizes:
 
 ```go
-pw, err := writer.NewParquetWriter(fw, new(MyStruct),
-    writer.WithRowGroupSize(common.DefaultRowGroupSize), // default 128M
-    writer.WithPageSize(common.DefaultPageSize),         // default 8K
+rows := make([]MyStruct, 1000)
+for {
+    n, err := pr.Read(ctx, rows)
+    process(rows[:n])
+    if errors.Is(err, io.EOF) {
+        break
+    }
+    if err != nil {
+        return err
+    }
+}
+```
+
+Writers cut a row group when its buffered data reaches `WithRowGroupSize`; `Flush` cuts one early.
+
+```go
+pw, err := parquet.NewWriter[MyStruct](ctx, fw,
+    parquet.WithRowGroupSize(parquet.DefaultRowGroupSize), // default 128M
+    parquet.WithPageSize(parquet.DefaultPageSize),         // default 8K
 )
 ```
 
-`ParquetWriter.Write` returns an error for a nil row or nil row pointer. `ParquetReader.Read` requires a non-nil pointer to a slice and uses its length as the requested row count. If the requested rows cannot be unmarshaled into the destination, `Read` returns the error, leaves the destination unchanged, and still consumes those rows, so the next read continues after them. To read them again, call `ResetWithContext` and skip back to them. `CSVWriter.Write` and `CSVWriter.WriteString` require exactly one field per schema column and return a field-count error before buffering the row.
+`Writer.Write` returns an error for a nil row or nil row pointer. `Reader.Read` reads up to `len(dst)` rows into `dst` and returns how many it read; when fewer remain, it returns them with `io.EOF`. If the requested rows cannot be unmarshaled into the destination, `Read` returns the error with the count of rows delivered before it, and still consumes the failed rows, so the next read continues after them. To read them again, call `Reset` and skip back to them. `CSVWriter.Write` and `CSVWriter.WriteString` require exactly one field per schema column and return a field-count error before buffering the row.
 
-If a read, skip, or reset fails, check `errors.Is(err, reader.ErrResetRequired)` first. When it matches, the failing call also reports the underlying cause. Later calls that the failure blocks return `ErrResetRequired`:
+If a read, skip, or reset fails, check `errors.Is(err, parquet.ErrResetRequired)` first. When it matches, the failing call also reports the underlying cause. Later calls that the failure blocks return `ErrResetRequired`:
 
-- A failed row read, `SkipRowsWithContext`, or reset blocks every read and skip.
-- A failed `ReadColumnBy*` or `SkipRowsBy*` call blocks that column, and row reads and `SkipRowsWithContext`, which move every column. Other columns keep their cursors and can still be read and skipped.
+- On a `Reader`, a failed `Read`, `Rows`, `SkipRows`, or `Reset` blocks every read and skip.
+- On a `ColumnReader`, a failed `ReadColumnBy*` or `SkipRowsBy*` call blocks that column. Other columns keep their cursors and can still be read and skipped.
 
-How to recover:
+To recover, call `Reset`, or `SetSchemaFromJSON` on a `Reader`. Either clears every block once it succeeds and restarts every column at row zero.
 
-- `ResetWithContext` or `SetSchemaHandlerFromJSON` clears every block once it succeeds. Both restart every column at row zero.
-- A column blocked by its own failure can also be replaced on its own: close its `PFile` and delete it from `ColumnBuffers`, and the next column call reopens it at row zero. Row reads and `SkipRowsWithContext` stay blocked until a reset, since nothing else puts every column back at the same row.
+A reset requested with an already-cancelled context preserves the current position, including rows `Rows` has fetched but not yet yielded. To resume at a known row, track the number of rows successfully consumed and call `SkipRows` with that count after resetting. If the error only indicates cancellation or deadline expiry, retry the operation with a fresh context.
 
-A reset requested with an already-cancelled context preserves the current position. To resume at a known row, track the number of rows successfully consumed and call `SkipRowsWithContext` with that count after resetting. If the error only indicates cancellation or deadline expiry, retry the operation with a fresh context.
+Writers buffer rows until a page's worth is collected, so `Write` copies every part of a row the caller could still change: slices including `[]byte`, maps, pointers, and values held in interfaces. Only what the schema writes is copied; a field or map key outside the schema keeps the caller's value and is never walked. A caller may reuse or change its values, buffers, and `[]any` rows as soon as `Write` returns. Rows made only of numbers, strings, and structs or arrays of them are not copied, and a nil slice, map, or pointer stays nil. Up to v3.12.2 writers kept the caller's values until the next flush, so a reused buffer changed rows already written. Copying costs time and memory roughly in proportion to the bytes it copies. A caller that never changes a value after passing it to `Write` can skip the copy with `parquet.WithRowCopy(false)`; with copying off, any value changed before the next flush changes rows already written, as up to v3.12.2.
 
-Writers buffer rows until a page's worth is collected, so `Write` copies every part of a row the caller could still change: slices including `[]byte`, maps, pointers, and values held in interfaces. Only what the schema writes is copied; a field or map key outside the schema keeps the caller's value and is never walked. A caller may reuse or change its values, buffers, and `[]any` rows as soon as `Write` returns. Rows made only of numbers, strings, and structs or arrays of them are not copied, and a nil slice, map, or pointer stays nil. Up to v3.12.2 writers kept the caller's values until the next flush, so a reused buffer changed rows already written. Copying costs time and memory roughly in proportion to the bytes it copies. A caller that never changes a value after passing it to `Write` can skip the copy with `writer.WithRowCopy(false)`; with copying off, any value changed before the next flush changes rows already written, as up to v3.12.2.
+`Reader.SkipRows` jumps ahead using the file's own positional metadata: it skips whole row groups by their declared row counts and, when a column offset index is present, seeks straight to the target data page instead of decoding every page along the way. Both are taken on trust, the same way the reader already trusts row group row counts everywhere else, so a corrupted file could in theory point a skip at the wrong row. That is really a broken file rather than a reader bug, and parquet-go just does its best with what the file declares: if an offset index is missing or structurally unusable it quietly falls back to a plain sequential skip, which reads the real page boundaries.
 
-`ParquetReader.SkipRows` jumps ahead using the file's own positional metadata: it skips whole row groups by their declared row counts and, when a column offset index is present, seeks straight to the target data page instead of decoding every page along the way. Both are taken on trust, the same way the reader already trusts row group row counts everywhere else, so a corrupted file could in theory point a skip at the wrong row. That is really a broken file rather than a reader bug, and parquet-go just does its best with what the file declares: if an offset index is missing or structurally unusable it quietly falls back to a plain sequential skip, which reads the real page boundaries.
-
-A file whose schema has no columns, such as one PyArrow writes for `pa.table({})`, keeps its rows only in the footer's `num_rows`. `ParquetReader` reads and skips that many empty rows, as Arrow does; up to v3.9.1 such a file failed to open. The writers produce the same shape from a struct with no fields or a JSON schema with no `Fields`: each row written counts toward `num_rows` and its row group; up to v3.9.1 those writes failed. Such rows take no bytes in the file, so `WithRowGroupSize` splits them by their estimated in-memory size instead.
+A file whose schema has no columns, such as one PyArrow writes for `pa.table({})`, keeps its rows only in the footer's `num_rows`. `Reader` reads and skips that many empty rows, as Arrow does; up to v3.9.1 such a file failed to open. The writers produce the same shape from a struct with no fields or a JSON schema with no `Fields`: each row written counts toward `num_rows` and its row group; up to v3.9.1 those writes failed. Such rows take no bytes in the file, so `WithRowGroupSize` splits them by their estimated in-memory size instead.
 
 ### Reading a Subset of Columns
 
-To read only some columns, open the reader with a struct or JSON schema that lists just those columns. The reader opens and decodes only the listed columns, and each row comes back as that type:
+To read only some columns, open a `Reader[T]` whose struct `T`, or a JSON schema passed with `WithSchema`, lists just those columns. The reader opens and decodes only the listed columns, and each row comes back as that type:
 
 ```go
 type studentScores struct {
     Scores map[string]int32 `parquet:"name=scores, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
 }
 
-pr, err := reader.NewParquetReaderWithContext(ctx, fr, new(studentScores))
+pr, err := parquet.NewReader[studentScores](ctx, fr)
 if err != nil {
     log.Fatal(err) // names the column that does not match the file
 }
 rows := make([]studentScores, 100)
-if err := pr.ReadWithContext(ctx, &rows); err != nil {
+n, err := pr.Read(ctx, rows)
+if err != nil && !errors.Is(err, io.EOF) {
     log.Fatal(err)
 }
+rows = rows[:n]
 ```
 
-Each selected column must exist in the file. Its physical type, fixed byte-array length (for `FIXED_LEN_BYTE_ARRAY`), and repetition type (`REQUIRED`, `OPTIONAL`, or `REPEATED`) at each level of its path must match. Reader initialization names the column when any of these checks fails. A file without row groups has no data to misread, so readers, like the standalone `reader.NewColumnBuffer`, skip these checks for it and read no rows. v3.15.0 and v3.16.0 checked such a file too, and refused to open it.
+Each selected column must exist in the file. Its physical type, fixed byte-array length (for `FIXED_LEN_BYTE_ARRAY`), and repetition type (`REQUIRED`, `OPTIONAL`, or `REPEATED`) at each level of its path must match. Reader initialization names the column when any of these checks fails. A file without row groups has no data to misread, so readers, like the standalone `parquet.NewColumnBuffer`, skip these checks for it and read no rows. v3.15.0 and v3.16.0 checked such a file too, and refused to open it.
 
-Each selected field reads the file column whose path matches the names in its tags, or failing that its internal Go names (struct field names). With `reader.WithCaseInsensitive(true)`, a path that differs only in case also matches, as long as the match is unique. A column that fits several fields that way is read by none of them. When several columns fit one field that way, or as LISTs whose wrappers have other names, reader initialization fails and names those columns. Up to v3.14.0 the Go names were tried first, so a field could read the column tagged for another one, and a case-insensitive tie was broken by map order. The standalone `reader.NewColumnBuffer` still tries Go names first, because a footer rewritten by the deprecated `RenameSchema` stores them.
+Each selected field reads the file column whose path matches the names in its tags, or failing that its internal Go names (struct field names). With `parquet.WithCaseInsensitive(true)`, a path that differs only in case also matches, as long as the match is unique. A column that fits several fields that way is read by none of them. When several columns fit one field that way, or as LISTs whose wrappers have other names, reader initialization fails and names those columns. Up to v3.14.0 the Go names were tried first, so a field could read the column tagged for another one, and a case-insensitive tie was broken by map order. The standalone `parquet.NewColumnBuffer` still tries Go names first, because a footer rewritten by the deprecated `RenameSchema` stores them.
 
 The examples [read_partial](example/read_partial) and [read_partial2](example/read_partial2) use a struct; [read_partial_without_schema_predefined](example/read_partial_without_schema_predefined) uses a JSON schema.
 
@@ -948,7 +965,7 @@ See [Swift source details](source/README.md#swift) for stream lifetimes, object-
 
 The Parquet format defines an optional CRC32 field in `PageHeader`. The checksum covers the compressed page data, not the page header itself.
 
-Reader validation is controlled with `reader.WithCRCMode`.
+Reader validation is controlled with `parquet.WithCRCMode`.
 
 | Scenario | Strict | Auto | Ignore (default) |
 | --- | --- | --- | --- |
@@ -958,27 +975,27 @@ Reader validation is controlled with `reader.WithCRCMode`.
 
 Mode behavior:
 
-- `common.CRCIgnore` skips validation and preserves backward-compatible behavior.
-- `common.CRCAuto` validates CRC when present and passes when absent.
-- `common.CRCStrict` requires CRC on every page and validates it.
+- `parquet.CRCIgnore` skips validation and preserves backward-compatible behavior.
+- `parquet.CRCAuto` validates CRC when present and passes when absent.
+- `parquet.CRCStrict` requires CRC on every page and validates it.
 
-Writer CRC computation is controlled with `writer.WithWriteCRC`.
+Writer CRC computation is controlled with `parquet.WithWriteCRC`.
 
 ```go
-pw, err := writer.NewParquetWriter(pFile, obj, writer.WithWriteCRC(true))
+pw, err := parquet.NewWriter[Student](ctx, fw, parquet.WithWriteCRC(true))
 ```
 
 CRC is computed for data pages, dictionary pages, and dictionary-encoded data pages.
 
 ### Bloom Filters
 
-Write a bloom filter for a column with the `bloomfilter=true` struct tag, optionally sized with `bloomfiltersize` (bytes, rounded up to a power of two). Every row group of that column gets a filter of the configured size. When a schema is built programmatically rather than from struct tags, `common.Tag.SetBloomFilter(enabled, numBytes)` configures the same thing and `common.Tag.BloomFilterConfig()` reports it back. The same pair sits on `Tag.Key` and `Tag.Value`, covering the key and value columns of a map or list the way the `keybloomfilter` and `valuebloomfilter` tags do.
+Write a bloom filter for a column with the `bloomfilter=true` struct tag, optionally sized with `bloomfiltersize` (bytes, rounded up to a power of two). Every row group of that column gets a filter of the configured size. When a schema is built programmatically rather than from struct tags, `parquet.Tag.SetBloomFilter(enabled, numBytes)` configures the same thing and `parquet.Tag.BloomFilterConfig()` reports it back. The same pair sits on `Tag.Key` and `Tag.Value`, covering the key and value columns of a map or list the way the `keybloomfilter` and `valuebloomfilter` tags do.
 
-Reads are per row group. `ParquetReader.BloomFilterCheckWithContext(ctx, columnPath, rowGroupIndex, value)` probes membership and returns true when the column has no filter, so it answers "might contain" rather than "has a filter". A byte-backed column takes the value as a `string` or a `[]byte`; up to v3.13.0 a `[]byte` for an `INT96` column panicked. A value whose width a `FIXED_LEN_BYTE_ARRAY` or `INT96` column cannot hold is an error, whether or not the column has a filter; the width is the file's, which a destination struct declaring another one does not change. Up to v3.13.0 it was hashed like any other value, and a column without a filter answered true. `ParquetReader.BloomFilterSize(ctx, columnPath, rowGroupIndex)` returns the bitset size in bytes for that row group's filter, or 0 when the column chunk has no filter; it reads the filter header only, never the bitset, which matters because a bitset may be up to 128MB.
+Reads are per row group. `BloomFilterCheck(ctx, columnPath, rowGroupIndex, value)`, on a `Reader` or `ColumnReader`, probes membership and returns true when the column has no filter, so it answers "might contain" rather than "has a filter". A byte-backed column takes the value as a `string` or a `[]byte`; up to v3.13.0 a `[]byte` for an `INT96` column panicked. A value whose width a `FIXED_LEN_BYTE_ARRAY` or `INT96` column cannot hold is an error, whether or not the column has a filter; the width is the file's, which a destination struct declaring another one does not change. Up to v3.13.0 it was hashed like any other value, and a column without a filter answered true. `BloomFilterSize(ctx, columnPath, rowGroupIndex)` returns the bitset size in bytes for that row group's filter, or 0 when the column chunk has no filter; it reads the filter header only, never the bitset, which matters because a bitset may be up to 128MB.
 
 Presence and on-disk size are also readable straight from the footer, without touching the file body: `ColumnMetaData.IsSetBloomFilterOffset` reports presence, and `ColumnMetaData.GetBloomFilterLength`, when the writer sets the optional field, gives the stored length of the Thrift header plus the bitset. Prefer these for whole-file inventories.
 
-Bloom filter state is never reported through the schema, because a filter belongs to a column chunk in one row group rather than to the column. Opening a file therefore reads no bloom filter data at all. Earlier v3 releases exposed `BloomFilter` and `BloomFilterSize` on `SchemaHandler.Infos`, populated from row group 0 alone: replace reads of those fields with `ColumnMetaData.IsSetBloomFilterOffset` for presence and `ParquetReader.BloomFilterSize` for size, and replace writes with `common.Tag.SetBloomFilter`.
+Bloom filter state is never reported through the schema, because a filter belongs to a column chunk in one row group rather than to the column. Opening a file therefore reads no bloom filter data at all. Earlier v3 releases exposed `BloomFilter` and `BloomFilterSize` on `SchemaHandler.Infos`, populated from row group 0 alone: replace reads of those fields with `ColumnMetaData.IsSetBloomFilterOffset` for presence and `BloomFilterSize` for size, and replace writes with `parquet.Tag.SetBloomFilter`.
 
 ### Encryption
 
@@ -993,49 +1010,49 @@ Footer mode and column classification interact as follows:
 | Encrypted footer (`PARE`) | Page/index/bloom modules are plaintext. The footer key is required to open the encrypted file metadata, regardless of column classification. | Page/index/bloom modules use the footer key; column metadata stays in the encrypted footer. | Page/index/bloom modules use the column key; encrypted column metadata is stored for readers with only the column key. |
 | Signed plaintext footer (`PAR1`) | Page/index/bloom modules and column statistics are plaintext; readers without keys can read projected plaintext columns. | Page/index/bloom modules use the footer key; plaintext footer metadata is present but statistics are stripped. | Page/index/bloom modules use the column key; plaintext footer metadata is present but statistics are stripped. |
 
-Writer column classification is selected with `writer.WithColumnEncrypted(path, opts...)`, where `path` is the rootless leaf path in the file schema (without the root element). Path components are separated by `common.ParGoPathDelimiter` (`\x01`); build the value with `common.PathToStr` — `.` is an ordinary character in a name, not a separator. The path is matched against external Parquet names (the `name=` value in the struct tag); Go struct field names are not accepted, so the writer and `reader.WithColumnKey` apply the same path-resolution rules. Once the writer has a schema, it prepends the external schema root internally for validation and lookup. Root names are not stripped from option values: `common.PathToStr([]string{"parquet_go_root", "ssn"})` will not match a rootless `ssn` column, but it can match a nested column whose first path component is actually named `parquet_go_root`.
+Writer column classification is selected with `parquet.WithColumnEncrypted(path, opts...)`, where `path` is the rootless leaf path in the file schema (without the root element). Path components are separated by `\x01`; build the value with `parquet.PathToStr` — `.` is an ordinary character in a name, not a separator. The path is matched against external Parquet names (the `name=` value in the struct tag); Go struct field names are not accepted, so the writer and `parquet.WithColumnKey` apply the same path-resolution rules. Once the writer has a schema, it prepends the external schema root internally for validation and lookup. Root names are not stripped from option values: `parquet.PathToStr([]string{"parquet_go_root", "ssn"})` will not match a rootless `ssn` column, but it can match a nested column whose first path component is actually named `parquet_go_root`.
 
 ```go
 // Omitted path: column is plaintext. Only the footer is encrypted.
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
 )
 ```
 
 ```go
 // Footer-key column; sibling unkeyed columns remain plaintext.
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
-    writer.WithColumnEncrypted("name", writer.ColumnFooterKey()),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
+    parquet.WithColumnEncrypted("name", parquet.ColumnFooterKey()),
 )
 ```
 
 ```go
 // Literal column key.
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
-    writer.WithColumnEncrypted("ssn", writer.ColumnKey(ssnKey)),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
+    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey)),
 )
 ```
 
 ```go
 // Literal column key plus stored key metadata for downstream KMS readers.
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
-    writer.WithColumnEncrypted("ssn", writer.ColumnKey(ssnKey, []byte("kms://prod/ssn"))),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
+    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey, []byte("kms://prod/ssn"))),
 )
 ```
 
 ```go
 // Writer resolves the column key from metadata through its KeyRetriever.
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
-    writer.WithColumnEncrypted("ssn", writer.ColumnKeyByMetadata([]byte("ssn-key"))),
-    writer.WithKeyRetriever(keyRetriever),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
+    parquet.WithColumnEncrypted("ssn", parquet.ColumnKeyByMetadata([]byte("ssn-key"))),
+    parquet.WithKeyRetriever(keyRetriever),
 )
 ```
 
-For callers that build `EncryptionConfig` literally, `ColumnKeys[p] = writer.EncryptionColumnKey{}` is equivalent to `WithColumnEncrypted(p)` and produces `ENCRYPTION_WITH_FOOTER_KEY`. To retrieve by metadata, set non-empty `KeyMetadata` and configure `KeyRetriever`; to use the footer key, keep the zero value or use `ColumnFooterKey()`.
+For callers that build `EncryptionConfig` literally, `ColumnKeys[p] = parquet.EncryptionColumnKey{}` is equivalent to `WithColumnEncrypted(p)` and produces `ENCRYPTION_WITH_FOOTER_KEY`. To retrieve by metadata, set non-empty `KeyMetadata` and configure `KeyRetriever`; to use the footer key, keep the zero value or use `ColumnFooterKey()`.
 
 | `ColumnKeys[p]` state | How to produce | Resolved behavior |
 | --- | --- | --- |
@@ -1049,37 +1066,37 @@ For callers that build `EncryptionConfig` literally, `ColumnKeys[p] = writer.Enc
 Repeated column options follow standard Go map semantics: the last call wins and no conflict detection runs. Applications that compose options dynamically should keep a single owner for each column path.
 
 ```go
-writer.WithColumnEncrypted("ssn", writer.ColumnKey(oldKey))
-writer.WithColumnEncrypted("ssn", writer.ColumnFooterKey()) // final state
+parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(oldKey))
+parquet.WithColumnEncrypted("ssn", parquet.ColumnFooterKey()) // final state
 ```
 
-Reader key options, including `reader.WithColumnKey`, supply key bytes directly. The writer API uses the structured `WithColumnEncrypted` to express column treatment — key metadata, the `ColumnKeyByMetadata` retriever path, and explicit `ColumnFooterKey` selection — none of which have a reader-side analogue.
+Reader key options, including `parquet.WithColumnKey`, supply key bytes directly. The writer API uses the structured `WithColumnEncrypted` to express column treatment — key metadata, the `ColumnKeyByMetadata` retriever path, and explicit `ColumnFooterKey` selection — none of which have a reader-side analogue.
 
 Encrypted footer with one column-key column and the rest plaintext:
 
 ```go
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
-    writer.WithColumnEncrypted("ssn", writer.ColumnKey(ssnKey)),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
+    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey)),
 )
 ```
 
 Signed plaintext footer with one column-key column and the rest plaintext:
 
 ```go
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
-    writer.WithPlaintextFooter(true),
-    writer.WithColumnEncrypted("ssn", writer.ColumnKey(ssnKey)),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
+    parquet.WithPlaintextFooter(true),
+    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey)),
 )
 ```
 
 Encrypted footer with a footer-key column and plaintext siblings:
 
 ```go
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
-    writer.WithColumnEncrypted("name"),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
+    parquet.WithColumnEncrypted("name"),
 )
 ```
 
@@ -1088,27 +1105,27 @@ pw, err := writer.NewParquetWriter(fw, new(Student),
 Three-way mix in one file:
 
 ```go
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
-    writer.WithColumnEncrypted("name"),
-    writer.WithColumnEncrypted("ssn", writer.ColumnKey(ssnKey)),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
+    parquet.WithColumnEncrypted("name"),
+    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey)),
 )
 ```
 
 All columns plaintext with an encrypted footer:
 
 ```go
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
 )
 ```
 
 KMS pattern where the writer already has the key:
 
 ```go
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKey(footerKey),
-    writer.WithColumnEncrypted("ssn", writer.ColumnKey(ssnKey, []byte("ssn-key-id"))),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKey(footerKey),
+    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey, []byte("ssn-key-id"))),
 )
 ```
 
@@ -1119,21 +1136,21 @@ keyRetriever := func(keyMetadata []byte) ([]byte, error) {
     return lookupKey(keyMetadata)
 }
 
-pw, err := writer.NewParquetWriter(fw, new(Student),
-    writer.WithFooterKeyMetadata([]byte("footer-key-id")),
-    writer.WithColumnEncrypted("ssn", writer.ColumnKeyByMetadata([]byte("ssn-key-id"))),
-    writer.WithKeyRetriever(keyRetriever),
+pw, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithFooterKeyMetadata([]byte("footer-key-id")),
+    parquet.WithColumnEncrypted("ssn", parquet.ColumnKeyByMetadata([]byte("ssn-key-id"))),
+    parquet.WithKeyRetriever(keyRetriever),
 )
 ```
 
-`WithAADPrefix` sets the file AAD prefix. How a reader treats `reader.WithAADPrefix` depends on how the file was written:
+`WithAADPrefix` sets the file AAD prefix. How a reader treats `parquet.WithAADPrefix` depends on how the file was written:
 
 | File | Reader passes no prefix | Reader passes a prefix |
 |------|-------------------------|------------------------|
 | Encrypted with `WithSupplyAADPrefix(true)` (prefix not stored) | Fails with "AAD prefix is required" | Used to decrypt; must equal the writer's prefix |
 | Encrypted, prefix stored | Stored prefix is used | Must match the stored prefix, or opening fails |
 | Encrypted, no prefix | Reads normally | Opening fails |
-| Unencrypted | Reads normally | Ignored; add `reader.WithRequireEncryption(true)` to reject the file at open |
+| Unencrypted | Reads normally | Ignored; add `parquet.WithRequireEncryption(true)` to reject the file at open |
 
 An empty prefix is treated as not supplied.
 
@@ -1148,13 +1165,13 @@ Security guidance:
 - Encrypted columns under plaintext-footer mode have `Statistics`, `SizeStatistics`, and `GeospatialStatistics` stripped from the plaintext `ColumnMetaData` and stored only in authenticated `EncryptedColumnMetadata`.
 - Plaintext-footer encrypted columns still expose page counts, encodings, value counts, offsets, compressed sizes, key metadata, and column names through the plaintext footer. Use encrypted footer mode when those metadata are sensitive.
 - Each file should use a unique `(AADPrefix, AADFileUnique)` pair. Reusing the same pair with the same key weakens module-swap protection.
-- When a plaintext-footer file is read without the footer key, the footer is not authenticated: `reader.WithAADPrefix` is compared with the stored prefix as a consistency check only, and the file's identity is proven only when an encrypted column is decrypted.
-- By default a reader configured with keys or an AAD prefix still reads an unencrypted file, so an encrypted file swapped for a plaintext one goes unnoticed. `reader.WithRequireEncryption(true)` rejects unencrypted files at open. Because anyone can write a plaintext footer that claims encryption, the option also requires the footer key for plaintext-footer files and fails at open if the footer signature cannot be verified; readers holding only column keys cannot use it on such files.
+- When a plaintext-footer file is read without the footer key, the footer is not authenticated: `parquet.WithAADPrefix` is compared with the stored prefix as a consistency check only, and the file's identity is proven only when an encrypted column is decrypted.
+- By default a reader configured with keys or an AAD prefix still reads an unencrypted file, so an encrypted file swapped for a plaintext one goes unnoticed. `parquet.WithRequireEncryption(true)` rejects unencrypted files at open. Because anyone can write a plaintext footer that claims encryption, the option also requires the footer key for plaintext-footer files and fails at open if the footer signature cannot be verified; readers holding only column keys cannot use it on such files.
 - `AES_GCM_CTR_V1` does not authenticate page bodies; use `AES_GCM_V1` when page-data tamper detection is required.
 
-Reader behavior is driven by the file's per-column `CryptoMetadata`: nil means plaintext, `ENCRYPTION_WITH_FOOTER_KEY` means footer-key column, and `ENCRYPTION_WITH_COLUMN_KEY` means column-key column. `reader.WithColumnKey(path, key)` supplies a direct key for a rootless leaf path in the file schema, matched against the file's `PathInSchema` (external Parquet names); `WithCaseInsensitive(true)` accepts case-only differences, but Go struct field names with different spelling are not accepted. `reader.WithKeyRetriever` resolves keys from stored `key_metadata`. Once the reader has a schema, it prepends the external schema root internally for validation and lookup. Like writer column options, reader column-key paths must omit the schema root; a root name in the option value is treated as an ordinary path component. If a writer intentionally stores `ENCRYPTION_WITH_COLUMN_KEY` while using bytes equal to the footer key, downstream readers can decrypt it either with `reader.WithColumnKey(path, footerKey)` or with a retriever that returns `footerKey` for that column metadata.
+Reader behavior is driven by the file's per-column `CryptoMetadata`: nil means plaintext, `ENCRYPTION_WITH_FOOTER_KEY` means footer-key column, and `ENCRYPTION_WITH_COLUMN_KEY` means column-key column. `parquet.WithColumnKey(path, key)` supplies a direct key for a rootless leaf path in the file schema, matched against the file's `PathInSchema` (external Parquet names); `WithCaseInsensitive(true)` accepts case-only differences, but Go struct field names with different spelling are not accepted. `parquet.WithKeyRetriever` resolves keys from stored `key_metadata`. Once the reader has a schema, it prepends the external schema root internally for validation and lookup. Like writer column options, reader column-key paths must omit the schema root; a root name in the option value is treated as an ordinary path component. If a writer intentionally stores `ENCRYPTION_WITH_COLUMN_KEY` while using bytes equal to the footer key, downstream readers can decrypt it either with `parquet.WithColumnKey(path, footerKey)` or with a retriever that returns `footerKey` for that column metadata.
 
-Writer metadata-based keys are strict: `ColumnKeyByMetadata(md)` requires the writer's `KeyRetriever` to return a non-empty AES key at construction time. The reader API still treats missing column-key material as a read-time decryption failure because `reader.WithColumnKey` carries only key bytes, not expected key metadata.
+Writer metadata-based keys are strict: `ColumnKeyByMetadata(md)` requires the writer's `KeyRetriever` to return a non-empty AES key at construction time. The reader API still treats missing column-key material as a read-time decryption failure because `parquet.WithColumnKey` carries only key bytes, not expected key metadata.
 
 Compatibility: `apache/parquet-testing` includes mixed plaintext/encrypted plaintext-footer fixtures generated through Parquet C++/parquet-mr test paths, and this repository reads them in interop tests. It does not currently include parquet-cpp 1.x mixed writer fixtures, so compatibility with older readers on writer-produced mixed files is based on Parquet spec compliance rather than direct fixture coverage. Files produced by this library should interoperate with spec-compliant readers when the same keys and AAD configuration are used.
 
@@ -1266,11 +1283,11 @@ The built-in converter reads and writes the seven basic geometries — `Point`, 
 
 Use `WithNP(n)` to set the number of parallel goroutines. The default is 4.
 
-`WithNP` controls parallel work performed inside a single operation. It does not make concurrent method calls on one reader or writer safe. Callers must serialize all operations on each `ParquetReader`, `ParquetWriter`, `CSVWriter`, or `JSONWriter` instance. In particular, writes must not overlap other writes, flushes, or finalization, and reads must not overlap other reads, skips, inspection operations, resets, or closing.
+`WithNP` controls parallel work performed inside a single operation. It does not make concurrent method calls on one reader or writer safe. Callers must serialize all operations on each `Reader`, `ColumnReader`, `Writer`, `CSVWriter`, or `JSONWriter` instance. In particular, writes must not overlap other writes, flushes, or finalization, and reads must not overlap other reads, skips, inspection operations, resets, or closing.
 
 Separate reader or writer instances do not share mutable library state and may be used concurrently when each has an independent file handle. A `ParquetFileReader` implementation must provide independent cursors from `Clone` and `Open`, as required by the source interface; any shared backend client must support the concurrency performed by those independent handles.
 
-`Clone` creates another low-level reader with an independent cursor. `NewParquetReader` also clones its supplied file reader internally for column-level work controlled by `WithNP`, but those internal handles belong to one high-level reader and do not make concurrent calls on that `ParquetReader` safe. To read the same file concurrently, clone the file reader and construct a separate `ParquetReader` for each goroutine:
+`Clone` creates another low-level reader with an independent cursor. `NewReader` and `NewColumnReader` also clone their supplied file reader internally for column-level work controlled by `WithNP`, but those internal handles belong to one high-level reader and do not make concurrent calls on that reader safe. To read the same file concurrently, clone the file reader and construct a separate `Reader` for each goroutine:
 
 ```go
 file1, err := source.CloneWithContext(ctx, file)
@@ -1283,15 +1300,15 @@ if err != nil {
     return err
 }
 
-reader1, err := reader.NewParquetReaderWithContext(ctx, file1, new(Row))
+reader1, err := parquet.NewReader[Row](ctx, file1)
 if err != nil {
     _ = file1.Close()
     _ = file2.Close()
     return err
 }
-reader2, err := reader.NewParquetReaderWithContext(ctx, file2, new(Row))
+reader2, err := parquet.NewReader[Row](ctx, file2)
 if err != nil {
-    _ = reader1.ReadStopWithContext(context.WithoutCancel(ctx))
+    _ = reader1.Close()
     _ = file1.Close()
     _ = file2.Close()
     return err
@@ -1302,22 +1319,21 @@ if err != nil {
 
 Schema replacement uses context values from the latest reader operation and detaches its cancellation. Constructors honor their supplied context throughout schema initialization.
 
-Each `ParquetReader` has its own logical position; reads through one do not advance the other. `ReadStop` closes the reader's internal column handles, while the cloned file handles passed to the constructors remain the caller's responsibility to close. A constructor or `SetSchemaHandlerFromJSON` call that fails closes the column handles it opened, and `SetSchemaHandlerFromJSON` keeps the reader's previous schema and buffers. If only closing the replaced buffers fails, the new schema stays installed and the close errors are returned.
+Each `Reader` has its own logical position; reads through one do not advance the other. `Close` closes the reader's internal column handles, while the cloned file handles passed to the constructors remain the caller's responsibility to close. A constructor or `SetSchemaFromJSON` call that fails closes the column handles it opened, and `SetSchemaFromJSON` keeps the reader's previous schema and buffers. If only closing the replaced buffers fails, the new schema stays installed and the close errors are returned.
 
 ```go
-func NewParquetReader(pFile source.ParquetFileReader, obj any, opts ...ReaderOption) (*ParquetReader, error)
-func NewParquetWriter(pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error)
-func NewJSONWriter(jsonSchema string, pfile source.ParquetFileWriter, opts ...WriterOption) (*JSONWriter, error)
-func NewCSVWriter(md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error)
+func NewReader[T any](ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*Reader[T], error)
+func NewColumnReader(ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*ColumnReader, error)
+func NewWriter[T any](ctx context.Context, pFile source.ParquetFileWriter, opts ...WriterOption) (*Writer[T], error)
+func NewJSONWriter(ctx context.Context, jsonSchema string, pfile source.ParquetFileWriter, opts ...WriterOption) (*JSONWriter, error)
+func NewCSVWriter(ctx context.Context, md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error)
 ```
 
 ### Cancellation
 
-Context-aware constructors and operations are additive, and all existing APIs retain their signatures for backward compatibility. Context-free entry points that have a direct `WithContext` replacement are deprecated. Legacy constructors use `context.Background()`; plain methods use the context supplied to their constructor, so their behavior is unchanged when constructed through a legacy API. Use `reader.NewParquetReaderWithContext`, `ReadWithContext`, `writer.NewParquetWriterWithContext`, `WriteWithContext`, `FlushWithContext`, and `WriteStopWithContext` when reads or writes need cancellation or deadlines. Column reads, index and bloom-filter inspection, dictionary-page inspection, and the CSV, JSON, and Arrow writer constructors also provide `WithContext` variants. Cleanup and finalization still release resources and produce a valid footer after cancellation, then report the cancellation error.
+Constructors and every operation that does I/O take a `context.Context` first. A read, skip, write, or flush checks it before it starts and passes it to sources that implement the optional context capabilities in the `source` package, so those sources can cancel in-flight I/O; other sources run each call to completion. `Close` uses `context.Background()`, and `CloseContext(ctx)` uses ctx. Finalization and cleanup still release resources and produce a valid footer after cancellation, then report the cancellation error.
 
-> **Note:** `CloseWithContext`, `ReadStopWithContext`, `ResetWithContext`, and `WriteStopWithContext` always detach cancellation from the underlying close operations. This ensures resources are released and the file is never left in a corrupt or partially-written state, but it also means an application-level timeout or deadline that expires during cleanup will not abort it. If your backend I/O can hang indefinitely on close, consider adding a separate transport-level timeout on the file source rather than relying on the context given to these methods.
-
-Source compatibility is unchanged. A source may implement the optional context capabilities in the `source` package to cancel in-flight operations; otherwise parquet-go checks the context before calling the legacy method.
+> **Note:** `CloseContext` and `Reset` always detach cancellation from the underlying close operations. This ensures resources are released and the file is never left in a corrupt or partially-written state, but it also means an application-level timeout or deadline that expires during cleanup will not abort it. If your backend I/O can hang indefinitely on close, consider adding a separate transport-level timeout on the file source rather than relying on the context given to these methods.
 
 ## Examples
 
@@ -1369,7 +1385,7 @@ go build -tags example ./example/all_types
 | [variant-fine-control](example/variant-fine-control) | VARIANT type fine control |
 | [dot_in_name](example/dot_in_name) | Dot in field name |
 | [keyvalue_metadata](example/keyvalue_metadata) | Key-value metadata |
-| [writer](example/writer) | ParquetWriter from `io.Writer` |
+| [writer](example/writer) | `Writer[T]` over an `io.Writer` |
 | [writer_file](example/writer_file) | WriterFile example |
 | [buffer](example/buffer) | In-memory buffer round trip |
 | [s3](example/s3) | S3 round trip |

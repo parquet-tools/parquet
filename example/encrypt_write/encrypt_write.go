@@ -231,7 +231,7 @@ func writeEncrypted(path string, rows []student, opts []parquet.WriterOption) er
 		parquet.WithPageSize(32),
 		parquet.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	}, opts...)
-	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(student), writerOpts...)
+	pw, err := parquet.NewWriter[student](context.Background(), fw, writerOpts...)
 	if err != nil {
 		return fmt.Errorf("create parquet writer: %w", err)
 	}
@@ -241,8 +241,8 @@ func writeEncrypted(path string, rows []student, opts []parquet.WriterOption) er
 			return fmt.Errorf("write row: %w", err)
 		}
 	}
-	if err := pw.WriteStop(context.Background()); err != nil {
-		return fmt.Errorf("stop writer: %w", err)
+	if err := pw.Close(); err != nil {
+		return fmt.Errorf("close writer: %w", err)
 	}
 	return nil
 }

@@ -22,13 +22,13 @@ type testRow struct {
 func TestRootReaderAndWriterWrappers(t *testing.T) {
 	ctx := context.Background()
 
-	// Exercise ParquetWriter (from ParquetFileWriter and io.Writer) and all WriterOptions.
+	// Exercise Writer and all WriterOptions.
 	bf := buffer.NewBufferWriter()
 	key := []byte("0123456789012345")
 	kr := func([]byte) ([]byte, error) { return key, nil }
 
-	pw, err := parquet.NewParquetWriter(
-		ctx, bf, new(testRow),
+	pw, err := parquet.NewWriter[testRow](
+		ctx, bf,
 		nil,
 		parquet.WithNP(2),
 		parquet.WithPageSize(1024),
@@ -46,12 +46,12 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, testRow{ID: 1, Name: "alice"}))
-	require.NoError(t, pw.WriteStop(ctx))
+	require.NoError(t, pw.CloseContext(ctx))
 
-	// Exercise encryption options via NewParquetWriterFromWriter.
+	// Exercise encryption options via NewWriterFromWriter.
 	var encBuf bytes.Buffer
-	epw, err := parquet.NewParquetWriterFromWriter(
-		ctx, &encBuf, new(testRow),
+	epw, err := parquet.NewWriterFromWriter[testRow](
+		ctx, &encBuf,
 		parquet.WithEncryption(parquet.EncryptionConfig{FooterKey: key}),
 		parquet.WithFooterKey(key, []byte("kf")),
 		parquet.WithFooterKeyMetadata([]byte("kf")),
@@ -65,7 +65,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.NoError(t, epw.Write(ctx, testRow{ID: 2, Name: "secret"}))
-	require.NoError(t, epw.WriteStop(ctx))
+	require.NoError(t, epw.CloseContext(ctx))
 
 	// Exercise Reader and all ReaderOptions.
 	pr, err := parquet.NewReader[testRow](
@@ -124,34 +124,6 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.NotNil(t, converted)
-
-	// CSVWriter and JSONWriter wrappers (both ParquetFileWriter and io.Writer forms).
-	strPtr := func(s string) *string { return &s }
-	md := []string{"name=id, type=INT64", "name=name, type=BYTE_ARRAY, convertedtype=UTF8"}
-	csvBF := buffer.NewBufferWriter()
-	cw, err := parquet.NewCSVWriter(ctx, md, csvBF, parquet.WithNP(1))
-	require.NoError(t, err)
-	require.NoError(t, cw.WriteString(ctx, []*string{strPtr("1"), strPtr("a")}))
-	require.NoError(t, cw.WriteStop(ctx))
-
-	var csvOut bytes.Buffer
-	cw2, err := parquet.NewCSVWriterFromWriter(ctx, md, &csvOut, parquet.WithNP(1))
-	require.NoError(t, err)
-	require.NoError(t, cw2.WriteString(ctx, []*string{strPtr("2"), strPtr("b")}))
-	require.NoError(t, cw2.WriteStop(ctx))
-
-	jsonSchema := `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=INT64"},{"Tag":"name=name, type=BYTE_ARRAY, convertedtype=UTF8"}]}`
-	jsonBF := buffer.NewBufferWriter()
-	jw, err := parquet.NewJSONWriter(ctx, jsonSchema, jsonBF, parquet.WithNP(1))
-	require.NoError(t, err)
-	require.NoError(t, jw.Write(ctx, `{"id":1,"name":"a"}`))
-	require.NoError(t, jw.WriteStop(ctx))
-
-	var jsonOut bytes.Buffer
-	jw2, err := parquet.NewJSONWriterFromWriter(ctx, jsonSchema, &jsonOut, parquet.WithNP(1))
-	require.NoError(t, err)
-	require.NoError(t, jw2.Write(ctx, `{"id":2,"name":"b"}`))
-	require.NoError(t, jw2.WriteStop(ctx))
 }
 
 func TestRootTypesWrappers(t *testing.T) {

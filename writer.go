@@ -2,8 +2,11 @@ package parquet
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"reflect"
 
+	"github.com/parquet-tools/parquet/format"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
 	"github.com/parquet-tools/parquet/source"
 )
@@ -27,15 +30,6 @@ const (
 	EncryptionAESGCMCTRV1 EncryptionAlgorithm = iwriter.EncryptionAESGCMCTRV1
 )
 
-// ParquetWriter writes Apache Parquet files from Go structs or maps.
-type ParquetWriter = iwriter.ParquetWriter
-
-// CSVWriter writes Apache Parquet files from CSV rows.
-type CSVWriter = iwriter.CSVWriter
-
-// JSONWriter writes Apache Parquet files from JSON documents.
-type JSONWriter = iwriter.JSONWriter
-
 // EncryptionColumnKey configures a column encryption key and optional key metadata.
 type EncryptionColumnKey = iwriter.EncryptionColumnKey
 
@@ -54,32 +48,102 @@ var (
 	ColumnKeyByMetadata = iwriter.ColumnKeyByMetadata
 )
 
-// NewParquetWriter creates a ParquetWriter over a ParquetFileWriter using ctx.
-func NewParquetWriter(ctx context.Context, pFile source.ParquetFileWriter, obj any, opts ...WriterOption) (*ParquetWriter, error) {
-	return iwriter.NewParquetWriter(ctx, pFile, obj, buildWriterConfig(opts).internalOpts...)
+var (
+	_ io.Closer = (*Writer[any])(nil)
+	_ io.Closer = (*CSVWriter)(nil)
+	_ io.Closer = (*JSONWriter)(nil)
+)
+
+// baseWriter holds shared metadata, flush, and close methods for Writer, CSVWriter, and JSONWriter.
+type baseWriter struct {
+	pw *iwriter.ParquetWriter
 }
 
-// NewParquetWriterFromWriter creates a ParquetWriter over an io.Writer using ctx.
-func NewParquetWriterFromWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterOption) (*ParquetWriter, error) {
-	return iwriter.NewParquetWriterFromWriter(ctx, w, obj, buildWriterConfig(opts).internalOpts...)
+// Footer returns the Parquet FileMetaData being constructed by the writer.
+func (b *baseWriter) Footer() *format.FileMetaData {
+	return b.pw.Footer
 }
 
-// NewCSVWriter creates a CSVWriter over a ParquetFileWriter using ctx.
-func NewCSVWriter(ctx context.Context, md []string, pfile source.ParquetFileWriter, opts ...WriterOption) (*CSVWriter, error) {
-	return iwriter.NewCSVWriter(ctx, md, pfile, buildWriterConfig(opts).internalOpts...)
+// Schema returns the SchemaHandler describing the writer's Parquet schema.
+func (b *baseWriter) Schema() *SchemaHandler {
+	return b.pw.SchemaHandler
 }
 
-// NewCSVWriterFromWriter creates a CSVWriter over an io.Writer using ctx.
-func NewCSVWriterFromWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error) {
-	return iwriter.NewCSVWriterFromWriter(ctx, md, w, buildWriterConfig(opts).internalOpts...)
+// Flush flushes all buffered rows as a new row group using ctx.
+func (b *baseWriter) Flush(ctx context.Context) error {
+	return b.pw.Flush(ctx, true)
 }
 
-// NewJSONWriter creates a JSONWriter over a ParquetFileWriter using ctx.
-func NewJSONWriter(ctx context.Context, jsonSchema string, pfile source.ParquetFileWriter, opts ...WriterOption) (*JSONWriter, error) {
-	return iwriter.NewJSONWriter(ctx, jsonSchema, pfile, buildWriterConfig(opts).internalOpts...)
+// Close flushes pending rows and writes the Parquet footer; the caller still closes the underlying file.
+func (b *baseWriter) Close() error {
+	return b.pw.WriteStop(context.Background())
 }
 
-// NewJSONWriterFromWriter creates a JSONWriter over an io.Writer using ctx.
-func NewJSONWriterFromWriter(ctx context.Context, jsonSchema string, w io.Writer, opts ...WriterOption) (*JSONWriter, error) {
-	return iwriter.NewJSONWriterFromWriter(ctx, jsonSchema, w, buildWriterConfig(opts).internalOpts...)
+// CloseContext flushes pending rows and writes the Parquet footer, reporting ctx cancellation after finishing.
+func (b *baseWriter) CloseContext(ctx context.Context) error {
+	return b.pw.WriteStop(ctx)
+}
+
+// Writer writes typed Parquet rows of type T: a struct, pointer to struct, or any with WithSchema or SetSchemaFromJSON.
+type Writer[T any] struct {
+	baseWriter
+}
+
+// NewWriter creates a typed Writer[T] over pFile using ctx; the caller retains ownership of pFile.
+func NewWriter[T any](ctx context.Context, pFile source.ParquetFileWriter, opts ...WriterOption) (*Writer[T], error) {
+	cfg := buildWriterConfig(opts)
+	schemaObj, err := resolveWriterType[T](cfg)
+	if err != nil {
+		return nil, err
+	}
+	pw, err := iwriter.NewParquetWriter(ctx, pFile, schemaObj, cfg.internalOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return &Writer[T]{baseWriter: baseWriter{pw: pw}}, nil
+}
+
+// NewWriterFromWriter creates a typed Writer[T] over w using ctx; the caller retains ownership of w.
+func NewWriterFromWriter[T any](ctx context.Context, w io.Writer, opts ...WriterOption) (*Writer[T], error) {
+	cfg := buildWriterConfig(opts)
+	schemaObj, err := resolveWriterType[T](cfg)
+	if err != nil {
+		return nil, err
+	}
+	pw, err := iwriter.NewParquetWriterFromWriter(ctx, w, schemaObj, cfg.internalOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return &Writer[T]{baseWriter: baseWriter{pw: pw}}, nil
+}
+
+// Write buffers one row using ctx.
+func (w *Writer[T]) Write(ctx context.Context, row T) error {
+	return w.pw.Write(ctx, any(row))
+}
+
+// SetSchemaFromJSON sets or replaces the schema before any row is written; a rejected schema leaves the writer unchanged.
+func (w *Writer[T]) SetSchemaFromJSON(jsonSchema string) error {
+	return w.pw.SetSchemaHandlerFromJSON(jsonSchema)
+}
+
+func resolveWriterType[T any](cfg *writerConfig) (any, error) {
+	t := reflect.TypeFor[T]()
+	if t.Kind() == reflect.Interface && t.NumMethod() == 0 {
+		if cfg.hasSchema {
+			return cfg.schemaObj, nil
+		}
+		return nil, nil
+	}
+	elem := t
+	if elem.Kind() == reflect.Pointer {
+		elem = elem.Elem()
+	}
+	if elem.Kind() != reflect.Struct {
+		return nil, fmt.Errorf("writer type %v must be a struct, pointer to struct, or any", t)
+	}
+	if cfg.hasSchema {
+		return cfg.schemaObj, nil
+	}
+	return reflect.New(elem).Interface(), nil
 }

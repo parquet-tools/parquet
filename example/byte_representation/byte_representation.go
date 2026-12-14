@@ -51,7 +51,7 @@ func main() {
 		log.Println("Can't create local file", err)
 		return
 	}
-	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Record), parquet.WithNP(1))
+	pw, err := parquet.NewWriter[Record](context.Background(), fw, parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -72,8 +72,8 @@ func main() {
 		log.Println("Write error", err)
 		return
 	}
-	if err = pw.WriteStop(context.Background()); err != nil {
-		log.Println("WriteStop error", err)
+	if err = pw.Close(); err != nil {
+		log.Println("Close error", err)
 		return
 	}
 	_ = fw.Close()

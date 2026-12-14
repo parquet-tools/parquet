@@ -27,8 +27,8 @@ func main() {
 		log.Println("Can't create local file", err)
 		return
 	}
-	pw, err := parquet.NewParquetWriter(
-		context.Background(), fw, new(DateItem),
+	pw, err := parquet.NewWriter[DateItem](
+		context.Background(), fw,
 		parquet.WithNP(2),
 		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -49,8 +49,8 @@ func main() {
 		log.Printf("Write error %s\n", err)
 	}
 
-	if err = pw.WriteStop(context.Background()); err != nil {
-		log.Printf("WriteStop error %s\n", err)
+	if err = pw.Close(); err != nil {
+		log.Printf("Close error %s\n", err)
 		return
 	}
 

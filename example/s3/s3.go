@@ -54,7 +54,7 @@ func main() {
 	if err != nil {
 		log.Fatal("Can't create S3 file writer: ", err)
 	}
-	pw, err := parquet.NewParquetWriter(ctx, fw, new(Student))
+	pw, err := parquet.NewWriter[Student](ctx, fw)
 	if err != nil {
 		log.Fatal("Can't create parquet writer: ", err)
 	}
@@ -64,8 +64,8 @@ func main() {
 		}
 	}
 	// write the parquet file footer
-	if err = pw.WriteStop(ctx); err != nil {
-		log.Fatal("WriteStop error: ", err)
+	if err = pw.CloseContext(ctx); err != nil {
+		log.Fatal("Close error: ", err)
 	}
 	// Close blocks until the upload completes
 	if err = fw.Close(); err != nil {
@@ -87,7 +87,7 @@ func main() {
 		log.Fatal("Read error: ", err)
 	}
 	if err = pr.CloseContext(ctx); err != nil {
-		log.Fatal("ReadStop error: ", err)
+		log.Fatal("Close error: ", err)
 	}
 	if err = fr.Close(); err != nil {
 		log.Fatal("Can't close S3 file reader: ", err)

@@ -26,7 +26,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pw, err := parquet.NewParquetWriter(context.Background(), fw, new(Row), parquet.WithNP(1))
+	pw, err := parquet.NewWriter[Row](context.Background(), fw, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	if err := pw.WriteStop(context.Background()); err != nil {
+	if err := pw.Close(); err != nil {
 		log.Fatal(err)
 	}
 	_ = fw.Close()

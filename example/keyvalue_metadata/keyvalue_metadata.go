@@ -31,8 +31,8 @@ func main() {
 	}
 
 	// write
-	pw, err := parquet.NewParquetWriter(
-		context.Background(), fw, new(Student),
+	pw, err := parquet.NewWriter[Student](
+		context.Background(), fw,
 		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
 		parquet.WithPageSize(parquet.DefaultPageSize),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -57,10 +57,10 @@ func main() {
 	}
 
 	// To add KeyValueMetadata, you must call the Flush after all data written
-	_ = pw.Flush(context.Background(), true)
+	_ = pw.Flush(context.Background())
 
 	// add global KeyValueMetadata
-	pw.Footer.KeyValueMetadata = make([]*format.KeyValue, 0)
+	pw.Footer().KeyValueMetadata = make([]*format.KeyValue, 0)
 	keyValueGlobal := format.NewKeyValue()
 	valueGlobal := "valueGlobal"
 	keyValueGlobal.Key, keyValueGlobal.Value = "keyGlobal", &valueGlobal
@@ -69,7 +69,7 @@ func main() {
 	// log.Println(pw.Schema().MapIndex)
 
 	// add KeyValueMetadata in ColumnChunk
-	for _, rowGroup := range pw.Footer.RowGroups {
+	for _, rowGroup := range pw.Footer().RowGroups {
 		for _, column := range rowGroup.Columns {
 			pathInSchema := column.MetaData.PathInSchema
 			ln := len(pathInSchema)
@@ -85,8 +85,8 @@ func main() {
 		}
 	}
 
-	if err = pw.WriteStop(context.Background()); err != nil {
-		log.Println("WriteStop error", err)
+	if err = pw.Close(); err != nil {
+		log.Println("Close error", err)
 		return
 	}
 	log.Println("Write Finished")
