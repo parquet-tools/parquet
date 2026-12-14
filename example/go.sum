@@ -176,8 +176,8 @@ github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/ncw/swift v1.0.53 h1:luHjjTNtekIEvHg5KdAFIBaH7bWfNkefwFnpDffSIks=
 github.com/ncw/swift v1.0.53/go.mod h1:23YIA4yWVnGwv2dQlN4bB7egfYX6YLn0Yo/S6zZO/ZM=
-github.com/parquet-tools/parquet v0.1.0 h1:q6KWpsfb3i5LBfoEym332+qnwD4Wvi9qXKTvY89S5iQ=
-github.com/parquet-tools/parquet v0.1.0/go.mod h1:HGuWQYknGTLo3/qwwDnFXMI8J0PAnRPgngU6qrcQhyI=
+github.com/parquet-tools/parquet v0.2.0 h1:Nf0Do6eTnjodU0BOALS8egNmXcyOu81vjldByWmoZhQ=
+github.com/parquet-tools/parquet v0.2.0/go.mod h1:HGuWQYknGTLo3/qwwDnFXMI8J0PAnRPgngU6qrcQhyI=
 github.com/parquet-tools/parquet/source/azblob v0.1.0 h1:GAEocO6rR5g2k+lZVWqI4geW2iZcv949Okky87micgw=
 github.com/parquet-tools/parquet/source/azblob v0.1.0/go.mod h1:aXkr52ElTyjz49n8tEKW0/llRqkJdZnESRKEfzLcMEw=
 github.com/parquet-tools/parquet/source/gcs v0.1.0 h1:CQxiKCJfp+lotYopmopU7iR+6XgHpHvculX+aTPSveg=
