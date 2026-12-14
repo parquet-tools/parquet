@@ -90,6 +90,32 @@ func TestColumnReaderReadAndSkip(t *testing.T) {
 		})
 	}
 
+	t.Run("after-close", func(t *testing.T) {
+		ctx := context.Background()
+		ops := map[string]func(cr *parquet.ColumnReader) error{
+			"read-by-path": func(cr *parquet.ColumnReader) error {
+				_, _, _, err := cr.ReadColumnByPath(ctx, idPath, 1)
+				return err
+			},
+			"read-by-index": func(cr *parquet.ColumnReader) error {
+				_, _, _, err := cr.ReadColumnByIndex(ctx, 0, 1)
+				return err
+			},
+			"skip-by-path":  func(cr *parquet.ColumnReader) error { return cr.SkipRowsByPath(ctx, idPath, 1) },
+			"skip-by-index": func(cr *parquet.ColumnReader) error { return cr.SkipRowsByIndex(ctx, 0, 1) },
+			"reset":         func(cr *parquet.ColumnReader) error { return cr.Reset(ctx) },
+		}
+		for name, op := range ops {
+			t.Run(name, func(t *testing.T) {
+				cr, err := parquet.NewColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))
+				require.NoError(t, err)
+				require.NoError(t, op(cr))
+				require.NoError(t, cr.Close())
+				require.EqualError(t, op(cr), "reader closed")
+			})
+		}
+	})
+
 	t.Run("unknown-column", func(t *testing.T) {
 		ctx := context.Background()
 		cr, err := parquet.NewColumnReader(ctx, buffer.NewBufferReaderFromBytesNoAlloc(data))

@@ -30,25 +30,40 @@ func NewColumnReader(ctx context.Context, pFile source.ParquetFileReader, opts .
 
 // ReadColumnByPath reads up to num values from the column at pathStr along with its repetition and definition levels.
 func (cr *ColumnReader) ReadColumnByPath(ctx context.Context, pathStr string, num int64) (values []any, rls, dls []int32, err error) {
+	if err := cr.checkOpen(ctx); err != nil {
+		return nil, nil, nil, err
+	}
 	return cr.pr.ReadColumnByPath(ctx, pathStr, num)
 }
 
 // ReadColumnByIndex reads up to num values from the leaf column at index along with its repetition and definition levels.
 func (cr *ColumnReader) ReadColumnByIndex(ctx context.Context, index, num int64) (values []any, rls, dls []int32, err error) {
+	if err := cr.checkOpen(ctx); err != nil {
+		return nil, nil, nil, err
+	}
 	return cr.pr.ReadColumnByIndex(ctx, index, num)
 }
 
 // SkipRowsByPath skips num rows in the column at pathStr.
 func (cr *ColumnReader) SkipRowsByPath(ctx context.Context, pathStr string, num int64) error {
+	if err := cr.checkOpen(ctx); err != nil {
+		return err
+	}
 	return cr.pr.SkipRowsByPath(ctx, pathStr, num)
 }
 
 // SkipRowsByIndex skips num rows in the leaf column at index.
 func (cr *ColumnReader) SkipRowsByIndex(ctx context.Context, index, num int64) error {
+	if err := cr.checkOpen(ctx); err != nil {
+		return err
+	}
 	return cr.pr.SkipRowsByIndex(ctx, index, num)
 }
 
 // Reset restarts all column cursors at row zero and clears ErrResetRequired.
 func (cr *ColumnReader) Reset(ctx context.Context) error {
+	if err := cr.checkOpen(ctx); err != nil {
+		return err
+	}
 	return cr.pr.Reset(ctx)
 }
