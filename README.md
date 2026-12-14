@@ -1416,8 +1416,6 @@ The `github-pages` workflow runs the same target weekly and publishes the result
 
 ## Documentation
 
-- [v1 README](READMEv1.md): original v1 documentation.
-- [v2 README](READMEv2.md): v2 documentation.
 - [source/README.md](source/README.md): file source implementations.
 
 ## Contributing
