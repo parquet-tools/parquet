@@ -20,7 +20,7 @@ import (
 
 	"github.com/parquet-tools/parquet"
 
-	"github.com/parquet-tools/parquet/source/s3v2"
+	"github.com/parquet-tools/parquet/source/s3"
 )
 
 type Student struct {
@@ -49,8 +49,8 @@ func main() {
 		}
 	}
 
-	// write: use s3v2.NewS3FileWriterWithClient to supply your own S3 client
-	fw, err := s3v2.NewS3FileWriter(ctx, bucket, key, nil)
+	// write: use s3.NewS3FileWriterWithClient to supply your own S3 client
+	fw, err := s3.NewS3FileWriter(ctx, bucket, key, nil)
 	if err != nil {
 		log.Fatal("Can't create S3 file writer: ", err)
 	}
@@ -74,7 +74,7 @@ func main() {
 	log.Printf("Wrote %d rows to s3://%s/%s", len(students), bucket, key)
 
 	// read: a nil version reads the latest version of the object
-	fr, err := s3v2.NewS3FileReader(ctx, bucket, key, nil)
+	fr, err := s3.NewS3FileReader(ctx, bucket, key, nil)
 	if err != nil {
 		log.Fatal("Can't create S3 file reader: ", err)
 	}

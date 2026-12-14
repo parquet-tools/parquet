@@ -32,6 +32,8 @@ GOBIN       = $(shell go env GOPATH)/bin
 GOFLAGS     := -trimpath
 GOSOURCES   := $(shell find . -type f -name '*.go')
 LDFLAGS     := -w -s
+SUBMODULES  := source/azblob source/gcs source/gocloud source/hdfs source/s3 source/swift
+ALL_MODULES := . $(SUBMODULES)
 
 .EXPORT_ALL_VARIABLES:
 
@@ -48,12 +50,19 @@ format: tools  ## Format all go code
 lint: tools  ## Run static code analysis
 	@echo "==> Running static code analysis"
 	@$(GOBIN)/golangci-lint cache clean
-	@$(GOBIN)/golangci-lint run ./... --timeout 5m
+	@set -euo pipefail; \
+	for m in $(ALL_MODULES); do \
+		echo "    ==> $$m"; \
+		(cd "$$m" && $(GOBIN)/golangci-lint run -c $(CURDIR)/.golangci.yml ./... --timeout 5m); \
+	done
 
 .PHONY: deps
 deps:  ## Install prerequisite for build
 	@echo "==> Installing prerequisite for build"
-	@go mod tidy
+	@set -euo pipefail; \
+	for m in $(ALL_MODULES) example; do \
+		(cd "$$m" && go mod tidy); \
+	done
 
 .PHONY: tools
 tools:  ## Install build tools
@@ -86,26 +95,39 @@ testdata:  ## Download test data from apache/parquet-testing
 .PHONY: compat-test
 compat-test: deps testdata
 	@echo "==> Running unit tests"
-	@CGO_ENABLED=1 go test -race -count 1 -trimpath ./...
+	@set -euo pipefail; \
+	for m in $(ALL_MODULES); do \
+		echo "    ==> $$m"; \
+		(cd "$$m" && CGO_ENABLED=1 go test -race -count 1 -trimpath ./...); \
+	done
 
 # CI-only: a 32-bit build, where int, uint and uintptr are 32 bits wide; the race detector needs a 64-bit target.
 .PHONY: test-386
 test-386: deps testdata
 	@echo "==> Running unit tests for GOARCH=386"
-	@CGO_ENABLED=0 GOARCH=386 go test -count 1 -trimpath ./...
+	@set -euo pipefail; \
+	for m in $(ALL_MODULES); do \
+		echo "    ==> $$m"; \
+		(cd "$$m" && CGO_ENABLED=0 GOARCH=386 go test -count 1 -trimpath ./...); \
+	done
 
 .PHONY: test
 test: deps testdata  ## Run unit tests and build coverage reports
 	@echo "==> Running unit tests with coverage"
 	@mkdir -p $(BUILD_DIR)/test
 	@set -euo pipefail ; \
-		cd $(BUILD_DIR)/test; \
-		CGO_ENABLED=1 go test -race -count 1 -trimpath \
-			-coverprofile=coverage.out.tmp $(CURDIR)/... ; \
-		grep -v '^$(PKG_PREFIX)/format/' coverage.out.tmp > coverage.out; \
-		go tool cover -html=coverage.out -o coverage.html ; \
-		go tool cover -func=coverage.out -o coverage.txt ; \
-		cat coverage.txt
+		echo "mode: atomic" > $(BUILD_DIR)/test/coverage.out.tmp ; \
+		{ echo "go $$(awk '/^go /{print $$2}' go.mod)"; for m in $(ALL_MODULES); do echo "use $(CURDIR)/$$m"; done; } > $(BUILD_DIR)/test/cover.work ; \
+		for m in $(ALL_MODULES); do \
+			(cd "$$m" && CGO_ENABLED=1 $(GO) test -race -count 1 -trimpath \
+				-coverprofile=$(BUILD_DIR)/test/mod.out ./...) ; \
+			tail -n +2 $(BUILD_DIR)/test/mod.out >> $(BUILD_DIR)/test/coverage.out.tmp ; \
+		done ; \
+		rm -f $(BUILD_DIR)/test/mod.out ; \
+		grep -v '^$(PKG_PREFIX)/format/' $(BUILD_DIR)/test/coverage.out.tmp > $(BUILD_DIR)/test/coverage.out ; \
+		GOWORK=$(BUILD_DIR)/test/cover.work $(GO) tool cover -html=$(BUILD_DIR)/test/coverage.out -o $(BUILD_DIR)/test/coverage.html ; \
+		GOWORK=$(BUILD_DIR)/test/cover.work $(GO) tool cover -func=$(BUILD_DIR)/test/coverage.out -o $(BUILD_DIR)/test/coverage.txt ; \
+		cat $(BUILD_DIR)/test/coverage.txt
 
 .PHONY: pages
 pages: pages-coverage  ## Generate all GitHub Pages content to build/pages/
@@ -118,25 +140,37 @@ pages-coverage: deps testdata  ## Collect coverage history and build charts (COL
 	@echo "==> Generating Go coverage report"
 	@mkdir -p $(BUILD_DIR)/test
 	@set -euo pipefail ; \
-		CGO_ENABLED=1 $(GO) test -parallel 4 -count 1 -trimpath \
-			-coverprofile=$(BUILD_DIR)/test/coverage.out.tmp ./... ; \
+		echo "mode: set" > $(BUILD_DIR)/test/coverage.out.tmp ; \
+		{ echo "go $$(awk '/^go /{print $$2}' go.mod)"; for m in $(ALL_MODULES); do echo "use $(CURDIR)/$$m"; done; } > $(BUILD_DIR)/test/cover.work ; \
+		for m in $(ALL_MODULES); do \
+			(cd "$$m" && CGO_ENABLED=1 $(GO) test -parallel 4 -count 1 -trimpath \
+				-coverprofile=$(BUILD_DIR)/test/mod.out ./...) ; \
+			tail -n +2 $(BUILD_DIR)/test/mod.out >> $(BUILD_DIR)/test/coverage.out.tmp ; \
+		done ; \
+		rm -f $(BUILD_DIR)/test/mod.out ; \
 		grep -v '^$(PKG_PREFIX)/format/' $(BUILD_DIR)/test/coverage.out.tmp > $(BUILD_DIR)/test/coverage.out ; \
-		$(GO) tool cover -html=$(BUILD_DIR)/test/coverage.out -o $(PAGES_DIR)/coverage.html
+		GOWORK=$(BUILD_DIR)/test/cover.work $(GO) tool cover -html=$(BUILD_DIR)/test/coverage.out -o $(PAGES_DIR)/coverage.html
 
 .PHONY: example
 example: deps  ## Run all examples
 	@echo "==> Compiling all examples"
 	@mkdir -p build/example
 	@set -euo pipefail; \
-	    for DIR in example/*; do \
-	        (go build -tags example -o build/example/ ./$${DIR}); \
-			echo "    ==> $${DIR}"; \
+	    cd example; \
+	    for DIR in *; do \
+	        if [ -d "$${DIR}" ]; then \
+	            (go build -tags example -o $(CURDIR)/build/example/ ./$${DIR}); \
+	            echo "    ==> example/$${DIR}"; \
+	        fi; \
 	    done
 
 .PHONY: benchmark
 benchmark:  ## Run benchmark
 	@echo "==> Running benchmark"
-	@go test -bench ^Benchmark -run=^$$ -count 1 -benchtime 3x -benchmem ./...
+	@set -euo pipefail; \
+	for m in $(ALL_MODULES); do \
+		(cd "$$m" && go test -bench ^Benchmark -run=^$$ -count 1 -benchtime 3x -benchmem ./...); \
+	done
 
 # Per-target fuzz duration. Override for deeper runs, e.g. make fuzz FUZZTIME=120s
 FUZZTIME ?= 10s
@@ -148,12 +182,14 @@ FUZZ_SKIP ?=
 fuzz: deps  ## Run every fuzz test for FUZZTIME each (default 10s; runs nightly in CI)
 	@echo "==> Running fuzz tests (FUZZTIME=$(FUZZTIME) each)"
 	@rc=0; \
-	for pkg in $$($(GO) list $(FUZZ_PKGS) | grep -vxE '$(FUZZ_SKIP)'); do \
-		for fn in $$($(GO) test -list '^Fuzz' $$pkg 2>/dev/null | grep '^Fuzz'); do \
-			echo "--> $$pkg $$fn"; \
-			$(GO) test -run='^$$' -fuzz="^$$fn$$" -fuzztime=$(FUZZTIME) $$pkg 2>&1 | grep -vE "^(fuzz: |PASS$$|ok )"; \
-			s=$${PIPESTATUS[0]}; \
-			if [ $$s -ne 0 ]; then rc=$$s; fi; \
+	for m in $(ALL_MODULES); do \
+		for pkg in $$(cd "$$m" && $(GO) list $(FUZZ_PKGS) 2>/dev/null | grep -vxE '$(FUZZ_SKIP)'); do \
+			for fn in $$(cd "$$m" && $(GO) test -list '^Fuzz' $$pkg 2>/dev/null | grep '^Fuzz'); do \
+				echo "--> $$pkg $$fn"; \
+				(cd "$$m" && $(GO) test -run='^$$' -fuzz="^$$fn$$" -fuzztime=$(FUZZTIME) $$pkg 2>&1) | grep -vE "^(fuzz: |PASS$$|ok )"; \
+				s=$${PIPESTATUS[0]}; \
+				if [ $$s -ne 0 ]; then rc=$$s; fi; \
+			done; \
 		done; \
 	done; \
 	exit $$rc
