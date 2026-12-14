@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"sync"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/source"
+	"github.com/parquet-tools/parquet/source/local"
 )
 
 // ParquetReader reads parquet files.
@@ -30,6 +32,8 @@ type ParquetReader struct {
 	Footer     *format.FileMetaData
 	PFile      source.ParquetFileReader
 	FileCrypto *format.FileCryptoMetaData
+	// ownedCloser is the file opened by OpenFile or OpenColumnFile, closed by ReadStop.
+	ownedCloser io.Closer
 
 	ColumnBuffers map[string]*ColumnBufferType
 
@@ -103,6 +107,48 @@ func NewParquetReader(ctx context.Context, pFile source.ParquetFileReader, obj a
 		return res, err
 	}
 	return res, nil
+}
+
+// OpenFile opens the local file at path and returns a ParquetReader that owns and closes it on ReadStop.
+func OpenFile(ctx context.Context, path string, obj any, opts ...ReaderOption) (*ParquetReader, error) {
+	f, err := openLocalFile(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	pr, err := NewParquetReader(ctx, f, obj, opts...)
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	pr.ownedCloser = f
+	return pr, nil
+}
+
+// OpenColumnFile opens the local file at path and returns a column ParquetReader that owns and closes it on ReadStop.
+func OpenColumnFile(ctx context.Context, path string, opts ...ReaderOption) (*ParquetReader, error) {
+	f, err := openLocalFile(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	pr, err := NewParquetColumnReader(ctx, f, opts...)
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	pr.ownedCloser = f
+	return pr, nil
+}
+
+func openLocalFile(ctx context.Context, path string) (source.ParquetFileReader, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f, err := local.NewLocalFileReader(path)
+	if err != nil {
+		return nil, fmt.Errorf("open file %q: %w", path, err)
+	}
+	return f, nil
 }
 
 // initSchema builds the reader schema from obj and opens a column buffer for each of its leaves.

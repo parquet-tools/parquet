@@ -12,7 +12,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 // Row showcases newly added logical types
@@ -30,12 +29,8 @@ type Row struct {
 
 func main() {
 	// write
-	fw, err := local.NewLocalFileWriter("/tmp/new-logical.parquet")
-	if err != nil {
-		log.Fatal(err)
-	}
-	pw, err := parquet.NewWriter[Row](
-		context.Background(), fw,
+	pw, err := parquet.CreateFile[Row](
+		context.Background(), "/tmp/new-logical.parquet",
 		parquet.WithNP(1),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
 	)
@@ -57,14 +52,9 @@ func main() {
 	if err := pw.Close(); err != nil {
 		log.Fatal(err)
 	}
-	_ = fw.Close()
 
 	// read + convert to JSON-friendly (applies logical-type conversions)
-	fr, err := local.NewLocalFileReader("/tmp/new-logical.parquet")
-	if err != nil {
-		log.Fatal(err)
-	}
-	pr, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(1))
+	pr, err := parquet.OpenFile[any](context.Background(), "/tmp/new-logical.parquet", parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -80,7 +70,6 @@ func main() {
 	}
 	fmt.Printf("%v\n", converted)
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 }
 
 // f32ToF16Bytes converts a float32 into IEEE 754 binary16 (big-endian 2 bytes) as string

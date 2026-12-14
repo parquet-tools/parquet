@@ -28,6 +28,19 @@ func NewColumnReader(ctx context.Context, pFile source.ParquetFileReader, opts .
 	return &ColumnReader{baseReader: baseReader{pr: pr}}, nil
 }
 
+// OpenColumnFile opens the local Parquet file at path and returns a ColumnReader that closes it on Close.
+func OpenColumnFile(ctx context.Context, path string, opts ...ReaderOption) (*ColumnReader, error) {
+	cfg, err := buildReaderConfig(opts)
+	if err != nil {
+		return nil, err
+	}
+	pr, err := ireader.OpenColumnFile(ctx, path, cfg.internalOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return &ColumnReader{baseReader: baseReader{pr: pr}}, nil
+}
+
 // ReadColumnByPath reads up to num values from the column at pathStr along with its repetition and definition levels.
 func (cr *ColumnReader) ReadColumnByPath(ctx context.Context, pathStr string, num int64) (values []any, rls, dls []int32, err error) {
 	if err := cr.checkOpen(ctx); err != nil {

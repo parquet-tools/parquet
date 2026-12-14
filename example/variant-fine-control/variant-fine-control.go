@@ -7,7 +7,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 // VariantRaw allows fine-grained control over the underlying physical columns
@@ -30,12 +29,6 @@ type Record struct {
 }
 
 func main() {
-	fw, err := local.NewLocalFileWriter("/tmp/variant_fine_control.parquet")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer fw.Close()
-
 	// Create a record with raw VARIANT data
 	// In a real application, you would construct the metadata and value bytes
 	// according to the Parquet VARIANT specification.
@@ -47,7 +40,7 @@ func main() {
 		},
 	}
 
-	pw, err := parquet.NewWriter[Record](context.Background(), fw, parquet.WithNP(1))
+	pw, err := parquet.CreateFile[Record](context.Background(), "/tmp/variant_fine_control.parquet", parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}

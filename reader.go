@@ -63,11 +63,25 @@ type Reader[T any] struct {
 
 // NewReader creates a row Reader[T] over pFile using ctx; the caller retains ownership of pFile.
 func NewReader[T any](ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*Reader[T], error) {
+	return newReader[T](opts, func(schemaObj any, internalOpts []ireader.ReaderOption) (*ireader.ParquetReader, error) {
+		return ireader.NewParquetReader(ctx, pFile, schemaObj, internalOpts...)
+	})
+}
+
+// OpenFile opens the local Parquet file at path and returns a Reader[T] that closes it on Close.
+func OpenFile[T any](ctx context.Context, path string, opts ...ReaderOption) (*Reader[T], error) {
+	return newReader[T](opts, func(schemaObj any, internalOpts []ireader.ReaderOption) (*ireader.ParquetReader, error) {
+		return ireader.OpenFile(ctx, path, schemaObj, internalOpts...)
+	})
+}
+
+// newReader resolves T and opts before open builds the internal reader, so a rejected T never opens a file.
+func newReader[T any](opts []ReaderOption, open func(any, []ireader.ReaderOption) (*ireader.ParquetReader, error)) (*Reader[T], error) {
 	cfg, schemaObj, isAny, isPtr, elemType, err := resolveReaderType[T](opts)
 	if err != nil {
 		return nil, err
 	}
-	pr, err := ireader.NewParquetReader(ctx, pFile, schemaObj, cfg.internalOpts...)
+	pr, err := open(schemaObj, cfg.internalOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +295,7 @@ func (r *Reader[T]) Close() error {
 	return r.CloseContext(context.Background())
 }
 
-// CloseContext drops the buffered rows and releases internal buffers and cloned column-file handles, then reports ctx cancellation; later reads, skips, and resets fail and later closes return nil.
+// CloseContext drops the buffered rows, releases internal buffers and cloned column-file handles, and closes a file opened by OpenFile, then reports ctx cancellation; later reads, skips, and resets fail and later closes return nil.
 func (r *Reader[T]) CloseContext(ctx context.Context) error {
 	err := r.baseReader.CloseContext(ctx)
 	if r.closed {

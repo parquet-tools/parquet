@@ -17,7 +17,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 type InnerMap struct {
@@ -172,12 +171,6 @@ func float32ToFloat16(f float32) string {
 }
 
 func main() {
-	fw, err := local.NewLocalFileWriter("/tmp/all-types.parquet")
-	if err != nil {
-		fmt.Println("Can't create local file", err)
-		return
-	}
-
 	// Geospatial JSON rendering is configured per-instance via parquet.GeospatialConfig.
 	// Example: parquet.NewGeospatialConfig(
 	//   parquet.WithGeometryJSONMode(parquet.GeospatialModeHybrid),
@@ -185,9 +178,8 @@ func main() {
 	//   parquet.WithGeospatialHybridRawBase64(true),
 	//   parquet.WithGeospatialCoordinatePrecision(6),
 	// )
-
-	pw, err := parquet.NewWriter[AllTypes](
-		context.Background(), fw,
+	pw, err := parquet.CreateFile[AllTypes](
+		context.Background(), "/tmp/all-types.parquet",
 		parquet.WithRowGroupSize(128*1024*1024),
 		parquet.WithPageSize(8*1024),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -315,16 +307,9 @@ func main() {
 		fmt.Println("Close error", err)
 		return
 	}
-	_ = fw.Close()
 
 	///read
-	fr, err := local.NewLocalFileReader("/tmp/all-types.parquet")
-	if err != nil {
-		log.Println("Can't open file")
-		return
-	}
-
-	pr, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(4))
+	pr, err := parquet.OpenFile[any](context.Background(), "/tmp/all-types.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -348,5 +333,4 @@ func main() {
 	log.Println(string(jsonBs))
 
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 }

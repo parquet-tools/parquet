@@ -76,7 +76,6 @@ import (
     "log"
 
     "github.com/parquet-tools/parquet"
-    "github.com/parquet-tools/parquet/source/local"
 )
 
 type Student struct {
@@ -89,13 +88,7 @@ type Student struct {
 
 func main() {
     ctx := context.Background()
-    fw, err := local.NewLocalFileWriter("output.parquet")
-    if err != nil {
-        log.Fatal("can't create file: ", err)
-    }
-    defer fw.Close()
-
-    pw, err := parquet.NewWriter[Student](ctx, fw)
+    pw, err := parquet.CreateFile[Student](ctx, "output.parquet")
     if err != nil {
         log.Fatal("can't create parquet writer: ", err)
     }
@@ -119,7 +112,7 @@ func main() {
 }
 ```
 
-`Close` and `CloseContext` write the footer but leave the underlying file open for the caller to close. They are idempotent after successful finalization. If the footer schema fails validation, correct it and retry. A failure after finalization begins leaves the writer stopped, and later calls report that the file is incomplete.
+`Close` and `CloseContext` write the footer. `CreateFile`, `CreateCSVFile`, and `CreateJSONFile` own the file they create and close it once finalization starts; `NewWriter`, `NewCSVWriter`, and `NewJSONWriter` leave the `io.Writer` they were given for the caller to close. They are idempotent after successful finalization. If the footer schema fails validation, correct it and retry. A failure after finalization begins leaves the writer stopped, and later calls report that the file is incomplete.
 
 ### Read a File
 
@@ -131,7 +124,6 @@ import (
     "log"
 
     "github.com/parquet-tools/parquet"
-    "github.com/parquet-tools/parquet/source/local"
 )
 
 type Student struct {
@@ -144,13 +136,7 @@ type Student struct {
 
 func main() {
     ctx := context.Background()
-    fr, err := local.NewLocalFileReader("output.parquet")
-    if err != nil {
-        log.Fatal("can't open file: ", err)
-    }
-    defer fr.Close()
-
-    pr, err := parquet.NewReader[Student](ctx, fr, parquet.WithNP(4))
+    pr, err := parquet.OpenFile[Student](ctx, "output.parquet", parquet.WithNP(4))
     if err != nil {
         log.Fatal("can't create parquet reader: ", err)
     }
@@ -1322,14 +1308,19 @@ if err != nil {
 
 Schema replacement uses context values from the latest reader operation and detaches its cancellation. Constructors honor their supplied context throughout schema initialization.
 
-Each `Reader` has its own logical position; reads through one do not advance the other. `Close` closes the reader's internal column handles, while the cloned file handles passed to the constructors remain the caller's responsibility to close. A constructor or `SetSchemaFromJSON` call that fails closes the column handles it opened, and `SetSchemaFromJSON` keeps the reader's previous schema and buffers. If only closing the replaced buffers fails, the new schema stays installed and the close errors are returned.
+Each `Reader` has its own logical position; reads through one do not advance the other. `Close` closes the reader's internal column handles and a file opened by `OpenFile` or `OpenColumnFile`, while file handles passed to the constructors remain the caller's responsibility to close. A constructor or `SetSchemaFromJSON` call that fails closes the column handles it opened, and `SetSchemaFromJSON` keeps the reader's previous schema and buffers. If only closing the replaced buffers fails, the new schema stays installed and the close errors are returned.
 
 ```go
 func NewReader[T any](ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*Reader[T], error)
 func NewColumnReader(ctx context.Context, pFile source.ParquetFileReader, opts ...ReaderOption) (*ColumnReader, error)
+func OpenFile[T any](ctx context.Context, path string, opts ...ReaderOption) (*Reader[T], error)
+func OpenColumnFile(ctx context.Context, path string, opts ...ReaderOption) (*ColumnReader, error)
 func NewWriter[T any](ctx context.Context, w io.Writer, opts ...WriterOption) (*Writer[T], error)
 func NewJSONWriter(ctx context.Context, jsonSchema string, w io.Writer, opts ...WriterOption) (*JSONWriter, error)
 func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterOption) (*CSVWriter, error)
+func CreateFile[T any](ctx context.Context, path string, opts ...WriterOption) (*Writer[T], error)
+func CreateJSONFile(ctx context.Context, path, jsonSchema string, opts ...WriterOption) (*JSONWriter, error)
+func CreateCSVFile(ctx context.Context, path string, md []string, opts ...WriterOption) (*CSVWriter, error)
 ```
 
 ### Cancellation

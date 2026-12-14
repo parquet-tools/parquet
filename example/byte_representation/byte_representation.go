@@ -11,7 +11,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 // Named types defined from string and []byte are written and read like the types they
@@ -46,12 +45,7 @@ type Record struct {
 
 func main() {
 	path := "/tmp/byte_representation.parquet"
-	fw, err := local.NewLocalFileWriter(path)
-	if err != nil {
-		log.Println("Can't create local file", err)
-		return
-	}
-	pw, err := parquet.NewWriter[Record](context.Background(), fw, parquet.WithNP(1))
+	pw, err := parquet.CreateFile[Record](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -76,16 +70,10 @@ func main() {
 		log.Println("Close error", err)
 		return
 	}
-	_ = fw.Close()
 
 	// Read back into the same struct: each field keeps the representation it was declared
 	// with, and the three text fields hold the same bytes.
-	fr, err := local.NewLocalFileReader(path)
-	if err != nil {
-		log.Println("Can't open file", err)
-		return
-	}
-	pr, err := parquet.NewReader[Record](context.Background(), fr, parquet.WithNP(1))
+	pr, err := parquet.OpenFile[Record](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -112,16 +100,10 @@ func main() {
 	}
 	log.Printf("JSON-friendly:\n%s", encoded)
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 
 	// A reader given no struct infers the schema, and every byte-backed column comes back
 	// as a string whatever was written to it.
-	fr, err = local.NewLocalFileReader(path)
-	if err != nil {
-		log.Println("Can't open file", err)
-		return
-	}
-	ir, err := parquet.NewReader[any](context.Background(), fr, parquet.WithNP(1))
+	ir, err := parquet.OpenFile[any](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -134,5 +116,4 @@ func main() {
 	}
 	log.Printf("inferred read: %+v", inferred[0])
 	_ = ir.CloseContext(context.Background())
-	_ = fr.Close()
 }

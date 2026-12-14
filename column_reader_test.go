@@ -2,6 +2,7 @@ package parquet_test
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -130,4 +131,36 @@ func TestColumnReaderReadAndSkip(t *testing.T) {
 		require.Error(t, err)
 		require.Error(t, cr.SkipRowsByIndex(ctx, 99, 1))
 	})
+}
+
+func TestOpenColumnFile(t *testing.T) {
+	path := writeSampleFile(t, 25)
+	idPath := parquet.PathToStr([]string{"parquet_go_root", "id"})
+	testCases := map[string]struct {
+		path   string
+		opts   []parquet.ReaderOption
+		errMsg string
+	}{
+		"valid":        {path: path},
+		"missing-file": {path: filepath.Join(t.TempDir(), "missing.parquet"), errMsg: "no such file or directory"},
+		"bad-option":   {path: path, opts: []parquet.ReaderOption{parquet.WithNP(0)}, errMsg: "WithNP: value must be positive"},
+		"bad-batch":    {path: path, opts: []parquet.ReaderOption{parquet.WithBatchSize(0)}, errMsg: "WithBatchSize: value must be positive"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			cr, err := parquet.OpenColumnFile(ctx, tc.path, tc.opts...)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				require.Nil(t, cr)
+				return
+			}
+			require.NoError(t, err)
+			values, _, _, err := cr.ReadColumnByPath(ctx, idPath, 3)
+			require.NoError(t, err)
+			require.Equal(t, []any{int64(0), int64(1), int64(2)}, values)
+			require.NoError(t, cr.Close())
+		})
+	}
 }

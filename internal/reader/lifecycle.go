@@ -49,12 +49,20 @@ func (pr *ParquetReader) Reset(ctx context.Context) error {
 	return nil
 }
 
-// ReadStop closes all column-buffer file handles using ctx.
+// ReadStop closes all column-buffer file handles and any file opened by OpenFile or OpenColumnFile using ctx.
 func (pr *ParquetReader) ReadStop(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("context is nil")
 	}
-	return errors.Join(append(closeColumnBuffers(ctx, pr.ColumnBuffers), ctx.Err())...)
+	errs := closeColumnBuffers(ctx, pr.ColumnBuffers)
+	if pr.ownedCloser != nil {
+		closer := pr.ownedCloser
+		pr.ownedCloser = nil
+		if err := source.CloseWithContext(context.WithoutCancel(ctx), closer); err != nil {
+			errs = append(errs, fmt.Errorf("close file: %w", err))
+		}
+	}
+	return errors.Join(append(errs, ctx.Err())...)
 }
 
 // closeColumnBuffers closes each buffer's file handle and returns the close failures.

@@ -2,6 +2,7 @@ package parquet
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
@@ -20,6 +21,20 @@ func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterO
 		return nil, err
 	}
 	return &CSVWriter{baseWriter: baseWriter{pw: &cw.ParquetWriter}, cw: cw}, nil
+}
+
+// CreateCSVFile creates or truncates the local file at path and returns a CSVWriter that closes it on Close.
+func CreateCSVFile(ctx context.Context, path string, md []string, opts ...WriterOption) (*CSVWriter, error) {
+	f, err := createLocalFile(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	w, err := NewCSVWriter(ctx, md, f, opts...)
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	w.ownedFile = f
+	return w, nil
 }
 
 // Write buffers one typed row slice using ctx.

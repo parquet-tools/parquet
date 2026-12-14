@@ -8,7 +8,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 type Student struct {
@@ -79,15 +78,10 @@ var jsonSchema string = `
 
 func main() {
 	var err error
-	fw, err := local.NewLocalFileWriter("/tmp/json_schema.parquet")
-	if err != nil {
-		log.Println("Can't create local file", err)
-		return
-	}
 
 	// write
-	pw, err := parquet.NewWriter[Student](
-		context.Background(), fw,
+	pw, err := parquet.CreateFile[Student](
+		context.Background(), "/tmp/json_schema.parquet",
 		parquet.WithSchema(jsonSchema),
 		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -139,16 +133,9 @@ func main() {
 		return
 	}
 	log.Println("Write Finished")
-	_ = fw.Close()
 
 	///read
-	fr, err := local.NewLocalFileReader("/tmp/json_schema.parquet")
-	if err != nil {
-		log.Println("Can't open file")
-		return
-	}
-
-	pr, err := parquet.NewReader[Student](context.Background(), fr, parquet.WithSchema(jsonSchema), parquet.WithNP(4))
+	pr, err := parquet.OpenFile[Student](context.Background(), "/tmp/json_schema.parquet", parquet.WithSchema(jsonSchema), parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -164,5 +151,4 @@ func main() {
 	}
 
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 }

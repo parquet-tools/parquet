@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -525,4 +527,50 @@ func TestReaderWithSchema(t *testing.T) {
 			require.Equal(t, []any{int64(0), int64(1), int64(2)}, ids)
 		})
 	}
+}
+
+// writeSampleFile writes n sample students to a temporary Parquet file and returns its path.
+func writeSampleFile(t *testing.T, n int) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "students.parquet")
+	require.NoError(t, os.WriteFile(path, writeSampleStudents(t, n), 0o600))
+	return path
+}
+
+func TestOpenFile(t *testing.T) {
+	path := writeSampleFile(t, 25)
+	var nilCtx context.Context
+	testCases := map[string]struct {
+		ctx    context.Context
+		path   string
+		opts   []parquet.ReaderOption
+		errMsg string
+	}{
+		"valid":        {ctx: context.Background(), path: path},
+		"missing-file": {ctx: context.Background(), path: filepath.Join(t.TempDir(), "missing.parquet"), errMsg: "no such file or directory"},
+		"nil-context":  {ctx: nilCtx, path: path, errMsg: "context is nil"},
+		"bad-option":   {ctx: context.Background(), path: path, opts: []parquet.ReaderOption{parquet.WithNP(0)}, errMsg: "WithNP: value must be positive"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			r, err := parquet.OpenFile[sampleStudent](tc.ctx, tc.path, tc.opts...)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				require.Nil(t, r)
+				return
+			}
+			require.NoError(t, err)
+			rows := make([]sampleStudent, 30)
+			n, err := r.Read(context.Background(), rows)
+			require.ErrorIs(t, err, io.EOF)
+			require.Equal(t, 25, n)
+			require.Equal(t, int64(24), rows[24].ID)
+			require.NoError(t, r.Close())
+			require.NoError(t, r.Close())
+		})
+	}
+
+	_, err := parquet.OpenFile[int](context.Background(), path)
+	require.EqualError(t, err, "reader type int must be a struct, pointer to struct, or any")
 }

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 type Student struct {
@@ -25,12 +24,7 @@ type Student struct {
 func main() {
 	var err error
 	// write
-	fw, err := local.NewLocalFileWriter("/tmp/column.parquet")
-	if err != nil {
-		log.Println("Can't create file", err)
-		return
-	}
-	pw, err := parquet.NewWriter[Student](context.Background(), fw)
+	pw, err := parquet.CreateFile[Student](context.Background(), "/tmp/column.parquet")
 	if err != nil {
 		log.Println("Can't create parquet writer")
 		return
@@ -55,18 +49,12 @@ func main() {
 		log.Println("Close error", err)
 	}
 	log.Println("Write Finished")
-	_ = fw.Close()
 
 	var names, classes, scores_key, scores_value, ids []any
 	var rls, dls []int32
 
 	// read
-	fr, err := local.NewLocalFileReader("/tmp/column.parquet")
-	if err != nil {
-		log.Println("Can't open file", err)
-		return
-	}
-	pr, err := parquet.NewColumnReader(context.Background(), fr, parquet.WithNP(4))
+	pr, err := parquet.OpenColumnFile(context.Background(), "/tmp/column.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create column reader", err)
 		return
@@ -91,5 +79,4 @@ func main() {
 	log.Println(ids)
 
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 }

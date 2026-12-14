@@ -12,7 +12,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 const (
@@ -219,19 +218,13 @@ func keyRetriever(keyMetadata []byte) ([]byte, error) {
 }
 
 func writeEncrypted(path string, rows []student, opts []parquet.WriterOption) error {
-	fw, err := local.NewLocalFileWriter(path)
-	if err != nil {
-		return fmt.Errorf("open writer: %w", err)
-	}
-	defer fw.Close()
-
 	writerOpts := append([]parquet.WriterOption{
 		parquet.WithNP(1),
 		parquet.WithRowGroupSize(128),
 		parquet.WithPageSize(32),
 		parquet.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 	}, opts...)
-	pw, err := parquet.NewWriter[student](context.Background(), fw, writerOpts...)
+	pw, err := parquet.CreateFile[student](context.Background(), path, writerOpts...)
 	if err != nil {
 		return fmt.Errorf("create parquet writer: %w", err)
 	}
@@ -248,13 +241,7 @@ func writeEncrypted(path string, rows []student, opts []parquet.WriterOption) er
 }
 
 func readBack(path string, example encryptedFile) error {
-	fr, err := local.NewLocalFileReader(path)
-	if err != nil {
-		return fmt.Errorf("open reader: %w", err)
-	}
-	defer fr.Close()
-
-	pr, err := parquet.NewReader[student](context.Background(), fr, example.readerOpts...)
+	pr, err := parquet.OpenFile[student](context.Background(), path, example.readerOpts...)
 	if err != nil {
 		return fmt.Errorf("create parquet reader: %w", err)
 	}

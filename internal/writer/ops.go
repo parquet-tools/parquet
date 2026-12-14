@@ -15,6 +15,11 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 )
 
+// Stopped reports whether WriteStop has begun finalizing the file, after which the writer accepts no more rows.
+func (pw *ParquetWriter) Stopped() bool {
+	return pw.stopped
+}
+
 // WriteStop flushes pending rows and writes the footer using ctx.
 func (pw *ParquetWriter) WriteStop(ctx context.Context) (retErr error) {
 	if pw.stopped {

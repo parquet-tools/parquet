@@ -8,7 +8,6 @@ import (
 	"strconv"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 type TypeList struct {
@@ -58,12 +57,7 @@ type TypeList struct {
 func main() {
 	var err error
 	// write
-	fw, err := local.NewLocalFileWriter("/tmp/type.parquet")
-	if err != nil {
-		log.Println("Can't create file", err)
-		return
-	}
-	pw, err := parquet.NewWriter[TypeList](context.Background(), fw)
+	pw, err := parquet.CreateFile[TypeList](context.Background(), "/tmp/type.parquet")
 	if err != nil {
 		log.Println("Can't create parquet writer", err)
 		return
@@ -114,15 +108,9 @@ func main() {
 		log.Println("Close error", err)
 	}
 	log.Println("Write Finished")
-	_ = fw.Close()
 
 	///read
-	fr, err := local.NewLocalFileReader("/tmp/type.parquet")
-	if err != nil {
-		log.Println("Can't create file reader", err)
-		return
-	}
-	pr, err := parquet.NewReader[TypeList](context.Background(), fr, parquet.WithNP(10))
+	pr, err := parquet.OpenFile[TypeList](context.Background(), "/tmp/type.parquet", parquet.WithNP(10))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -138,5 +126,4 @@ func main() {
 		log.Println(tps)
 	}
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 }

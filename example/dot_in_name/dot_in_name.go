@@ -8,7 +8,6 @@ import (
 
 	"github.com/parquet-tools/parquet"
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 type A struct {
@@ -23,15 +22,10 @@ type B struct {
 
 func main() {
 	var err error
-	fw, err := local.NewLocalFileWriter("/tmp/a.parquet")
-	if err != nil {
-		log.Println("Can't create local file", err)
-		return
-	}
 
 	// write
-	pw, err := parquet.NewWriter[A](
-		context.Background(), fw,
+	pw, err := parquet.CreateFile[A](
+		context.Background(), "/tmp/a.parquet",
 		parquet.WithRowGroupSize(parquet.DefaultRowGroupSize),
 		parquet.WithPageSize(parquet.DefaultPageSize),
 		parquet.WithCompressionCodec(format.CompressionCodec_SNAPPY),
@@ -58,16 +52,9 @@ func main() {
 		return
 	}
 	log.Println("Write Finished")
-	_ = fw.Close()
 
 	///read all
-	fr, err := local.NewLocalFileReader("/tmp/a.parquet")
-	if err != nil {
-		log.Println("Can't open file")
-		return
-	}
-
-	pr, err := parquet.NewReader[A](context.Background(), fr, parquet.WithNP(4))
+	pr, err := parquet.OpenFile[A](context.Background(), "/tmp/a.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -81,16 +68,9 @@ func main() {
 	log.Println(os)
 
 	_ = pr.CloseContext(context.Background())
-	_ = fr.Close()
 
 	///read column by path
-	fr, err = local.NewLocalFileReader("/tmp/a.parquet")
-	if err != nil {
-		log.Println("Can't open file")
-		return
-	}
-
-	cr, err := parquet.NewColumnReader(context.Background(), fr, parquet.WithNP(4))
+	cr, err := parquet.OpenColumnFile(context.Background(), "/tmp/a.parquet", parquet.WithNP(4))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
@@ -104,5 +84,4 @@ func main() {
 	log.Println(v1, v2, v3)
 
 	_ = cr.CloseContext(context.Background())
-	_ = fr.Close()
 }

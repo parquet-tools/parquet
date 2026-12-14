@@ -52,10 +52,12 @@ func TestWriteStopRetriesAfterSchemaRepair(t *testing.T) {
 			name := pw.SchemaHandler.Infos[2].ExName
 			tc.edit(pw)
 			require.ErrorContains(t, pw.WriteStop(ctx), tc.want)
+			require.False(t, pw.Stopped())
 			require.Equal(t, before, buf.Bytes())
 			pw.Footer.Schema = original
 			pw.SchemaHandler.Infos[2].ExName = name
 			require.NoError(t, pw.WriteStop(ctx))
+			require.True(t, pw.Stopped())
 			pr, _, err := createTestParquetReader(buf.Bytes(), new(record))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()

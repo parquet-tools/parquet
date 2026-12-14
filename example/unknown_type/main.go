@@ -8,7 +8,6 @@ import (
 	"log"
 
 	"github.com/parquet-tools/parquet"
-	"github.com/parquet-tools/parquet/source/local"
 )
 
 // Row contains an always-null column using the UNKNOWN logical type.
@@ -22,11 +21,7 @@ func main() {
 	const path = "/tmp/unknown-type.parquet"
 
 	// Write
-	fw, err := local.NewLocalFileWriter(path)
-	if err != nil {
-		log.Fatal(err)
-	}
-	pw, err := parquet.NewWriter[Row](context.Background(), fw, parquet.WithNP(1))
+	pw, err := parquet.CreateFile[Row](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -38,14 +33,9 @@ func main() {
 	if err := pw.Close(); err != nil {
 		log.Fatal(err)
 	}
-	_ = fw.Close()
 
 	// Read
-	fr, err := local.NewLocalFileReader(path)
-	if err != nil {
-		log.Fatal(err)
-	}
-	pr, err := parquet.NewReader[Row](context.Background(), fr, parquet.WithNP(1))
+	pr, err := parquet.OpenFile[Row](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		log.Fatal(err)
 	}
