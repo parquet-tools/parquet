@@ -7,21 +7,20 @@ import (
 	"reflect"
 )
 
-// Depth is how many references deep a walk goes before references on its path are tracked.
-const Depth = 1000
+// Start tracking references only after the walk reaches this depth.
+const trackingThreshold = 1000
 
-// Error reports a value that contains itself.
-type Error struct {
-	Type reflect.Type
+type cycleError struct {
+	valueType reflect.Type
 }
 
-func (e *Error) Error() string {
-	return fmt.Sprintf("encountered a cycle via %v", e.Type)
+func (e *cycleError) Error() string {
+	return fmt.Sprintf("encountered a cycle via %v", e.valueType)
 }
 
-// IsCycle reports whether err is an *Error; walkers return it unwrapped, so a deep cycle keeps a short message.
+// IsCycle reports whether err or a wrapped error indicates a reference cycle.
 func IsCycle(err error) bool {
-	var e *Error
+	var e *cycleError
 	return errors.As(err, &e)
 }
 
@@ -48,13 +47,13 @@ func referenceOf(v reflect.Value) reference {
 
 // Enter records v, a non-nil map, slice or pointer, and reports an error if v is already on the path.
 func (g *Guard) Enter(v reflect.Value) error {
-	if g.depth < Depth {
+	if g.depth < trackingThreshold {
 		g.depth++
 		return nil
 	}
 	r := referenceOf(v)
 	if _, ok := g.onPath[r]; ok {
-		return &Error{Type: v.Type()}
+		return &cycleError{valueType: v.Type()}
 	}
 	if g.onPath == nil {
 		g.onPath = map[reference]struct{}{}
@@ -67,7 +66,7 @@ func (g *Guard) Enter(v reflect.Value) error {
 // Leave removes v, entered last, from the path.
 func (g *Guard) Leave(v reflect.Value) {
 	g.depth--
-	if g.depth >= Depth {
+	if g.depth >= trackingThreshold {
 		delete(g.onPath, referenceOf(v))
 	}
 }
