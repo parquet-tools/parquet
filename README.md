@@ -5,7 +5,7 @@
 [![[parquet]](https://github.com/parquet-tools/parquet/actions/workflows/build.yml/badge.svg)](https://github.com/parquet-tools/parquet/actions/workflows/build.yml)
 [![](https://parquet-tools.github.io/parquet/coverage.svg)](https://parquet-tools.github.io/parquet/coverage-history.html)
 
-parquet is a pure-Go library for reading and writing Apache Parquet files.
+parquet is a pure-Go library for reading and writing Apache Parquet files. It grew out of Xitong Zhang's [xitongsys/parquet-go](https://github.com/xitongsys/parquet-go); see [Acknowledgements](#acknowledgements).
 
 ## Highlights
 
@@ -50,6 +50,7 @@ parquet is a pure-Go library for reading and writing Apache Parquet files.
 - [Local Development](#local-development)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
+- [Acknowledgements](#acknowledgements)
 - [License](#license)
 
 ## Installation
@@ -1394,6 +1395,10 @@ The `github-pages` workflow runs the same target weekly and publishes the result
 ## Contributing
 
 Contributions are welcome. Please submit issues or pull requests.
+
+## Acknowledgements
+
+This project began as [xitongsys/parquet-go](https://github.com/xitongsys/parquet-go) and its storage adapters, [xitongsys/parquet-go-source](https://github.com/xitongsys/parquet-go-source), both created by Xitong Zhang. It continued from August 2024 as the [hangxie/parquet-go](https://github.com/hangxie/parquet-go) fork, which merged the adapters in during 2025, before moving here. Thanks to Xitong Zhang and everyone who contributed to those projects.
 
 ## License
 
