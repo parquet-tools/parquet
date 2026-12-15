@@ -65,6 +65,11 @@ func (b *baseReader) Footer() *format.FileMetaData {
 	return b.pr.Footer
 }
 
+// FileCryptoMetaData returns the decoded metadata for an encrypted footer, or nil for a plaintext footer.
+func (b *baseReader) FileCryptoMetaData() *format.FileCryptoMetaData {
+	return b.pr.FileCrypto
+}
+
 // InternalFooter returns a copy of FileMetaData with internal schema names populated.
 func (b *baseReader) InternalFooter() (*format.FileMetaData, error) {
 	return b.pr.InternalFooter()

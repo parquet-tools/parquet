@@ -1042,6 +1042,8 @@ parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(oldKey))
 parquet.WithColumnEncrypted("ssn", parquet.ColumnFooterKey()) // final state
 ```
 
+Both `Reader[T]` and `ColumnReader` expose `FileCryptoMetaData()` for inspecting the encryption algorithm and footer key metadata. It returns `nil` for a plaintext footer, including when individual columns are encrypted.
+
 Reader key options, including `parquet.WithColumnKey`, supply key bytes directly. The writer API uses the structured `WithColumnEncrypted` to express column treatment — key metadata, the `ColumnKeyByMetadata` retriever path, and explicit `ColumnFooterKey` selection — none of which have a reader-side analogue.
 
 Encrypted footer with one column-key column and the rest plaintext:
