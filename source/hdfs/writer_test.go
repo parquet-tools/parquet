@@ -6,15 +6,21 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/colinmarc/hdfs/v2"
 
 	"github.com/stretchr/testify/require"
 )
 
 type fakeHdfsFileWriter struct {
-	buf      bytes.Buffer
-	writeErr error
-	closeErr error
-	closed   bool
+	buf           bytes.Buffer
+	writeErr      error
+	closeErr      error
+	firstCloseErr error
+	closeCalls    int
+	closed        bool
 }
 
 func (f *fakeHdfsFileWriter) Write(b []byte) (int, error) {
@@ -25,7 +31,11 @@ func (f *fakeHdfsFileWriter) Write(b []byte) (int, error) {
 }
 
 func (f *fakeHdfsFileWriter) Close() error {
+	f.closeCalls++
 	f.closed = true
+	if f.closeCalls == 1 && f.firstCloseErr != nil {
+		return f.firstCloseErr
+	}
 	return f.closeErr
 }
 
@@ -106,4 +116,78 @@ func TestWriter(t *testing.T) {
 	require.ErrorContains(t, err, "flush failed")
 	require.ErrorContains(t, err, "client close failed")
 	require.True(t, ownedClient.closed)
+}
+
+func TestWriterCloseReplication(t *testing.T) {
+	pending := &os.PathError{Op: "create", Path: "/out", Err: hdfs.ErrReplicating}
+	for _, tc := range []struct {
+		name         string
+		timeout      time.Duration
+		wantAttempts int
+	}{
+		{"bounded retries", 0, 6},
+		{"deadline during backoff", time.Millisecond, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				file := &fakeHdfsFileWriter{closeErr: pending}
+				client := &fakeWriteClient{fw: file}
+				w := &Writer{fileWriter: file, client: client, ownedClient: true}
+				var err error
+				if tc.timeout > 0 {
+					ctx, cancel := context.WithTimeout(t.Context(), tc.timeout)
+					defer cancel()
+					err = w.CloseContext(ctx)
+					require.ErrorIs(t, err, context.DeadlineExceeded)
+				} else {
+					err = w.Close()
+				}
+				require.ErrorIs(t, err, hdfs.ErrReplicating)
+				require.Equal(t, tc.wantAttempts, file.closeCalls)
+				require.False(t, client.closed)
+				_, err = w.Write([]byte("late"))
+				require.ErrorContains(t, err, "writer is closed")
+
+				file.closeErr = nil
+				require.NoError(t, w.Close())
+				require.True(t, client.closed)
+				require.NoError(t, w.Close())
+				require.Equal(t, tc.wantAttempts+1, file.closeCalls)
+			})
+		})
+	}
+}
+
+func TestWriterCloseReplicationCompletes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		file := &fakeHdfsFileWriter{firstCloseErr: hdfs.ErrReplicating}
+		client := &fakeWriteClient{fw: file}
+		w := &Writer{fileWriter: file, client: client}
+		start := time.Now()
+		require.NoError(t, w.Close())
+		require.Equal(t, 100*time.Millisecond, time.Since(start))
+		require.Equal(t, 2, file.closeCalls)
+		require.False(t, client.closed)
+	})
+}
+
+func TestConcurrentCloseDuringReplication(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		file := &fakeHdfsFileWriter{closeErr: hdfs.ErrReplicating}
+		w := &Writer{fileWriter: file}
+		start := time.Now()
+		results := make(chan error, 2)
+		go func() { results <- w.Close() }()
+		synctest.Wait()
+		go func() { results <- w.Close() }()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		defer cancel()
+		require.ErrorIs(t, w.CloseContext(ctx), context.DeadlineExceeded)
+		require.Equal(t, time.Millisecond, time.Since(start))
+		for range 2 {
+			require.ErrorIs(t, <-results, hdfs.ErrReplicating)
+		}
+		require.Equal(t, 6, file.closeCalls)
+		require.Equal(t, 3100*time.Millisecond, time.Since(start))
+	})
 }
