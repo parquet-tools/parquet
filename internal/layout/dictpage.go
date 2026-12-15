@@ -189,6 +189,24 @@ func (d *DictRecType) tryLookupOrInsert(val any) (int32, bool, error) {
 	return idx, true, nil
 }
 
+// DictSnapshot captures a dictionary recorder's state so failed page conversions can roll it back.
+type DictSnapshot struct {
+	length int
+	size   int64
+	full   bool
+}
+
+// Snapshot records the current dictionary state.
+func (d *DictRecType) Snapshot() DictSnapshot {
+	return DictSnapshot{length: len(d.DictSlice), size: d.size, full: d.full}
+}
+
+// Restore rolls back entries added after snap was taken.
+func (d *DictRecType) Restore(snap DictSnapshot) {
+	d.rollback(snap.length, snap.size)
+	d.full = snap.full
+}
+
 func (d *DictRecType) rollback(length int, size int64) {
 	for _, value := range d.DictSlice[length:] {
 		delete(d.DictMap, dictionaryKey(value))
