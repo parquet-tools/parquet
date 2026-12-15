@@ -897,3 +897,55 @@ func TestColumnChunksMatchStoredPathsWithoutFileSchema(t *testing.T) {
 	_, err = pr.BloomFilterCheck(ctx, "shoe_name", 1, "b")
 	require.EqualError(t, err, `column shoe_name not found in row group 1`)
 }
+
+func TestMissingColumnChunk(t *testing.T) {
+	page, md, src := buildThreeRowPage(t)
+	size := int64(len(page))
+	for _, tc := range []struct {
+		name                     string
+		compressed, uncompressed int64
+		wantError                bool
+	}{
+		{"legacy empty chunk", 0, 0, false},
+		{"missing compressed bytes", 0, size, true},
+		{"missing entire page", size, size, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			newBuffer := func(t *testing.T) *ColumnBufferType {
+				t.Helper()
+				missing := chunkFor(md, size, 2, tc.compressed)
+				missing.MetaData.TotalUncompressedSize = tc.uncompressed
+				footer := &format.FileMetaData{
+					NumRows: 5, Schema: src.Footer.Schema,
+					RowGroups: []*format.RowGroup{
+						{NumRows: 3, Columns: []*format.ColumnChunk{chunkFor(md, 0, 3, size)}},
+						{NumRows: 2, Columns: []*format.ColumnChunk{missing}},
+					},
+				}
+				cb, err := NewColumnBuffer(bytes.NewReader(page), size, footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+				require.NoError(t, err)
+				return cb
+			}
+			t.Run("read", func(t *testing.T) {
+				table, _, err := newBuffer(t).ReadRows(5)
+				if tc.wantError {
+					require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+					require.NotErrorIs(t, err, io.EOF)
+					return
+				}
+				require.NoError(t, err)
+				require.Equal(t, []any{int64(0), int64(1), int64(2), nil, nil}, table.Values)
+			})
+			t.Run("skip", func(t *testing.T) {
+				n, err := newBuffer(t).SkipRows(5)
+				if tc.wantError {
+					require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+					require.NotErrorIs(t, err, io.EOF)
+					return
+				}
+				require.NoError(t, err)
+				require.Equal(t, int64(5), n)
+			})
+		})
+	}
+}

@@ -211,7 +211,11 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		_ = cbt.ThriftReader.Close()
 	}
 
-	chunkSize := cbt.readMetaData().GetTotalCompressedSize()
+	meta := cbt.readMetaData()
+	chunkSize := meta.GetTotalCompressedSize()
+	if chunkSize == 0 && meta.GetNumValues() > 0 && meta.GetTotalUncompressedSize() != 0 {
+		return fmt.Errorf("truncated column chunk: zero compressed bytes for uncompressed size %d: %w", meta.GetTotalUncompressedSize(), io.ErrUnexpectedEOF)
+	}
 	if chunkSize < 0 {
 		return fmt.Errorf("column chunk compressed size is negative: %d", chunkSize)
 	}

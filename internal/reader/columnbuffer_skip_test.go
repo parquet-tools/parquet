@@ -385,7 +385,7 @@ func TestSkipRows_ReadRows_AgreeOnEmptyChunk(t *testing.T) {
 // TestReadPageForSkip_EmptyChunkReturnsCompletion guards the exported contract that a
 // nil page is only ever returned alongside a non-nil error. On an empty chunk the
 // method synthesizes rows but returns them via SkipRows/ReadRows, so it reports
-// completion (errColumnExhausted, which wraps io.EOF) rather than a nil page with a nil
+// completion (errColumnExhausted) rather than a nil page with a nil
 // error that a caller could dereference.
 func TestReadPageForSkip_EmptyChunkReturnsCompletion(t *testing.T) {
 	data := make([]byte, 64)
@@ -407,7 +407,6 @@ func TestReadPageForSkip_EmptyChunkReturnsCompletion(t *testing.T) {
 	page, err := cb.ReadPageForSkip()
 	require.Nil(t, page)
 	require.ErrorIs(t, err, errColumnExhausted)
-	require.ErrorIs(t, err, io.EOF)
 }
 
 // TestSkipRows_ConsecutiveSkipsOnEmptyChunk guards that skipping an empty chunk keeps
@@ -515,12 +514,12 @@ func TestSkipRows_NoFabricationOnTruncatedPage(t *testing.T) {
 		}
 	}
 
-	// The page-body EOF surfaces as a real error (wrapping io.EOF) and must not be
+	// The page-body EOF surfaces as a real error (wrapping io.ErrUnexpectedEOF) and must not be
 	// mistaken for normal completion, nor fabricated into null rows.
 	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), int64(len(headerBytes)), newFooter(), newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
 	require.NoError(t, err)
 	rerr := cb.ReadPage()
-	require.ErrorIs(t, rerr, io.EOF)
+	require.ErrorIs(t, rerr, io.ErrUnexpectedEOF)
 	require.NotErrorIs(t, rerr, errColumnExhausted)
 	require.Nil(t, cb.DataTable, "a truncated page must not synthesize null rows")
 
@@ -529,14 +528,14 @@ func TestSkipRows_NoFabricationOnTruncatedPage(t *testing.T) {
 	cb, err = NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), int64(len(headerBytes)), newFooter(), newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
 	require.NoError(t, err)
 	n, err := cb.SkipRows(1)
-	require.ErrorIs(t, err, io.EOF)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.Equal(t, int64(0), n)
 }
 
 func TestSkipRows_DictionaryOnlyChunkIsTruncated(t *testing.T) {
 	n, err := newDictionaryOnlyChunkBuffer(t).SkipRows(3)
 
-	require.ErrorIs(t, err, io.EOF)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.Equal(t, int64(0), n)
 }
 
@@ -644,7 +643,7 @@ func TestSkipRows_TruncatedChunkReportsPartialProgress(t *testing.T) {
 	require.NoError(t, err)
 
 	n, err := cb.SkipRows(5)
-	require.ErrorIs(t, err, io.EOF)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.Equal(t, int64(3), n, "the three skipped rows must be reported despite the error")
 }
 

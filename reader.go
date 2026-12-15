@@ -216,7 +216,7 @@ func (r *Reader[T]) fillPending(ctx context.Context) error {
 	if n > 0 {
 		r.pending = batch[:n]
 	}
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err != nil && err != io.EOF {
 		return err
 	}
 	return nil
