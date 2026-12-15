@@ -15,6 +15,7 @@ import (
 // jsonConverter holds configuration and caches for JSON conversion operations
 type jsonConverter struct {
 	enforceUTF8      bool
+	valueMode        types.ValueMode
 	schemaCache      sync.Map                // map[string]*format.SchemaElement
 	fieldCache       sync.Map                // map[reflect.Type]map[string]fieldInfo
 	geospatialConfig *types.GeospatialConfig // nil means use default
@@ -34,6 +35,11 @@ func WithEnforceUTF8(enabled bool) JSONConvertOption {
 	return func(converter *jsonConverter) { converter.enforceUTF8 = enabled }
 }
 
+// WithValueMode renders every leaf value in mode: interpreted (the default) or raw physical values.
+func WithValueMode(mode types.ValueMode) JSONConvertOption {
+	return func(converter *jsonConverter) { converter.valueMode = mode }
+}
+
 type fieldInfo struct {
 	name  string
 	index []int
@@ -45,6 +51,10 @@ func ConvertToJSONFriendly(data any, schemaHandler *schema.SchemaHandler, opts .
 	converter := &jsonConverter{}
 	for _, opt := range opts {
 		opt(converter)
+	}
+	// Checking here reports a bad mode even for data with no leaf values to convert.
+	if !converter.valueMode.IsValid() {
+		return nil, fmt.Errorf("%w %d", types.ErrUnsupportedValueMode, int(converter.valueMode))
 	}
 	var rootPath string
 	if schemaHandler != nil {
@@ -264,7 +274,7 @@ func convertPrimitiveToJSONFriendly(val reflect.Value, schemaHandler *schema.Sch
 		return val.Interface(), nil
 	}
 
-	var typeOpts []types.ValueOption
+	typeOpts := []types.ValueOption{types.WithValueMode(converter.valueMode)}
 	if converter.enforceUTF8 {
 		typeOpts = append(typeOpts, types.WithEnforceUTF8(true))
 	}

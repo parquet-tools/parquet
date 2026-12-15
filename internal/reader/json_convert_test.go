@@ -1658,3 +1658,37 @@ func TestConvertStructToJSONFriendly(t *testing.T) {
 		require.NotContains(t, resultMap, "unexportedField")
 	})
 }
+
+func TestConvertToJSONFriendlyValueMode(t *testing.T) {
+	type Row struct {
+		Price  int32            `parquet:"name=price, type=INT32, convertedtype=DECIMAL, scale=2, precision=9"`
+		Day    int32            `parquet:"name=day, type=INT32, convertedtype=DATE"`
+		Name   string           `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
+		Prices []int32          `parquet:"name=prices, type=LIST, valuetype=INT32, valueconvertedtype=DECIMAL, valuescale=2, valueprecision=9"`
+		ByDay  map[string]int32 `parquet:"name=by_day, type=MAP, convertedtype=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32, valueconvertedtype=DATE"`
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(Row))
+	require.NoError(t, err)
+	row := Row{Price: 12345, Day: 19000, Name: "a", Prices: []int32{150}, ByDay: map[string]int32{"k": 19001}}
+
+	interpreted, err := ConvertToJSONFriendly(row, sh)
+	require.NoError(t, err)
+	explicit, err := ConvertToJSONFriendly(row, sh, WithValueMode(types.ValueModeInterpreted))
+	require.NoError(t, err)
+	require.Equal(t, interpreted, explicit)
+
+	// Raw mode reaches leaves inside lists and maps too.
+	raw, err := ConvertToJSONFriendly(row, sh, WithValueMode(types.ValueModeRaw))
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{
+		"Price":  int32(12345),
+		"Day":    int32(19000),
+		"Name":   "a",
+		"Prices": []any{int32(150)},
+		"ByDay":  map[string]any{"k": int32(19001)},
+	}, raw)
+	require.NotEqual(t, interpreted, raw)
+
+	_, err = ConvertToJSONFriendly(row, sh, WithValueMode(types.ValueMode(7)))
+	require.ErrorIs(t, err, types.ErrUnsupportedValueMode)
+}

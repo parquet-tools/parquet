@@ -40,10 +40,11 @@ type ValueOption interface {
 	applyValue(*[]itypes.ValueOption)
 }
 
-// ValueModeOption configures value mode for both writers and value converters.
+// ValueModeOption configures value mode for writers, ConvertValue, and ConvertToJSONFriendly.
 type ValueModeOption interface {
 	WriterOption
 	ValueOption
+	JSONConvertOption
 }
 
 // GeospatialConvertOption configures geospatial rendering for both ConvertToJSONFriendly and ConvertValue.
@@ -92,12 +93,16 @@ func (o sharedOpt) applyWriter(cfg *writerConfig) { o.writer(cfg) }
 type valueModeOpt struct {
 	writer iwriter.WriterOption
 	value  itypes.ValueOption
+	json   ireader.JSONConvertOption
 }
 
 func (o valueModeOpt) applyWriter(cfg *writerConfig) {
 	cfg.internalOpts = append(cfg.internalOpts, o.writer)
 }
 func (o valueModeOpt) applyValue(dst *[]itypes.ValueOption) { *dst = append(*dst, o.value) }
+func (o valueModeOpt) applyJSONConvert(dst *[]ireader.JSONConvertOption) {
+	*dst = append(*dst, o.json)
+}
 
 type geospatialOpt struct {
 	json  ireader.JSONConvertOption
@@ -228,7 +233,7 @@ func WithKeyRetriever(retriever KeyRetriever) Option {
 
 // WithValueMode sets how logical values are parsed or rendered (interpreted vs raw).
 func WithValueMode(m ValueMode) ValueModeOption {
-	return valueModeOpt{writer: iwriter.WithValueMode(m), value: itypes.WithValueMode(m)}
+	return valueModeOpt{writer: iwriter.WithValueMode(m), value: itypes.WithValueMode(m), json: ireader.WithValueMode(m)}
 }
 
 // WithGeospatialConfig sets the geospatial rendering and parsing configuration.
