@@ -827,3 +827,43 @@ func TestAnyToVariantEmbeddedContainerWithoutFieldIDs(t *testing.T) {
 		})
 	}
 }
+
+func TestVariantCycleDetection(t *testing.T) {
+	t.Run("cyclic_map", func(t *testing.T) {
+		m := map[string]any{}
+		m["self"] = m
+		_, err := AnyToVariant(m)
+		require.ErrorContains(t, err, "cycle")
+		_, err = EncodeGoValueAsVariantWithMetadata(m, EncodeVariantMetadata([]string{"self"}))
+		require.ErrorContains(t, err, "cycle")
+	})
+
+	t.Run("cyclic_slice", func(t *testing.T) {
+		s := make([]any, 1)
+		s[0] = s
+		_, err := AnyToVariant(s)
+		require.ErrorContains(t, err, "cycle")
+		_, err = EncodeGoValueAsVariant(s)
+		require.ErrorContains(t, err, "cycle")
+		_, err = EncodeGoValueAsVariantWithMetadata(s, EncodeVariantMetadata(nil))
+		require.ErrorContains(t, err, "cycle")
+	})
+
+	t.Run("cyclic_pointer_struct", func(t *testing.T) {
+		type node struct {
+			Next *node
+		}
+		n := &node{}
+		n.Next = n
+		_, err := AnyToVariant(n)
+		require.ErrorContains(t, err, "cycle")
+		_, err = EncodeGoValueAsVariantWithMetadata(n, EncodeVariantMetadata([]string{"Next"}))
+		require.ErrorContains(t, err, "cycle")
+
+		// Nil pointer encodes as null variant.
+		var nilNode *node
+		b, err := EncodeGoValueAsVariantWithMetadata(nilNode, EncodeVariantMetadata([]string{"Next"}))
+		require.NoError(t, err)
+		require.Equal(t, EncodeVariantNull(), b)
+	})
+}
