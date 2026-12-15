@@ -22,7 +22,7 @@ func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
 		for cbt.ChunkHeader == nil || cbt.ChunkHeader.MetaData == nil || cbt.ChunkReadValues >= cbt.ChunkHeader.MetaData.NumValues {
 			// Current chunk is exhausted; advance to the next row group and retry.
 			if err := cbt.NextRowGroup(); err != nil {
-				if errors.Is(err, io.EOF) {
+				if err == io.EOF {
 					return nil, errColumnExhausted
 				}
 				return nil, fmt.Errorf("move to next row group: %w", err)
@@ -43,7 +43,7 @@ func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
 		// skipByReadingPages account for them consistently.
 		if cbt.pendingPage == nil && cbt.emptyChunkAtCursor() {
 			if cbt.chunkReadStarted() {
-				return nil, fmt.Errorf("truncated column chunk: %w", io.EOF)
+				return nil, fmt.Errorf("truncated column chunk: %w", io.ErrUnexpectedEOF)
 			}
 			if err := cbt.appendNullChunk(); err != nil {
 				return nil, err
@@ -72,17 +72,17 @@ func (cbt *ColumnBufferType) readRawPageForSkip() (*layout.Page, error) {
 		page, err = layout.ReadPageRawData(cbt.ThriftReader, cbt.SchemaHandler, cbt.readMetaData(), &cbt.PageReadOptions)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read page raw data: %w", err)
+		return nil, fmt.Errorf("read page raw data: %w", pageError(err))
 	}
 
 	numValues, numRows, err := page.GetRLDLFromRawData(cbt.SchemaHandler)
 	if err != nil {
-		return nil, fmt.Errorf("read repetition/definition levels: %w", err)
+		return nil, fmt.Errorf("read repetition/definition levels: %w", pageError(err))
 	}
 
 	if page.Header.GetType() == format.PageType_DICTIONARY_PAGE {
 		if err := page.GetValueFromRawData(); err != nil {
-			return nil, fmt.Errorf("decode dictionary page: %w", err)
+			return nil, fmt.Errorf("decode dictionary page: %w", pageError(err))
 		}
 		cbt.DictPage = page
 		return page, nil
@@ -175,7 +175,7 @@ func (cbt *ColumnBufferType) skipEntireRowGroups(num int64) (int64, error) {
 		// Skip entire row group
 		num -= remainingInRG
 		if err := cbt.NextRowGroup(); err != nil {
-			if errors.Is(err, io.EOF) {
+			if err == io.EOF {
 				// We've skipped all available rows
 				return num, io.EOF
 			}
@@ -203,7 +203,7 @@ func (cbt *ColumnBufferType) skipByReadingPages(num int64) (int64, error) {
 		}
 
 		if n, skipErr := cbt.skipPendingFlatRows(num); skipErr != nil {
-			return skipped, skipErr
+			return skipped, pageError(skipErr)
 		} else if n > 0 {
 			skipped += n
 			num -= n
@@ -243,11 +243,11 @@ func (cbt *ColumnBufferType) skipByReadingPages(num int64) (int64, error) {
 			return skipped, fmt.Errorf("load indexed dictionary: %w", err)
 		}
 		if err = page.GetValueFromRawData(); err != nil {
-			return skipped, fmt.Errorf("decode page values during skip: %w", err)
+			return skipped, fmt.Errorf("decode page values during skip: %w", pageError(err))
 		}
 
 		if err = page.Decode(cbt.DictPage); err != nil {
-			return skipped, fmt.Errorf("decode dictionary indices during skip: %w", err)
+			return skipped, fmt.Errorf("decode dictionary indices during skip: %w", pageError(err))
 		}
 		i, j := len(cbt.DataTable.Values)-1, len(page.DataTable.Values)-1
 		for i >= 0 && j >= 0 {
@@ -286,7 +286,7 @@ func (cbt *ColumnBufferType) SkipRows(num int64) (int64, error) {
 	// Now skip entire row groups if possible
 	var err error
 	if num, err = cbt.skipEntireRowGroups(num); err != nil {
-		if errors.Is(err, io.EOF) {
+		if err == io.EOF {
 			return originalNum - num, nil
 		}
 		return 0, fmt.Errorf("skip row groups: %w", err)
@@ -300,7 +300,7 @@ func (cbt *ColumnBufferType) SkipRows(num int64) (int64, error) {
 	}
 
 	if skipped, used, indexErr := cbt.skipWithOffsetIndex(num); indexErr != nil {
-		return originalNum - num + skipped, fmt.Errorf("skip with offset index: %w", indexErr)
+		return originalNum - num + skipped, fmt.Errorf("skip with offset index: %w", pageError(indexErr))
 	} else if used {
 		return originalNum - num + skipped, nil
 	}

@@ -27,8 +27,11 @@ func (r *columnBufferReader) Read(p []byte) (int, error) {
 	n, err := pio.ReadAt(r.buffer.context(), r.buffer.r, p, r.offset)
 	r.offset += int64(n)
 	r.remaining -= int64(n)
-	if errors.Is(err, io.EOF) && n > 0 {
-		return n, nil
+	if errors.Is(err, io.EOF) {
+		if n == len(p) {
+			return n, nil
+		}
+		return n, io.ErrUnexpectedEOF
 	}
 	return n, err
 }
@@ -101,14 +104,16 @@ func (cbt *ColumnBufferType) currentRowGroupNumRows() int64 {
 	return cbt.ChunkHeader.MetaData.GetNumValues()
 }
 
-// errColumnExhausted signals normal completion of a column read or skip: the row
-// groups are exhausted, or the page cursor holds no more page bytes (an empty or
-// prematurely-ended chunk). It wraps io.EOF so external callers of the exported
-// ReadPage/ReadPageForSkip can keep detecting completion with errors.Is(err,
-// io.EOF), while internal code matches the specific sentinel. A truncated page
-// yields an error that wraps io.EOF but not this sentinel, so it is treated as
-// completion by neither and propagates as a real error.
-var errColumnExhausted = fmt.Errorf("column exhausted: %w", io.EOF)
+// errColumnExhausted signals that no more row groups remain for the column.
+var errColumnExhausted = errors.New("column exhausted")
+
+// pageError preserves decoder diagnostics when an expected part of a page is missing.
+func pageError(err error) error {
+	if errors.Is(err, io.EOF) {
+		return fmt.Errorf("%v: %w", err, io.ErrUnexpectedEOF)
+	}
+	return err
+}
 
 // emptyChunkAtCursor reports whether the page cursor holds no more bytes, i.e. it
 // sits at or past EOF. It peeks a single byte without consuming it, so a following
@@ -137,7 +142,7 @@ func (cbt *ColumnBufferType) ReadPage() error {
 	for cbt.ChunkHeader == nil || cbt.ChunkHeader.MetaData == nil || cbt.ChunkReadValues >= cbt.ChunkHeader.MetaData.NumValues {
 		// Current chunk is exhausted; advance to the next row group and retry.
 		if err := cbt.NextRowGroup(); err != nil {
-			if errors.Is(err, io.EOF) {
+			if err == io.EOF {
 				return errColumnExhausted
 			}
 			return fmt.Errorf("move to next row group: %w", err)
@@ -164,7 +169,7 @@ func (cbt *ColumnBufferType) ReadPage() error {
 	// as an error rather than be completed silently.
 	if cbt.pendingPage == nil && cbt.emptyChunkAtCursor() {
 		if cbt.chunkReadStarted() {
-			return fmt.Errorf("read page: truncated column chunk: %w", io.EOF)
+			return fmt.Errorf("read page: truncated column chunk: %w", io.ErrUnexpectedEOF)
 		}
 		if err := cbt.appendNullChunk(); err != nil {
 			return err
@@ -181,7 +186,7 @@ func (cbt *ColumnBufferType) ReadPage() error {
 		page, numValues, numRows, err = layout.ReadPage(cbt.ThriftReader, cbt.SchemaHandler, cbt.readMetaData(), &cbt.PageReadOptions)
 	}
 	if err != nil {
-		return fmt.Errorf("read page: %w", err)
+		return fmt.Errorf("read page: %w", pageError(err))
 	}
 
 	if page.Header.GetType() == format.PageType_DICTIONARY_PAGE {
@@ -195,7 +200,7 @@ func (cbt *ColumnBufferType) ReadPage() error {
 		return fmt.Errorf("load indexed dictionary: %w", err)
 	}
 	if err := page.Decode(cbt.DictPage); err != nil {
-		return fmt.Errorf("decode dictionary indices: %w", err)
+		return fmt.Errorf("decode dictionary indices: %w", pageError(err))
 	}
 	if cbt.DataTable == nil {
 		cbt.DataTable = layout.NewTableFromTable(page.DataTable)

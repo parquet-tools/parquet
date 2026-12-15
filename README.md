@@ -840,6 +840,8 @@ pw, err := parquet.NewWriter[MyStruct](ctx, fw,
 
 `Writer.Write` returns an error for a nil row or nil row pointer. `Reader.Read` reads up to `len(dst)` rows into `dst` and returns how many it read; when fewer remain, it returns them with `io.EOF`. If the requested rows cannot be unmarshaled into the destination, `Read` returns the error with the count of rows delivered before it, and still consumes the failed rows, so the next read continues after them. To read them again, call `Reset` and skip back to them. `CSVWriter.Write` and `CSVWriter.WriteString` require exactly one field per schema column and return a field-count error before buffering the row.
 
+When a read or skip encounters missing page data, it returns an error matching `io.ErrUnexpectedEOF`. The `Rows` iterator yields that error. For compatibility, the reader accepts a page-less chunk with a positive value count when the footer declares both compressed and uncompressed sizes as zero. It supplies one null per row in that row group. A file that incorrectly sets both sizes to zero is indistinguishable from this supported case.
+
 A closed reader rejects reads, skips, `Reset`, and `SetSchemaFromJSON` with a `reader closed` error, and a `Reader` drops the rows it had buffered. Metadata, index, Bloom filter, and page inspection methods keep working through the caller's file handle, and closing a closed reader returns nil.
 
 If a read, skip, or reset fails, check `errors.Is(err, parquet.ErrResetRequired)` first. When it matches, the failing call also reports the underlying cause. Later calls that the failure blocks return `ErrResetRequired`:

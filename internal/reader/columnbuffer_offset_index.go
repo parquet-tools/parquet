@@ -224,16 +224,16 @@ func (cbt *ColumnBufferType) readIndexedDictionary() (*layout.Page, error) {
 	}
 	page, err := layout.ReadPageRawData(transport, cbt.SchemaHandler, cbt.readMetaData(), &options)
 	if err != nil {
-		return nil, fmt.Errorf("read dictionary page: %w", err)
+		return nil, fmt.Errorf("read dictionary page: %w", pageError(err))
 	}
 	if page.Header.GetType() != format.PageType_DICTIONARY_PAGE {
 		return nil, fmt.Errorf("page at dictionary offset %d has type %v", dictionaryOffset, page.Header.GetType())
 	}
 	if _, _, err := page.GetRLDLFromRawData(cbt.SchemaHandler); err != nil {
-		return nil, fmt.Errorf("read dictionary levels: %w", err)
+		return nil, fmt.Errorf("read dictionary levels: %w", pageError(err))
 	}
 	if err := page.GetValueFromRawData(); err != nil {
-		return nil, fmt.Errorf("decode dictionary page: %w", err)
+		return nil, fmt.Errorf("decode dictionary page: %w", pageError(err))
 	}
 	return page, nil
 }

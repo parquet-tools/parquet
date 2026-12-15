@@ -1850,7 +1850,7 @@ func TestReadNamesTruncatedColumn(t *testing.T) {
 			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 			rows := make([]row, 1)
 			err = pr.Read(ctx, &rows)
-			require.ErrorIs(t, err, io.EOF)
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 			require.ErrorIs(t, err, ErrResetRequired)
 			require.ErrorContains(t, err, "column "+name+": read rows: read page: truncated column chunk")
 		})

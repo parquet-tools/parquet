@@ -41,10 +41,32 @@ func (m *mockColumnBufferFileReader) ReadAt(p []byte, off int64) (int, error) {
 		return 0, io.EOF
 	}
 	n := copy(p, m.data[off:])
-	if off+int64(n) == int64(len(m.data)) && n < len(p) {
+	if off+int64(n) == int64(len(m.data)) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+func TestColumnBufferReaderAtFileEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		chunkSize int64
+		wantErr   error
+	}{
+		{"complete chunk", 3, nil},
+		{"missing chunk byte", 4, io.ErrUnexpectedEOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := columnBufferReader{
+				buffer:    &ColumnBufferType{r: newMockColumnBufferFileReader([]byte("abc"))},
+				remaining: tc.chunkSize,
+			}
+			buf := make([]byte, 4)
+			n, err := r.Read(buf)
+			require.ErrorIs(t, err, tc.wantErr)
+			require.Equal(t, "abc", string(buf[:n]))
+		})
+	}
 }
 
 func TestReadRows(t *testing.T) {
@@ -149,7 +171,7 @@ func TestAppendNullChunk_FooterOnlyColumnErrors(t *testing.T) {
 func TestReadRows_DictionaryOnlyChunkIsTruncated(t *testing.T) {
 	table, n, err := newDictionaryOnlyChunkBuffer(t).ReadRows(3)
 
-	require.ErrorIs(t, err, io.EOF)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.Equal(t, int64(0), n)
 	require.Empty(t, table.Values)
 }
@@ -163,7 +185,7 @@ func TestReadRows_TruncatedChunkSurfacesErrorWithBufferedRows(t *testing.T) {
 	cb := newTruncatedChunkBuffer(t)
 
 	tbl, n, err := cb.ReadRows(5)
-	require.ErrorIs(t, err, io.EOF)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.NotErrorIs(t, err, errColumnExhausted)
 	require.Equal(t, int64(3), n, "all buffered rows must be exposed, not one fewer")
 	require.Equal(t, []any{int64(0), int64(1), int64(2)}, tbl.Values[:n])
@@ -177,12 +199,12 @@ func TestReadRows_RepeatedReadAfterTruncation(t *testing.T) {
 	cb := newTruncatedChunkBuffer(t)
 
 	_, n, err := cb.ReadRows(5)
-	require.ErrorIs(t, err, io.EOF)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	require.Equal(t, int64(3), n)
 
 	for range 3 {
 		tbl, n, err := cb.ReadRows(1)
-		require.ErrorIs(t, err, io.EOF)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 		require.Equal(t, int64(0), n, "no rows remain in a truncated chunk")
 		require.Empty(t, tbl.Values[:n])
 	}
@@ -453,11 +475,9 @@ func TestReadPage_EOF_FallbackCreatesEmptyTable(t *testing.T) {
 	require.Equal(t, metaNumValues, cb.ChunkReadValues)
 
 	// The next read advances past the now-exhausted row group and reports completion,
-	// normalizing the "one less than actual" count. Completion stays io.EOF-compatible
-	// for external callers of the exported method.
+	// normalizing the "one less than actual" count.
 	rerr := cb.ReadPage()
 	require.ErrorIs(t, rerr, errColumnExhausted)
-	require.ErrorIs(t, rerr, io.EOF)
 	require.Equal(t, metaNumValues, cb.DataTableNumRows)
 }
 

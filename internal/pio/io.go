@@ -59,10 +59,7 @@ func ReadFullAt(ctx context.Context, r io.ReaderAt, p []byte, off int64) (int, e
 				if total == len(p) {
 					return total, nil
 				}
-				if total > 0 {
-					return total, io.ErrUnexpectedEOF
-				}
-				return 0, io.EOF
+				return total, io.ErrUnexpectedEOF
 			}
 			return total, err
 		}

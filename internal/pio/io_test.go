@@ -172,14 +172,14 @@ func TestReadFullAt(t *testing.T) {
 		require.Equal(t, data, buf)
 	})
 
-	t.Run("unexpected EOF and clean EOF", func(t *testing.T) {
+	t.Run("partial and missing range", func(t *testing.T) {
 		buf := make([]byte, 8)
 		n, err := ReadFullAt(context.Background(), bytes.NewReader(data), buf, 6)
 		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 		require.Equal(t, 4, n)
 
 		n, err = ReadFullAt(context.Background(), bytes.NewReader(data), buf, int64(len(data)))
-		require.ErrorIs(t, err, io.EOF)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 		require.Equal(t, 0, n)
 	})
 

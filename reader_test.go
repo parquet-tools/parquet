@@ -662,3 +662,41 @@ func TestReaderIOOptions(t *testing.T) {
 		})
 	}
 }
+
+// The parquet-tools cat fixture declares five values for a chunk with one three-row page.
+func TestTruncatedColumnChunk(t *testing.T) {
+	ctx := t.Context()
+	for _, operation := range []string{"Read", "Rows", "SkipRows", "ReadColumn", "SkipColumn"} {
+		t.Run(operation, func(t *testing.T) {
+			const path = "testdata/column-chunk.parquet.truncated"
+			var err error
+			switch operation {
+			case "ReadColumn", "SkipColumn":
+				r, openErr := parquet.OpenColumnFile(ctx, path)
+				require.NoError(t, openErr)
+				t.Cleanup(func() { require.NoError(t, r.Close()) })
+				if operation == "ReadColumn" {
+					_, _, _, err = r.ReadColumnByIndex(ctx, 0, 5)
+				} else {
+					err = r.SkipRowsByIndex(ctx, 0, 5)
+				}
+			default:
+				r, openErr := parquet.OpenFile[any](ctx, path, parquet.WithNP(1))
+				require.NoError(t, openErr)
+				t.Cleanup(func() { require.NoError(t, r.Close()) })
+				switch operation {
+				case "Read":
+					_, err = r.Read(ctx, make([]any, 5))
+				case "SkipRows":
+					err = r.SkipRows(ctx, 5)
+				case "Rows":
+					for _, rowErr := range r.Rows(ctx) {
+						err = rowErr
+					}
+				}
+			}
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			require.NotErrorIs(t, err, io.EOF)
+		})
+	}
+}
