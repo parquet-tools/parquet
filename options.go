@@ -417,13 +417,6 @@ func WithPlaintextFooter(enabled bool) WriterOption {
 	})
 }
 
-// WithRowCopy deep-copies each written row so callers may reuse mutable row buffers safely.
-func WithRowCopy(enabled bool) WriterOption {
-	return writerOptFunc(func(cfg *writerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithRowCopy(enabled))
-	})
-}
-
 // WithRowGroupSize sets the target uncompressed row group size in bytes.
 func WithRowGroupSize(size int64) WriterOption {
 	return writerOptFunc(func(cfg *writerConfig) {

@@ -2,8 +2,6 @@ package common
 
 import (
 	"encoding/hex"
-	"encoding/json"
-	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -200,61 +198,6 @@ func TestMinMaxSize(t *testing.T) {
 			require.Equal(t, tc.expectedMin, newMin)
 			require.Equal(t, tc.expectedMax, newMax)
 			require.Equal(t, tc.expectedSize, size)
-		})
-	}
-}
-
-func TestSizeOf(t *testing.T) {
-	testCases := map[string]struct {
-		val      reflect.Value
-		expected int64
-	}{
-		"bool":            {reflect.ValueOf(true), 1},
-		"bool-pointer":    {reflect.ValueOf(ToPtr(true)), 1},
-		"int32":           {reflect.ValueOf(int32(1)), 4},
-		"int32-pointer":   {reflect.ValueOf(ToPtr(int32(1))), 4},
-		"int64":           {reflect.ValueOf(int64(1)), 8},
-		"int64-pointer":   {reflect.ValueOf(ToPtr(int64(1))), 8},
-		"string":          {reflect.ValueOf("012345678901"), 12},
-		"string-empty":    {reflect.ValueOf(""), 0},
-		"string-pointer":  {reflect.ValueOf(ToPtr("012345678901")), 12},
-		"float32":         {reflect.ValueOf(float32(0.1)), 4},
-		"float32-pointer": {reflect.ValueOf(ToPtr(float32(0.1))), 4},
-		"float64":         {reflect.ValueOf(float64(0.1)), 8},
-		"float64-pointer": {reflect.ValueOf(ToPtr(float64(0.1))), 8},
-		"pointer-nil":     {reflect.ValueOf((*string)(nil)), 0},
-		"slice":           {reflect.ValueOf([]int32{1, 2, 3}), 12},
-		"bytes":           {reflect.ValueOf([]byte("012345678901")), 12},
-		"bytes-empty":     {reflect.ValueOf([]byte{}), 0},
-		"bytes-pointer":   {reflect.ValueOf(ToPtr([]byte("012345678901"))), 12},
-		"bytes-named":     {reflect.ValueOf(json.RawMessage("012345678901")), 12},
-		"bytes-slice":     {reflect.ValueOf([][]byte{[]byte("0123"), []byte("45")}), 6},
-		"map": {reflect.ValueOf(map[string]int32{
-			string("1"):   1,
-			string("11"):  11,
-			string("111"): 111,
-		}), 18},
-		"struct": {reflect.ValueOf(struct {
-			A int32
-			B int64
-			C []string
-			D map[string]string
-		}{
-			1, 2,
-			[]string{"hello", "world", "", "good"},
-			map[string]string{
-				string("hello"): string("012345678901"),
-				string("world"): string("012345678901"),
-			},
-		}), 60},
-		"channel":       {reflect.ValueOf(make(chan int)), 4},
-		"invalid-value": {reflect.ValueOf(nil), 0},
-	}
-
-	for name, data := range testCases {
-		t.Run(name, func(t *testing.T) {
-			res := SizeOf(data.val)
-			require.Equal(t, data.expected, res)
 		})
 	}
 }

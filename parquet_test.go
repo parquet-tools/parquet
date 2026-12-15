@@ -37,7 +37,6 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 		parquet.WithCompressionLevel(format.CompressionCodec_GZIP, 1),
 		parquet.WithDataPageVersion(1),
 		parquet.WithWriteCRC(true),
-		parquet.WithRowCopy(true),
 		parquet.WithEnforceUTF8(true),
 		parquet.WithValueMode(parquet.ValueModeInterpreted),
 		parquet.WithSortingColumns(&format.SortingColumn{ColumnIdx: 0}),

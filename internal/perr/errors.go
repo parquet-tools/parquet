@@ -35,6 +35,20 @@ var (
 	ErrIncompleteFile = errors.New("file is incomplete after write error")
 )
 
+// RowError reports a row rejected during Write along with its zero-based position.
+type RowError struct {
+	Row int64
+	Err error
+}
+
+func (e *RowError) Error() string {
+	return fmt.Sprintf("row %d: %v", e.Row, e.Err)
+}
+
+func (e *RowError) Unwrap() error {
+	return e.Err
+}
+
 type taggedError struct {
 	sentinel error
 	err      error

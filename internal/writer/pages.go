@@ -41,120 +41,119 @@ func (pw *ParquetWriter) convertTableToPages(name string, table *layout.Table) (
 	return pw.tableToPlainPages(name, table, compressionType, compressor)
 }
 
-func (pw *ParquetWriter) mergePageResults(pagesMapList []map[string][]*layout.Page) {
-	for _, pagesMap := range pagesMapList {
-		for name, pages := range pagesMap {
-			if _, ok := pw.pagesMapBuf[name]; !ok {
-				pw.pagesMapBuf[name] = pages
-			} else {
-				pw.pagesMapBuf[name] = append(pw.pagesMapBuf[name], pages...)
+func (pw *ParquetWriter) mergePagesMap(pagesMap map[string][]*layout.Page) {
+	for name, pages := range pagesMap {
+		pw.pagesMapBuf[name] = append(pw.pagesMapBuf[name], pages...)
+		if state := pw.encryptionState; state != nil {
+			if _, encrypted := state.columnKeys[name]; encrypted {
+				pw.maxEncryptedPagesBuffered = max(pw.maxEncryptedPagesBuffered, len(pw.pagesMapBuf[name]))
 			}
-			if state := pw.encryptionState; state != nil {
-				if _, encrypted := state.columnKeys[name]; encrypted {
-					pw.maxEncryptedPagesBuffered = max(pw.maxEncryptedPagesBuffered, len(pw.pagesMapBuf[name]))
-				}
-			}
-			for _, page := range pages {
-				pw.size += int64(len(page.RawData))
-				if !isDictionaryDataPage(page) {
-					page.DataTable = nil // release memory
-				}
+		}
+		for _, page := range pages {
+			pw.size += int64(len(page.RawData))
+			if !isDictionaryDataPage(page) {
+				page.DataTable = nil // release memory
 			}
 		}
 	}
 }
 
-func (pw *ParquetWriter) marshalAndConvertPlain(b, e int, pagesMap map[string][]*layout.Page, bloomMu *sync.Mutex) (map[string]*layout.Table, error) {
-	if e <= b {
-		return nil, nil
-	}
-	tableMap, err := pw.marshalFunc(pw.objs[b:e], pw.SchemaHandler)
-	if err != nil {
-		return nil, err
-	}
-	for name, table := range *tableMap {
-		pw.insertBloomValues(name, table, bloomMu)
-		if usesDictionaryEncoding(table) {
+type dictColumnRollback struct {
+	name    string
+	existed bool
+	rec     *layout.DictRecType
+	snap    layout.DictSnapshot
+}
+
+func (pw *ParquetWriter) snapshotDictColumns(tableMap map[string]*layout.Table) []dictColumnRollback {
+	var snaps []dictColumnRollback
+	for name, table := range tableMap {
+		if !usesDictionaryEncoding(table) {
 			continue
 		}
-		pages, err := pw.convertTableToPages(name, table)
-		if err != nil {
-			return nil, err
-		}
-		pagesMap[name] = pages
-	}
-	return *tableMap, nil
-}
-
-func firstPageConversionError(errs []error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
+		if v, ok := pw.DictRecs.Load(name); ok {
+			rec := v.(*layout.DictRecType)
+			snaps = append(snaps, dictColumnRollback{name: name, existed: true, rec: rec, snap: rec.Snapshot()})
+		} else {
+			snaps = append(snaps, dictColumnRollback{name: name, existed: false})
 		}
 	}
-	return nil
+	return snaps
 }
 
-func (pw *ParquetWriter) convertDictionaryTables(tableMaps []map[string]*layout.Table, pagesMaps []map[string][]*layout.Page) error {
-	for index, tableMap := range tableMaps {
-		for name, table := range tableMap {
-			if !usesDictionaryEncoding(table) {
-				continue
-			}
-			pages, err := pw.convertTableToPages(name, table)
-			if err != nil {
-				return err
-			}
-			pagesMaps[index][name] = pages
+func (pw *ParquetWriter) rollbackDictColumns(snaps []dictColumnRollback) {
+	for _, s := range snaps {
+		if s.existed {
+			s.rec.Restore(s.snap)
+		} else {
+			pw.DictRecs.Delete(s.name)
 		}
 	}
-	return nil
 }
 
-func (pw *ParquetWriter) flushObjs() error {
-	l := int64(len(pw.objs))
-	if l <= 0 {
+// flushTables converts the per-column buffers into data pages atomically: if any column
+// fails, no pages, dictionary entries, bloom entries, or row counts are committed.
+func (pw *ParquetWriter) flushTables() error {
+	if pw.rowEncoder == nil || pw.rowEncoder.NumRows() == 0 {
 		return nil
 	}
-	pagesMapList := make([]map[string][]*layout.Page, pw.np)
-	tableMapList := make([]map[string]*layout.Table, pw.np)
-	for i := range pw.np {
-		pagesMapList[i] = make(map[string][]*layout.Page)
+	batchBytes := pw.rowEncoder.BufferedBytes()
+	tableMap, batchRows := pw.rowEncoder.Tables(), pw.rowEncoder.NumRows()
+	if len(tableMap) == 0 {
+		// Schema with zero columns: track buffered rows and size directly.
+		pw.rowEncoder.Reset()
+		pw.size += batchBytes
+		pw.numRows += batchRows
+		pw.Footer.NumRows += batchRows
+		return nil
 	}
 
-	delta := (l + pw.np - 1) / pw.np
+	snaps := pw.snapshotDictColumns(tableMap)
+
+	names := make([]string, 0, len(tableMap))
+	for name := range tableMap {
+		names = append(names, name)
+	}
+	pageLists := make([][]*layout.Page, len(names))
+	errs := make([]error, len(names))
+
+	workers := min(int(pw.np), len(names))
+	if workers <= 1 {
+		for i, name := range names {
+			pageLists[i], errs[i] = pw.convertTableToPages(name, tableMap[name])
+		}
+	} else {
+		sem := make(chan struct{}, workers)
+		var wg sync.WaitGroup
+		for i, name := range names {
+			sem <- struct{}{}
+			wg.Add(1)
+			go func(idx int, colName string, tbl *layout.Table) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				pageLists[idx], errs[idx] = pw.convertTableToPages(colName, tbl)
+			}(i, name, tableMap[name])
+		}
+		wg.Wait()
+	}
+
+	for _, err := range errs {
+		if err != nil {
+			pw.rollbackDictColumns(snaps)
+			return fmt.Errorf("flush objects: %w", err)
+		}
+	}
+
+	pagesMap := make(map[string][]*layout.Page, len(names))
 	var bloomMu sync.Mutex
-	var wg sync.WaitGroup
-	errs := make([]error, pw.np)
-
-	for c := range pw.np {
-		bgn := c * delta
-		end := bgn + delta
-		if end > l {
-			end = l
-		}
-		if bgn >= l {
-			bgn, end = l, l
-		}
-
-		wg.Add(1)
-		go func(b, e int, index int64) {
-			defer wg.Done()
-			tableMapList[index], errs[index] = pw.marshalAndConvertPlain(b, e, pagesMapList[index], &bloomMu)
-		}(int(bgn), int(end), c)
+	for i, name := range names {
+		pw.insertBloomValues(name, tableMap[name], &bloomMu)
+		pagesMap[name] = pageLists[i]
 	}
 
-	wg.Wait()
-
-	err := firstPageConversionError(errs)
-	if err == nil {
-		err = pw.convertDictionaryTables(tableMapList, pagesMapList)
-	}
-
-	pw.mergePageResults(pagesMapList)
-	pw.numRows += int64(len(pw.objs))
-	if err != nil {
-		return fmt.Errorf("flush objects: %w", err)
-	}
+	pw.rowEncoder.Reset()
+	pw.mergePagesMap(pagesMap)
+	pw.numRows += batchRows
+	pw.Footer.NumRows += batchRows
 	return nil
 }
