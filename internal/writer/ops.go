@@ -11,15 +11,12 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
 )
 
-// Stopped reports whether WriteStop has begun finalizing the file, after which the writer accepts no more rows.
-func (pw *ParquetWriter) Stopped() bool {
-	return pw.stopped
-}
+// Stopped reports whether finalization has begun.
+func (pw *ParquetWriter) Stopped() bool { return pw.stopped }
 
 // WriteStop flushes pending rows and writes the footer using ctx.
 func (pw *ParquetWriter) WriteStop(ctx context.Context) (retErr error) {
@@ -27,7 +24,11 @@ func (pw *ParquetWriter) WriteStop(ctx context.Context) (retErr error) {
 		return pw.stopErr
 	}
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
+	}
+	if pw.fileErr != nil {
+		pw.stopped = true
+		return pw.finishWriteStop(ctx, pw.fileErr)
 	}
 	defer func() {
 		retErr = pw.finishWriteStop(ctx, retErr)
@@ -37,12 +38,12 @@ func (pw *ParquetWriter) WriteStop(ctx context.Context) (retErr error) {
 		return err
 	}
 	if err := pw.validateFooterSchema(); err != nil {
-		return fmt.Errorf("validate footer schema: %w", err)
+		return perr.Errorf(perr.ErrInvalidFile, "validate footer schema: %w", err)
 	}
 	pw.stopped = true
 
 	var err error
-	if err = pw.Flush(finalizeCtx, true); err != nil {
+	if err = pw.flush(true); err != nil {
 		return fmt.Errorf("flush before stop: %w", err)
 	}
 	ts := thrift.NewTSerializer()
@@ -128,66 +129,54 @@ func (pw *ParquetWriter) finishWriteStop(ctx context.Context, err error) error {
 	return errors.Join(ctx.Err(), err)
 }
 
-// Write writes one object using ctx.
-func (pw *ParquetWriter) Write(ctx context.Context, src any) error {
-	return pw.bufferRow(ctx, src, true)
+func (pw *ParquetWriter) ensureEncodingsValidated() error {
+	if pw.encodingsValidated {
+		return nil
+	}
+	if err := pw.SchemaHandler.ValidateEncodingsForDataPageVersion(pw.dataPageVersion); err != nil {
+		return fmt.Errorf("encoding validation: %w", err)
+	}
+	pw.encodingsValidated = true
+	return nil
 }
 
-// bufferRow buffers src, copying it first unless the caller built it for this call alone.
-func (pw *ParquetWriter) bufferRow(ctx context.Context, src any, shared bool) error {
+func (pw *ParquetWriter) maybeAutoFlush() error {
+	// Without columns the threshold would be zero and every row would flush.
+	criSize := pw.np * pw.pageSize * max(pw.SchemaHandler.GetColumnNum(), 1)
+	if pw.flushThreshold > 0 && criSize > pw.flushThreshold {
+		criSize = pw.flushThreshold
+	}
+	// Pages split only between rows. This batch can add at most one page per row to each column.
+	if pw.rowEncoder.BufferedBytes() >= criSize || pw.rowEncoder.NumRows() >= int64(pw.remainingEncryptedDataPages()) {
+		if err := pw.flush(false); err != nil {
+			return fmt.Errorf("write: %w", err)
+		}
+	}
+	return nil
+}
+
+// Write converts and buffers one object using ctx. If src cannot be converted, the row is rejected
+// with a *perr.RowError and the writer remains usable for subsequent rows.
+func (pw *ParquetWriter) Write(ctx context.Context, src any) error {
+	return pw.WriteValue(ctx, reflect.ValueOf(src))
+}
+
+// WriteValue converts and buffers one reflected Go value using ctx.
+func (pw *ParquetWriter) WriteValue(ctx context.Context, val reflect.Value) error {
 	if err := pw.setContext(ctx); err != nil {
 		return err
 	}
 	if err := pw.checkWritable(); err != nil {
 		return err
 	}
-
-	// Validate encodings are compatible with data page version (once per writer)
-	if !pw.encodingsValidated {
-		if err := pw.SchemaHandler.ValidateEncodingsForDataPageVersion(pw.dataPageVersion); err != nil {
-			return fmt.Errorf("encoding validation: %w", err)
-		}
-		pw.encodingsValidated = true
+	if err := pw.ensureEncodingsValidated(); err != nil {
+		return err
 	}
-
-	var err error
-	ln := int64(len(pw.objs))
-
-	val := reflect.ValueOf(src)
-	if !val.IsValid() || (val.Kind() == reflect.Pointer && val.IsNil()) {
-		return fmt.Errorf("cannot write nil row")
+	if err := pw.rowEncoder.AppendValue(val); err != nil {
+		return &perr.RowError{Row: pw.rowsAccepted, Err: err}
 	}
-	if val.Kind() == reflect.Pointer {
-		val = val.Elem()
-		src = val.Interface()
-	}
-	if shared && !pw.skipRowCopy {
-		src = pw.copyRow(src)
-	}
-
-	if pw.checkSizeCritical <= ln {
-		pw.objSize = (pw.objSize+common.SizeOf(val))/2 + 1
-	}
-	pw.objsSize += pw.objSize
-	pw.objs = append(pw.objs, src)
-
-	// Without columns the threshold would be zero and every row would flush
-	criSize := pw.np * pw.pageSize * max(pw.SchemaHandler.GetColumnNum(), 1)
-	if pw.flushThreshold > 0 {
-		criSize = min(criSize, pw.flushThreshold)
-	}
-
-	// Pages split only between rows. This batch can add at most one page per row to each column.
-	if pw.objsSize >= criSize || len(pw.objs) >= pw.remainingEncryptedDataPages() {
-		err = pw.Flush(ctx, false)
-	} else {
-		dln := (criSize - pw.objsSize + pw.objSize - 1) / pw.objSize / 2
-		pw.checkSizeCritical = dln + ln
-	}
-	if err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-	return nil
+	pw.rowsAccepted++
+	return pw.maybeAutoFlush()
 }
 
 func (pw *ParquetWriter) buildChunkMap() (map[string]*layout.Chunk, error) {
@@ -244,35 +233,35 @@ func (pw *ParquetWriter) buildRowGroup(chunkMap map[string]*layout.Chunk) *layou
 	return rowGroup
 }
 
-// Flush flushes buffered rows using ctx.
+// Flush flushes buffered rows using ctx. When flag is true, a new row group is finalized and written.
 func (pw *ParquetWriter) Flush(ctx context.Context, flag bool) error {
 	if err := pw.setContext(ctx); err != nil {
 		return err
 	}
-	if err := pw.flushObjs(); err != nil {
+	if pw.fileErr != nil {
+		return pw.fileErr
+	}
+	if pw.stopped {
+		return perr.Errorf(perr.ErrWriterClosed, "writer stopped")
+	}
+	return pw.flush(flag)
+}
+
+func (pw *ParquetWriter) flush(flag bool) error {
+	if pw.SchemaHandler == nil {
+		return perr.Errorf(perr.ErrSchemaMismatch, "schema handler not initialized")
+	}
+	if err := pw.flushTables(); err != nil {
 		return fmt.Errorf("flush objects during flush: %w", err)
 	}
 
-	// A schema without columns produces no pages, so its buffered rows alone make a row
-	// group, and their estimated size stands in for page bytes against rowGroupSize
 	noColumns := pw.SchemaHandler.GetColumnNum() == 0
-	if noColumns {
-		pw.size += pw.objsSize
-		pw.objsSize = 0
-	}
 	hasRows := len(pw.pagesMapBuf) > 0 || (noColumns && pw.numRows > 0)
-	rowGroupLimit := pw.rowGroupSize
-	if pw.flushThreshold > 0 {
-		rowGroupLimit = min(rowGroupLimit, pw.flushThreshold)
+	rgLimit := pw.rowGroupSize
+	if pw.flushThreshold > 0 && pw.flushThreshold < rgLimit {
+		rgLimit = pw.flushThreshold
 	}
-	flushGroup := hasRows && (flag || pw.size+pw.objsSize >= rowGroupLimit || pw.remainingEncryptedDataPages() <= 0)
-	if len(pw.objs) > 0 {
-		// The pages now own these rows. Release them before attempting the row group write.
-		pw.Footer.NumRows += int64(len(pw.objs))
-		clear(pw.objs)
-		pw.objs = pw.objs[:0]
-		pw.objsSize = 0
-	}
+	flushGroup := hasRows && (flag || pw.size >= rgLimit || pw.remainingEncryptedDataPages() <= 0)
 	if flushGroup {
 		if pw.encryptionState != nil {
 			if err := pw.validateEncryptionOrdinals(); err != nil {
@@ -293,14 +282,16 @@ func (pw *ParquetWriter) Flush(ctx context.Context, flag bool) error {
 		}
 		for k := range len(rowGroup.Chunks) {
 			if err := pw.writeChunkPages(rowGroup.Chunks[k], rowGroupOrdinal, int16(k)); err != nil {
-				return fmt.Errorf("write chunk pages row group %d column %d: %w", rowGroupOrdinal, k, err)
+				pw.fileErr = perr.Errorf(perr.ErrIncompleteFile, "write chunk pages row group %d column %d: %w", rowGroupOrdinal, k, err)
+				return pw.fileErr
 			}
 		}
 
 		pw.Footer.RowGroups = append(pw.Footer.RowGroups, rowGroup.RowGroupHeader)
 
 		if err := pw.serializeBloomFilters(); err != nil {
-			return fmt.Errorf("serialize bloom filters: %w", err)
+			pw.fileErr = perr.Errorf(perr.ErrIncompleteFile, "serialize bloom filters: %w", err)
+			return pw.fileErr
 		}
 
 		pw.maxEncryptedPagesBuffered = 0

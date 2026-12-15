@@ -11,6 +11,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -21,8 +22,8 @@ import (
 //
 // A ParquetWriter must not be used by multiple goroutines concurrently.
 // Callers must serialize all operations on an instance, including Write,
-// Flush, WriteStop, and their context-aware variants. WithNP controls internal
-// parallelism and does not make concurrent method calls safe.
+// Flush, and WriteStop. WithNP controls internal parallelism and does not
+// make concurrent method calls safe.
 type ParquetWriter struct {
 	SchemaHandler *schema.SchemaHandler
 	Footer        *format.FileMetaData
@@ -31,7 +32,7 @@ type ParquetWriter struct {
 	np                            int64 // parallel number
 	pageSize                      int64
 	rowGroupSize                  int64
-	flushThreshold                int64 // 0 means only the page and row group sizes trigger flushes
+	flushThreshold                int64
 	flushThresholdSet             bool
 	maxDictionarySize             int64
 	binaryMinMaxTruncateLength    int
@@ -42,9 +43,6 @@ type ParquetWriter struct {
 	columnCompressors             map[string]*compress.Compressor
 	dataPageVersion               int32 // 1 for DATA_PAGE (default), 2 for DATA_PAGE_V2
 	writeCRC                      bool  // compute and write CRC32 checksums on pages (default false)
-	skipRowCopy                   bool  // buffer the caller's rows as they are (default false)
-	copyBySchema                  bool  // rows are marshaled along the schema, so only its fields are copied
-	rowCopier                     *schemaCopier
 	valueOptions                  []types.ValueOption
 	sortingColumns                []*format.SortingColumn
 	encryptionConfig              *EncryptionConfig
@@ -52,10 +50,8 @@ type ParquetWriter struct {
 	optionErrors                  []error
 	offset                        int64
 
-	objs              []any
-	objsSize          int64
-	objSize           int64
-	checkSizeCritical int64
+	rowEncoder   *marshal.RowEncoder
+	rowsAccepted int64
 
 	pagesMapBuf               map[string][]*layout.Page
 	maxEncryptedPagesBuffered int // largest data page count among encrypted columns in this row group
@@ -75,10 +71,9 @@ type ParquetWriter struct {
 	// bloomFilterData holds serialized (header+bitset) per column chunk, parallel to ColumnIndexes/OffsetIndexes.
 	bloomFilterData [][]byte
 
-	marshalFunc func(src []any, sh *schema.SchemaHandler) (*map[string]*layout.Table, error)
-
 	stopped            bool
 	stopErr            error
+	fileErr            error
 	encodingsValidated bool // tracks if encoding/version validation has been done
 	ctx                context.Context
 }
@@ -92,7 +87,7 @@ func (pw *ParquetWriter) context() context.Context {
 
 func (pw *ParquetWriter) setContext(ctx context.Context) error {
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -106,10 +101,13 @@ func (pw *ParquetWriter) write(p []byte) (int, error) {
 }
 
 func (pw *ParquetWriter) checkWritable() error {
+	if pw.fileErr != nil {
+		return pw.fileErr
+	}
 	if pw.stopped {
 		return perr.Errorf(perr.ErrWriterClosed, "writer stopped")
 	}
-	if pw.SchemaHandler == nil {
+	if pw.SchemaHandler == nil || pw.rowEncoder == nil {
 		return perr.Errorf(perr.ErrSchemaMismatch, "schema handler not initialized")
 	}
 	return nil
@@ -118,14 +116,15 @@ func (pw *ParquetWriter) checkWritable() error {
 // SetSchemaHandlerFromJSON replaces the schema before any row is written; a rejected schema leaves the writer unchanged.
 func (pw *ParquetWriter) SetSchemaHandlerFromJSON(jsonSchema string) error {
 	// Row groups and buffered pages were laid out for the current schema, so the footer could not describe them.
-	if len(pw.objs) > 0 || len(pw.pagesMapBuf) > 0 || pw.numRows > 0 || (pw.Footer != nil && len(pw.Footer.RowGroups) > 0) {
+	if pw.rowsAccepted > 0 || (pw.rowEncoder != nil && pw.rowEncoder.NumRows() > 0) ||
+		len(pw.pagesMapBuf) > 0 || pw.numRows > 0 || (pw.Footer != nil && len(pw.Footer.RowGroups) > 0) {
 		return fmt.Errorf("set schema: cannot change the schema after rows were written")
 	}
 	sh, err := schema.NewSchemaHandlerFromJSON(jsonSchema)
 	if err != nil {
-		return fmt.Errorf("parse JSON schema: %w", err)
+		return perr.Errorf(perr.ErrSchemaMismatch, "parse JSON schema: %w", err)
 	}
-	handler, compressors, filters, validated := pw.SchemaHandler, pw.columnCompressors, pw.bloomFilters, pw.encodingsValidated
+	handler, encoder, compressors, filters, validated := pw.SchemaHandler, pw.rowEncoder, pw.columnCompressors, pw.bloomFilters, pw.encodingsValidated
 	footerSchema := pw.Footer.Schema
 	var columnKeys map[string]EncryptionColumnKey
 	if pw.encryptionState != nil {
@@ -133,7 +132,7 @@ func (pw *ParquetWriter) SetSchemaHandlerFromJSON(jsonSchema string) error {
 	}
 	pw.SchemaHandler = sh
 	if err := pw.initSchema(); err != nil {
-		pw.SchemaHandler, pw.columnCompressors, pw.bloomFilters, pw.encodingsValidated = handler, compressors, filters, validated
+		pw.SchemaHandler, pw.rowEncoder, pw.columnCompressors, pw.bloomFilters, pw.encodingsValidated = handler, encoder, compressors, filters, validated
 		pw.Footer.Schema = footerSchema
 		if pw.encryptionState != nil {
 			pw.encryptionState.columnKeys = columnKeys

@@ -6,7 +6,7 @@ import (
 	"io"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/internal/marshal"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
@@ -32,7 +32,6 @@ func NewCSVWriter(ctx context.Context, md []string, w io.Writer, opts ...WriterO
 	if err != nil {
 		return nil, fmt.Errorf("create schema from metadata: %w", err)
 	}
-	res.marshalFunc = marshal.MarshalCSV
 	if err = res.start(); err != nil {
 		return nil, err
 	}
@@ -44,27 +43,31 @@ func (w *CSVWriter) Write(ctx context.Context, src any) error {
 	if err := w.setContext(ctx); err != nil {
 		return err
 	}
-	if w.stopped {
-		return fmt.Errorf("writer stopped")
+	if err := w.checkWritable(); err != nil {
+		return err
+	}
+	if err := w.ensureEncodingsValidated(); err != nil {
+		return err
 	}
 	val := reflect.Indirect(reflect.ValueOf(src))
 	if !val.IsValid() {
-		return fmt.Errorf("cannot write nil row")
+		return &perr.RowError{Row: w.rowsAccepted, Err: fmt.Errorf("cannot write nil row")}
 	}
 	src = val.Interface()
 	row, ok := src.([]any)
 	if !ok {
-		return fmt.Errorf("CSV row: expected []any, got %T", src)
+		return &perr.RowError{Row: w.rowsAccepted, Err: fmt.Errorf("CSV row: expected []any, got %T", src)}
 	}
-	if err := w.checkCSVWidth(len(row)); err != nil {
-		return err
+	if err := w.rowEncoder.AppendCSV(row); err != nil {
+		return &perr.RowError{Row: w.rowsAccepted, Err: err}
 	}
-	return w.ParquetWriter.Write(ctx, src)
+	w.rowsAccepted++
+	return w.maybeAutoFlush()
 }
 
 func (w *CSVWriter) checkCSVWidth(n int) error {
 	if w.SchemaHandler == nil {
-		return fmt.Errorf("schema handler not initialized")
+		return perr.Errorf(perr.ErrSchemaMismatch, "schema handler not initialized")
 	}
 	if want := len(w.SchemaHandler.SchemaElements) - 1; n != want {
 		return fmt.Errorf("CSV row field count: got %d, want %d", n, want)
@@ -77,17 +80,20 @@ func (w *CSVWriter) WriteString(ctx context.Context, recsi any) error {
 	if err := w.setContext(ctx); err != nil {
 		return err
 	}
-	if w.stopped {
-		return fmt.Errorf("writer stopped")
+	if err := w.checkWritable(); err != nil {
+		return err
+	}
+	if err := w.ensureEncodingsValidated(); err != nil {
+		return err
 	}
 	var err error
 	recs, ok := recsi.([]*string)
 	if !ok {
-		return fmt.Errorf("WriteString: expected []*string, got %T", recsi)
+		return &perr.RowError{Row: w.rowsAccepted, Err: fmt.Errorf("WriteString: expected []*string, got %T", recsi)}
 	}
 	lr := len(recs)
 	if err := w.checkCSVWidth(lr); err != nil {
-		return err
+		return &perr.RowError{Row: w.rowsAccepted, Err: err}
 	}
 	rec := make([]any, lr)
 	for i := range lr {
@@ -103,13 +109,13 @@ func (w *CSVWriter) WriteString(ctx context.Context, recsi any) error {
 				w.valueOptions...,
 			)
 			if err != nil {
-				return fmt.Errorf("convert string to parquet type: %w", err)
+				return &perr.RowError{Row: w.rowsAccepted, Err: fmt.Errorf("convert string to parquet type: %w", err)}
 			}
 		}
 	}
-
-	if err := w.bufferRow(ctx, rec, false); err != nil {
-		return fmt.Errorf("write row: %w", err)
+	if err := w.rowEncoder.AppendCSV(rec); err != nil {
+		return &perr.RowError{Row: w.rowsAccepted, Err: err}
 	}
-	return nil
+	w.rowsAccepted++
+	return w.maybeAutoFlush()
 }

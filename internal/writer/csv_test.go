@@ -107,7 +107,7 @@ func TestCSVWriter(t *testing.T) {
 			data   []*string
 			errMsg string
 		}{
-			"empty": {[]*string{nil, nil}, ""},
+			"empty": {[]*string{nil, nil}, "nil value encountered for REQUIRED field"},
 			"good":  {[]*string{common.ToPtr("name"), common.ToPtr("123")}, ""},
 			"bad":   {[]*string{common.ToPtr("name"), common.ToPtr("abc")}, `parse INT32 "abc"`},
 		}
@@ -211,7 +211,7 @@ func TestCSVWriter(t *testing.T) {
 				require.NotPanics(t, func() {
 					err := cw.WriteString(context.Background(), tc.data)
 					require.Error(t, err)
-					require.Equal(t, tc.errMsg, err.Error())
+					require.ErrorContains(t, err, tc.errMsg)
 				})
 			})
 		}

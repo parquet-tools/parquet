@@ -30,3 +30,6 @@ var (
 	// ErrIncompleteFile indicates a write or flush to the underlying output failed and the resulting file is incomplete.
 	ErrIncompleteFile = perr.ErrIncompleteFile
 )
+
+// RowError reports a rejected row and its zero-based position among accepted rows.
+type RowError = perr.RowError

@@ -26,8 +26,6 @@ type columnCompressorKey struct {
 // initBase sets up the ParquetWriter with defaults and applies and validates
 // constructor options. It performs no IO so constructors can finish schema and
 // schema-dependent validation before writing the magic header.
-//
-// Callers set marshalFunc and any available schema before calling start.
 func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...WriterOption) error {
 	if err := pw.setContext(ctx); err != nil {
 		return err
@@ -62,8 +60,6 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 	// include the createdBy to avoid
 	// WARN  CorruptStatistics:118 - Ignoring statistics because created_by is null or empty! See PARQUET-251 and PARQUET-297
 	pw.Footer.CreatedBy = common.ToPtr("github.com/parquet-tools/parquet")
-	// marshalFunc must be set by the caller (NewParquetWriter, NewCSVWriter, etc.)
-	// after initBase returns. Each writer type uses a different marshal function.
 	// stopped starts true so that a partially-constructed writer (e.g. after
 	// schema failure) rejects Write calls rather than panicking.
 	pw.stopped = true
@@ -183,8 +179,6 @@ func NewParquetWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterO
 	if err := res.initBase(ctx, w, opts...); err != nil {
 		return nil, fmt.Errorf("init writer base: %w", err)
 	}
-	res.marshalFunc = marshal.Marshal
-	res.copyBySchema = true
 
 	var err error
 	switch v := obj.(type) {
@@ -248,6 +242,13 @@ func (pw *ParquetWriter) initSchema() error {
 	}
 	if err := pw.validateEncryptionColumnKeys(); err != nil {
 		return fmt.Errorf("validate encryption column keys: %w", err)
+	}
+	if pw.SchemaHandler != nil {
+		enc, err := marshal.NewRowEncoder(pw.SchemaHandler)
+		if err != nil {
+			return fmt.Errorf("compile row encoder: %w", err)
+		}
+		pw.rowEncoder = enc
 	}
 	pw.encodingsValidated = false
 	return nil
