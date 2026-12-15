@@ -3,7 +3,6 @@ package parquet_test
 import (
 	"bytes"
 	"context"
-	"reflect"
 	"testing"
 	"time"
 
@@ -145,10 +144,6 @@ func TestRootTypesWrappers(t *testing.T) {
 	v, err := parquet.StrToParquetTypeWithLogical("42", &iType, nil, nil, 0, 0, parquet.WithValueMode(parquet.ValueModeInterpreted))
 	require.NoError(t, err)
 	require.Equal(t, int32(42), v)
-
-	jv, err := parquet.JSONTypeToParquetTypeWithLogical(reflect.ValueOf(float64(7)), &iType, nil, nil, 0, 0, parquet.WithValueMode(parquet.ValueModeInterpreted))
-	require.NoError(t, err)
-	require.Equal(t, int32(7), jv)
 
 	now := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
 	rawINT96 := parquet.TimeToINT96(now)

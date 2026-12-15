@@ -1,7 +1,6 @@
 package parquet
 
 import (
-	"reflect"
 	"time"
 
 	"github.com/parquet-tools/parquet/format"
@@ -173,8 +172,6 @@ var (
 	InterfaceToParquetTypeWithLogical = itypes.InterfaceToParquetTypeWithLogical
 	// JSONMapKeyValue converts a JSON object key string to a Parquet map key value.
 	JSONMapKeyValue = itypes.JSONMapKeyValue
-	// JSONTypeToParquetType converts a decoded JSON reflect.Value to a Parquet physical value.
-	JSONTypeToParquetType = itypes.JSONTypeToParquetType
 	// ParquetTypeToGoReflectType returns the Go reflect.Type for a Parquet physical and repetition type.
 	ParquetTypeToGoReflectType = itypes.ParquetTypeToGoReflectType
 	// ParseDateString parses an ISO-8601 date string into days since Unix epoch.
@@ -234,11 +231,6 @@ func ConvertValue(val any, se *format.SchemaElement, opts ...ValueOption) (any, 
 // StrToParquetTypeWithLogical scans a string to a Parquet physical value honoring its logical type.
 func StrToParquetTypeWithLogical(s string, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length, scale int, opts ...ValueOption) (any, error) {
 	return itypes.StrToParquetTypeWithLogical(s, pT, cT, lT, length, scale, collectValueOpts(opts)...)
-}
-
-// JSONTypeToParquetTypeWithLogical converts a decoded JSON reflect.Value to a Parquet physical value.
-func JSONTypeToParquetTypeWithLogical(val reflect.Value, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length, scale int, opts ...ValueOption) (any, error) {
-	return itypes.JSONTypeToParquetTypeWithLogical(val, pT, cT, lT, length, scale, collectValueOpts(opts)...)
 }
 
 // DecodeINT96 decodes a 12-byte INT96 timestamp from either a string or []byte.
