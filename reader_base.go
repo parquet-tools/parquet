@@ -14,6 +14,7 @@ var errReaderClosed = errors.New("reader closed")
 
 // PageHeaderInfo describes a Parquet page header and its file offset.
 type PageHeaderInfo struct {
+	// Index is the page's 0-based position in its column chunk, counting a dictionary page.
 	Index            int
 	Offset           int64
 	PageType         format.PageType

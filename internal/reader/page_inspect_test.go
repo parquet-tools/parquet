@@ -231,8 +231,9 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 		require.Equal(t, firstDataPageFromAll.HasStatistics, firstDataPageHeader.HasStatistics)
 		require.Equal(t, firstDataPageFromAll.HasCRC, firstDataPageHeader.HasCRC)
 
-		// Index should be 0 for GetFirstDataPageHeader (it's always the "first" in its result)
-		require.Equal(t, 0, firstDataPageHeader.Index)
+		// Index is the page's position in the column chunk, so pages before the first data page count.
+		require.Positive(t, firstDataPageFromAll.Index)
+		require.Equal(t, firstDataPageFromAll.Index, firstDataPageHeader.Index)
 	})
 
 	t.Run("valid indices", func(t *testing.T) {

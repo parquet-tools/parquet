@@ -282,8 +282,8 @@ func readFirstDataPageHeader(ctx context.Context, pFile io.ReadSeeker, columnChu
 		offset = *meta.DictionaryPageOffset
 	}
 
-	// Read page headers sequentially until we find the first data page
-	for {
+	// Read page headers sequentially until we find the first data page; pageIndex counts the pages walked, as GetAllPageHeaders numbers them.
+	for pageIndex := 0; ; pageIndex++ {
 		pageHeader, headerSize, err := readPageHeader(ctx, pFile, offset, decryptor, maxPageSize)
 		if err != nil {
 			return nil, fmt.Errorf("read page header at offset %d: %w", offset, err)
@@ -296,7 +296,7 @@ func readFirstDataPageHeader(ctx context.Context, pFile io.ReadSeeker, columnChu
 			if _, err := pageBodyDiskSize(pFile, pageHeader, decryptor, maxPageSize); err != nil {
 				return nil, fmt.Errorf("read page body size at offset %d: %w", offset, err)
 			}
-			headerInfo := ExtractPageHeaderInfo(pageHeader, offset, 0)
+			headerInfo := ExtractPageHeaderInfo(pageHeader, offset, pageIndex)
 			return &headerInfo, nil
 		}
 
