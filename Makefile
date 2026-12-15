@@ -55,6 +55,10 @@ lint: work tools  ## Run static code analysis
 		echo "    ==> $$m"; \
 		(cd "$$m" && $(GOBIN)/golangci-lint run -c $(CURDIR)/.golangci.yml ./... --timeout 5m); \
 	done
+	@# Each sub-module ships its own copy of NOTICE, since a module zip only holds its own directory.
+	@for m in $(SUBMODULES); do \
+		cmp -s NOTICE "$$m/NOTICE" || { echo "$$m/NOTICE is missing or differs from NOTICE"; exit 1; }; \
+	done
 
 .PHONY: work
 work:  ## Generate go.work for local multi-module development

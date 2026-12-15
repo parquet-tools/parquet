@@ -1,0 +1,8 @@
+parquet (github.com/parquet-tools/parquet)
+Copyright 2021-2026 Hang Xie
+
+This product includes and modifies software originally developed as
+xitongsys/parquet-go (https://github.com/xitongsys/parquet-go) and
+xitongsys/parquet-go-source (https://github.com/xitongsys/parquet-go-source),
+Copyright 2017 Xitong Zhang, and continued in
+hangxie/parquet-go (https://github.com/hangxie/parquet-go).
