@@ -15,7 +15,7 @@ func TestGuardDetectsCycles(t *testing.T) {
 		var g Guard
 		mv := reflect.ValueOf(m)
 		var err error
-		for range Depth + 2 {
+		for range trackingThreshold + 2 {
 			if err = g.Enter(mv); err != nil {
 				break
 			}
@@ -30,7 +30,7 @@ func TestGuardDetectsCycles(t *testing.T) {
 		var g Guard
 		sv := reflect.ValueOf(s)
 		var err error
-		for range Depth + 2 {
+		for range trackingThreshold + 2 {
 			if err = g.Enter(sv); err != nil {
 				break
 			}
@@ -42,7 +42,7 @@ func TestGuardDetectsCycles(t *testing.T) {
 		var x int
 		pv := reflect.ValueOf(&x)
 		var g Guard
-		for range Depth {
+		for range trackingThreshold {
 			require.NoError(t, g.Enter(pv))
 		}
 		require.NoError(t, g.Enter(pv))
@@ -55,7 +55,7 @@ func TestGuardDetectsCycles(t *testing.T) {
 		// After leaving, re-entering succeeds cleanly.
 		require.NoError(t, g.Enter(pv))
 		g.Leave(pv)
-		for range Depth {
+		for range trackingThreshold {
 			g.Leave(pv)
 		}
 	})
