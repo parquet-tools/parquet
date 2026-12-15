@@ -19,15 +19,16 @@ var stringReflectType = reflect.TypeFor[string]()
 // RowEncoder converts rows one at a time into reusable per-column layout.Table buffers.
 // If a row fails conversion, all column buffers are rolled back to their exact state before the row.
 type RowEncoder struct {
-	sh          *schema.SchemaHandler
-	root        *compiledNode
-	paths       []string
-	tables      []*layout.Table
-	leafNodes   []*compiledNode
-	tableMap    map[string]*layout.Table
-	marks       []int
-	structPlans map[structPlanKey]*structPlan
-
+	sh            *schema.SchemaHandler
+	root          *compiledNode
+	paths         []string
+	tables        []*layout.Table
+	leafNodes     []*compiledNode
+	tableMap      map[string]*layout.Table
+	marks         []int
+	structPlans   map[structPlanKey]*structPlan
+	jsonNodeBuf   *NodeBufType
+	jsonStack     []*Node
 	bufferedBytes int64
 	numRows       int64
 }
