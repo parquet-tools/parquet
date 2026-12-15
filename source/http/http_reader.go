@@ -75,6 +75,8 @@ const (
 	rangeHeader        = "Range"
 	rangeFormat        = "bytes=%d-%d"
 	contentRangeHeader = "Content-Range"
+	// probeDrainLimit caps how much of a validated probe's body is read so its connection can be reused.
+	probeDrainLimit = 4 << 10
 )
 
 // NewReader probes uri with a single-byte range request using ctx and returns an HTTP Reader.
@@ -159,6 +161,9 @@ func NewReader(ctx context.Context, uri string, opts ...Option) (*Reader, error)
 		return nil, fmt.Errorf("remote [%s]: %w", displayURL(endpoint), err)
 	}
 
+	// Only a validated probe is drained, so a rejected one is never held up by a slow body; reading its
+	// one byte to the end lets the transport reuse the connection.
+	_, _ = io.CopyN(io.Discard, resp.Body, probeDrainLimit)
 	opened = true
 	return &Reader{
 		url:          uri,
