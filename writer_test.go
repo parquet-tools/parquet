@@ -22,6 +22,7 @@ type testWriter interface {
 	io.Closer
 	CloseContext(ctx context.Context) error
 	Flush(ctx context.Context) error
+	SetDistinctCount(column string, count int64) error
 	Footer() *format.FileMetaData
 	Schema() *parquet.SchemaHandler
 }
@@ -300,10 +301,14 @@ func TestBaseWriter(t *testing.T) {
 
 			// Flush cuts a row group at each call.
 			require.NoError(t, writeRow(1))
+			require.NoError(t, w.SetDistinctCount("id", 1))
 			var nilCtx context.Context
 			require.ErrorContains(t, w.Flush(nilCtx), "context is nil")
 			require.NoError(t, w.Flush(ctx))
 			require.Len(t, w.Footer().RowGroups, 1)
+			stats := w.Footer().RowGroups[0].Columns[0].MetaData.Statistics
+			require.NotNil(t, stats.DistinctCount)
+			require.Equal(t, int64(1), stats.GetDistinctCount())
 			require.NoError(t, writeRow(2))
 
 			// A canceled context still finishes the footer, then reports the cancellation.

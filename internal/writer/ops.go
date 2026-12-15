@@ -217,6 +217,9 @@ func (pw *ParquetWriter) buildChunkMap() (map[string]*layout.Chunk, error) {
 		if chunk != nil && len(chunk.Pages) > 0 {
 			layout.TruncateBinaryStatistics(chunk.ChunkHeader.MetaData.Statistics, chunk.Pages[len(chunk.Pages)-1].Schema, pw.binaryMinMaxTruncateLength)
 		}
+		if err := pw.applyDistinctCount(name, chunk); err != nil {
+			return nil, err
+		}
 	}
 	return chunkMap, nil
 }
@@ -306,6 +309,7 @@ func (pw *ParquetWriter) Flush(ctx context.Context, flag bool) error {
 		pw.maxEncryptedPagesBuffered = 0
 		pw.size = 0
 		pw.pagesMapBuf = make(map[string][]*layout.Page)
+		pw.distinctCounts = nil
 	}
 	return nil
 }
