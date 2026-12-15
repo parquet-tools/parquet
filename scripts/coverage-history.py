@@ -162,6 +162,10 @@ def run_coverage(root, build_dir):
             f"go {go_ver}\n" + "".join(f"use {d}\n" for d in mod_dirs)
         )
         env["GOWORK"] = str(cover_work)
+    else:
+        # `make work` leaves a go.work at the root listing today's modules, which an
+        # older single-module commit does not have, so go would refuse to build it.
+        env["GOWORK"] = "off"
 
     mod_tmp = build_dir / "mod.out"
     with open(tmp, "w") as merged:
