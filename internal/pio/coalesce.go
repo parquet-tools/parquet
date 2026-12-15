@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sort"
 	"sync"
+
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 const (
@@ -73,10 +75,10 @@ var (
 // NewCoalescedReader wraps base with tail prefetch and coalesced range caching.
 func NewCoalescedReader(base io.ReaderAt, size int64, opts CoalesceOptions) (*CoalescedReader, error) {
 	if base == nil {
-		return nil, fmt.Errorf("reader is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "reader is nil")
 	}
 	if size < 0 {
-		return nil, fmt.Errorf("negative file size %d", size)
+		return nil, perr.Errorf(perr.ErrInvalidOption, "negative file size %d", size)
 	}
 	normalized := normalizeCoalesceOptions(opts)
 	return &CoalescedReader{

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 type JSONSchemaItemType struct {
@@ -200,7 +201,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 	}
 	res, err := NewSchemaHandlerFromSchemaList(schemaElements)
 	if err != nil {
-		return nil, fmt.Errorf("build schema handler: %w", err)
+		return nil, perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
 	}
 	res.Infos = infos
 	res.CreateInExMap()

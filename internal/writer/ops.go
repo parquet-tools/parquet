@@ -13,6 +13,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // Stopped reports whether WriteStop has begun finalizing the file, after which the writer accepts no more rows.
@@ -119,7 +120,10 @@ func (pw *ParquetWriter) setColumnOrders() {
 
 func (pw *ParquetWriter) finishWriteStop(ctx context.Context, err error) error {
 	if pw.stopped && err != nil {
-		pw.stopErr = fmt.Errorf("previous WriteStop failed; file is incomplete: %w", err)
+		if !errors.Is(err, perr.ErrIncompleteFile) {
+			err = perr.Wrap(perr.ErrIncompleteFile, err)
+		}
+		pw.stopErr = perr.Errorf(perr.ErrIncompleteFile, "previous WriteStop failed; file is incomplete: %w", err)
 	}
 	return errors.Join(ctx.Err(), err)
 }
@@ -134,11 +138,8 @@ func (pw *ParquetWriter) bufferRow(ctx context.Context, src any, shared bool) er
 	if err := pw.setContext(ctx); err != nil {
 		return err
 	}
-	if pw.stopped {
-		return fmt.Errorf("writer stopped")
-	}
-	if pw.SchemaHandler == nil {
-		return fmt.Errorf("schema handler not initialized")
+	if err := pw.checkWritable(); err != nil {
+		return err
 	}
 
 	// Validate encodings are compatible with data page version (once per writer)

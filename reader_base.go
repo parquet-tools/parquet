@@ -3,9 +3,9 @@ package parquet
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/perr"
 	ireader "github.com/parquet-tools/parquet/internal/reader"
 )
 
@@ -47,7 +47,7 @@ type baseReader struct {
 // checkOpen rejects a nil ctx, a closed reader, and a done ctx, in that order.
 func (b *baseReader) checkOpen(ctx context.Context) error {
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if b.closed {
 		return errReaderClosed
@@ -154,7 +154,7 @@ func (b *baseReader) CloseContext(ctx context.Context) error {
 		return nil
 	}
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	// ReadStop releases everything even when ctx is done, so the reader counts as closed whatever it reports.
 	b.closed = true

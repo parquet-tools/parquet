@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 const (
@@ -23,11 +25,11 @@ const (
 // little-endian length followed by the encrypted module bytes.
 func DecodeModule(buf []byte) ([]byte, error) {
 	if len(buf) < lengthSize {
-		return nil, fmt.Errorf("encrypted module too short: %d", len(buf))
+		return nil, perr.Errorf(perr.ErrDecryption, "encrypted module too short: %d", len(buf))
 	}
 	n := binary.LittleEndian.Uint32(buf[:lengthSize])
 	if uint64(n) > uint64(len(buf)-lengthSize) {
-		return nil, fmt.Errorf("encrypted module length %d exceeds available bytes %d", n, len(buf)-lengthSize)
+		return nil, perr.Errorf(perr.ErrDecryption, "encrypted module length %d exceeds available bytes %d", n, len(buf)-lengthSize)
 	}
 	return buf[lengthSize : lengthSize+int(n)], nil
 }
@@ -61,7 +63,7 @@ func ReadModule(r io.Reader, maxSize int64) ([]byte, error) {
 // ciphertext, and authentication tag.
 func DecryptGCM(key, aad, module []byte) ([]byte, error) {
 	if len(module) < gcmNonceSize+gcmTagSize {
-		return nil, fmt.Errorf("AES-GCM module too short: %d", len(module))
+		return nil, perr.Errorf(perr.ErrDecryption, "AES-GCM module too short: %d", len(module))
 	}
 	gcm, err := newGCMCipher(key)
 	if err != nil {
@@ -71,7 +73,7 @@ func DecryptGCM(key, aad, module []byte) ([]byte, error) {
 	ciphertextAndTag := module[gcmNonceSize:]
 	plaintext, err := gcm.Open(nil, nonce, ciphertextAndTag, aad)
 	if err != nil {
-		return nil, fmt.Errorf("decrypt AES-GCM module: %w", err)
+		return nil, perr.Errorf(perr.ErrDecryption, "decrypt AES-GCM module: %w", err)
 	}
 	return plaintext, nil
 }
@@ -81,10 +83,10 @@ func DecryptGCM(key, aad, module []byte) ([]byte, error) {
 // serialized in the file.
 func VerifyGCMTag(key, aad, nonce, plaintext, tag []byte) error {
 	if len(nonce) != gcmNonceSize {
-		return fmt.Errorf("invalid AES-GCM nonce size %d", len(nonce))
+		return perr.Errorf(perr.ErrDecryption, "invalid AES-GCM nonce size %d", len(nonce))
 	}
 	if len(tag) != gcmTagSize {
-		return fmt.Errorf("invalid AES-GCM tag size %d", len(tag))
+		return perr.Errorf(perr.ErrDecryption, "invalid AES-GCM tag size %d", len(tag))
 	}
 	gcm, err := newGCMCipher(key)
 	if err != nil {
@@ -96,7 +98,7 @@ func VerifyGCMTag(key, aad, nonce, plaintext, tag []byte) error {
 	sealed := gcm.Seal(nil, nonce, plaintext, aad)
 	gotTag := sealed[len(sealed)-gcmTagSize:]
 	if subtle.ConstantTimeCompare(gotTag, tag) != 1 {
-		return fmt.Errorf("AES-GCM tag verification failed")
+		return perr.Errorf(perr.ErrDecryption, "AES-GCM tag verification failed")
 	}
 	return nil
 }
@@ -105,7 +107,7 @@ func VerifyGCMTag(key, aad, nonce, plaintext, tag []byte) error {
 // ciphertext. Parquet appends a 4-byte initial counter whose last bit is set.
 func DecryptCTR(key, module []byte) ([]byte, error) {
 	if len(module) < ctrNonceSize {
-		return nil, fmt.Errorf("AES-CTR module too short: %d", len(module))
+		return nil, perr.Errorf(perr.ErrDecryption, "AES-CTR module too short: %d", len(module))
 	}
 	block, err := newAESBlock(key)
 	if err != nil {
@@ -128,7 +130,7 @@ func newAESBlock(key []byte) (cipher.Block, error) {
 	switch len(key) {
 	case 16, 24, 32:
 	default:
-		return nil, fmt.Errorf("invalid AES key size %d", len(key))
+		return nil, perr.Errorf(perr.ErrDecryption, "invalid AES key size %d", len(key))
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {

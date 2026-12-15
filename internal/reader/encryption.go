@@ -3,13 +3,13 @@ package reader
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 )
 
@@ -25,7 +25,7 @@ func (pr *ParquetReader) readEncryptedFooter(size uint32) error {
 		return fmt.Errorf("read file crypto metadata: %w", err)
 	}
 	if consumed >= len(section) {
-		return fmt.Errorf("encrypted footer section missing encrypted footer")
+		return perr.Errorf(perr.ErrInvalidFile, "encrypted footer section missing encrypted footer")
 	}
 
 	key, err := pr.resolveFooterKeyFromMetadata(fileCrypto.GetKeyMetadata())
@@ -80,7 +80,7 @@ func readFileMetaDataFromBytes(ctx context.Context, buf []byte) (*format.FileMet
 
 func (pr *ParquetReader) verifyPlaintextFooter(section []byte) error {
 	if len(section) < 28 {
-		return fmt.Errorf("plaintext footer signature is missing")
+		return perr.Errorf(perr.ErrInvalidFile, "plaintext footer signature is missing")
 	}
 	footerBytes := section[:len(section)-28]
 	signature := section[len(section)-28:]
@@ -96,7 +96,7 @@ func (pr *ParquetReader) verifyPlaintextFooter(section []byte) error {
 		// Anyone can forge an unsigned claim of encryption, so requiring
 		// encryption also requires the signature to be verified.
 		if pr.requireEncryption {
-			return errors.New("plaintext footer cannot be authenticated without the footer key")
+			return perr.Errorf(perr.ErrMissingKey, "plaintext footer cannot be authenticated without the footer key")
 		}
 		// The footer is unauthenticated here, so this only catches an honest
 		// prefix mismatch early; tampering is still caught when an encrypted

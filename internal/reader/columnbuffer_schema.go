@@ -10,6 +10,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -37,9 +38,9 @@ func (m *columnSchemaMapping) validate(requested *schema.SchemaHandler, fileSche
 			candidates = m.foldedLeaves(requested, path)
 		}
 		if len(candidates) > 1 {
-			return fmt.Errorf("column %s matches several file columns: %s", columnDisplayName(requested, path), m.leafNames(candidates))
+			return perr.Errorf(perr.ErrSchemaMismatch, "column %s matches several file columns: %s", columnDisplayName(requested, path), m.leafNames(candidates))
 		}
-		return fmt.Errorf("column not found in file schema: %s", columnDisplayName(requested, path))
+		return perr.Errorf(perr.ErrSchemaMismatch, "column not found in file schema: %s", columnDisplayName(requested, path))
 	}
 	elements := m.leafPaths[leaf]
 	return validateLeaf(requested, path, index, elements, elementNames(elements))
@@ -49,21 +50,21 @@ func validateLeaf(requested *schema.SchemaHandler, path string, index int32, ele
 	name := columnpath.Format(external)
 	want, got := requested.SchemaElements[index], elements[len(elements)-1]
 	if want.GetType() != got.GetType() {
-		return fmt.Errorf("column %s: physical type %s in reader schema, %s in file", name, want.GetType(), got.GetType())
+		return perr.Errorf(perr.ErrSchemaMismatch, "column %s: physical type %s in reader schema, %s in file", name, want.GetType(), got.GetType())
 	}
 	if want.GetType() == format.Type_FIXED_LEN_BYTE_ARRAY && want.GetTypeLength() != got.GetTypeLength() {
-		return fmt.Errorf("column %s: fixed byte-array length %d in reader schema, %d in file", name, want.GetTypeLength(), got.GetTypeLength())
+		return perr.Errorf(perr.ErrSchemaMismatch, "column %s: fixed byte-array length %d in reader schema, %d in file", name, want.GetTypeLength(), got.GetTypeLength())
 	}
 	requestedParts := common.StrToPath(path)
 	// Matching preserves path depth, including the wrapper and element of a LIST.
 	for i := range external {
 		want, err := requested.GetRepetitionType(requestedParts[:i+2])
 		if err != nil {
-			return fmt.Errorf("column %s: get repetition type: %w", name, err)
+			return perr.Errorf(perr.ErrSchemaMismatch, "column %s: get repetition type: %w", name, err)
 		}
 		got := elements[i].GetRepetitionType()
 		if want != got {
-			return fmt.Errorf("column %s: repetition at %s is %s in reader schema, %s in file", name, columnpath.Format(external[:i+1]), want, got)
+			return perr.Errorf(perr.ErrSchemaMismatch, "column %s: repetition at %s is %s in reader schema, %s in file", name, columnpath.Format(external[:i+1]), want, got)
 		}
 	}
 	return nil
@@ -198,7 +199,7 @@ func (cbt *ColumnBufferType) validateStandaloneColumn() error {
 		}
 		return validateLeaf(requested, path, index, elements, external)
 	}
-	return fmt.Errorf("column not found in file schema: %s", columnDisplayName(requested, path))
+	return perr.Errorf(perr.ErrSchemaMismatch, "column not found in file schema: %s", columnDisplayName(requested, path))
 }
 
 // schemaLeafPaths yields each leaf ordinal and its rootless path in footer order.

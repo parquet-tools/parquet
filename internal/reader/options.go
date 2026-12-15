@@ -1,10 +1,9 @@
 package reader
 
 import (
-	"fmt"
-
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 )
 
@@ -151,7 +150,7 @@ func applyReaderDefaults(pr *ParquetReader, opts []ReaderOption) error {
 	}
 
 	if pr.np <= 0 {
-		return fmt.Errorf("WithNP: value must be positive, got %d", pr.np)
+		return perr.Errorf(perr.ErrInvalidOption, "WithNP: value must be positive, got %d", pr.np)
 	}
 	for _, limit := range []struct {
 		name string
@@ -162,20 +161,20 @@ func applyReaderDefaults(pr *ParquetReader, opts []ReaderOption) error {
 		{"WithMaxDecodedBatchBytes", pr.maxDecodedBatchBytes},
 	} {
 		if limit.size <= 0 && limit.size != layout.NoSizeLimit {
-			return fmt.Errorf("%s: value must be positive or -1, got %d", limit.name, limit.size)
+			return perr.Errorf(perr.ErrInvalidOption, "%s: value must be positive or -1, got %d", limit.name, limit.size)
 		}
 	}
 	if pr.tailPrefetchSizeSet && pr.tailPrefetchSize <= 0 && pr.tailPrefetchSize != layout.NoSizeLimit {
-		return fmt.Errorf("WithTailPrefetchSize: value must be positive or -1, got %d", pr.tailPrefetchSize)
+		return perr.Errorf(perr.ErrInvalidOption, "WithTailPrefetchSize: value must be positive or -1, got %d", pr.tailPrefetchSize)
 	}
 	if pr.coalesceGapSet && pr.coalesceGap < 0 && pr.coalesceGap != layout.NoSizeLimit {
-		return fmt.Errorf("WithReadCoalesceGap: value must be non-negative or -1, got %d", pr.coalesceGap)
+		return perr.Errorf(perr.ErrInvalidOption, "WithReadCoalesceGap: value must be non-negative or -1, got %d", pr.coalesceGap)
 	}
 	if pr.maxReadSpanSet && pr.maxReadSpan <= 0 {
-		return fmt.Errorf("WithMaxReadSpan: value must be positive, got %d", pr.maxReadSpan)
+		return perr.Errorf(perr.ErrInvalidOption, "WithMaxReadSpan: value must be positive, got %d", pr.maxReadSpan)
 	}
 	if pr.readMemoryLimitSet && pr.readMemoryLimit <= 0 && pr.readMemoryLimit != layout.NoSizeLimit {
-		return fmt.Errorf("WithReadMemoryLimit: value must be positive or -1, got %d", pr.readMemoryLimit)
+		return perr.Errorf(perr.ErrInvalidOption, "WithReadMemoryLimit: value must be positive or -1, got %d", pr.readMemoryLimit)
 	}
 	if pr.maxDecompressedSize != compress.DefaultMaxDecompressedSize {
 		pr.compressor = compress.DefaultCompressor().WithMaxDecompressedSize(pr.maxDecompressedSize)
@@ -184,7 +183,7 @@ func applyReaderDefaults(pr *ParquetReader, opts []ReaderOption) error {
 	case CRCIgnore, CRCAuto, CRCStrict:
 		// valid
 	default:
-		return fmt.Errorf("WithCRCMode: unsupported mode %d", pr.crcMode)
+		return perr.Errorf(perr.ErrInvalidOption, "WithCRCMode: unsupported mode %d", pr.crcMode)
 	}
 	return nil
 }

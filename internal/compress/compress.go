@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // DefaultMaxDecompressedSize is the default maximum size for decompressed data (256 MB).
@@ -159,7 +160,7 @@ func (c *Compressor) Compress(buf []byte, codec format.CompressionCodec) ([]byte
 	if impl, ok := c.codecs[codec]; ok {
 		return impl.compress(buf)
 	}
-	return nil, fmt.Errorf("unsupported compress method: %v", codec)
+	return nil, perr.Errorf(perr.ErrUnsupported, "unsupported compress method: %v", codec)
 }
 
 // Uncompress decompresses data using the specified codec.
@@ -168,7 +169,7 @@ func (c *Compressor) Uncompress(buf []byte, codec format.CompressionCodec) ([]by
 	if impl, ok := c.codecs[codec]; ok {
 		return impl.uncompress(buf, c.maxDecompressedSize)
 	}
-	return nil, fmt.Errorf("unsupported compress method: %v", codec)
+	return nil, perr.Errorf(perr.ErrUnsupported, "unsupported compress method: %v", codec)
 }
 
 // UncompressWithExpectedSize bounds decompression by the declared size and checks for an exact match.
@@ -179,19 +180,19 @@ func (c *Compressor) UncompressWithExpectedSize(buf []byte, codec format.Compres
 	}
 
 	if expectedSize < 0 {
-		return nil, fmt.Errorf("negative expected decompressed size %d", expectedSize)
+		return nil, perr.Errorf(perr.ErrInvalidFile, "negative expected decompressed size %d", expectedSize)
 	}
 	result, err := c.WithMaxDecompressedSize(expectedSize).Uncompress(buf, codec)
 	if err != nil {
 		var oversized *outputSizeError
 		if errors.As(err, &oversized) {
-			return nil, fmt.Errorf("uncompress %v: %s exceeds declared page size %d", codec, oversized.output, expectedSize)
+			return nil, perr.Errorf(perr.ErrInvalidFile, "uncompress %v: %s exceeds declared page size %d", codec, oversized.output, expectedSize)
 		}
 		return nil, fmt.Errorf("uncompress %v: %w", codec, err)
 	}
 
 	if int64(len(result)) != expectedSize {
-		return nil, fmt.Errorf("decompressed size %d does not match expected size %d", len(result), expectedSize)
+		return nil, perr.Errorf(perr.ErrInvalidFile, "decompressed size %d does not match expected size %d", len(result), expectedSize)
 	}
 
 	return result, nil
