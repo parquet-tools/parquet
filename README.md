@@ -920,7 +920,7 @@ A handle may also implement `parquet.ReaderAtContext`, `parquet.WriterContext`, 
 - [Google Cloud Storage](source/README.md#google-cloud-storage) (`source/gcs`)
 - Azure Blob Storage (`source/azblob`)
 - GoCloud CDK generic blob storage (`source/gocloud`)
-- HDFS (`source/hdfs`)
+- HDFS (`source/hdfs`), with retryable writer close while replication is pending. See the [HDFS adapter documentation](source/README.md#hdfs).
 - OpenStack Swift (`source/swift`)
 
 See [source/README.md](source/README.md) for source-specific details.
