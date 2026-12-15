@@ -838,6 +838,44 @@ pw, err := parquet.NewWriter[MyStruct](ctx, fw,
 )
 ```
 
+**Distinct counts for caller-defined row groups.** `SetDistinctCount(column, count)` applies to the currently open row group. If `Write` automatically finishes a group partway through a batch, a count set beforehand can exceed that group's non-null value count and fail validation. A count set afterward applies only to the group then open. The writer clears the supplied counts after each group is written.
+
+To make each bounded batch one row group, use `WithRowGroupSize(math.MaxInt64)`, omit `WithFlushThreshold`, and call `Flush(ctx)` after every batch. This keeps size-based flushing from ending a practical batch early. Choose batches that fit in memory, since the writer buffers the group until you flush it. With encryption, keep each encrypted column below 32,768 data pages per batch. Reaching that limit forces a row-group boundary regardless of the byte settings.
+
+```go
+type idBatch struct {
+    IDs           []int64
+    DistinctCount int64 // Known number of distinct IDs in this batch.
+}
+
+func writeIDBatches(ctx context.Context, dst io.Writer, batches []idBatch) error {
+    type row struct {
+        ID int64 `parquet:"name=id, type=INT64"`
+    }
+    w, err := parquet.NewWriter[row](ctx, dst, parquet.WithRowGroupSize(math.MaxInt64))
+    if err != nil {
+        return err
+    }
+    for _, batch := range batches {
+        if len(batch.IDs) == 0 {
+            continue
+        }
+        for _, id := range batch.IDs {
+            if err := w.Write(ctx, row{ID: id}); err != nil {
+                return err
+            }
+        }
+        if err := w.SetDistinctCount("id", batch.DistinctCount); err != nil {
+            return err
+        }
+        if err := w.Flush(ctx); err != nil {
+            return err
+        }
+    }
+    return w.Close()
+}
+```
+
 `Writer.Write` returns an error for a nil row or nil row pointer. `Reader.Read` reads up to `len(dst)` rows into `dst` and returns how many it read; when fewer remain, it returns them with `io.EOF`. If the requested rows cannot be unmarshaled into the destination, `Read` returns the error with the count of rows delivered before it, and still consumes the failed rows, so the next read continues after them. To read them again, call `Reset` and skip back to them. `CSVWriter.Write` and `CSVWriter.WriteString` require exactly one field per schema column and return a field-count error before buffering the row.
 
 When a read or skip encounters missing page data, it returns an error matching `io.ErrUnexpectedEOF`. The `Rows` iterator yields that error. For compatibility, the reader accepts a page-less chunk with a positive value count when the footer declares both compressed and uncompressed sizes as zero. It supplies one null per row in that row group. A file that incorrectly sets both sizes to zero is indistinguishable from this supported case.

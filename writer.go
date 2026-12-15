@@ -78,6 +78,11 @@ func (b *baseWriter) Flush(ctx context.Context) error {
 	return b.pw.Flush(ctx, true)
 }
 
+// SetDistinctCount applies to the open row group until an automatic or explicit flush.
+func (b *baseWriter) SetDistinctCount(column string, count int64) error {
+	return b.pw.SetDistinctCount(column, count)
+}
+
 // Close is CloseContext with context.Background().
 func (b *baseWriter) Close() error {
 	return b.CloseContext(context.Background())

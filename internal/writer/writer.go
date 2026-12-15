@@ -69,6 +69,8 @@ type ParquetWriter struct {
 	columnIndexes []*format.ColumnIndex
 	offsetIndexes []*format.OffsetIndex
 
+	distinctCounts map[string]int64
+
 	// bloomFilters holds the active bloom filters being built for the current row group.
 	// Key is the column path string (e.g. common.ParGoRootInName + "\x01Name").
 	bloomFilters map[string]*bloomfilter.Filter
@@ -140,6 +142,7 @@ func (pw *ParquetWriter) SetSchemaHandlerFromJSON(jsonSchema string) error {
 		}
 		return err
 	}
+	pw.distinctCounts = nil
 	return nil
 }
 
