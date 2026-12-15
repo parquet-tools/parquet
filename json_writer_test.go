@@ -54,7 +54,7 @@ func TestNewJSONWriter(t *testing.T) {
 }
 
 func TestJSONWriterWrite(t *testing.T) {
-	// JSON rows are decoded when the row group is flushed, so a bad row can fail Write or Close.
+	// Conversion failures are reported by Write.
 	testCases := map[string]struct {
 		rows   []any
 		want   []testRow
@@ -63,7 +63,7 @@ func TestJSONWriterWrite(t *testing.T) {
 		"string-rows":    {rows: []any{`{"id":1,"name":"a"}`, `{"id":2,"name":"b"}`}, want: []testRow{{ID: 1, Name: "a"}, {ID: 2, Name: "b"}}},
 		"byte-rows":      {rows: []any{[]byte(`{"id":1,"name":"a"}`)}, want: []testRow{{ID: 1, Name: "a"}}},
 		"nil-row":        {rows: []any{nil}, errMsg: "cannot write nil row"},
-		"malformed-json": {rows: []any{`{"id":`}, errMsg: "decode JSON row 0: unexpected EOF"},
+		"malformed-json": {rows: []any{`{"id":`}, errMsg: "decode JSON row: unexpected EOF"},
 		"wrong-type":     {rows: []any{`{"id":"one","name":"a"}`}, errMsg: `INT64 column takes a JSON number, got string "one"`},
 	}
 
@@ -122,4 +122,19 @@ func TestCreateJSONFile(t *testing.T) {
 			require.Equal(t, []testRow{{ID: 1, Name: "a"}}, readTestFile(t, path))
 		})
 	}
+}
+
+func TestJSONWriterRejectsRowAndContinues(t *testing.T) {
+	ctx := context.Background()
+	var out bytes.Buffer
+	w, err := parquet.NewJSONWriter(ctx, testRowJSONSchema, &out)
+	require.NoError(t, err)
+	require.NoError(t, w.Write(ctx, `{"id":1,"name":"first"}`))
+	var rejected *parquet.RowError
+	require.ErrorAs(t, w.Write(ctx, `{"id":"invalid","name":"rejected"}`), &rejected)
+	require.Equal(t, int64(1), rejected.Row)
+	require.Same(t, rejected.Err, errors.Unwrap(rejected))
+	require.NoError(t, w.Write(ctx, `{"id":2,"name":"last"}`))
+	require.NoError(t, w.Close())
+	require.Equal(t, []testRow{{ID: 1, Name: "first"}, {ID: 2, Name: "last"}}, readTestRows(t, out.Bytes()))
 }

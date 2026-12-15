@@ -2,7 +2,6 @@ package common
 
 import (
 	"bytes"
-	"reflect"
 )
 
 func (float16FuncTable) LessThan(a, b any) bool {
@@ -59,55 +58,6 @@ func Max(table FuncTable, a, b any) any {
 	} else {
 		return a
 	}
-}
-
-// Get the size of a parquet value
-func SizeOf(val reflect.Value) int64 {
-	if !val.IsValid() {
-		return 0
-	}
-	var size int64
-	switch val.Type().Kind() {
-	case reflect.Pointer:
-		if val.IsNil() {
-			return 0
-		}
-		return SizeOf(val.Elem())
-	case reflect.Slice:
-		// a byte-backed value carried as []byte, sized like the string it replaces
-		if val.Type().Elem().Kind() == reflect.Uint8 {
-			return int64(val.Len())
-		}
-		for i := range val.Len() {
-			size += SizeOf(val.Index(i))
-		}
-		return size
-	case reflect.Struct:
-		for i := range val.Type().NumField() {
-			size += SizeOf(val.Field(i))
-		}
-		return size
-	case reflect.Map:
-		keys := val.MapKeys()
-		for i := range keys {
-			size += SizeOf(keys[i])
-			size += SizeOf(val.MapIndex(keys[i]))
-		}
-		return size
-	case reflect.Bool:
-		return 1
-	case reflect.Int32:
-		return 4
-	case reflect.Int64:
-		return 8
-	case reflect.String:
-		return int64(val.Len())
-	case reflect.Float32:
-		return 4
-	case reflect.Float64:
-		return 8
-	}
-	return 4
 }
 
 func handleEmptyBinary(la, lb int, abs, bbs []byte, signed bool) (bool, bool) {

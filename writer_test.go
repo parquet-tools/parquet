@@ -411,3 +411,13 @@ func TestCreateFile(t *testing.T) {
 		require.Equal(t, want[:1], readTestFile(t, path))
 	})
 }
+
+func TestDeferredSchemaWriterFlush(t *testing.T) {
+	var out bytes.Buffer
+	w, err := parquet.NewWriter[any](t.Context(), &out)
+	require.NoError(t, err)
+	require.ErrorIs(t, w.Flush(t.Context()), parquet.ErrSchemaMismatch)
+	require.NoError(t, w.SetSchemaFromJSON(testRowJSONSchema))
+	require.NoError(t, w.Close())
+	require.ErrorIs(t, w.Flush(t.Context()), parquet.ErrWriterClosed)
+}
