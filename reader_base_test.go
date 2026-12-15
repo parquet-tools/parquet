@@ -18,6 +18,7 @@ type testReader interface {
 	CloseContext(ctx context.Context) error
 	NumRows() int64
 	Footer() *format.FileMetaData
+	FileCryptoMetaData() *format.FileCryptoMetaData
 	InternalFooter() (*format.FileMetaData, error)
 	GetFooterSize(ctx context.Context) (uint32, error)
 	Schema() *parquet.SchemaHandler
@@ -60,6 +61,7 @@ func TestBaseReader(t *testing.T) {
 
 			require.Equal(t, int64(25), r.NumRows())
 			require.NotNil(t, r.Footer())
+			require.Nil(t, r.FileCryptoMetaData())
 			require.NotNil(t, r.Schema())
 			ifooter, err := r.InternalFooter()
 			require.NoError(t, err)
@@ -127,6 +129,44 @@ func TestBaseReader(t *testing.T) {
 			colIdx, err = r.ReadColumnIndex(ctx, 0, 0)
 			require.NoError(t, err)
 			require.NotNil(t, colIdx)
+		})
+	}
+}
+
+func TestFileCryptoMetaData(t *testing.T) {
+	ctx := t.Context()
+	key := []byte("0123456789abcdef")
+	keyID := []byte("footer-key-id")
+	for _, tc := range []struct {
+		name      string
+		plaintext bool
+	}{
+		{"encrypted footer", false},
+		{"plaintext footer with encrypted columns", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var data bytes.Buffer
+			w, err := parquet.NewWriter[sampleStudent](ctx, &data, parquet.WithFooterKey(key, keyID), parquet.WithPlaintextFooter(tc.plaintext))
+			require.NoError(t, err)
+			require.NoError(t, w.Write(ctx, sampleStudent{ID: 1}))
+			require.NoError(t, w.CloseContext(ctx))
+
+			rows, err := parquet.NewReader[sampleStudent](ctx, bytes.NewReader(data.Bytes()), int64(data.Len()), parquet.WithFooterKey(key))
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, rows.Close()) })
+			columns, err := parquet.NewColumnReader(ctx, bytes.NewReader(data.Bytes()), int64(data.Len()), parquet.WithFooterKey(key))
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, columns.Close()) })
+			for _, reader := range []testReader{rows, columns} {
+				meta := reader.FileCryptoMetaData()
+				if tc.plaintext {
+					require.Nil(t, meta)
+					continue
+				}
+				require.NotNil(t, meta)
+				require.NotNil(t, meta.GetEncryptionAlgorithm())
+				require.Equal(t, keyID, meta.GetKeyMetadata())
+			}
 		})
 	}
 }
