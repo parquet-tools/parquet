@@ -12,6 +12,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -72,16 +73,16 @@ func NewColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, sch
 
 func newColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, fileSchema func() *schema.SchemaHandler, mapping *columnSchemaMapping, pathStr string, opts *layout.PageReadOptions, caseInsensitive bool) (*ColumnBufferType, error) {
 	if common.IsNil(r) {
-		return nil, fmt.Errorf("reader is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "reader is nil")
 	}
 	if size < 0 {
-		return nil, fmt.Errorf("negative file size %d", size)
+		return nil, perr.Errorf(perr.ErrInvalidOption, "negative file size %d", size)
 	}
 	if footer == nil {
 		return nil, fmt.Errorf("footer is nil")
 	}
 	if schemaHandler == nil {
-		return nil, fmt.Errorf("schema handler is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "schema handler is nil")
 	}
 	if err := opts.Validate(); err != nil {
 		return nil, err
@@ -183,7 +184,7 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		return fmt.Errorf("[NextRowGroup] %w", err)
 	}
 	if i < 0 {
-		return fmt.Errorf("[NextRowGroup] Column not found: %v", columnDisplayName(cbt.SchemaHandler, cbt.PathStr))
+		return perr.Errorf(perr.ErrSchemaMismatch, "[NextRowGroup] Column not found: %v", columnDisplayName(cbt.SchemaHandler, cbt.PathStr))
 	}
 
 	columnChunks := rowGroups[cbt.RowGroupIndex-1].GetColumns()
@@ -196,7 +197,7 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		}
 	}
 	if columnChunks[i].FilePath != nil && *columnChunks[i].FilePath != "" {
-		return fmt.Errorf("external column chunk %q is not supported", *columnChunks[i].FilePath)
+		return perr.Errorf(perr.ErrUnsupported, "external column chunk %q is not supported", *columnChunks[i].FilePath)
 	}
 
 	offset := columnChunks[i].MetaData.DataPageOffset
@@ -204,7 +205,7 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		offset = *columnChunks[i].MetaData.DictionaryPageOffset
 	}
 	if offset < 0 {
-		return fmt.Errorf("negative column chunk offset %d", offset)
+		return perr.Errorf(perr.ErrInvalidFile, "negative column chunk offset %d", offset)
 	}
 
 	if cbt.ThriftReader != nil {
@@ -214,10 +215,10 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 	meta := cbt.readMetaData()
 	chunkSize := meta.GetTotalCompressedSize()
 	if chunkSize == 0 && meta.GetNumValues() > 0 && meta.GetTotalUncompressedSize() != 0 {
-		return fmt.Errorf("truncated column chunk: zero compressed bytes for uncompressed size %d: %w", meta.GetTotalUncompressedSize(), io.ErrUnexpectedEOF)
+		return perr.Errorf(perr.ErrInvalidFile, "truncated column chunk: zero compressed bytes for uncompressed size %d: %w", meta.GetTotalUncompressedSize(), io.ErrUnexpectedEOF)
 	}
 	if chunkSize < 0 {
-		return fmt.Errorf("column chunk compressed size is negative: %d", chunkSize)
+		return perr.Errorf(perr.ErrInvalidFile, "column chunk compressed size is negative: %d", chunkSize)
 	}
 	thriftTransport := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, offset: offset, remaining: chunkSize})
 	thriftReader := thrift.NewTBufferedTransport(thriftTransport, 4096)

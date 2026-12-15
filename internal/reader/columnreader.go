@@ -8,18 +8,19 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // NewParquetColumnReader creates a parquet column reader over r of byte length size using ctx; the caller retains ownership of r.
 func NewParquetColumnReader(ctx context.Context, r io.ReaderAt, size int64, opts ...ReaderOption) (*ParquetReader, error) {
 	if ctx == nil {
-		return nil, fmt.Errorf("context is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if common.IsNil(r) {
-		return nil, fmt.Errorf("reader is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "reader is nil")
 	}
 	if size < 0 {
-		return nil, fmt.Errorf("negative file size %d", size)
+		return nil, perr.Errorf(perr.ErrInvalidOption, "negative file size %d", size)
 	}
 	res := new(ParquetReader)
 	res.r = r

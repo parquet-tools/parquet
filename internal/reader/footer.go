@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 )
 
@@ -47,10 +47,10 @@ func (pr *ParquetReader) GetFooterSize(ctx context.Context) (uint32, error) {
 		return 0, err
 	}
 	if pr.readerAt() == nil {
-		return 0, fmt.Errorf("reader is nil")
+		return 0, perr.Errorf(perr.ErrInvalidOption, "reader is nil")
 	}
 	if pr.fileSize < 8 {
-		return 0, fmt.Errorf("file too short for a footer: %d bytes", pr.fileSize)
+		return 0, perr.Errorf(perr.ErrInvalidFile, "file too short for a footer: %d bytes", pr.fileSize)
 	}
 
 	buf := make([]byte, 4)
@@ -62,10 +62,10 @@ func (pr *ParquetReader) GetFooterSize(ctx context.Context) (uint32, error) {
 
 func (pr *ParquetReader) getFooterTail() (uint32, string, error) {
 	if pr.readerAt() == nil {
-		return 0, "", fmt.Errorf("reader is nil")
+		return 0, "", perr.Errorf(perr.ErrInvalidOption, "reader is nil")
 	}
 	if pr.fileSize < 8 {
-		return 0, "", fmt.Errorf("file too short for a footer: %d bytes", pr.fileSize)
+		return 0, "", perr.Errorf(perr.ErrInvalidFile, "file too short for a footer: %d bytes", pr.fileSize)
 	}
 	if pr.coalesced != nil {
 		if err := pr.coalesced.PrefetchTail(pr.context()); err != nil {
@@ -81,10 +81,10 @@ func (pr *ParquetReader) getFooterTail() (uint32, string, error) {
 	size := binary.LittleEndian.Uint32(buf[:4])
 	available := tailOffset - int64(len(common.MagicBytes))
 	if available <= 0 {
-		return 0, "", fmt.Errorf("file too short for a footer: %d bytes", pr.fileSize)
+		return 0, "", perr.Errorf(perr.ErrInvalidFile, "file too short for a footer: %d bytes", pr.fileSize)
 	}
 	if int64(size) > available {
-		return 0, "", fmt.Errorf("footer length %d exceeds the %d bytes available in the file", size, available)
+		return 0, "", perr.Errorf(perr.ErrInvalidFile, "footer length %d exceeds the %d bytes available in the file", size, available)
 	}
 	return size, string(buf[4:]), nil
 }
@@ -115,10 +115,10 @@ func (pr *ParquetReader) ReadFooter(ctx context.Context) error {
 			return fmt.Errorf("read plain footer: %w", err)
 		}
 		if pr.requireEncryption && !pr.Footer.IsSetEncryptionAlgorithm() {
-			return errors.New("file is not encrypted but encryption is required")
+			return perr.Errorf(perr.ErrDecryption, "file is not encrypted but encryption is required")
 		}
 	default:
-		return fmt.Errorf("invalid footer magic %q", magic)
+		return perr.Errorf(perr.ErrInvalidFile, "invalid footer magic %q", magic)
 	}
 	if err := pr.decryptEncryptedColumnMetadata(); err != nil {
 		return fmt.Errorf("decrypt encrypted column metadata: %w", err)
@@ -128,7 +128,7 @@ func (pr *ParquetReader) ReadFooter(ctx context.Context) error {
 	}
 	fileSchema, err := newFileSchemaHandler(pr.Footer)
 	if err != nil {
-		return fmt.Errorf("validate footer schema: %w", err)
+		return perr.Errorf(perr.ErrInvalidFile, "validate footer schema: %w", err)
 	}
 	pr.fileSchemaOnce.Do(func() { pr.fileSchema = fileSchema })
 	pr.footerLoaded = true
@@ -137,11 +137,11 @@ func (pr *ParquetReader) ReadFooter(ctx context.Context) error {
 
 func validateRowCounts(footer *format.FileMetaData) error {
 	if footer.NumRows < 0 {
-		return fmt.Errorf("file num_rows %d is negative", footer.NumRows)
+		return perr.Errorf(perr.ErrInvalidFile, "file num_rows %d is negative", footer.NumRows)
 	}
 	for i, rowGroup := range footer.RowGroups {
 		if rowGroup != nil && rowGroup.NumRows < 0 {
-			return fmt.Errorf("row group %d num_rows %d is negative", i, rowGroup.NumRows)
+			return perr.Errorf(perr.ErrInvalidFile, "row group %d num_rows %d is negative", i, rowGroup.NumRows)
 		}
 	}
 	return nil
@@ -158,7 +158,7 @@ func (pr *ParquetReader) readPlainFooter(size uint32) error {
 	bufferReader := thrift.NewTBufferedTransport(thrift.NewStreamTransportR(bytes.NewReader(section)), max(1, len(section)))
 	protocol := pf.GetProtocol(bufferReader)
 	if err := pr.Footer.Read(pr.context(), protocol); err != nil {
-		return fmt.Errorf("read footer: %w", err)
+		return perr.Errorf(perr.ErrInvalidFile, "read footer: %w", err)
 	}
 
 	if pr.Footer.IsSetEncryptionAlgorithm() {

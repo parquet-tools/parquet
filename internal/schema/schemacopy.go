@@ -4,13 +4,14 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schematree"
 )
 
 // NewSchemaHandlerFromSchemaHandler checks tree completeness and nonempty, unique sibling names before rebuilding.
 func NewSchemaHandlerFromSchemaHandler(sh *SchemaHandler) (*SchemaHandler, error) {
 	if sh == nil {
-		return nil, fmt.Errorf("schema handler is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "schema handler is nil")
 	}
 	if err := schematree.Validate(sh.SchemaElements); err != nil {
 		return nil, err

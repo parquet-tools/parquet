@@ -7,6 +7,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 type footerAADResolver func() ([]byte, []byte, error)
@@ -114,7 +115,7 @@ func (pr *ParquetReader) reconfigureOptionalDecryptorForBuffer(cbt *ColumnBuffer
 
 func (pr *ParquetReader) footerAADParts(algorithm *format.EncryptionAlgorithm) ([]byte, []byte, error) {
 	if algorithm == nil {
-		return nil, nil, fmt.Errorf("missing encryption algorithm")
+		return nil, nil, perr.Errorf(perr.ErrInvalidFile, "missing encryption algorithm")
 	}
 	if algorithm.IsSetAES_GCM_V1() {
 		return pr.aadParts(algorithm.GetAES_GCM_V1().GetAadPrefix(), algorithm.GetAES_GCM_V1().GetAadFileUnique(), algorithm.GetAES_GCM_V1().GetSupplyAadPrefix())
@@ -122,13 +123,13 @@ func (pr *ParquetReader) footerAADParts(algorithm *format.EncryptionAlgorithm) (
 	if algorithm.IsSetAES_GCM_CTR_V1() {
 		return pr.aadParts(algorithm.GetAES_GCM_CTR_V1().GetAadPrefix(), algorithm.GetAES_GCM_CTR_V1().GetAadFileUnique(), algorithm.GetAES_GCM_CTR_V1().GetSupplyAadPrefix())
 	}
-	return nil, nil, fmt.Errorf("unsupported encryption algorithm")
+	return nil, nil, perr.Errorf(perr.ErrUnsupported, "unsupported encryption algorithm")
 }
 
 func (pr *ParquetReader) aadParts(storedPrefix, fileUnique []byte, supplyPrefix bool) ([]byte, []byte, error) {
 	if supplyPrefix {
 		if len(pr.aadPrefix) == 0 {
-			return nil, nil, fmt.Errorf("AAD prefix is required")
+			return nil, nil, perr.Errorf(perr.ErrDecryption, "AAD prefix is required")
 		}
 		return pr.aadPrefix, fileUnique, nil
 	}
@@ -136,10 +137,10 @@ func (pr *ParquetReader) aadParts(storedPrefix, fileUnique []byte, supplyPrefix 
 	// match what the writer used rather than being silently ignored.
 	if len(pr.aadPrefix) > 0 {
 		if len(storedPrefix) == 0 {
-			return nil, nil, fmt.Errorf("AAD prefix supplied but not used for file encryption")
+			return nil, nil, perr.Errorf(perr.ErrDecryption, "AAD prefix supplied but not used for file encryption")
 		}
 		if !bytes.Equal(pr.aadPrefix, storedPrefix) {
-			return nil, nil, fmt.Errorf("AAD prefix mismatch: supplied prefix does not match prefix stored in file")
+			return nil, nil, perr.Errorf(perr.ErrDecryption, "AAD prefix mismatch: supplied prefix does not match prefix stored in file")
 		}
 	}
 	return storedPrefix, fileUnique, nil

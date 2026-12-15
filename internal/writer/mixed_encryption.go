@@ -8,6 +8,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // columnEncryptionKind identifies how a column is encrypted by the writer.
@@ -83,7 +84,7 @@ func (pw *ParquetWriter) keyForEncryptedColumn(column *format.ColumnChunk) ([]by
 	}
 	columnKey := column.GetCryptoMetadata().GetENCRYPTION_WITH_COLUMN_KEY()
 	if columnKey == nil {
-		return nil, fmt.Errorf("unsupported column crypto metadata")
+		return nil, perr.Errorf(perr.ErrUnsupported, "unsupported column crypto metadata")
 	}
 	entry, ok := pw.lookupConfiguredColumn(columnKey.GetPathInSchema())
 	if ok && len(entry.Key) > 0 {

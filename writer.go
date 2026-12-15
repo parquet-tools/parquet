@@ -9,6 +9,7 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
 )
@@ -97,7 +98,7 @@ func (b *baseWriter) CloseContext(ctx context.Context) error {
 // createLocalFile creates or truncates the file at path for a writer that owns it.
 func createLocalFile(ctx context.Context, path string) (*os.File, error) {
 	if ctx == nil {
-		return nil, fmt.Errorf("context is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -169,7 +170,7 @@ func resolveWriterType[T any](cfg *writerConfig) (any, error) {
 		elem = elem.Elem()
 	}
 	if elem.Kind() != reflect.Struct {
-		return nil, fmt.Errorf("writer type %v must be a struct, pointer to struct, or any", t)
+		return nil, perr.Errorf(perr.ErrSchemaMismatch, "writer type %v must be a struct, pointer to struct, or any", t)
 	}
 	if cfg.hasSchema {
 		return cfg.schemaObj, nil

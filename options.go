@@ -1,9 +1,8 @@
 package parquet
 
 import (
-	"fmt"
-
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/perr"
 	ireader "github.com/parquet-tools/parquet/internal/reader"
 	itypes "github.com/parquet-tools/parquet/internal/types"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
@@ -134,7 +133,7 @@ func buildReaderConfig(opts []ReaderOption) (*readerConfig, error) {
 		}
 	}
 	if cfg.batchSizeSet && cfg.batchSize <= 0 {
-		return nil, fmt.Errorf("WithBatchSize: value must be positive, got %d", cfg.batchSize)
+		return nil, perr.Errorf(perr.ErrInvalidOption, "WithBatchSize: value must be positive, got %d", cfg.batchSize)
 	}
 	return cfg, nil
 }

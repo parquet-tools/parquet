@@ -844,6 +844,8 @@ When a read or skip encounters missing page data, it returns an error matching `
 
 A closed reader rejects reads, skips, `Reset`, and `SetSchemaFromJSON` with a `reader closed` error, and a `Reader` drops the rows it had buffered. Metadata, index, Bloom filter, and page inspection methods keep working through the caller's file handle, and closing a closed reader returns nil.
 
+Use `errors.Is` to identify `parquet.ErrInvalidFile`, `ErrUnsupported`, `ErrSchemaMismatch`, `ErrInvalidOption`, `ErrDecryption`, `ErrMissingKey`, `ErrWriterClosed`, and `ErrIncompleteFile`. Errors preserve their diagnostic messages and underlying causes.
+
 If a read, skip, or reset fails, check `errors.Is(err, parquet.ErrResetRequired)` first. When it matches, the failing call also reports the underlying cause. Later calls that the failure blocks return `ErrResetRequired`:
 
 - On a `Reader`, a failed `Read`, `Rows`, `SkipRows`, or `Reset` blocks every read and skip.

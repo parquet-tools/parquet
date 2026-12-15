@@ -696,6 +696,7 @@ func TestTruncatedColumnChunk(t *testing.T) {
 				}
 			}
 			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			require.ErrorIs(t, err, parquet.ErrInvalidFile)
 			require.NotErrorIs(t, err, io.EOF)
 		})
 	}

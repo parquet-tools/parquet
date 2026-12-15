@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/parquet-tools/parquet/internal/perr"
+
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
@@ -110,7 +112,7 @@ var errColumnExhausted = errors.New("column exhausted")
 // pageError preserves decoder diagnostics when an expected part of a page is missing.
 func pageError(err error) error {
 	if errors.Is(err, io.EOF) {
-		return fmt.Errorf("%v: %w", err, io.ErrUnexpectedEOF)
+		return perr.Errorf(perr.ErrInvalidFile, "%v: %w", err, io.ErrUnexpectedEOF)
 	}
 	return err
 }
@@ -169,7 +171,7 @@ func (cbt *ColumnBufferType) ReadPage() error {
 	// as an error rather than be completed silently.
 	if cbt.pendingPage == nil && cbt.emptyChunkAtCursor() {
 		if cbt.chunkReadStarted() {
-			return fmt.Errorf("read page: truncated column chunk: %w", io.ErrUnexpectedEOF)
+			return perr.Errorf(perr.ErrInvalidFile, "read page: truncated column chunk: %w", io.ErrUnexpectedEOF)
 		}
 		if err := cbt.appendNullChunk(); err != nil {
 			return err

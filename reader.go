@@ -3,11 +3,11 @@ package parquet
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"iter"
 	"reflect"
 
+	"github.com/parquet-tools/parquet/internal/perr"
 	ireader "github.com/parquet-tools/parquet/internal/reader"
 )
 
@@ -93,13 +93,13 @@ func resolveReaderType[T any](opts []ReaderOption) (*readerConfig, any, bool, bo
 		// Schema-less (nil) or runtime schema via WithSchema.
 	case isPtr:
 		if typ.Elem().Kind() != reflect.Struct {
-			return nil, nil, false, false, nil, fmt.Errorf("reader type %v must be a struct, pointer to struct, or any", typ)
+			return nil, nil, false, false, nil, perr.Errorf(perr.ErrSchemaMismatch, "reader type %v must be a struct, pointer to struct, or any", typ)
 		}
 		elemType = typ.Elem()
 	case typ.Kind() == reflect.Struct:
 		elemType = typ
 	default:
-		return nil, nil, false, false, nil, fmt.Errorf("reader type %v must be a struct, pointer to struct, or any", typ)
+		return nil, nil, false, false, nil, perr.Errorf(perr.ErrSchemaMismatch, "reader type %v must be a struct, pointer to struct, or any", typ)
 	}
 
 	var schemaObj any

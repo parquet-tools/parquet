@@ -11,6 +11,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -113,7 +114,7 @@ func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *sch
 	}
 
 	if err := common.ValidatePageCRC(pageHeader.IsSetCrc(), pageHeader.GetCrc(), opt.CRCMode, buf); err != nil {
-		return nil, fmt.Errorf("CRC validation failed: %w", err)
+		return nil, perr.Errorf(perr.ErrInvalidFile, "CRC validation failed: %w", err)
 	}
 
 	page.Header = pageHeader
