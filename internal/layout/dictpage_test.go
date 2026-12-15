@@ -538,3 +538,23 @@ func TestScanDictPageValues_LargeElement(t *testing.T) {
 		})
 	}
 }
+
+func TestDictRecSnapshotAndRestore(t *testing.T) {
+	d := NewDictRecWithLimit(format.Type_BYTE_ARRAY, 1024)
+	_, ok, err := d.tryLookupOrInsert("alpha")
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	snap := d.Snapshot()
+	_, ok, err = d.tryLookupOrInsert("beta")
+	require.NoError(t, err)
+	require.True(t, ok)
+	d.full = true
+	require.Len(t, d.DictSlice, 2)
+
+	d.Restore(snap)
+	require.Equal(t, []any{"alpha"}, d.DictSlice)
+	require.False(t, d.full)
+	_, exists := d.DictMap["beta"]
+	require.False(t, exists)
+}
