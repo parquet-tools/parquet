@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 type readerAtContext interface {
@@ -25,7 +27,7 @@ func ReadAt(ctx context.Context, r io.ReaderAt, p []byte, off int64) (int, error
 		return 0, err
 	}
 	if r == nil {
-		return 0, fmt.Errorf("reader is nil")
+		return 0, perr.Errorf(perr.ErrInvalidOption, "reader is nil")
 	}
 	if off < 0 {
 		return 0, fmt.Errorf("negative offset %d", off)
@@ -45,7 +47,7 @@ func ReadFullAt(ctx context.Context, r io.ReaderAt, p []byte, off int64) (int, e
 		return 0, err
 	}
 	if r == nil {
-		return 0, fmt.Errorf("reader is nil")
+		return 0, perr.Errorf(perr.ErrInvalidOption, "reader is nil")
 	}
 	if off < 0 {
 		return 0, fmt.Errorf("negative offset %d", off)
@@ -76,7 +78,7 @@ func Write(ctx context.Context, w io.Writer, p []byte) (int, error) {
 		return 0, err
 	}
 	if w == nil {
-		return 0, fmt.Errorf("writer is nil")
+		return 0, perr.Errorf(perr.ErrInvalidOption, "writer is nil")
 	}
 	if wc, ok := w.(writerContext); ok {
 		return wc.WriteContext(ctx, p)
@@ -87,7 +89,7 @@ func Write(ctx context.Context, w io.Writer, p []byte) (int, error) {
 // Close closes c while detaching cancellation from ctx, reporting both ctx.Err() and any close error.
 func Close(ctx context.Context, c io.Closer) error {
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if c == nil {
 		return ctx.Err()
@@ -103,7 +105,7 @@ func Close(ctx context.Context, c io.Closer) error {
 
 func contextError(ctx context.Context) error {
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	return ctx.Err()
 }

@@ -7,6 +7,8 @@ import (
 	"io"
 
 	"github.com/apache/thrift/lib/go/thrift"
+
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 const defaultThriftBufferSize = 4096
@@ -23,10 +25,10 @@ type SectionReader struct {
 // NewSectionReader returns a SectionReader over [off, off+n) of r.
 func NewSectionReader(ctx context.Context, r io.ReaderAt, off, n int64) (*SectionReader, error) {
 	if ctx == nil {
-		return nil, fmt.Errorf("context is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if r == nil {
-		return nil, fmt.Errorf("reader is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "reader is nil")
 	}
 	if off < 0 {
 		return nil, fmt.Errorf("negative offset %d", off)
@@ -46,7 +48,7 @@ func NewSectionReader(ctx context.Context, r io.ReaderAt, off, n int64) (*Sectio
 // SetContext updates the context used by subsequent Read and Seek calls.
 func (s *SectionReader) SetContext(ctx context.Context) error {
 	if ctx == nil {
-		return fmt.Errorf("context is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	s.ctx = ctx
 	return nil

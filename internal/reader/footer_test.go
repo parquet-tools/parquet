@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"testing"
+	"testing/iotest"
 
 	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
@@ -447,6 +449,24 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, []any{"value"}, values)
 			require.NoError(t, cr.ReadStop(context.Background()))
+		})
+	}
+}
+
+func TestDecodeFooterError(t *testing.T) {
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			transport := thrift.NewStreamTransportR(iotest.ErrReader(cause))
+			protocol := thrift.NewTCompactProtocolConf(transport, nil)
+			pr := new(ParquetReader)
+			err := pr.decodeFooter(protocol)
+			require.ErrorIs(t, err, cause)
+			require.ErrorContains(t, err, "read footer")
+			if cause == io.ErrUnexpectedEOF {
+				require.ErrorIs(t, err, perr.ErrInvalidFile)
+			} else {
+				require.NotErrorIs(t, err, perr.ErrInvalidFile)
+			}
 		})
 	}
 }

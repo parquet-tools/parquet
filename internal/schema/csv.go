@@ -5,6 +5,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // NewSchemaHandlerFromMetadata builds a schema handler from CSV metadata.
@@ -41,7 +42,7 @@ func NewSchemaHandlerFromMetadata(mds []string) (*SchemaHandler, error) {
 	}
 	res, err := NewSchemaHandlerFromSchemaList(schemaList)
 	if err != nil {
-		return nil, fmt.Errorf("build schema handler: %w", err)
+		return nil, perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
 	}
 	res.Infos = infos
 	res.CreateInExMap()

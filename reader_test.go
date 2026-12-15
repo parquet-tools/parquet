@@ -252,7 +252,9 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				fail := false
 				f := &failingReaderAt{r: bytes.NewReader(data), size: int64(len(data)), fail: &fail}
-				require.Error(t, tc.fn(f))
+				err := tc.fn(f)
+				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+				require.ErrorIs(t, err, parquet.ErrInvalidFile)
 			})
 		}
 	})
@@ -696,6 +698,7 @@ func TestTruncatedColumnChunk(t *testing.T) {
 				}
 			}
 			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			require.ErrorIs(t, err, parquet.ErrInvalidFile)
 			require.NotErrorIs(t, err, io.EOF)
 		})
 	}

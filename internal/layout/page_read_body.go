@@ -11,6 +11,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encoding"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -64,7 +65,7 @@ func readPageV2Data(thriftReader *thrift.TBufferedTransport, pageHeader *format.
 	}
 
 	if err := common.ValidatePageCRC(pageHeader.IsSetCrc(), pageHeader.GetCrc(), opt.CRCMode, repetitionLevelsBuf, definitionLevelsBuf, dataBuf); err != nil {
-		return nil, nil, fmt.Errorf("CRC validation failed: %w", err)
+		return nil, nil, perr.Errorf(perr.ErrInvalidFile, "CRC validation failed: %w", err)
 	}
 
 	if pageHeader.DataPageHeaderV2.GetIsCompressed() && len(dataBuf) > 0 {
@@ -142,7 +143,7 @@ func readPageV1Data(thriftReader *thrift.TBufferedTransport, pageHeader *format.
 		}
 	}
 	if err := common.ValidatePageCRC(pageHeader.IsSetCrc(), pageHeader.GetCrc(), opt.CRCMode, buf); err != nil {
-		return nil, fmt.Errorf("CRC validation failed: %w", err)
+		return nil, perr.Errorf(perr.ErrInvalidFile, "CRC validation failed: %w", err)
 	}
 	return resolveCompressor(c).UncompressWithExpectedSize(buf, colMetaData.GetCodec(), int64(pageHeader.GetUncompressedPageSize()))
 }

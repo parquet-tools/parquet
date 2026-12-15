@@ -8,6 +8,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
@@ -43,7 +44,7 @@ func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
 		// skipByReadingPages account for them consistently.
 		if cbt.pendingPage == nil && cbt.emptyChunkAtCursor() {
 			if cbt.chunkReadStarted() {
-				return nil, fmt.Errorf("truncated column chunk: %w", io.ErrUnexpectedEOF)
+				return nil, perr.Errorf(perr.ErrInvalidFile, "truncated column chunk: %w", io.ErrUnexpectedEOF)
 			}
 			if err := cbt.appendNullChunk(); err != nil {
 				return nil, err

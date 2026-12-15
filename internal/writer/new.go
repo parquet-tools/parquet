@@ -13,6 +13,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/marshal"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -32,7 +33,7 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 		return err
 	}
 	if common.IsNil(w) {
-		return fmt.Errorf("writer is nil")
+		return perr.Errorf(perr.ErrInvalidOption, "writer is nil")
 	}
 	pw.np = 4                                    // default parallel number
 	pw.pageSize = common.DefaultPageSize         // 8K
@@ -75,34 +76,34 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 	// Surface any errors recorded by options before IO so partial output is
 	// impossible. Option-time errors carry full path/argument context.
 	if len(pw.optionErrors) > 0 {
-		return fmt.Errorf("invalid writer options: %w", optionErrorList(pw.optionErrors))
+		return perr.Errorf(perr.ErrInvalidOption, "invalid writer options: %w", optionErrorList(pw.optionErrors))
 	}
 
 	// Validate options before any IO to avoid partial writes on invalid input.
 	if pw.np <= 0 {
-		return fmt.Errorf("WithNP: value must be positive, got %d", pw.np)
+		return perr.Errorf(perr.ErrInvalidOption, "WithNP: value must be positive, got %d", pw.np)
 	}
 	if pw.pageSize <= 0 {
-		return fmt.Errorf("WithPageSize: value must be positive, got %d", pw.pageSize)
+		return perr.Errorf(perr.ErrInvalidOption, "WithPageSize: value must be positive, got %d", pw.pageSize)
 	}
 	// Pages are cut by an int32 size, matching the page header's size fields.
 	if pw.pageSize > math.MaxInt32 {
-		return fmt.Errorf("WithPageSize: value must not exceed %d, got %d", math.MaxInt32, pw.pageSize)
+		return perr.Errorf(perr.ErrInvalidOption, "WithPageSize: value must not exceed %d, got %d", math.MaxInt32, pw.pageSize)
 	}
 	if pw.rowGroupSize <= 0 {
-		return fmt.Errorf("WithRowGroupSize: value must be positive, got %d", pw.rowGroupSize)
+		return perr.Errorf(perr.ErrInvalidOption, "WithRowGroupSize: value must be positive, got %d", pw.rowGroupSize)
 	}
 	if pw.flushThresholdSet && pw.flushThreshold <= 0 {
-		return fmt.Errorf("WithFlushThreshold: value must be positive, got %d", pw.flushThreshold)
+		return perr.Errorf(perr.ErrInvalidOption, "WithFlushThreshold: value must be positive, got %d", pw.flushThreshold)
 	}
 	if pw.maxDictionarySize <= 0 {
-		return fmt.Errorf("WithMaxDictionarySize: value must be positive, got %d", pw.maxDictionarySize)
+		return perr.Errorf(perr.ErrInvalidOption, "WithMaxDictionarySize: value must be positive, got %d", pw.maxDictionarySize)
 	}
 	if pw.binaryMinMaxTruncateLengthSet && pw.binaryMinMaxTruncateLength <= 0 {
-		return fmt.Errorf("WithBinaryMinMaxTruncateLength: value must be positive, got %d", pw.binaryMinMaxTruncateLength)
+		return perr.Errorf(perr.ErrInvalidOption, "WithBinaryMinMaxTruncateLength: value must be positive, got %d", pw.binaryMinMaxTruncateLength)
 	}
 	if pw.dataPageVersion != 1 && pw.dataPageVersion != 2 {
-		return fmt.Errorf("WithDataPageVersion: value must be 1 or 2, got %d", pw.dataPageVersion)
+		return perr.Errorf(perr.ErrInvalidOption, "WithDataPageVersion: value must be 1 or 2, got %d", pw.dataPageVersion)
 	}
 	if len(pw.compressionLevels) > 0 {
 		opts := make([]compress.CompressorOption, 0, len(pw.compressionLevels))
@@ -207,7 +208,7 @@ func NewParquetWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterO
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("build schema handler: %w", err)
+		return nil, perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
 	}
 	if err = res.start(); err != nil {
 		return nil, err

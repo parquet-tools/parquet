@@ -11,6 +11,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
@@ -102,6 +103,16 @@ func (pw *ParquetWriter) setContext(ctx context.Context) error {
 
 func (pw *ParquetWriter) write(p []byte) (int, error) {
 	return pio.Write(pw.context(), pw.PFile, p)
+}
+
+func (pw *ParquetWriter) checkWritable() error {
+	if pw.stopped {
+		return perr.Errorf(perr.ErrWriterClosed, "writer stopped")
+	}
+	if pw.SchemaHandler == nil {
+		return perr.Errorf(perr.ErrSchemaMismatch, "schema handler not initialized")
+	}
+	return nil
 }
 
 // SetSchemaHandlerFromJSON replaces the schema before any row is written; a rejected schema leaves the writer unchanged.

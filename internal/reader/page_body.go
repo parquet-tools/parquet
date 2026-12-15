@@ -12,6 +12,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // ReadPageData reads and decompresses the data from a page at the given offset
@@ -52,7 +53,7 @@ func ReadPageData(pFile io.ReadSeeker, offset int64, pageHeader *format.PageHead
 	}
 
 	if err := common.ValidatePageCRC(pageHeader.IsSetCrc(), pageHeader.GetCrc(), opt.CRCMode, compressedData); err != nil {
-		return nil, fmt.Errorf("CRC validation failed: %w", err)
+		return nil, perr.Errorf(perr.ErrInvalidFile, "CRC validation failed: %w", err)
 	}
 
 	// Handle DATA_PAGE_V2: rep/def levels are stored uncompressed at the
@@ -63,7 +64,7 @@ func ReadPageData(pFile io.ReadSeeker, offset int64, pageHeader *format.PageHead
 		levelBytes := int(dll + rll)
 
 		if levelBytes > len(compressedData) {
-			return nil, fmt.Errorf("level byte lengths exceed page data (dll=%d + rll=%d > %d)", dll, rll, len(compressedData))
+			return nil, perr.Errorf(perr.ErrInvalidFile, "level byte lengths exceed page data (dll=%d + rll=%d > %d)", dll, rll, len(compressedData))
 		}
 
 		levelData := compressedData[:levelBytes]
@@ -176,7 +177,7 @@ func readPageBody(pFile io.ReadSeeker, dataOffset int64, pageHeader *format.Page
 	}
 
 	if err := common.ValidatePageCRC(pageHeader.IsSetCrc(), pageHeader.GetCrc(), opt.CRCMode, compressedData); err != nil {
-		return nil, fmt.Errorf("CRC validation failed: %w", err)
+		return nil, perr.Errorf(perr.ErrInvalidFile, "CRC validation failed: %w", err)
 	}
 
 	uncompressed, err := pageCompressor(opt).UncompressWithExpectedSize(compressedData, codec, int64(pageHeader.UncompressedPageSize))

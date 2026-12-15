@@ -10,6 +10,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
@@ -74,7 +75,7 @@ func (pr *ParquetReader) ReadOffsetIndex(ctx context.Context, rowGroupIndex, col
 // buffers perform the same SkipRows operation in parallel.
 func (pr *ParquetReader) readOffsetIndexWithContext(ctx context.Context, rowGroupIndex, columnIndex int) (*format.OffsetIndex, error) {
 	if ctx == nil {
-		return nil, fmt.Errorf("context is nil")
+		return nil, perr.Errorf(perr.ErrInvalidOption, "context is nil")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
