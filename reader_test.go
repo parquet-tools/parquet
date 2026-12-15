@@ -523,6 +523,59 @@ func TestReaderWithSchema(t *testing.T) {
 	}
 }
 
+func TestConvertToJSONFriendlyValueMode(t *testing.T) {
+	type priced struct {
+		Price int32 `parquet:"name=price, type=INT32, convertedtype=DECIMAL, scale=2, precision=9"`
+		Day   int32 `parquet:"name=day, type=INT32, convertedtype=DATE"`
+	}
+	ctx := context.Background()
+	var buf bytes.Buffer
+	require.NoError(t, writeAll(ctx, &buf, []priced{{Price: 12345, Day: 19000}}))
+	r, err := parquet.NewReader[any](ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	rows := make([]any, 1)
+	n, err := r.Read(ctx, rows)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+
+	testCases := map[string]struct {
+		opts    []parquet.JSONConvertOption
+		want    map[string]any
+		wantErr error
+	}{
+		"raw": {
+			opts: []parquet.JSONConvertOption{parquet.WithValueMode(parquet.ValueModeRaw)},
+			want: map[string]any{"price": int32(12345), "day": int32(19000)},
+		},
+		"interpreted": {
+			opts: []parquet.JSONConvertOption{parquet.WithValueMode(parquet.ValueModeInterpreted)},
+		},
+		"unsupported": {
+			opts:    []parquet.JSONConvertOption{parquet.WithValueMode(parquet.ValueMode(7))},
+			wantErr: parquet.ErrUnsupportedValueMode,
+		},
+	}
+	defaultRows, err := parquet.ConvertToJSONFriendly(rows, r.Schema())
+	require.NoError(t, err)
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			converted, err := parquet.ConvertToJSONFriendly(rows, r.Schema(), tc.opts...)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			if tc.want == nil {
+				require.Equal(t, defaultRows, converted)
+				return
+			}
+			require.Equal(t, []any{tc.want}, converted)
+		})
+	}
+}
+
 // writeSampleFile writes n sample students to a temporary Parquet file and returns its path.
 func writeSampleFile(t *testing.T, n int) string {
 	t.Helper()
