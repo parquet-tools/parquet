@@ -224,6 +224,70 @@ func connCloseServer(handler http.HandlerFunc) (*httptest.Server, *connCounts) {
 	return server, &counts
 }
 
+func TestNewReaderReusesProbeConnection(t *testing.T) {
+	// The probe's one body byte arrives after its headers, so closing the body unread would drop the connection.
+	server, conns := connCloseServer(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") != "bytes=0-0" {
+			serveRange(w, r)
+			return
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-0/%d", len(testData)))
+		w.Header().Set("Content-Length", "1")
+		w.WriteHeader(http.StatusPartialContent)
+		w.(http.Flusher).Flush()
+		time.Sleep(50 * time.Millisecond)
+		_, _ = w.Write(testData[:1])
+	})
+	defer server.Close()
+
+	reader, err := NewReader(context.Background(), server.URL)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, reader.Close()) }()
+	_, err = reader.ReadAt(make([]byte, 4), 0)
+	require.NoError(t, err)
+	// NewReader reads the probe's body to the end, so its connection serves the first read.
+	require.Equal(t, int64(1), conns.opened.Load())
+}
+
+func TestNewReaderRejectsProbeWithoutDraining(t *testing.T) {
+	testCases := map[string]struct {
+		status int
+		errMsg string
+	}{
+		"ignores-range": {status: http.StatusOK, errMsg: "does not support range"},
+		"forbidden":     {status: http.StatusForbidden, errMsg: "HTTP status 403"},
+		"server-error":  {status: http.StatusInternalServerError, errMsg: "HTTP status 500"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			release := make(chan struct{})
+			// The server sends its headers and one body byte, then stalls until the test ends.
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "1024")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte("x"))
+				w.(http.Flusher).Flush()
+				<-release
+			}))
+			defer server.Close()
+			defer close(release)
+
+			done := make(chan error, 1)
+			go func() {
+				_, err := NewReader(context.Background(), server.URL)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				require.ErrorContains(t, err, tc.errMsg)
+			case <-time.After(2 * time.Second):
+				t.Fatal("NewReader waited for the rejected probe's body")
+			}
+		})
+	}
+}
+
 func TestHttpReader_CloseReleasesOwnedConnections(t *testing.T) {
 	testCases := map[string]struct {
 		handler http.HandlerFunc
