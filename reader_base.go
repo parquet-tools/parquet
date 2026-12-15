@@ -12,6 +12,31 @@ import (
 // errReaderClosed reports a read, skip, reset, or schema change on a closed reader.
 var errReaderClosed = errors.New("reader closed")
 
+// PageHeaderInfo describes a Parquet page header and its file offset.
+type PageHeaderInfo struct {
+	Index            int
+	Offset           int64
+	PageType         format.PageType
+	CompressedSize   int32
+	UncompressedSize int32
+	NumValues        int32
+	Encoding         format.Encoding
+	DefLevelEncoding format.Encoding
+	RepLevelEncoding format.Encoding
+	HasStatistics    bool
+	Statistics       *format.Statistics
+	HasCRC           bool
+	CRC              int32
+	// IsSorted is set for dictionary pages.
+	IsSorted *bool
+	// NumNulls, NumRows, IsCompressed, DefLevelBytes, and RepLevelBytes are set for DATA_PAGE_V2 pages.
+	NumNulls      int32
+	NumRows       int32
+	IsCompressed  *bool
+	DefLevelBytes int32
+	RepLevelBytes int32
+}
+
 // baseReader holds shared metadata, index, Bloom-filter, page-inspection, and close methods for Reader and ColumnReader.
 type baseReader struct {
 	pr     *ireader.ParquetReader
@@ -86,12 +111,25 @@ func (b *baseReader) DecodeStatisticsMinMax(se *format.SchemaElement, stats *for
 
 // GetAllPageHeaders returns all page headers in the specified column chunk.
 func (b *baseReader) GetAllPageHeaders(ctx context.Context, rowGroupIndex, columnIndex int) ([]PageHeaderInfo, error) {
-	return b.pr.GetAllPageHeaders(ctx, rowGroupIndex, columnIndex)
+	infos, err := b.pr.GetAllPageHeaders(ctx, rowGroupIndex, columnIndex)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PageHeaderInfo, len(infos))
+	for i, info := range infos {
+		out[i] = PageHeaderInfo(info)
+	}
+	return out, nil
 }
 
 // GetFirstDataPageHeader returns the first data page header in the specified column chunk.
 func (b *baseReader) GetFirstDataPageHeader(ctx context.Context, rowGroupIndex, columnIndex int) (*PageHeaderInfo, error) {
-	return b.pr.GetFirstDataPageHeader(ctx, rowGroupIndex, columnIndex)
+	info, err := b.pr.GetFirstDataPageHeader(ctx, rowGroupIndex, columnIndex)
+	if err != nil {
+		return nil, err
+	}
+	out := PageHeaderInfo(*info)
+	return &out, nil
 }
 
 // ReadDictionaryPageValues reads and decodes dictionary values for the specified column chunk, or (nil, nil) if none exist.
