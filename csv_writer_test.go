@@ -130,6 +130,32 @@ func TestCSVWriterWrite(t *testing.T) {
 	}
 }
 
+func TestCSVWriterRejectsPlatformSizedIntegers(t *testing.T) {
+	type namedInt int
+	type namedUint uint
+	type namedUintptr uintptr
+	type namedInt64 int64
+
+	ctx := t.Context()
+	var out bytes.Buffer
+	// Put the integer second so a rejected row has already buffered its name.
+	md := []string{testRowCSVMetadata[1], testRowCSVMetadata[0]}
+	w, err := parquet.NewCSVWriter(ctx, md, &out)
+	require.NoError(t, err)
+	for name, value := range map[string]any{
+		"int": int(42), "uint": uint(42), "uintptr": uintptr(42),
+		"named int": namedInt(42), "named uint": namedUint(42), "named uintptr": namedUintptr(42),
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := w.Write(ctx, []any{"rejected", value})
+			require.ErrorContains(t, err, "fixed-width integer")
+		})
+	}
+	require.NoError(t, w.Write(ctx, []any{"accepted", namedInt64(42)}))
+	require.NoError(t, w.Close())
+	require.Equal(t, []testRow{{ID: 42, Name: "accepted"}}, readTestRows(t, out.Bytes()))
+}
+
 func TestCreateCSVFile(t *testing.T) {
 	var nilCtx context.Context
 	testCases := map[string]struct {

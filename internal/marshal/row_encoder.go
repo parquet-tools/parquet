@@ -160,6 +160,9 @@ func (re *RowEncoder) appendNil(cn *compiledNode, dl, rl int32) error {
 }
 
 func (re *RowEncoder) encodeValue(cn *compiledNode, val reflect.Value, dl, rl int32, guard *cycle.Guard) error {
+	if err := schema.ValidateIntegerKind(val.Kind()); err != nil {
+		return fmt.Errorf("column [%s]: %w", cn.exPath, err)
+	}
 	if cn.isVariant {
 		return re.encodeVariant(cn, val, dl, rl, guard)
 	}

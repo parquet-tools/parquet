@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
@@ -248,17 +247,14 @@ func integerOutOfRange(dst, src reflect.Value) bool {
 
 // The exclusive upper bounds are exact in float64, including 2^63 and 2^64.
 var integerBounds = [...]struct{ lower, upper float64 }{
-	reflect.Int:     {-1 << (strconv.IntSize - 1), 1 << (strconv.IntSize - 1)},
-	reflect.Int8:    {-1 << 7, 1 << 7},
-	reflect.Int16:   {-1 << 15, 1 << 15},
-	reflect.Int32:   {-1 << 31, 1 << 31},
-	reflect.Int64:   {-1 << 63, 1 << 63},
-	reflect.Uint:    {0, 1 << strconv.IntSize},
-	reflect.Uint8:   {0, 1 << 8},
-	reflect.Uint16:  {0, 1 << 16},
-	reflect.Uint32:  {0, 1 << 32},
-	reflect.Uint64:  {0, 1 << 64},
-	reflect.Uintptr: {0, math.Ldexp(1, reflect.TypeFor[uintptr]().Bits())},
+	reflect.Int8:   {-1 << 7, 1 << 7},
+	reflect.Int16:  {-1 << 15, 1 << 15},
+	reflect.Int32:  {-1 << 31, 1 << 31},
+	reflect.Int64:  {-1 << 63, 1 << 63},
+	reflect.Uint8:  {0, 1 << 8},
+	reflect.Uint16: {0, 1 << 16},
+	reflect.Uint32: {0, 1 << 32},
+	reflect.Uint64: {0, 1 << 64},
 }
 
 // floatFitsInteger reports whether n, truncated toward zero as a Go conversion does, is in the integer kind's range; NaN and infinities are not.
@@ -276,6 +272,9 @@ func overflowsFloat32(n float64) bool {
 func setPrimitiveValue(po reflect.Value, val any) error {
 	if !po.IsValid() {
 		return fmt.Errorf("invalid reflect value encountered before setting value")
+	}
+	if err := schema.ValidateIntegerKind(po.Kind()); err != nil {
+		return err
 	}
 	if val == nil {
 		return nil

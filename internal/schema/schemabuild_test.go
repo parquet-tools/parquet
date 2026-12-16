@@ -612,7 +612,6 @@ func TestItemShape(t *testing.T) {
 	require.Len(t, itemsByValue, 1)
 }
 
-// TestNewSchemaHandlerFromStruct_PlatformSizedIntegers pins that int, uint and uintptr build a column wherever another integer kind would.
 func TestNewSchemaHandlerFromStruct_PlatformSizedIntegers(t *testing.T) {
 	type count int
 	type inner struct {
@@ -630,6 +629,9 @@ func TestNewSchemaHandlerFromStruct_PlatformSizedIntegers(t *testing.T) {
 		}),
 		"uintptr": new(struct {
 			V uintptr `parquet:"name=v, type=INT64"`
+		}),
+		"variant": new(struct {
+			V int `parquet:"name=v, type=VARIANT"`
 		}),
 		"optional": new(struct {
 			V *int `parquet:"name=v, type=INT64, repetitiontype=OPTIONAL"`
@@ -656,8 +658,8 @@ func TestNewSchemaHandlerFromStruct_PlatformSizedIntegers(t *testing.T) {
 	for name, obj := range testCases {
 		t.Run(name, func(t *testing.T) {
 			sh, err := NewSchemaHandlerFromStruct(obj)
-			require.NoError(t, err)
-			require.NotEmpty(t, sh.ValueColumns)
+			require.ErrorContains(t, err, "fixed-width integer")
+			require.Nil(t, sh)
 		})
 	}
 }

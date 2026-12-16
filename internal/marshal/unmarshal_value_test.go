@@ -42,8 +42,8 @@ func TestHandleOldListLeaf_Coverage(t *testing.T) {
 		Array []int
 	}
 	il := IntList{}
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&il).Elem(), int32(1), false))
-	require.Equal(t, []int{1}, il.Array)
+	require.ErrorContains(t, handleOldListLeaf(reflect.ValueOf(&il).Elem(), int32(1), false), "fixed-width integer")
+	require.Empty(t, il.Array)
 }
 
 func TestSetPrimitiveValue_ComplexTypes(t *testing.T) {
@@ -201,7 +201,7 @@ func TestIsOldListFormat(t *testing.T) {
 }
 
 func TestFloatFitsIntegerBounds(t *testing.T) {
-	for _, field := range []any{int8(0), int16(0), int32(0), int64(0), int(0), uint8(0), uint16(0), uint32(0), uint64(0), uint(0), uintptr(0)} {
+	for _, field := range []any{int8(0), int16(0), int32(0), int64(0), uint8(0), uint16(0), uint32(0), uint64(0)} {
 		dst := reflect.ValueOf(field)
 		t.Run(dst.Kind().String(), func(t *testing.T) {
 			bits := dst.Type().Bits()
@@ -226,7 +226,6 @@ func TestFloatFitsIntegerBounds(t *testing.T) {
 func TestSetPrimitiveValueIntegerRange(t *testing.T) {
 	const invalidFloat = "out of range"
 	type count int8
-	type platformCount int
 	for _, tc := range []struct {
 		value     any
 		field     any
@@ -262,16 +261,9 @@ func TestSetPrimitiveValueIntegerRange(t *testing.T) {
 		{math.NaN(), int32(0), invalidFloat},
 		{math.Inf(-1), int64(0), invalidFloat},
 		{math.Inf(1), uint64(0), invalidFloat},
-		{int64(math.MinInt), int(math.MinInt), ""},
-		{int32(-7), platformCount(-7), ""},
-		{uint64(math.MaxUint64), int(0), "out of range"},
-		{uint64(math.MaxUint), uint(math.MaxUint), ""},
-		{int32(-1), uint(0), "out of range"},
-		{int64(7), uintptr(7), ""},
-		{int64(-7), uintptr(0), "out of range"},
-		{127.0, int(127), ""},
-		{0x1p63, int(0), invalidFloat},
-		{-1.0, uint(0), invalidFloat},
+		{int32(1), int(0), "fixed-width integer"},
+		{int32(1), uint(0), "fixed-width integer"},
+		{int32(1), uintptr(0), "fixed-width integer"},
 	} {
 		t.Run(fmt.Sprintf("%T(%v) to %T", tc.value, tc.value, tc.field), func(t *testing.T) {
 			dst := reflect.New(reflect.TypeOf(tc.field)).Elem()
@@ -321,37 +313,6 @@ func TestSetPrimitiveValueFloat32Range(t *testing.T) {
 	var f float32
 	require.NoError(t, setPrimitiveValue(reflect.ValueOf(&f).Elem(), math.NaN()))
 	require.True(t, math.IsNaN(float64(f)))
-}
-
-// TestSetPrimitiveValuePlatformSizedRange pins that int, uint and uintptr fields take a value past 32 bits only where they are 64 bits wide.
-func TestSetPrimitiveValuePlatformSizedRange(t *testing.T) {
-	intT, uintT, uintptrT := reflect.TypeFor[int](), reflect.TypeFor[uint](), reflect.TypeFor[uintptr]()
-	for _, tc := range []struct {
-		value     any
-		field     reflect.Type
-		wantError string
-	}{
-		{int64(1 << 31), intT, "out of range"},
-		{int64(math.MinInt32 - 1), intT, "out of range"},
-		{0x1p31, intT, "out of range"},
-		{-0x1p31 - 1, intT, "out of range"},
-		{uint64(1 << 32), uintT, "out of range"},
-		{0x1p32, uintT, "out of range"},
-		{uint64(1 << 32), uintptrT, "out of range"},
-		{0x1p32, uintptrT, "out of range"},
-	} {
-		t.Run(fmt.Sprintf("%T(%v) to %v", tc.value, tc.value, tc.field), func(t *testing.T) {
-			dst := reflect.New(tc.field).Elem()
-			err := setPrimitiveValue(dst, tc.value)
-			if tc.field.Bits() < 64 {
-				require.ErrorContains(t, err, tc.wantError)
-				require.True(t, dst.IsZero())
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, reflect.ValueOf(tc.value).Convert(tc.field).Interface(), dst.Interface())
-		})
-	}
 }
 
 // variantTree contains itself, so a VARIANT read into it must not step into its slices forever.

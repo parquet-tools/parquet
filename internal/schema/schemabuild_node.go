@@ -33,6 +33,9 @@ func variantUsesStruct(t reflect.Type) bool {
 
 // Create schema handler from a object
 func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) error {
+	if err := ValidateIntegerKind(item.GoType.Kind()); err != nil {
+		return err
+	}
 	// VARIANT is a GROUP with two required BYTE_ARRAY children: Metadata and Value
 	schema := format.NewSchemaElement()
 	schema.Name = item.Info.InName
