@@ -323,7 +323,7 @@ func (sh *SchemaHandler) IsListWrapper(idx int32) bool {
 // listWrapperIndex returns the repeated wrapper of the LIST group at idx, if the group has one.
 func (sh *SchemaHandler) listWrapperIndex(idx int32, children [][]int32) (int32, bool) {
 	elem := sh.SchemaElements[idx]
-	if !isListAnnotated(elem) || len(children[idx]) != 1 {
+	if !IsListAnnotated(elem) || len(children[idx]) != 1 {
 		return 0, false
 	}
 	wrapperIdx := children[idx][0]

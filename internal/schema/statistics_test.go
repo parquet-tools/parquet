@@ -413,3 +413,10 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 		})
 	}
 }
+
+func TestLogicalStatisticsValidation(t *testing.T) {
+	se := &format.SchemaElement{Type: typePtr(format.Type_BYTE_ARRAY), ConvertedType: convertedTypePtr(format.ConvertedType_JSON), LogicalType: &format.LogicalType{STRING: format.NewStringType()}}
+	require.True(t, validStatisticsValue(se, []byte("plain text")))
+	se.LogicalType = nil
+	require.False(t, validStatisticsValue(se, []byte("plain text")))
+}

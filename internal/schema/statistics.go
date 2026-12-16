@@ -74,8 +74,8 @@ func validStatisticsValue(se *format.SchemaElement, data []byte) bool {
 	if !validPhysicalStatisticsValue(se, data) {
 		return false
 	}
-	if se.LogicalType != nil && !validLogicalStatisticsValue(se.LogicalType, data) {
-		return false
+	if se.LogicalType != nil {
+		return validLogicalStatisticsValue(se.LogicalType, data)
 	}
 	return se.ConvertedType == nil || validConvertedStatisticsValue(*se.ConvertedType, data)
 }

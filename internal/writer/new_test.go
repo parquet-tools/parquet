@@ -11,6 +11,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -238,4 +239,41 @@ func testColumnCompressionLevels(t *testing.T, open func(*bytes.Buffer, []string
 	_, err := open(&buf, []string{"name=invalid" + tag + ":99"})
 	require.ErrorContains(t, err, "GZIP level 99")
 	require.Zero(t, buf.Len())
+}
+
+func TestWriterAnnotationPairs(t *testing.T) {
+	fields := []*format.SchemaElement{
+		{Name: "root", NumChildren: common.ToPtr(int32(3))},
+		{Name: "legacy", Type: common.ToPtr(format.Type_BYTE_ARRAY), ConvertedType: common.ToPtr(format.ConvertedType_UTF8)},
+		{Name: "modern", Type: common.ToPtr(format.Type_INT32), LogicalType: &format.LogicalType{DATE: format.NewDateType()}},
+		{Name: "both", Type: common.ToPtr(format.Type_INT32), LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32}}, ConvertedType: common.ToPtr(format.ConvertedType_INT_32)},
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	pw, err := NewParquetWriter(ctx, &buf, fields)
+	require.NoError(t, err)
+	for _, v := range []int32{-1, 0} {
+		require.NoError(t, pw.Write(ctx, map[string]any{"Legacy": "x", "Modern": int32(1), "Both": v}))
+	}
+	require.NoError(t, pw.WriteStop(ctx))
+	pr, err := reader.NewParquetReader(ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+	got := pr.Footer.Schema
+	require.NotNil(t, got[1].LogicalType)
+	require.NotNil(t, got[1].LogicalType.STRING)
+	require.Equal(t, format.ConvertedType_DATE, got[2].GetConvertedType())
+	require.Equal(t, format.ConvertedType_UINT_32, got[3].GetConvertedType())
+	require.Equal(t, fields[3].LogicalType, got[3].LogicalType)
+	// The physical -1 represents the largest UINT32.
+	stats := pr.Footer.RowGroups[0].Columns[2].MetaData.Statistics
+	require.NotNil(t, stats)
+	require.Equal(t, []byte{0, 0, 0, 0}, stats.MinValue)
+	require.Equal(t, []byte{0xff, 0xff, 0xff, 0xff}, stats.MaxValue)
+	require.Nil(t, stats.Min)
+	require.Nil(t, stats.Max)
+
+	require.Nil(t, fields[1].LogicalType)
+	require.Nil(t, fields[2].ConvertedType)
+	require.Equal(t, format.ConvertedType_INT_32, fields[3].GetConvertedType())
 }

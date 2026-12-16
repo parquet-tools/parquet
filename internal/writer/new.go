@@ -204,6 +204,10 @@ func NewParquetWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterO
 	if err != nil {
 		return nil, perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
 	}
+	switch obj.(type) {
+	case *schema.SchemaHandler, []*format.SchemaElement:
+		res.SchemaHandler.PrepareForWrite()
+	}
 	if err = res.start(); err != nil {
 		return nil, err
 	}

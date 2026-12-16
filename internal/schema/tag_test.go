@@ -854,7 +854,7 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 			},
 			"",
 		},
-		"explicit-convertedtype-preserved": {
+		"logicaltype-overrides-convertedtype": {
 			Tag{
 				fieldAttr: fieldAttr{
 					Type:              "BYTE_ARRAY",
@@ -869,7 +869,7 @@ func TestNewSchemaElementFromTagMap(t *testing.T) {
 				Scale:          common.ToPtr(int32(0)),
 				Precision:      common.ToPtr(int32(0)),
 				FieldID:        common.ToPtr(int32(0)),
-				ConvertedType:  common.ToPtr(format.ConvertedType_UTF8), // User's explicit value preserved
+				ConvertedType:  common.ToPtr(format.ConvertedType_JSON),
 				LogicalType:    common.ToPtr(format.LogicalType{JSON: &format.JsonType{}}),
 			},
 			"",

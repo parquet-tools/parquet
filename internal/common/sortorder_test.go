@@ -57,14 +57,12 @@ func Test_IsSignedSortOrder(t *testing.T) {
 		{name: "geometry logical", pT: ToPtr(format.Type_BYTE_ARRAY), logT: &format.LogicalType{GEOMETRY: format.NewGeometryType()}, want: false},
 		{name: "geography logical", pT: ToPtr(format.Type_BYTE_ARRAY), logT: &format.LogicalType{GEOGRAPHY: format.NewGeographyType()}, want: false},
 
-		// Converted type takes precedence over logical type, mirroring
-		// FindFuncTable, when the two disagree on signedness.
 		{
-			name: "converted unsigned wins over logical signed",
+			name: "logical signed wins over converted unsigned",
 			pT:   ToPtr(format.Type_INT64),
 			cT:   ToPtr(format.ConvertedType_UINT_64),
 			logT: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 64, IsSigned: true}},
-			want: false,
+			want: true,
 		},
 	}
 

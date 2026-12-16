@@ -26,6 +26,7 @@ func TestFindFuncTable(t *testing.T) {
 		"BYTE_ARRAY-UTF8-nil":               {ToPtr(format.Type_BYTE_ARRAY), ToPtr(format.ConvertedType_UTF8), nil, stringFuncTable{}},
 		"BYTE_ARRAY-BSON-nil":               {ToPtr(format.Type_BYTE_ARRAY), ToPtr(format.ConvertedType_BSON), nil, stringFuncTable{}},
 		"BYTE_ARRAY-JSON-nil":               {ToPtr(format.Type_BYTE_ARRAY), ToPtr(format.ConvertedType_JSON), nil, stringFuncTable{}},
+		"logical enum overrides decimal":    {ToPtr(format.Type_BYTE_ARRAY), ToPtr(format.ConvertedType_DECIMAL), &format.LogicalType{ENUM: format.NewEnumType()}, stringFuncTable{}},
 		"BYTE_ARRAY-ENUM-nil":               {ToPtr(format.Type_BYTE_ARRAY), ToPtr(format.ConvertedType_ENUM), nil, stringFuncTable{}},
 		"INT32-INT_8-nil":                   {ToPtr(format.Type_INT32), ToPtr(format.ConvertedType_INT_8), nil, int32FuncTable{}},
 		"INT32-INT_16-nil":                  {ToPtr(format.Type_INT32), ToPtr(format.ConvertedType_INT_16), nil, int32FuncTable{}},
@@ -94,4 +95,25 @@ func TestFindFuncTable(t *testing.T) {
 		_, err = FindFuncTable(nil, nil, &format.LogicalType{INTEGER: &format.IntType{IsSigned: true}})
 		require.Error(t, err)
 	})
+}
+
+func TestLogicalOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		logical   *format.LogicalType
+		converted format.ConvertedType
+		signed    bool
+	}{
+		{"signed", &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32, IsSigned: true}}, format.ConvertedType_UINT_32, true},
+		{"unsigned", &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32}}, format.ConvertedType_INT_32, false},
+		{"legacy", nil, format.ConvertedType_UINT_32, false},
+		{"unknown", &format.LogicalType{UNKNOWN: format.NewNullType()}, format.ConvertedType_UINT_32, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pt := format.Type_INT32
+			table, err := FindFuncTable(&pt, &tc.converted, tc.logical)
+			require.NoError(t, err)
+			require.Equal(t, tc.signed, table.LessThan(int32(-1), int32(0)))
+		})
+	}
 }

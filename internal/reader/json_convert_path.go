@@ -8,7 +8,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -94,7 +93,7 @@ func isOldListStruct(val reflect.Value, schemaHandler *schema.SchemaHandler, pat
 	}
 	// Without the annotation this is a plain nested repeated field, which must keep its key.
 	group, err := lookupSchemaElement(schemaHandler, pathPrefix, converter)
-	if err != nil || group == nil || !marshal.IsListColumn(group) {
+	if err != nil || group == nil || !schema.IsListAnnotated(group) {
 		return false, err
 	}
 	childPath := pathPrefix + common.ParGoPathDelimiter + val.Type().Field(0).Name

@@ -159,6 +159,7 @@ func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Sche
 	schema.RepetitionType = &rt1
 	var numField int32 = 1
 	schema.NumChildren = &numField
+	schema.LogicalType = &format.LogicalType{LIST: format.NewListType()}
 	ct1 := format.ConvertedType_LIST
 	schema.ConvertedType = &ct1
 	*schemaElements = append(*schemaElements, schema)
@@ -198,6 +199,7 @@ func createMapSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Schem
 	schema.RepetitionType = &rt1
 	var numField1 int32 = 1
 	schema.NumChildren = &numField1
+	schema.LogicalType = &format.LogicalType{MAP: format.NewMapType()}
 	ct1 := format.ConvertedType_MAP
 	schema.ConvertedType = &ct1
 	*schemaElements = append(*schemaElements, schema)
