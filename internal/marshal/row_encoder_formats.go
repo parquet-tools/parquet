@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
@@ -48,6 +49,9 @@ func (re *RowEncoder) AppendCSV(row []any) error {
 }
 
 func convertCSVValue(v any, cn *compiledNode) (any, error) {
+	if err := schema.ValidateIntegerKind(reflect.ValueOf(v).Kind()); err != nil {
+		return nil, fmt.Errorf("column [%s]: %w", cn.exPath, err)
+	}
 	if cn.elem.Type == nil {
 		return v, nil
 	}

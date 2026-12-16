@@ -153,3 +153,31 @@ func TestRootTypesWrappers(t *testing.T) {
 	require.Equal(t, "1.23", parquet.FormatDecimalBytes([]byte{0x7b}, 4, 2))
 	require.Equal(t, "0.000 sec", parquet.FormatInterval(make([]byte, 12)))
 }
+
+func TestPlatformSizedIntegerRowFields(t *testing.T) {
+	type fixed struct {
+		ID int64 `parquet:"name=id, type=INT64"`
+	}
+	type native struct {
+		ID int `parquet:"name=id, type=INT64"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	_, err := parquet.NewWriter[native](ctx, &buf)
+	require.ErrorContains(t, err, "fixed-width integer")
+
+	w, err := parquet.NewWriter[any](ctx, &buf, parquet.WithSchema(new(fixed)))
+	require.NoError(t, err)
+	require.ErrorContains(t, w.Write(ctx, native{ID: 1}), "fixed-width integer")
+	require.NoError(t, w.Write(ctx, fixed{ID: 1}))
+	require.NoError(t, w.Close())
+
+	src := bytes.NewReader(buf.Bytes())
+	_, err = parquet.NewReader[native](ctx, src, src.Size())
+	require.ErrorContains(t, err, "fixed-width integer")
+	r, err := parquet.NewReader[native](ctx, src, src.Size(), parquet.WithSchema(new(fixed)))
+	require.NoError(t, err)
+	_, err = r.Read(ctx, make([]native, 1))
+	require.ErrorContains(t, err, "fixed-width integer")
+	require.NoError(t, r.Close())
+}

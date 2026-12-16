@@ -159,7 +159,16 @@ func newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, error) {
 	return res, nil
 }
 
-// createLeafSchema adds a primitive column, refusing a pointer type that points to itself.
+// ValidateIntegerKind rejects platform-sized integer kinds used as Parquet row fields.
+func ValidateIntegerKind(kind reflect.Kind) error {
+	switch kind {
+	case reflect.Int, reflect.Uint, reflect.Uintptr:
+		return fmt.Errorf("unsupported %s field: use a fixed-width integer type", kind)
+	}
+	return nil
+}
+
+// createLeafSchema adds a primitive column.
 func createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) error {
 	// A repeated field's elements reach here still behind their pointer, and type P *P never stops being one.
 	leaf := item.GoType
@@ -168,6 +177,9 @@ func createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos
 			return fmt.Errorf("field [%s]: %v points to itself", item.Info.InName, item.GoType)
 		}
 		seen[leaf] = true
+	}
+	if err := ValidateIntegerKind(leaf.Kind()); err != nil {
+		return fmt.Errorf("field [%s]: %w", item.Info.InName, err)
 	}
 	schema, err := NewSchemaElementFromTagMap(item.Info)
 	if err != nil {

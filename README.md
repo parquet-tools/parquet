@@ -311,7 +311,7 @@ Readers check footer tree completeness even when a struct, JSON schema, or schem
 | `BYTE_ARRAY` | `string` |
 | `FIXED_LEN_BYTE_ARRAY` | `string` |
 
-An integer column also takes a field of another integer type: `int`, `int8`, `int16`, `uint`, `uint8`, `uint16`, `uint32`, `uint64`, `uintptr`, or the other of `int32` and `int64`. The writer stores the value if the column can hold it and reports an error otherwise:
+An integer column accepts signed and unsigned Go integer fields with explicit widths of 8, 16, 32, or 64 bits, including named types with those underlying types. The writer checks that each value fits the column.
 
 - A signed value must fit the physical type, which for `INT32` is −2³¹ to 2³¹−1.
 - A value above that fits only an unsigned column of the same width, `UINT_32` or `UINT_64`, which stores it as its bit pattern. Such a column takes a negative value only from its own type, `int32` for `UINT_32` and `int64` for `UINT_64`, as that bit pattern; a negative of any other type is out of range.
@@ -322,8 +322,6 @@ Reading an integer into an integer field returns an error if the value falls out
 - An `any` field or a field of the signed physical type (`int32` or `int64`, respectively) keeps the stored bit pattern.
 - Other integer fields receive the unsigned number if it fits. For example, a stored `UINT_32` of -1 reads as 4294967295 into `uint32`, `int64`, or `uint64`.
 - A `float32` or `float64` field receives the unsigned number rounded to its precision. The largest `UINT_64` (2⁶⁴−1) rounds to 2⁶⁴ in both float types.
-
-`int`, `uint` and `uintptr` follow these rules at their size on the platform, so a 32-bit build reports a 64-bit value its `int` field cannot hold.
 
 When reading into typed fields:
 

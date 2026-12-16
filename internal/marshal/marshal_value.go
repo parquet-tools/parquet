@@ -22,6 +22,9 @@ func marshalPrimitiveValue(node *Node, res map[string]*layout.Table, schemaHandl
 	if node.Val.IsValid() {
 		v = node.Val.Interface()
 	}
+	if err := schema.ValidateIntegerKind(reflect.ValueOf(v).Kind()); err != nil {
+		return fmt.Errorf("column [%s]: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, node.PathMap.Path), err)
+	}
 	val, err := types.InterfaceToParquetTypeWithLogical(v, se.Type, se.ConvertedType, se.LogicalType)
 	if err != nil {
 		return fmt.Errorf("convert value for %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, node.PathMap.Path), err)
