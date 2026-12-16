@@ -5,6 +5,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -24,7 +25,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	// Exercise Writer and all WriterOptions.
 	bf := &bytes.Buffer{}
 	key := []byte("0123456789012345")
-	kr := func([]byte) ([]byte, error) { return key, nil }
+	kr := func(context.Context, []byte) ([]byte, error) { return key, nil }
 
 	pw, err := parquet.NewWriter[testRow](
 		ctx, bf,
@@ -359,5 +360,47 @@ func TestCompositeBinaryMapKey(t *testing.T) {
 			require.Equal(t, want.Entries[key{id, nested{code}}], iter.Value().Interface())
 		}
 		require.NoError(t, rows.Close())
+	}
+}
+
+func TestKeyRetrieverDeadline(t *testing.T) {
+	key := []byte("0123456789abcdef")
+	md := []byte("kms")
+	var buf bytes.Buffer
+	w, err := parquet.NewWriter[testRow](t.Context(), &buf, parquet.WithFooterKey(key), parquet.WithFooterKeyMetadata(md))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+
+	for _, tc := range []struct {
+		name string
+		open func(context.Context, parquet.KeyRetriever) error
+	}{
+		{"reader footer", func(ctx context.Context, get parquet.KeyRetriever) error {
+			_, err := parquet.NewReader[testRow](ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()), parquet.WithKeyRetriever(get))
+			return err
+		}},
+		{"writer footer", func(ctx context.Context, get parquet.KeyRetriever) error {
+			_, err := parquet.NewWriter[testRow](ctx, &bytes.Buffer{}, parquet.WithFooterKeyMetadata(md), parquet.WithKeyRetriever(get))
+			return err
+		}},
+		{"writer column", func(ctx context.Context, get parquet.KeyRetriever) error {
+			_, err := parquet.NewWriter[testRow](ctx, &bytes.Buffer{}, parquet.WithFooterKey(key),
+				parquet.WithColumnEncrypted("name", parquet.ColumnKeyByMetadata(md)), parquet.WithKeyRetriever(get))
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				err := tc.open(ctx, func(lookup context.Context, metadata []byte) ([]byte, error) {
+					require.Equal(t, md, metadata)
+					require.Same(t, ctx, lookup)
+					<-lookup.Done()
+					return nil, lookup.Err()
+				})
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			})
+		})
 	}
 }

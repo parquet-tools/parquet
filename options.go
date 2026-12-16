@@ -10,7 +10,7 @@ import (
 
 const defaultBatchSize = 256
 
-// KeyRetriever resolves a Parquet encryption key from key metadata.
+// KeyRetriever resolves a Parquet encryption key from metadata using the current operation's context.
 type KeyRetriever = iwriter.KeyRetriever
 
 // ReaderOption configures a Reader or ColumnReader at construction time.

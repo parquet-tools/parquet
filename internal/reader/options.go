@@ -1,6 +1,8 @@
 package reader
 
 import (
+	"context"
+
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -21,7 +23,7 @@ func (fn readerOptionFunc) apply(pr *ParquetReader) {
 }
 
 // KeyRetriever resolves a Parquet encryption key from file key metadata.
-type KeyRetriever func(keyMetadata []byte) ([]byte, error)
+type KeyRetriever func(ctx context.Context, keyMetadata []byte) ([]byte, error)
 
 // WithNP sets the number of goroutines for parallel processing. Default is 4.
 func WithNP(np int64) ReaderOption {

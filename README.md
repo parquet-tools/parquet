@@ -1070,7 +1070,7 @@ For callers that build `EncryptionConfig` literally, `ColumnKeys[p] = parquet.En
 | `{}` | `WithColumnEncrypted(p)` or `WithColumnEncrypted(p, ColumnFooterKey())` | footer-key, no `KeyMetadata` stored |
 | `{Key: bytes}` | `WithColumnEncrypted(p, ColumnKey(key))` | column-key, no `KeyMetadata` stored |
 | `{Key: bytes, KeyMetadata: md}` | `WithColumnEncrypted(p, ColumnKey(key, md))` | column-key plus `KeyMetadata` stored in file |
-| `{Key: nil, KeyMetadata: md}` plus writer `KeyRetriever` | `WithColumnEncrypted(p, ColumnKeyByMetadata(md))` | retriever called at write time; empty result is an error |
+| `{Key: nil, KeyMetadata: md}` plus writer `KeyRetriever` | `WithColumnEncrypted(p, ColumnKeyByMetadata(md))` | retriever called at construction; empty result is an error |
 | `{Key: nil, KeyMetadata: md}` with no writer `KeyRetriever` | same call without retriever | construction error |
 
 Repeated column options follow standard Go map semantics: the last call wins and no conflict detection runs. Applications that compose options dynamically should keep a single owner for each column path.
@@ -1141,11 +1141,11 @@ pw, err := parquet.NewWriter[Student](ctx, fw,
 )
 ```
 
-Pure retriever pattern:
+Writers pass the constructor context to `KeyRetriever`. Readers pass the context of the operation that needs the key. Forward that context to your key service. Return or wrap `ctx.Err()` on cancellation so callers can use `errors.Is`. Readers cache results by metadata. If the retriever hits its own timeout during an optional column lookup, plaintext columns remain readable and reading the encrypted column returns the cached error. If the operation itself is canceled or times out, a later operation can retry the lookup.
 
 ```go
-keyRetriever := func(keyMetadata []byte) ([]byte, error) {
-    return lookupKey(keyMetadata)
+keyRetriever := func(ctx context.Context, keyMetadata []byte) ([]byte, error) {
+    return lookupKey(ctx, keyMetadata)
 }
 
 pw, err := parquet.NewWriter[Student](ctx, fw,
@@ -1332,7 +1332,7 @@ func CreateCSVFile(ctx context.Context, path string, md []string, opts ...Writer
 
 ### Cancellation
 
-Constructors and every operation that does I/O take a `context.Context` first. A read, skip, write, or flush checks it before it starts (`Reader.Rows` checks it before every row) and passes it to handles that implement `parquet.ReaderAtContext`, `parquet.WriterContext`, or `parquet.CloserContext`, so those handles can cancel in-flight I/O; other handles run each call to completion. `Close` uses `context.Background()`, and `CloseContext(ctx)` uses ctx. Finalization and cleanup still release resources and produce a valid footer after cancellation, then report the cancellation error.
+Constructors, row and column reads, page and index inspection, Bloom filter queries, skips, resets, writes, and flushes take a `context.Context` first. A read, skip, write, or flush checks it before it starts (`Reader.Rows` checks it before every row) and passes it to handles that implement `parquet.ReaderAtContext`, `parquet.WriterContext`, or `parquet.CloserContext`, so those handles can cancel in-flight I/O; other handles run each call to completion. Readers and writers keep `Close()` for `io.Closer` compatibility. It calls `CloseContext(context.Background())`. Use `CloseContext(ctx)` to supply your own context. Finalization and cleanup still release resources and produce a valid footer after cancellation, then report the cancellation error.
 
 > **Note:** `CloseContext` and `Reset` always detach cancellation from the underlying close operations. This ensures resources are released and the file is never left in a corrupt or partially-written state, but it also means an application-level timeout or deadline that expires during cleanup will not abort it. If your backend I/O can hang indefinitely on close, consider adding a separate transport-level timeout on the handle rather than relying on the context given to these methods.
 

@@ -24,7 +24,7 @@ var kmsKeys = map[string][]byte{
 	"kf": footerKey,
 }
 
-func keyRetriever(keyMetadata []byte) ([]byte, error) {
+func keyRetriever(_ context.Context, keyMetadata []byte) ([]byte, error) {
 	key, ok := kmsKeys[string(keyMetadata)]
 	if !ok {
 		return nil, fmt.Errorf("unknown key ID: %q", string(keyMetadata))

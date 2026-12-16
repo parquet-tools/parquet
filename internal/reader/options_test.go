@@ -84,7 +84,7 @@ func TestWithKeyRetriever(t *testing.T) {
 	t.Parallel()
 
 	called := false
-	retriever := func(keyMetadata []byte) ([]byte, error) {
+	retriever := func(_ context.Context, keyMetadata []byte) ([]byte, error) {
 		called = true
 		return []byte("resolved"), nil
 	}
@@ -93,7 +93,7 @@ func TestWithKeyRetriever(t *testing.T) {
 	require.NoError(t, applyReaderDefaults(pr, []ReaderOption{WithKeyRetriever(retriever)}))
 	require.NotNil(t, pr.keyRetriever)
 
-	key, err := pr.keyRetriever([]byte("meta"))
+	key, err := pr.keyRetriever(t.Context(), []byte("meta"))
 	require.NoError(t, err)
 	require.Equal(t, []byte("resolved"), key)
 	require.True(t, called)

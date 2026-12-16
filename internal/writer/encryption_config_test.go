@@ -20,7 +20,7 @@ func TestEncryptedWriterKeyRetriever(t *testing.T) {
 		testFooterKeyID: []byte("0123456789abcdef"),
 		testNameKeyID:   []byte("abcdef0123456789"),
 	}
-	keyRetriever := func(keyMetadata []byte) ([]byte, error) {
+	keyRetriever := func(_ context.Context, keyMetadata []byte) ([]byte, error) {
 		return keys[string(keyMetadata)], nil
 	}
 
@@ -62,7 +62,7 @@ func TestEncryptedWriterFooterKeyPrecedence(t *testing.T) {
 
 	footerKey := []byte("0123456789abcdef")
 	wrongFooterKey := []byte("abcdef0123456789")
-	keyRetriever := func(keyMetadata []byte) ([]byte, error) {
+	keyRetriever := func(_ context.Context, keyMetadata []byte) ([]byte, error) {
 		return wrongFooterKey, nil
 	}
 
@@ -106,7 +106,7 @@ func TestEncryptedWriterColumnKeyPrecedence(t *testing.T) {
 	footerKey := []byte("0123456789abcdef")
 	nameKey := []byte("abcdef0123456789")
 	wrongNameKey := []byte("1234567890abcdef")
-	keyRetriever := func(keyMetadata []byte) ([]byte, error) {
+	keyRetriever := func(_ context.Context, keyMetadata []byte) ([]byte, error) {
 		if string(keyMetadata) == testNameKeyID {
 			return wrongNameKey, nil
 		}
@@ -172,7 +172,7 @@ func TestWithEncryptionValidatesKeys(t *testing.T) {
 			new(encryptedWriterRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
 			WithColumnEncrypted("name", ColumnKeyByMetadata([]byte(testNameKeyID))),
-			WithKeyRetriever(func([]byte) ([]byte, error) { return []byte("short"), nil }),
+			WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return []byte("short"), nil }),
 		)
 		require.ErrorContains(t, err, `column name resolved key has invalid AES size`)
 	})
@@ -198,7 +198,7 @@ func TestEncryptedWriterKeyRetrieverErrors(t *testing.T) {
 		_, _, err := createTestParquetWriter(
 			new(encryptedWriterRecord),
 			WithFooterKeyMetadata([]byte(testFooterKeyID)),
-			WithKeyRetriever(func([]byte) ([]byte, error) { return nil, retrieverErr }),
+			WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, retrieverErr }),
 		)
 		require.ErrorContains(t, err, "retrieve footer key")
 		require.ErrorIs(t, err, retrieverErr)
@@ -210,7 +210,7 @@ func TestEncryptedWriterKeyRetrieverErrors(t *testing.T) {
 			new(encryptedWriterRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
 			WithColumnEncrypted("name", ColumnKeyByMetadata([]byte(testNameKeyID))),
-			WithKeyRetriever(func([]byte) ([]byte, error) { return nil, retrieverErr }),
+			WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, retrieverErr }),
 		)
 		require.ErrorContains(t, err, "retrieve column key")
 		require.ErrorIs(t, err, retrieverErr)
