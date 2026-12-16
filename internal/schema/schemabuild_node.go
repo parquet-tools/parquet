@@ -7,14 +7,15 @@ import (
 	"github.com/parquet-tools/parquet/format"
 )
 
-func parseStructFieldTag(tag string) (*Tag, error) {
-	info, err := StringToTag(tag)
+func parseStructFieldTag(tag, fieldName string) (*Tag, error) {
+	info, err := parseTag(tag, fieldName)
 	if err != nil {
 		return nil, fmt.Errorf("parse tag: %w", err)
 	}
 	if err := ValidateTagAnnotations(info); err != nil {
 		return nil, fmt.Errorf("validate tag annotations: %w", err)
 	}
+	info.InName = fieldName
 	return info, nil
 }
 
@@ -73,11 +74,10 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 
 			newItem := NewItem()
 			var err error
-			newItem.Info, err = parseStructFieldTag(tagStr)
+			newItem.Info, err = parseStructFieldTag(tagStr, f.Name)
 			if err != nil {
 				return fmt.Errorf("parse tag for field %s: %w", f.Name, err)
 			}
-			newItem.Info.InName = f.Name
 			newItem.GoType = f.Type
 			if f.Type.Kind() == reflect.Pointer {
 				newItem.GoType = f.Type.Elem()
@@ -138,11 +138,10 @@ func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Sc
 
 		newItem := NewItem()
 		var err error
-		newItem.Info, err = parseStructFieldTag(tagStr)
+		newItem.Info, err = parseStructFieldTag(tagStr, f.Name)
 		if err != nil {
 			return fmt.Errorf("parse tag for field %s: %w", f.Name, err)
 		}
-		newItem.Info.InName = f.Name
 		newItem.GoType = f.Type
 		if f.Type.Kind() == reflect.Pointer {
 			newItem.GoType = f.Type.Elem()

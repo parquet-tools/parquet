@@ -134,13 +134,13 @@ func TestColumnResolverResolve(t *testing.T) {
 		want            string
 		match           pathMatch
 	}{
-		"external-first":            {path: "B", want: in("A"), match: matchPrimary},
-		"internal-first":            {path: "B", internalFirst: true, want: in("B"), match: matchPrimary},
-		"internal-when-no-external": {path: "A", want: in("A"), match: matchSecondary},
-		"external-after-internal":   {path: "C", internalFirst: true, want: in("B"), match: matchSecondary},
-		"case-folded":               {path: "c", caseInsensitive: true, want: in("B"), match: matchLoose},
-		"case-folded-ambiguous":     {path: "dD", caseInsensitive: true, want: in("dD"), match: matchNone},
-		"none":                      {path: "c", want: in("c"), match: matchNone},
+		"external-first":          {path: "B", want: in("A"), match: matchPrimary},
+		"internal-first":          {path: "B", internalFirst: true, want: in("B"), match: matchPrimary},
+		"unmatched-internal-name": {path: "A", want: in("A"), match: matchNone},
+		"external-after-internal": {path: "C", internalFirst: true, want: in("B"), match: matchSecondary},
+		"case-folded":             {path: "c", caseInsensitive: true, want: in("B"), match: matchLoose},
+		"case-folded-ambiguous":   {path: "dD", caseInsensitive: true, want: in("dD"), match: matchNone},
+		"none":                    {path: "c", want: in("c"), match: matchNone},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
