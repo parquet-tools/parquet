@@ -785,7 +785,7 @@ func TestBloomFilterGroupPath(t *testing.T) {
 	}
 	type stored struct {
 		X int32 `parquet:"name=X, type=INT32, bloomfilter=true"`
-		G group `parquet:"name=G"`
+		G group `parquet:"name=x"`
 	}
 	// X names the projected group here, so it must not reach the unselected scalar X's filter.
 	type projected struct {
@@ -793,7 +793,7 @@ func TestBloomFilterGroupPath(t *testing.T) {
 	}
 	ctx := context.Background()
 	data := writeFooterTestParquet(t, new(stored), stored{X: 1, G: group{Child: 2}})
-	pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(projected), WithNP(1))
+	pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(projected), WithNP(1), WithCaseInsensitive(true))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 

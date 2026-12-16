@@ -227,12 +227,48 @@ func TestReaderMatchesFileColumns(t *testing.T) {
 			}),
 			want: `[{"B":1,"C":2}]`,
 		},
-		"go-field-name-without-exact-match": {
-			file: []string{"Name"},
+		"explicit-name-with-only-go-name-in-file": {
+			file: []string{"Value"},
 			obj: new(struct {
-				Name int32 `parquet:"name=name, type=INT32" json:"name"`
+				Value int32 `parquet:"name=amount, type=INT32"`
 			}),
-			want: `[{"name":1}]`,
+			errMsg: "column not found in file schema: amount",
+		},
+		"omitted-name": {
+			file: []string{"Value"},
+			obj: new(struct {
+				Value int32 `parquet:"type=INT32"`
+			}),
+			want: `[{"Value":1}]`,
+		},
+		"legacy-empty-name-with-omitted-name": {
+			file: []string{""},
+			obj: new(struct {
+				Value int32 `parquet:"type=INT32"`
+			}),
+			errMsg: "column not found in file schema: Value",
+		},
+		"legacy-empty-name-with-explicit-empty-name": {
+			file: []string{""},
+			obj: new(struct {
+				Value int32 `parquet:"name=, type=INT32"`
+			}),
+			want: `[{"Value":1}]`,
+		},
+		"case-only-tag-difference": {
+			file: []string{"Value"},
+			obj: new(struct {
+				Value int32 `parquet:"name=value, type=INT32"`
+			}),
+			errMsg: "column not found in file schema: value",
+		},
+		"case-only-tag-difference-insensitive": {
+			file: []string{"Value"},
+			obj: new(struct {
+				Value int32 `parquet:"name=value, type=INT32"`
+			}),
+			caseInsensitive: true,
+			want:            `[{"Value":1}]`,
 		},
 		"exact-before-case-folded": {
 			file: []string{"foo", "FOO"},
@@ -360,16 +396,16 @@ func TestReaderMatchesFileLeavesOnly(t *testing.T) {
 	}
 	type stored struct {
 		X int32 `parquet:"name=X, type=INT32"`
-		G group `parquet:"name=G"`
+		G group `parquet:"name=x"`
 	}
 	// File column X names a group in each reader, which must not stop the scalar from reading it.
 	testCases := map[string]struct {
 		obj             any
 		caseInsensitive bool
 	}{
-		"go-name": {obj: new(struct {
-			X int32 `parquet:"name=other, type=INT32" json:"X"`
-			G group `parquet:"name=X" json:"G"`
+		"exact": {obj: new(struct {
+			A int32 `parquet:"name=X, type=INT32" json:"X"`
+			X group `parquet:"name=x" json:"G"`
 		})},
 		"case-folded": {obj: new(struct {
 			A int32 `parquet:"name=x, type=INT32" json:"X"`

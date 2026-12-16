@@ -148,7 +148,11 @@ type Tag struct {
 }
 
 func StringToTag(tag string) (*Tag, error) {
-	mp := &Tag{}
+	return parseTag(tag, "")
+}
+
+func parseTag(tag, defaultName string) (*Tag, error) {
+	mp := &Tag{ExName: defaultName}
 	tagStr := strings.ReplaceAll(tag, "\t", "")
 
 	for tag := range strings.SplitSeq(tagStr, ",") {

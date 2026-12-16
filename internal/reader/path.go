@@ -116,19 +116,16 @@ func (r *columnResolver) resolve(path []string) (string, pathMatch) {
 	exPath := common.PathToStr(append([]string{rootExName}, path...))
 
 	// A footer column path names a leaf, so no step may match it to a reader group.
-	_, internal := sh.MapIndex[inPath]
-	internal = internal && !isGroupPath(sh, inPath)
-	external, ok := sh.ExPathToInPath[exPath]
-	ok = ok && !isGroupPath(sh, external)
-	switch {
-	case r.internalFirst && internal:
-		return inPath, matchPrimary
-	case ok && r.internalFirst:
-		return external, matchSecondary
-	case ok:
+	if r.internalFirst {
+		if _, ok := sh.MapIndex[inPath]; ok && !isGroupPath(sh, inPath) {
+			return inPath, matchPrimary
+		}
+	}
+	if external, ok := sh.ExPathToInPath[exPath]; ok && !isGroupPath(sh, external) {
+		if r.internalFirst {
+			return external, matchSecondary
+		}
 		return external, matchPrimary
-	case internal:
-		return inPath, matchSecondary
 	}
 	if r.caseInsensitive {
 		if mappedPath, ok := r.reader.lookupFolded(exPath, true); ok {

@@ -11,6 +11,6 @@ func FuzzParseStructFieldTag(f *testing.F) {
 	f.Add("name=x")
 
 	f.Fuzz(func(t *testing.T, s string) {
-		_, _ = parseStructFieldTag(s)
+		_, _ = parseStructFieldTag(s, "Field")
 	})
 }
