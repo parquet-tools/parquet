@@ -3,6 +3,7 @@ package parquet_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -264,23 +265,23 @@ func TestWriterWrite(t *testing.T) {
 
 func TestBaseWriter(t *testing.T) {
 	// Each case opens a writer over out and returns it with a function that writes row i.
-	testCases := map[string]func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error){
-		"writer": func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error) {
-			w, err := parquet.NewWriter[testRow](ctx, out, parquet.WithNP(1))
+	testCases := map[string]func(ctx context.Context, out io.Writer, opts ...parquet.WriterOption) (testWriter, func(i int64) error, error){
+		"writer": func(ctx context.Context, out io.Writer, opts ...parquet.WriterOption) (testWriter, func(i int64) error, error) {
+			w, err := parquet.NewWriter[testRow](ctx, out, opts...)
 			if err != nil {
 				return nil, nil, err
 			}
 			return w, func(i int64) error { return w.Write(ctx, testRow{ID: i, Name: "n"}) }, nil
 		},
-		"csv-writer": func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error) {
-			w, err := parquet.NewCSVWriter(ctx, testRowCSVMetadata, out, parquet.WithNP(1))
+		"csv-writer": func(ctx context.Context, out io.Writer, opts ...parquet.WriterOption) (testWriter, func(i int64) error, error) {
+			w, err := parquet.NewCSVWriter(ctx, testRowCSVMetadata, out, opts...)
 			if err != nil {
 				return nil, nil, err
 			}
 			return w, func(i int64) error { return w.Write(ctx, []any{i, "n"}) }, nil
 		},
-		"json-writer": func(ctx context.Context, out io.Writer) (testWriter, func(i int64) error, error) {
-			w, err := parquet.NewJSONWriter(ctx, testRowJSONSchema, out, parquet.WithNP(1))
+		"json-writer": func(ctx context.Context, out io.Writer, opts ...parquet.WriterOption) (testWriter, func(i int64) error, error) {
+			w, err := parquet.NewJSONWriter(ctx, testRowJSONSchema, out, opts...)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -291,10 +292,30 @@ func TestBaseWriter(t *testing.T) {
 	}
 
 	for name, open := range testCases {
+		t.Run(name+"/auto-flush-recovery", func(t *testing.T) {
+			ctx := t.Context()
+			var out bytes.Buffer
+			w, writeRow, err := open(ctx, &out, parquet.WithNP(1), parquet.WithFlushThreshold(1))
+			require.NoError(t, err)
+			require.NoError(t, w.SetDistinctCount("id", 2))
+
+			err = writeRow(7)
+			require.ErrorIs(t, err, parquet.ErrInvalidOption)
+			require.ErrorContains(t, err, "exceeds non-null value count 1")
+			var rejected *parquet.RowError
+			require.False(t, errors.As(err, &rejected))
+			require.NotErrorIs(t, err, parquet.ErrIncompleteFile)
+
+			require.NoError(t, w.SetDistinctCount("id", 1))
+			require.NoError(t, w.Flush(ctx))
+			require.NoError(t, w.Close())
+			require.Equal(t, []testRow{{ID: 7, Name: "n"}}, readTestRows(t, out.Bytes()))
+		})
+
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			var out bytes.Buffer
-			w, writeRow, err := open(ctx, &out)
+			w, writeRow, err := open(ctx, &out, parquet.WithNP(1))
 			require.NoError(t, err)
 			require.NotNil(t, w.Footer())
 			require.Equal(t, int64(2), w.Schema().GetColumnNum())

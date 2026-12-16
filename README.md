@@ -892,7 +892,15 @@ To recover, call `Reset`, or `SetSchemaFromJSON` on a `Reader`. Either clears ev
 
 A reset requested with an already-cancelled context preserves the current position, including rows `Rows` has fetched but not yet yielded. A reset that fails after it starts drops those rows, and reads report `ErrResetRequired` until a reset succeeds. To resume at a known row, track the number of rows successfully consumed and call `SkipRows` with that count after resetting. If the error only indicates cancellation or deadline expiry, retry the operation with a fresh context.
 
-Writers convert each row into column buffers during `Write`. Callers can reuse mutable input immediately. A conversion failure returns a `*parquet.RowError` with the zero-based position of the rejected row. The next valid row takes that position. Remove `WithRowCopy` when migrating.
+Writers convert each row into column buffers during `Write`. Callers can reuse mutable input immediately. Remove `WithRowCopy` when migrating.
+
+Typed, CSV, and JSON writers accept a row before attempting an automatic flush. Recovery depends on where the error occurred.
+
+- A `*parquet.RowError` means the writer rejected the row. Correct and retry it, or skip it and continue. The next accepted row takes the rejected row's zero-based position.
+- A recoverable automatic-flush error means the writer already accepted the row. Correct the cause and call `Flush(ctx)`. Repeating `Write` would submit the row twice. For example, if the supplied distinct count exceeds the group's non-null value count, correct it with `SetDistinctCount` before retrying the flush.
+- If `errors.Is(err, parquet.ErrIncompleteFile)` is true, the writer is unusable. Discard the incomplete output.
+
+Errors from checks before conversion, such as a context already canceled on entry, occur before the writer accepts the row.
 
 `Reader.SkipRows` jumps ahead using the file's own positional metadata: it skips whole row groups by their declared row counts and, when a column offset index is present, seeks straight to the target data page instead of decoding every page along the way. Both are taken on trust, the same way the reader already trusts row group row counts everywhere else, so a corrupted file could in theory point a skip at the wrong row. That is really a broken file rather than a reader bug, and parquet-go just does its best with what the file declares: if an offset index is missing or structurally unusable it quietly falls back to a plain sequential skip, which reads the real page boundaries.
 

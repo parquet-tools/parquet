@@ -152,7 +152,7 @@ func CreateFile[T any](ctx context.Context, path string, opts ...WriterOption) (
 	return w, nil
 }
 
-// Write buffers one row using ctx.
+// Write accepts one row before any automatic flush.
 func (w *Writer[T]) Write(ctx context.Context, row T) error {
 	return w.pw.Write(ctx, any(row))
 }
