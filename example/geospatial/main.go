@@ -16,9 +16,9 @@ import (
 
 type Row struct {
 	// Geometry (planar) in EPSG:3857 using WKB bytes
-	Geom string `parquet:"name=Geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
+	Geom []byte `parquet:"name=Geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
 	// Geography (spherical) with interpolation algorithm
-	Geog string `parquet:"name=Geog, type=BYTE_ARRAY, logicaltype=GEOGRAPHY"`
+	Geog []byte `parquet:"name=Geog, type=BYTE_ARRAY, logicaltype=GEOGRAPHY"`
 	// Additional geometry types for comprehensive testing
 	GeomType string `parquet:"name=GeomType, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
@@ -43,8 +43,8 @@ func main() {
 		{Geom: wkbPolygon([][][2]float64{{{0, 0}, {10, 0}, {10, 10}, {0, 10}, {0, 0}}}), Geog: wkbPoint(-0.1276, 51.5074), GeomType: "Polygon"},
 		{Geom: wkbMultiPoint([][]float64{{10, 20}, {30, 40}}), Geog: wkbMultiLineString([][][2]float64{{{0, 0}, {1, 1}}, {{2, 2}, {3, 3}}}), GeomType: "MultiPoint"},
 		{Geom: wkbMultiLineString([][][2]float64{{{0, 0}, {1, 1}, {2, 2}}, {{10, 10}, {11, 11}}}), Geog: wkbMultiPolygon([][][][2]float64{{{{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0, 0}}}, {{{2, 2}, {3, 2}, {3, 3}, {2, 3}, {2, 2}}}}), GeomType: "MultiLineString"},
-		{Geom: wkbMultiPolygon([][][][2]float64{{{{0, 0}, {5, 0}, {5, 5}, {0, 5}, {0, 0}}}, {{{10, 10}, {15, 10}, {15, 15}, {10, 15}, {10, 10}}}}), Geog: wkbGeometryCollection([]string{wkbPoint(100, 200), wkbLineString([][2]float64{{300, 400}, {500, 600}})}), GeomType: "MultiPolygon"},
-		{Geom: wkbGeometryCollection([]string{wkbPoint(0, 0), wkbLineString([][2]float64{{1, 1}, {2, 2}}), wkbPolygon([][][2]float64{{{3, 3}, {4, 3}, {4, 4}, {3, 4}, {3, 3}}})}), Geog: wkbPoint(0, 0), GeomType: "GeometryCollection"},
+		{Geom: wkbMultiPolygon([][][][2]float64{{{{0, 0}, {5, 0}, {5, 5}, {0, 5}, {0, 0}}}, {{{10, 10}, {15, 10}, {15, 15}, {10, 15}, {10, 10}}}}), Geog: wkbGeometryCollection([][]byte{wkbPoint(100, 200), wkbLineString([][2]float64{{300, 400}, {500, 600}})}), GeomType: "MultiPolygon"},
+		{Geom: wkbGeometryCollection([][]byte{wkbPoint(0, 0), wkbLineString([][2]float64{{1, 1}, {2, 2}}), wkbPolygon([][][2]float64{{{3, 3}, {4, 3}, {4, 4}, {3, 4}, {3, 3}}})}), Geog: wkbPoint(0, 0), GeomType: "GeometryCollection"},
 	}
 	for _, r := range rows {
 		if err := pw.Write(context.Background(), r); err != nil {
@@ -117,17 +117,17 @@ func wkbPrefix(buf []byte, typ uint32) []byte {
 	return append(buf, tmp...)
 }
 
-func wkbPoint(x, y float64) string {
+func wkbPoint(x, y float64) []byte {
 	buf := wkbPrefix(nil, 1)
 	tmp := make([]byte, 8)
 	binary.LittleEndian.PutUint64(tmp, mathFloat64bits(x))
 	buf = append(buf, tmp...)
 	binary.LittleEndian.PutUint64(tmp, mathFloat64bits(y))
 	buf = append(buf, tmp...)
-	return string(buf)
+	return buf
 }
 
-func wkbLineString(coords [][2]float64) string {
+func wkbLineString(coords [][2]float64) []byte {
 	buf := wkbPrefix(nil, 2)
 	tmp4 := make([]byte, 4)
 	binary.LittleEndian.PutUint32(tmp4, uint32(len(coords)))
@@ -139,10 +139,10 @@ func wkbLineString(coords [][2]float64) string {
 		binary.LittleEndian.PutUint64(tmp8, mathFloat64bits(c[1]))
 		buf = append(buf, tmp8...)
 	}
-	return string(buf)
+	return buf
 }
 
-func wkbPolygon(rings [][][2]float64) string {
+func wkbPolygon(rings [][][2]float64) []byte {
 	buf := wkbPrefix(nil, 3)
 	tmp4 := make([]byte, 4)
 	binary.LittleEndian.PutUint32(tmp4, uint32(len(rings)))
@@ -158,10 +158,10 @@ func wkbPolygon(rings [][][2]float64) string {
 			buf = append(buf, tmp8...)
 		}
 	}
-	return string(buf)
+	return buf
 }
 
-func wkbMultiPoint(points [][]float64) string {
+func wkbMultiPoint(points [][]float64) []byte {
 	buf := wkbPrefix(nil, 4)
 	tmp4 := make([]byte, 4)
 	binary.LittleEndian.PutUint32(tmp4, uint32(len(points)))
@@ -169,10 +169,10 @@ func wkbMultiPoint(points [][]float64) string {
 	for _, p := range points {
 		buf = append(buf, wkbPoint(p[0], p[1])...)
 	}
-	return string(buf)
+	return buf
 }
 
-func wkbMultiLineString(lines [][][2]float64) string {
+func wkbMultiLineString(lines [][][2]float64) []byte {
 	buf := wkbPrefix(nil, 5)
 	tmp4 := make([]byte, 4)
 	binary.LittleEndian.PutUint32(tmp4, uint32(len(lines)))
@@ -180,10 +180,10 @@ func wkbMultiLineString(lines [][][2]float64) string {
 	for _, line := range lines {
 		buf = append(buf, wkbLineString(line)...)
 	}
-	return string(buf)
+	return buf
 }
 
-func wkbMultiPolygon(polygons [][][][2]float64) string {
+func wkbMultiPolygon(polygons [][][][2]float64) []byte {
 	buf := wkbPrefix(nil, 6)
 	tmp4 := make([]byte, 4)
 	binary.LittleEndian.PutUint32(tmp4, uint32(len(polygons)))
@@ -191,10 +191,10 @@ func wkbMultiPolygon(polygons [][][][2]float64) string {
 	for _, poly := range polygons {
 		buf = append(buf, wkbPolygon(poly)...)
 	}
-	return string(buf)
+	return buf
 }
 
-func wkbGeometryCollection(geometries []string) string {
+func wkbGeometryCollection(geometries [][]byte) []byte {
 	buf := wkbPrefix(nil, 7)
 	tmp4 := make([]byte, 4)
 	binary.LittleEndian.PutUint32(tmp4, uint32(len(geometries)))
@@ -202,7 +202,7 @@ func wkbGeometryCollection(geometries []string) string {
 	for _, geom := range geometries {
 		buf = append(buf, geom...)
 	}
-	return string(buf)
+	return buf
 }
 
 func mathFloat64bits(f float64) uint64 { return mathFloat64bitsStd(f) }

@@ -56,6 +56,7 @@ type tableContext struct {
 	repetitionLevels []int32
 	definitionLevels []int32
 	unsignedBits     bool
+	binaryValue      bool
 	repeatedLeaf     bool // the path ends in a REPEATED element, so its values fill the slice there
 }
 
@@ -127,6 +128,7 @@ func buildTableContext(path []string, sh *schema.SchemaHandler) (tableContext, e
 	if n := len(path); n > 0 {
 		leaf := sh.SchemaElements[tc.schemaIndexs[n-1]]
 		tc.unsignedBits = storesUnsignedBits(leaf)
+		tc.binaryValue = schema.IsBinaryValue(sh, int32(tc.schemaIndexs[n-1]))
 		tc.repeatedLeaf = leaf.GetRepetitionType() == format.FieldRepetitionType_REPEATED
 	}
 	return tc, nil

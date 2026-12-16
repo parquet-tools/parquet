@@ -23,11 +23,11 @@ import (
 //	BOOLEAN               → bool
 //	INT32                 → int32
 //	INT64                 → int64
-//	INT96                 → string (12-byte little-endian)
+//	INT96                 → []byte (12-byte little-endian)
 //	FLOAT                 → float32
 //	DOUBLE                → float64
-//	BYTE_ARRAY            → string
-//	FIXED_LEN_BYTE_ARRAY  → string
+//	BYTE_ARRAY            → []byte (string for STRING, ENUM and JSON)
+//	FIXED_LEN_BYTE_ARRAY  → []byte
 func DecodeStatisticsMinMax(se *format.SchemaElement, stats *format.Statistics) (min, max any, err error) {
 	if se == nil || se.Type == nil || stats == nil {
 		return nil, nil, nil
@@ -46,8 +46,11 @@ func DecodeStatisticsMinMax(se *format.SchemaElement, stats *format.Statistics) 
 		}
 		// BYTE_ARRAY statistics are stored without the 4-byte length prefix
 		// that WritePlain normally prepends.
-		if pT == format.Type_BYTE_ARRAY || pT == format.Type_FIXED_LEN_BYTE_ARRAY {
+		if IsText(se) {
 			return string(data), nil
+		}
+		if IsByteBacked(pT) {
+			return bytes.Clone(data), nil
 		}
 		vals, err := encoding.ReadPlain(bytes.NewReader(data), pT, 1, 0)
 		if err != nil {

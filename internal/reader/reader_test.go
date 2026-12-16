@@ -763,18 +763,18 @@ func (m *mockCloser) Close() error {
 
 func TestReadFixedLenByteArrayTagWithoutLength(t *testing.T) {
 	type writeRow struct {
-		V string `parquet:"name=V, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+		V []byte `parquet:"name=V, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 	}
 	// The width a tag declares is what FLBA values are decoded with, so a tag that
 	// leaves it out reads every value as empty. It is rejected instead.
 	type readRow struct {
-		V string `parquet:"name=V, type=FIXED_LEN_BYTE_ARRAY"`
+		V []byte `parquet:"name=V, type=FIXED_LEN_BYTE_ARRAY"`
 	}
 
 	var buf bytes.Buffer
 	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(writeRow), writer.WithNP(1))
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(context.Background(), writeRow{V: "abcd"}))
+	require.NoError(t, pw.Write(context.Background(), writeRow{V: []byte("abcd")}))
 	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pf := bytes.NewReader(buf.Bytes())
@@ -788,7 +788,7 @@ func TestReadFixedLenByteArrayTagWithoutLength(t *testing.T) {
 	require.NoError(t, err)
 	rows := make([]writeRow, 1)
 	require.NoError(t, pr.Read(context.Background(), &rows))
-	require.Equal(t, "abcd", rows[0].V)
+	require.Equal(t, []byte("abcd"), rows[0].V)
 }
 
 type boolDictRecord struct {

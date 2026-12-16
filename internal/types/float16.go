@@ -11,15 +11,15 @@ import (
 )
 
 // ParseFloat16String parses a float string and returns 2-byte IEEE 754 half-precision binary
-func ParseFloat16String(s string) (string, error) {
+func ParseFloat16String(s string) ([]byte, error) {
 	f64, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
 	if err != nil {
-		return "", fmt.Errorf("invalid float16 value %q: %w", s, err)
+		return nil, fmt.Errorf("invalid float16 value %q: %w", s, err)
 	}
 	return Float32ToFloat16(float32(f64)), nil
 }
 
-func Float32ToFloat16(f32 float32) string {
+func Float32ToFloat16(f32 float32) []byte {
 	// Convert float32 to float16 (IEEE 754 half-precision)
 	bits := math.Float32bits(f32)
 
@@ -65,10 +65,10 @@ func Float32ToFloat16(f32 float32) string {
 		}
 	}
 
-	// Return as little-endian 2-byte string (Parquet uses little-endian for FLOAT16)
+	// Return as little-endian 2-byte slice (Parquet uses little-endian for FLOAT16)
 	result := make([]byte, 2)
 	binary.LittleEndian.PutUint16(result, f16)
-	return string(result)
+	return result
 }
 
 // ConvertFloat16LogicalValue converts FIXED[2] IEEE 754 half-precision to float32.

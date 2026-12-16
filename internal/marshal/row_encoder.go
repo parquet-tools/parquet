@@ -198,7 +198,7 @@ func (re *RowEncoder) encodeGroup(cn *compiledNode, val reflect.Value, dl, rl in
 	case reflect.Struct:
 		return re.encodeStruct(cn, val, dl, rl, guard)
 	case reflect.Slice:
-		if val.Type().Elem().Kind() == reflect.Uint8 {
+		if val.Type().Elem().Kind() == reflect.Uint8 && cn.listElem == nil {
 			return fmt.Errorf("expected a group for %s, got []byte", cn.exPath)
 		}
 		return re.encodeSlice(cn, val, dl, rl, guard)
@@ -283,6 +283,9 @@ func (re *RowEncoder) encodeVariant(cn *compiledNode, val reflect.Value, dl, rl 
 }
 
 func (re *RowEncoder) encodePrimitive(cn *compiledNode, val reflect.Value, dl, rl int32) error {
+	if val.Kind() == reflect.String && cn.binaryValue {
+		return fmt.Errorf("column [%s]: %s does not accept string, use []byte", cn.exPath, cn.elem.GetType())
+	}
 	var raw any
 	if val.IsValid() {
 		raw = val.Interface()

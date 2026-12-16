@@ -249,7 +249,7 @@ func WithEnforceUTF8(enabled bool) UTF8Option {
 	}
 }
 
-// WithByteSlices returns byte-backed values as []byte in inferred rows, columns, and dictionaries.
+// WithByteSlices also returns STRING, ENUM and JSON values as []byte in inferred rows, columns, dictionaries and statistics when enabled.
 func WithByteSlices(enabled bool) ReaderOption {
 	return readerOptFunc(func(cfg *readerConfig) {
 		cfg.internalOpts = append(cfg.internalOpts, ireader.WithByteSlices(enabled))

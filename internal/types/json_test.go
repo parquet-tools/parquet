@@ -2263,8 +2263,8 @@ func TestPhysicalRoundTrip(t *testing.T) {
 			name: "INT96",
 			se:   roundTripSE(format.Type_INT96, nil, nil, 0),
 			values: []any{
-				TimeToINT96(time.Unix(0, 0).UTC()),
-				TimeToINT96(time.Date(2023, 1, 2, 3, 4, 5, 123456789, time.UTC)),
+				string(TimeToINT96(time.Unix(0, 0).UTC())),
+				string(TimeToINT96(time.Date(2023, 1, 2, 3, 4, 5, 123456789, time.UTC))),
 				rawINT96(0, 0), rawINT96(0, math.MaxInt32),
 				rawINT96(123456789, uint32(JULIAN_DAY_OF_EPOCH)),
 				rawINT96(uint64(24*time.Hour.Nanoseconds()-1), uint32(JULIAN_DAY_OF_EPOCH)),
@@ -2283,12 +2283,12 @@ func TestPhysicalRoundTrip(t *testing.T) {
 		{
 			name:   "DECIMAL FIXED_LEN_BYTE_ARRAY",
 			se:     decimalSE(format.Type_FIXED_LEN_BYTE_ARRAY, 38, 2, 16),
-			values: []any{StrIntToBinary("12345678901234567890123456", "BigEndian", 16, true), StrIntToBinary("-1", "BigEndian", 16, true)},
+			values: []any{string(StrIntToBinary("12345678901234567890123456", "BigEndian", 16, true)), string(StrIntToBinary("-1", "BigEndian", 16, true))},
 		},
 		{
 			name:   "DECIMAL BYTE_ARRAY",
 			se:     decimalSE(format.Type_BYTE_ARRAY, 38, 3, 0),
-			values: []any{StrIntToBinary("-99999999999999999999999999999999999999", "BigEndian", 16, true), StrIntToBinary("1", "BigEndian", 1, true)},
+			values: []any{string(StrIntToBinary("-99999999999999999999999999999999999999", "BigEndian", 16, true)), string(StrIntToBinary("1", "BigEndian", 1, true))},
 		},
 		{
 			name:   "DECIMAL converted INT32",
@@ -2303,12 +2303,12 @@ func TestPhysicalRoundTrip(t *testing.T) {
 		{
 			name:   "DECIMAL converted FIXED_LEN_BYTE_ARRAY",
 			se:     convertedDecimalSE(format.Type_FIXED_LEN_BYTE_ARRAY, 38, 2, 16),
-			values: []any{StrIntToBinary("12345678901234567890123456", "BigEndian", 16, true), StrIntToBinary("-1", "BigEndian", 16, true)},
+			values: []any{string(StrIntToBinary("12345678901234567890123456", "BigEndian", 16, true)), string(StrIntToBinary("-1", "BigEndian", 16, true))},
 		},
 		{
 			name:   "DECIMAL converted BYTE_ARRAY",
 			se:     convertedDecimalSE(format.Type_BYTE_ARRAY, 38, 3, 0),
-			values: []any{StrIntToBinary("-99999999999999999999999999999999999999", "BigEndian", 16, true), StrIntToBinary("1", "BigEndian", 1, true)},
+			values: []any{string(StrIntToBinary("-99999999999999999999999999999999999999", "BigEndian", 16, true)), string(StrIntToBinary("1", "BigEndian", 1, true))},
 		},
 		{
 			name:   "INT_8",

@@ -80,7 +80,7 @@ func newSchemaHandlerFromSchemaHandler(sh *SchemaHandler) *SchemaHandler {
 	}
 	schemaHandler.setPathMap()
 	schemaHandler.setValueColumns()
-	schemaHandler.setVariantSchemas()
+	schemaHandler.indexGroups()
 
 	return schemaHandler
 }

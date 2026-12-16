@@ -1074,6 +1074,6 @@ func TestConvertValueNamedIntegers(t *testing.T) {
 func TestLogicalBinaryAnnotations(t *testing.T) {
 	text := &format.LogicalType{STRING: format.NewStringType()}
 	bsonType := &format.LogicalType{BSON: format.NewBsonType()}
-	require.False(t, isTextAnnotated(common.ToPtr(format.ConvertedType_UTF8), bsonType))
+	require.False(t, IsTextAnnotated(common.ToPtr(format.ConvertedType_UTF8), bsonType))
 	require.False(t, isBSONAnnotated(common.ToPtr(format.ConvertedType_BSON), text))
 }

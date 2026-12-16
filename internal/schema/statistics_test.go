@@ -119,8 +119,8 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				MinValue: []byte("apple"),
 				MaxValue: []byte("zebra"),
 			},
-			wantMin: "apple",
-			wantMax: "zebra",
+			wantMin: []byte("apple"),
+			wantMax: []byte("zebra"),
 		},
 		{
 			name: "BYTE_ARRAY empty minimum",
@@ -129,8 +129,8 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				MinValue: []byte{},
 				MaxValue: []byte("zebra"),
 			},
-			wantMin: "",
-			wantMax: "zebra",
+			wantMin: []byte(""),
+			wantMax: []byte("zebra"),
 		},
 		{
 			name: "STRING empty minimum and maximum",
@@ -152,8 +152,8 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				MinValue: []byte{0x00, 0x01, 0x02, 0x03},
 				MaxValue: []byte{0xaa, 0xbb, 0xcc, 0xdd},
 			},
-			wantMin: "\x00\x01\x02\x03",
-			wantMax: "\xaa\xbb\xcc\xdd",
+			wantMin: []byte("\x00\x01\x02\x03"),
+			wantMax: []byte("\xaa\xbb\xcc\xdd"),
 		},
 		{
 			name: "BOOLEAN",
@@ -172,8 +172,8 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				MinValue: []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 				MaxValue: []byte{1, 0, 0, 0, 0, 0, 0, 0, 100, 35, 0, 0},
 			},
-			wantMin: string([]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}),
-			wantMax: string([]byte{1, 0, 0, 0, 0, 0, 0, 0, 100, 35, 0, 0}),
+			wantMin: []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+			wantMax: []byte{1, 0, 0, 0, 0, 0, 0, 0, 100, 35, 0, 0},
 		},
 		{
 			name:    "invalid physical minimum",
@@ -196,8 +196,8 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				MinValue: []byte{0xff},
 				MaxValue: []byte{0xff, 0xff, 0x01},
 			},
-			wantMin: "\xff",
-			wantMax: "\xff\xff\x01",
+			wantMin: []byte("\xff"),
+			wantMax: []byte("\xff\xff\x01"),
 		},
 		{
 			name: "compact unannotated FIXED_LEN_BYTE_ARRAY",
@@ -206,15 +206,15 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				MinValue: []byte{0x01},
 				MaxValue: []byte{0xfe, 0xff},
 			},
-			wantMin: "\x01",
-			wantMax: "\xfe\xff",
+			wantMin: []byte("\x01"),
+			wantMax: []byte("\xfe\xff"),
 		},
 		{
 			name:    "invalid oversized FIXED_LEN_BYTE_ARRAY minimum",
 			se:      &format.SchemaElement{Type: typePtr(format.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: int32Ptr(4)},
 			stats:   &format.Statistics{MinValue: make([]byte, 5), MaxValue: make([]byte, 4)},
 			wantMin: nil,
-			wantMax: string(make([]byte, 4)),
+			wantMax: make([]byte, 4),
 		},
 		{
 			name:    "unknown physical type",
@@ -251,7 +251,7 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 			},
 			stats:   &format.Statistics{MinValue: []byte{5, 0, 0}, MaxValue: []byte{5, 0, 0, 0, 0}},
 			wantMin: nil,
-			wantMax: string([]byte{5, 0, 0, 0, 0}),
+			wantMax: []byte{5, 0, 0, 0, 0},
 		},
 		{
 			name: "invalid UUID maximum",
@@ -262,7 +262,7 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				ConvertedType: nil,
 			},
 			stats:   &format.Statistics{MinValue: make([]byte, 16), MaxValue: make([]byte, 15)},
-			wantMin: string(make([]byte, 16)),
+			wantMin: make([]byte, 16),
 			wantMax: nil,
 		},
 		{
@@ -274,7 +274,7 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 			},
 			stats:   &format.Statistics{MinValue: []byte{1, 2, 3}, MaxValue: []byte{1, 2, 3, 4}},
 			wantMin: nil,
-			wantMax: string([]byte{1, 2, 3, 4}),
+			wantMax: []byte{1, 2, 3, 4},
 		},
 		{
 			name: "invalid empty binary DECIMAL minimum",
@@ -284,7 +284,7 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 			},
 			stats:   &format.Statistics{MinValue: []byte{}, MaxValue: []byte{0}},
 			wantMin: nil,
-			wantMax: "\x00",
+			wantMax: []byte("\x00"),
 		},
 		{
 			name: "logical DECIMAL",
@@ -293,8 +293,8 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				LogicalType: &format.LogicalType{DECIMAL: &format.DecimalType{Precision: 4, Scale: 2}},
 			},
 			stats:   &format.Statistics{MinValue: []byte{0}, MaxValue: []byte{1}},
-			wantMin: "\x00",
-			wantMax: "\x01",
+			wantMin: []byte("\x00"),
+			wantMax: []byte("\x01"),
 		},
 		{
 			name: "invalid FLOAT16 maximum",
@@ -304,7 +304,7 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				LogicalType: &format.LogicalType{FLOAT16: format.NewFloat16Type()},
 			},
 			stats:   &format.Statistics{MinValue: []byte{0, 0}, MaxValue: []byte{0}},
-			wantMin: string([]byte{0, 0}),
+			wantMin: []byte{0, 0},
 			wantMax: nil,
 		},
 		{
@@ -395,8 +395,8 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				ConvertedType: convertedTypePtr(format.ConvertedType_BSON),
 			},
 			stats:   &format.Statistics{MinValue: []byte{5, 0, 0, 0, 0}, MaxValue: []byte{5, 0, 0, 0, 0}},
-			wantMin: string([]byte{5, 0, 0, 0, 0}),
-			wantMax: string([]byte{5, 0, 0, 0, 0}),
+			wantMin: []byte{5, 0, 0, 0, 0},
+			wantMax: []byte{5, 0, 0, 0, 0},
 		},
 	}
 

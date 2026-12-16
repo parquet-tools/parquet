@@ -230,14 +230,14 @@ func TestCSVWriterByteSliceValues(t *testing.T) {
 		"name=int96, type=INT96, repetitiontype=OPTIONAL",
 	}
 	type record struct {
-		Plain    *string `parquet:"name=plain, type=BYTE_ARRAY, repetitiontype=OPTIONAL"`
-		Dict     *string `parquet:"name=dict, type=BYTE_ARRAY, repetitiontype=OPTIONAL"`
-		Delta    *string `parquet:"name=delta, type=BYTE_ARRAY, repetitiontype=OPTIONAL"`
-		Utf8     *string `parquet:"name=utf8, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=OPTIONAL"`
-		Fixed    *string `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=3, repetitiontype=OPTIONAL"`
-		Decimal  *string `parquet:"name=decimal, type=FIXED_LEN_BYTE_ARRAY, length=4, convertedtype=DECIMAL, precision=9, scale=2, repetitiontype=OPTIONAL"`
-		Interval *string `parquet:"name=interval, type=FIXED_LEN_BYTE_ARRAY, length=12, convertedtype=INTERVAL, repetitiontype=OPTIONAL"`
-		Int96    *string `parquet:"name=int96, type=INT96, repetitiontype=OPTIONAL"`
+		Plain    *[]byte `parquet:"name=plain, type=BYTE_ARRAY, repetitiontype=OPTIONAL"`
+		Dict     *[]byte `parquet:"name=dict, type=BYTE_ARRAY, repetitiontype=OPTIONAL"`
+		Delta    *[]byte `parquet:"name=delta, type=BYTE_ARRAY, repetitiontype=OPTIONAL"`
+		Utf8     *[]byte `parquet:"name=utf8, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=OPTIONAL"`
+		Fixed    *[]byte `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=3, repetitiontype=OPTIONAL"`
+		Decimal  *[]byte `parquet:"name=decimal, type=FIXED_LEN_BYTE_ARRAY, length=4, convertedtype=DECIMAL, precision=9, scale=2, repetitiontype=OPTIONAL"`
+		Interval *[]byte `parquet:"name=interval, type=FIXED_LEN_BYTE_ARRAY, length=12, convertedtype=INTERVAL, repetitiontype=OPTIONAL"`
+		Int96    *[]byte `parquet:"name=int96, type=INT96, repetitiontype=OPTIONAL"`
 	}
 	widths := []int{2, 2, 2, 2, 3, 4, 12, 12}
 	rowValue := func(i, col int) []byte {
@@ -257,11 +257,11 @@ func TestCSVWriterByteSliceValues(t *testing.T) {
 			want := make([]record, rows)
 			for i := range rows {
 				row := make([]any, len(md))
-				strs := make([]*string, len(md))
+				strs := make([]*[]byte, len(md))
 				if i != 4 {
 					for col := range md {
 						row[col] = rowValue(i, col)
-						strs[col] = common.ToPtr(string(rowValue(i, col)))
+						strs[col] = common.ToPtr(rowValue(i, col))
 					}
 				}
 				want[i] = record{strs[0], strs[1], strs[2], strs[3], strs[4], strs[5], strs[6], strs[7]}
@@ -287,7 +287,7 @@ func TestCSVWriterByteSliceValues(t *testing.T) {
 
 func TestCSVWriterCopiesReusedRows(t *testing.T) {
 	type record struct {
-		B string `parquet:"name=b, type=BYTE_ARRAY"`
+		B []byte `parquet:"name=b, type=BYTE_ARRAY"`
 		N int32  `parquet:"name=n, type=INT32"`
 	}
 	var buf bytes.Buffer
@@ -309,18 +309,18 @@ func TestCSVWriterCopiesReusedRows(t *testing.T) {
 	got := make([]record, 3)
 	//nolint:staticcheck
 	require.NoError(t, pr.Read(context.Background(), &got))
-	require.Equal(t, []record{{"a", 0}, {"b", 1}, {"c", 2}}, got)
+	require.Equal(t, []record{{[]byte("a"), 0}, {[]byte("b"), 1}, {[]byte("c"), 2}}, got)
 }
 
 // Only an untyped nil is a null; a nil []byte is a present, empty value, as for a
 // struct field pointing at a nil slice.
 func TestCSVWriterNilByteSlice(t *testing.T) {
 	type record struct {
-		V *string `parquet:"name=v, type=BYTE_ARRAY, repetitiontype=OPTIONAL"`
+		V *[]byte `parquet:"name=v, type=BYTE_ARRAY, repetitiontype=OPTIONAL"`
 	}
 	var nilBytes []byte
 	rows := []any{nil, nilBytes, []byte{}, []byte("a")}
-	want := []record{{nil}, {common.ToPtr("")}, {common.ToPtr("")}, {common.ToPtr("a")}}
+	want := []record{{nil}, {common.ToPtr([]byte{})}, {common.ToPtr([]byte{})}, {common.ToPtr([]byte("a"))}}
 
 	var buf bytes.Buffer
 	cw, err := NewCSVWriter(context.Background(), []string{"name=v, type=BYTE_ARRAY, repetitiontype=OPTIONAL"}, &buf, WithNP(1))
@@ -685,10 +685,21 @@ func TestCSVJSONEquivalence(t *testing.T) {
 
 			require.NoError(t, jsonErr)
 			require.NoError(t, csvErr)
-			require.Equal(t, tt.values, fromJSON, "JSON write path")
-			require.Equal(t, tt.values, fromCSV, "CSV write path")
+			require.Equal(t, columnValues(tt.values, schema.IsText(se)), fromJSON, "JSON write path")
+			require.Equal(t, columnValues(tt.values, schema.IsText(se)), fromCSV, "CSV write path")
 		})
 	}
+}
+
+func columnValues(input []any, isText bool) []any {
+	out := make([]any, len(input))
+	for i, v := range input {
+		if s, ok := v.(string); ok && !isText {
+			v = []byte(s)
+		}
+		out[i] = v
+	}
+	return out
 }
 
 // columnSchemaElement returns the schema element a one-column tag builds, which is what the
@@ -712,22 +723,6 @@ func rawCell(val any, isText bool) string {
 		return s
 	}
 	return base64.StdEncoding.EncodeToString([]byte(s))
-}
-
-// textAnnotated reports whether a column's annotation guarantees it holds text, which
-// raw mode carries verbatim rather than as base64.
-func textAnnotated(se *format.SchemaElement) bool {
-	if lT := se.LogicalType; lT != nil && (lT.IsSetSTRING() || lT.IsSetENUM() || lT.IsSetJSON()) {
-		return true
-	}
-	if se.ConvertedType == nil {
-		return false
-	}
-	switch *se.ConvertedType {
-	case format.ConvertedType_UTF8, format.ConvertedType_ENUM, format.ConvertedType_JSON:
-		return true
-	}
-	return false
 }
 
 // TestRawModeWritePath covers raw mode across both writers. Every column is handed the
@@ -812,7 +807,7 @@ func TestRawModeWritePath(t *testing.T) {
 			tag := "name=" + csvJSONColumn + ", " + tt.tag
 			se, err := columnSchemaElement(tag)
 			require.NoError(t, err)
-			isText := textAnnotated(se)
+			isText := schema.IsText(se)
 
 			cells := make([]string, len(tt.values))
 			rendered := make([]any, len(tt.values))
@@ -828,11 +823,11 @@ func TestRawModeWritePath(t *testing.T) {
 			fromJSON, err := writeJSONColumn(tag, rendered, raw)
 			require.NoError(t, err)
 
-			require.Equal(t, tt.values, fromJSON, "JSON write path")
+			require.Equal(t, columnValues(tt.values, isText), fromJSON, "JSON write path")
 
 			fromCSV, err := writeCSVColumn(tag, cells, raw)
 			require.NoError(t, err)
-			require.Equal(t, tt.values, fromCSV, "CSV write path")
+			require.Equal(t, columnValues(tt.values, isText), fromCSV, "CSV write path")
 		})
 	}
 }
@@ -848,7 +843,7 @@ func TestBSONInterpretedWritePath(t *testing.T) {
 	require.NoError(t, err)
 	fromJSON, err := writeJSONColumn(tag, []any{`{"i":{"$numberInt":"1"}}`})
 	require.NoError(t, err)
-	require.Equal(t, []any{doc}, fromCSV)
+	require.Equal(t, []any{[]byte(doc)}, fromCSV)
 	require.Equal(t, fromCSV, fromJSON)
 
 	_, err = writeCSVColumn(tag, []string{"not a document"})

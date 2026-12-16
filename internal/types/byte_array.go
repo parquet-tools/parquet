@@ -6,7 +6,7 @@ import (
 )
 
 // order=LittleEndian or BigEndian; length is byte num
-func StrIntToBinary(num, order string, length int, signed bool) string {
+func StrIntToBinary(num, order string, length int, signed bool) []byte {
 	bigNum := new(big.Int)
 	bigNum.SetString(num, 10)
 	if !signed {
@@ -22,7 +22,7 @@ func StrIntToBinary(num, order string, length int, signed bool) string {
 		if length > 0 {
 			res = res[len(res)-length:]
 		}
-		return string(res)
+		return res
 	}
 
 	flag := bigNum.Cmp(big.NewInt(0))
@@ -30,7 +30,7 @@ func StrIntToBinary(num, order string, length int, signed bool) string {
 		if length <= 0 {
 			length = 1
 		}
-		return string(make([]byte, length))
+		return make([]byte, length)
 	}
 
 	bigNum = bigNum.SetBytes(bigNum.Bytes())
@@ -67,7 +67,7 @@ func StrIntToBinary(num, order string, length int, signed bool) string {
 			bs[i], bs[j] = bs[j], bs[i]
 		}
 	}
-	return string(bs)
+	return bs
 }
 
 // convertBinaryValue handles base64 encoding for binary data without logical/converted types.

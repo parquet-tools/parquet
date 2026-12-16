@@ -147,7 +147,7 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 			pT:       format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			lT:       &format.LogicalType{FLOAT16: &format.Float16Type{}},
 			length:   2,
-			expected: Float32ToFloat16(9.5),
+			expected: string(Float32ToFloat16(9.5)),
 		},
 		{
 			name:     "float16_logical_nan_string_input",
@@ -155,7 +155,7 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 			pT:       format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			lT:       &format.LogicalType{FLOAT16: &format.Float16Type{}},
 			length:   2,
-			expected: Float32ToFloat16(float32(math.NaN())),
+			expected: string(Float32ToFloat16(float32(math.NaN()))),
 		},
 		// UUID logical type with string input must use uuid.Parse, not the raw
 		// byte-array direct path (which would keep the dashed string as-is).
@@ -724,7 +724,7 @@ func TestJSONValueToParquetDirect_EdgeCases(t *testing.T) {
 			value:    "12345",
 			pT:       format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			cT:       format.ConvertedTypePtr(format.ConvertedType_INTERVAL),
-			expected: StrIntToBinary("12345", "LittleEndian", common.IntervalByteLen, false),
+			expected: string(StrIntToBinary("12345", "LittleEndian", common.IntervalByteLen, false)),
 		},
 		// ENUM and JSON are text on the wire: a value that happens to be valid base64 must
 		// still be stored verbatim rather than decoded as binary.

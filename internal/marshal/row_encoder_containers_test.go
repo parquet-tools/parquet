@@ -11,7 +11,7 @@ import (
 func TestRowEncoderMissingStructFieldsAndCyclicSlice(t *testing.T) {
 	type record struct {
 		ID    int64   `parquet:"name=id, type=INT64"`
-		Tag   *string `parquet:"name=tag, type=BYTE_ARRAY"`
+		Tag   *string `parquet:"name=tag, type=BYTE_ARRAY, convertedtype=UTF8"`
 		Items []int32 `parquet:"name=items, type=INT32, repetitiontype=REPEATED"`
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(record))

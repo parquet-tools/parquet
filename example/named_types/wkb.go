@@ -8,7 +8,7 @@ import (
 )
 
 // wkbPoint builds a little-endian WKB for 2D Point(x,y)
-func wkbPoint(x, y float64) string {
+func wkbPoint(x, y float64) []byte {
 	buf := make([]byte, 0, 1+4+16)
 	// little-endian byte order marker
 	buf = append(buf, 1)
@@ -22,11 +22,11 @@ func wkbPoint(x, y float64) string {
 	buf = append(buf, tmp8...)
 	binary.LittleEndian.PutUint64(tmp8, math.Float64bits(y))
 	buf = append(buf, tmp8...)
-	return string(buf)
+	return buf
 }
 
 // wkbLineString builds a little-endian WKB for 2D LineString
-func wkbLineString(coords [][2]float64) string {
+func wkbLineString(coords [][2]float64) []byte {
 	buf := make([]byte, 0, 1+4+4+len(coords)*16)
 	buf = append(buf, 1) // LE
 	t := make([]byte, 4)
@@ -42,11 +42,11 @@ func wkbLineString(coords [][2]float64) string {
 		binary.LittleEndian.PutUint64(tmp, math.Float64bits(c[1]))
 		buf = append(buf, tmp...)
 	}
-	return string(buf)
+	return buf
 }
 
 // wkbPolygon builds a little-endian WKB for 2D Polygon with one or more rings
-func wkbPolygon(rings [][][2]float64) string {
+func wkbPolygon(rings [][][2]float64) []byte {
 	buf := make([]byte, 0)
 	buf = append(buf, 1)
 	t := make([]byte, 4)
@@ -67,11 +67,11 @@ func wkbPolygon(rings [][][2]float64) string {
 			buf = append(buf, tmp8...)
 		}
 	}
-	return string(buf)
+	return buf
 }
 
 // wkbMultiPoint builds a little-endian WKB for MultiPoint from a list of points
-func wkbMultiPoint(points [][2]float64) string {
+func wkbMultiPoint(points [][2]float64) []byte {
 	buf := make([]byte, 0)
 	buf = append(buf, 1)
 	t := make([]byte, 4)
@@ -82,13 +82,13 @@ func wkbMultiPoint(points [][2]float64) string {
 	buf = append(buf, n...)
 	for _, p := range points {
 		// Each point is its own WKB geometry
-		buf = append(buf, []byte(wkbPoint(p[0], p[1]))...)
+		buf = append(buf, wkbPoint(p[0], p[1])...)
 	}
-	return string(buf)
+	return buf
 }
 
 // wkbMultiLineString builds a little-endian WKB for MultiLineString
-func wkbMultiLineString(lines [][][2]float64) string {
+func wkbMultiLineString(lines [][][2]float64) []byte {
 	buf := make([]byte, 0)
 	buf = append(buf, 1)
 	t := make([]byte, 4)
@@ -98,13 +98,13 @@ func wkbMultiLineString(lines [][][2]float64) string {
 	binary.LittleEndian.PutUint32(n, uint32(len(lines)))
 	buf = append(buf, n...)
 	for _, ls := range lines {
-		buf = append(buf, []byte(wkbLineString(ls))...)
+		buf = append(buf, wkbLineString(ls)...)
 	}
-	return string(buf)
+	return buf
 }
 
 // wkbMultiPolygon builds a little-endian WKB for MultiPolygon
-func wkbMultiPolygon(polys [][][][2]float64) string {
+func wkbMultiPolygon(polys [][][][2]float64) []byte {
 	buf := make([]byte, 0)
 	buf = append(buf, 1)
 	t := make([]byte, 4)
@@ -114,13 +114,13 @@ func wkbMultiPolygon(polys [][][][2]float64) string {
 	binary.LittleEndian.PutUint32(n, uint32(len(polys)))
 	buf = append(buf, n...)
 	for _, poly := range polys {
-		buf = append(buf, []byte(wkbPolygon(poly))...)
+		buf = append(buf, wkbPolygon(poly)...)
 	}
-	return string(buf)
+	return buf
 }
 
 // wkbGeometryCollection builds a little-endian WKB GeometryCollection from complete WKB geometries
-func wkbGeometryCollection(geoms []string) string {
+func wkbGeometryCollection(geoms [][]byte) []byte {
 	buf := make([]byte, 0)
 	buf = append(buf, 1) // LE
 	t := make([]byte, 4)
@@ -130,13 +130,13 @@ func wkbGeometryCollection(geoms []string) string {
 	binary.LittleEndian.PutUint32(n, uint32(len(geoms)))
 	buf = append(buf, n...)
 	for _, g := range geoms {
-		buf = append(buf, []byte(g)...)
+		buf = append(buf, g...)
 	}
-	return string(buf)
+	return buf
 }
 
 // sampleGeometry returns varied geometry types across rows
-func sampleGeometry(i int) string {
+func sampleGeometry(i int) []byte {
 	switch i % 7 {
 	case 0:
 		return wkbPoint(float64(i), float64(i)+1)
@@ -154,7 +154,7 @@ func sampleGeometry(i int) string {
 			{{{3, 3}, {4, 3}, {4, 4}, {3, 4}, {3, 3}}},
 		})
 	default:
-		return wkbGeometryCollection([]string{
+		return wkbGeometryCollection([][]byte{
 			wkbPoint(float64(i), float64(i)+0.5),
 			wkbLineString([][2]float64{{0, 0}, {1, 1}}),
 		})
@@ -162,7 +162,7 @@ func sampleGeometry(i int) string {
 }
 
 // sampleGeography returns varied geography types across rows
-func sampleGeography(i int) string {
+func sampleGeography(i int) []byte {
 	switch i % 7 {
 	case 0:
 		return wkbPoint(-122.4+float64(i)*0.01, 37.8+float64(i)*0.01)
@@ -180,7 +180,7 @@ func sampleGeography(i int) string {
 			{{{-122.45, 37.85}, {-122.44, 37.85}, {-122.44, 37.86}, {-122.45, 37.86}, {-122.45, 37.85}}},
 		})
 	default:
-		return wkbGeometryCollection([]string{
+		return wkbGeometryCollection([][]byte{
 			wkbPoint(-122.4, 37.8),
 			wkbLineString([][2]float64{{-122.41, 37.81}, {-122.42, 37.82}}),
 		})

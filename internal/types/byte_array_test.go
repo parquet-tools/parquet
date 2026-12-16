@@ -127,7 +127,7 @@ func TestStrIntToBinary(t *testing.T) {
 			} else {
 				_ = binary.Write(buf, binary.BigEndian, testCase.expectedNum)
 			}
-			expectedBinary := buf.String()
+			expectedBinary := buf.Bytes()
 
 			// Call function under test
 			actualBinary := StrIntToBinary(

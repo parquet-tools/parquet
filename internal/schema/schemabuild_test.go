@@ -646,7 +646,7 @@ func TestNewSchemaHandlerFromStruct_PlatformSizedIntegers(t *testing.T) {
 			V []uint `parquet:"name=v, type=LIST, valuetype=INT64"`
 		}),
 		"map key": new(struct {
-			V map[int]string `parquet:"name=v, type=MAP, keytype=INT64, valuetype=BYTE_ARRAY"`
+			V map[int]string `parquet:"name=v, type=MAP, keytype=INT64, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
 		}),
 		"map value": new(struct {
 			V map[string]int `parquet:"name=v, type=MAP, keytype=BYTE_ARRAY, valuetype=INT64"`

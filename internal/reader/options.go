@@ -28,7 +28,7 @@ func WithNP(np int64) ReaderOption {
 	return readerOptionFunc(func(pr *ParquetReader) { pr.np = np })
 }
 
-// WithByteSlices returns byte-backed values as []byte in inferred rows, columns and dictionaries. Map keys remain comparable.
+// WithByteSlices also returns STRING, ENUM and JSON values as []byte when enabled.
 func WithByteSlices(enabled bool) ReaderOption {
 	return readerOptionFunc(func(pr *ParquetReader) { pr.byteSlices = enabled })
 }

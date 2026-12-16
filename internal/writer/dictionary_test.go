@@ -234,7 +234,7 @@ func TestDictionaryDistinctCountFloatNaN(t *testing.T) {
 func TestDictionaryDistinctCountDecimal(t *testing.T) {
 	t.Run("byte_array_decimal_omits_distinct_count", func(t *testing.T) {
 		type Entry struct {
-			Value string `parquet:"name=value, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=0, precision=10, encoding=RLE_DICTIONARY"`
+			Value []byte `parquet:"name=value, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=0, precision=10, encoding=RLE_DICTIONARY"`
 		}
 		pw, _, err := createTestParquetWriter(
 			new(Entry),
@@ -245,7 +245,7 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 
 		// Sign-extended encodings of unscaled 1: three map keys, one decimal.
 		for _, value := range []string{"\x01", "\x00\x01", "\x00\x00\x01"} {
-			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: []byte(value)}))
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
@@ -256,7 +256,7 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 
 	t.Run("fixed_len_byte_array_decimal_reports_exact_ndv", func(t *testing.T) {
 		type Entry struct {
-			Value string `parquet:"name=value, type=FIXED_LEN_BYTE_ARRAY, length=4, convertedtype=DECIMAL, scale=0, precision=9, encoding=RLE_DICTIONARY"`
+			Value []byte `parquet:"name=value, type=FIXED_LEN_BYTE_ARRAY, length=4, convertedtype=DECIMAL, scale=0, precision=9, encoding=RLE_DICTIONARY"`
 		}
 		pw, _, err := createTestParquetWriter(
 			new(Entry),
@@ -267,7 +267,7 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 
 		// A fixed width gives each value one encoding.
 		for _, value := range []string{"\x00\x00\x00\x01", "\x00\x00\x00\x01", "\x00\x00\x00\x02"} {
-			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: []byte(value)}))
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
@@ -278,7 +278,7 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 
 	t.Run("float16_omits_distinct_count", func(t *testing.T) {
 		type Entry struct {
-			Value string `parquet:"name=value, type=FIXED_LEN_BYTE_ARRAY, length=2, logicaltype=FLOAT16, encoding=RLE_DICTIONARY"`
+			Value []byte `parquet:"name=value, type=FIXED_LEN_BYTE_ARRAY, length=2, logicaltype=FLOAT16, encoding=RLE_DICTIONARY"`
 		}
 		pw, _, err := createTestParquetWriter(
 			new(Entry),
@@ -289,7 +289,7 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 
 		// +0.0 and -0.0 are distinct byte keys but compare equal as float16.
 		for _, value := range []string{"\x00\x00", "\x00\x80"} {
-			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: []byte(value)}))
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
@@ -299,10 +299,10 @@ func TestDictionaryDistinctCountDecimal(t *testing.T) {
 
 func TestDictionaryDistinctCountGeospatial(t *testing.T) {
 	type GeometryEntry struct {
-		Geom string `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY, encoding=RLE_DICTIONARY"`
+		Geom []byte `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY, encoding=RLE_DICTIONARY"`
 	}
 	type GeographyEntry struct {
-		Geom string `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOGRAPHY, encoding=RLE_DICTIONARY"`
+		Geom []byte `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOGRAPHY, encoding=RLE_DICTIONARY"`
 	}
 
 	// The same POINT(1 2), in both WKB byte orders.
@@ -325,12 +325,12 @@ func TestDictionaryDistinctCountGeospatial(t *testing.T) {
 		{
 			name:    "GEOMETRY",
 			obj:     new(GeometryEntry),
-			entries: []any{GeometryEntry{Geom: littleEndian}, GeometryEntry{Geom: bigEndian}},
+			entries: []any{GeometryEntry{Geom: []byte(littleEndian)}, GeometryEntry{Geom: []byte(bigEndian)}},
 		},
 		{
 			name:    "GEOGRAPHY",
 			obj:     new(GeographyEntry),
-			entries: []any{GeographyEntry{Geom: littleEndian}, GeographyEntry{Geom: bigEndian}},
+			entries: []any{GeographyEntry{Geom: []byte(littleEndian)}, GeographyEntry{Geom: []byte(bigEndian)}},
 		},
 	}
 

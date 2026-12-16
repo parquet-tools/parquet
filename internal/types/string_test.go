@@ -42,7 +42,7 @@ func TestStrToParquetType(t *testing.T) {
 		{
 			name:           "int96-little-endian",
 			inputStr:       "12345",
-			expectedGoData: StrIntToBinary("12345", "LittleEndian", 12, true),
+			expectedGoData: string(StrIntToBinary("12345", "LittleEndian", 12, true)),
 			parquetType:    format.TypePtr(format.Type_INT96),
 		},
 		{
@@ -120,7 +120,7 @@ func TestStrToParquetType(t *testing.T) {
 		{
 			name:           "decimal-fixed-len-byte-array",
 			inputStr:       "123.45",
-			expectedGoData: StrIntToBinary("12345", "BigEndian", 12, true),
+			expectedGoData: string(StrIntToBinary("12345", "BigEndian", 12, true)),
 			parquetType:    format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			convertedType:  format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			length:         12,
@@ -129,7 +129,7 @@ func TestStrToParquetType(t *testing.T) {
 		{
 			name:           "decimal-byte-array-high-precision",
 			inputStr:       "373.1145",
-			expectedGoData: StrIntToBinary("373114500000000000000", "BigEndian", 0, true),
+			expectedGoData: string(StrIntToBinary("373114500000000000000", "BigEndian", 0, true)),
 			parquetType:    format.TypePtr(format.Type_BYTE_ARRAY),
 			convertedType:  format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			length:         16,
@@ -214,7 +214,7 @@ func TestStrToParquetType(t *testing.T) {
 		{
 			name:           "interval-converted",
 			inputStr:       "1234567890123",
-			expectedGoData: StrIntToBinary("1234567890123", "LittleEndian", 12, false),
+			expectedGoData: string(StrIntToBinary("1234567890123", "LittleEndian", 12, false)),
 			parquetType:    format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			convertedType:  format.ConvertedTypePtr(format.ConvertedType_INTERVAL),
 		},
@@ -229,7 +229,7 @@ func TestStrToParquetType(t *testing.T) {
 		{
 			name:           "decimal-byte-array-default",
 			inputStr:       "999.999",
-			expectedGoData: StrIntToBinary("999999", "BigEndian", 0, true),
+			expectedGoData: string(StrIntToBinary("999999", "BigEndian", 0, true)),
 			parquetType:    format.TypePtr(format.Type_BYTE_ARRAY), // Will hit default case in decimal
 			convertedType:  format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
 			scale:          3,
@@ -700,14 +700,14 @@ func TestStrToParquetTypeWithLogical_Comprehensive(t *testing.T) {
 			s:        "123.45",
 			pT:       format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			lT:       createDecimalLogicalType(9, 2),
-			expected: StrIntToBinary("12345", "BigEndian", 12, true),
+			expected: string(StrIntToBinary("12345", "BigEndian", 12, true)),
 		},
 		{
 			name:     "decimal_byte_array",
 			s:        "123.45",
 			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
 			lT:       createDecimalLogicalType(9, 2),
-			expected: StrIntToBinary("12345", "BigEndian", 0, true),
+			expected: string(StrIntToBinary("12345", "BigEndian", 0, true)),
 		},
 		// Without a unit, the physical INT64 parser accepts a bare tick count.
 		{
@@ -1021,7 +1021,7 @@ func TestStrToParquetType_IntervalErrors(t *testing.T) {
 	t.Run("legacy_integer_accepted", func(t *testing.T) {
 		res, err := StrToParquetType("1234567890123", pT, cT, common.IntervalByteLen, 0)
 		require.NoError(t, err)
-		require.Equal(t, StrIntToBinary("1234567890123", "LittleEndian", common.IntervalByteLen, false), res)
+		require.Equal(t, string(StrIntToBinary("1234567890123", "LittleEndian", common.IntervalByteLen, false)), res)
 	})
 }
 

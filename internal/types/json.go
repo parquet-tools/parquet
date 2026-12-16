@@ -62,7 +62,7 @@ func convertValue(val any, se *format.SchemaElement, cfg ValueConfig) (any, erro
 
 	// A text column's bytes are its text in both modes, so the rendering below does not
 	// depend on which Go type the caller holds them in.
-	if isTextAnnotated(cT, lT) {
+	if IsTextAnnotated(cT, lT) {
 		val = textValueString(val)
 	}
 
@@ -80,7 +80,7 @@ func convertValue(val any, se *format.SchemaElement, cfg ValueConfig) (any, erro
 		// Fall back to ConvertedType (legacy)
 		converted, err = parquetTypeToJSONTypeWithConverted(val, pT, cT, int(se.GetPrecision()), int(se.GetScale()))
 	}
-	if err == nil && !isTextAnnotated(cT, lT) {
+	if err == nil && !IsTextAnnotated(cT, lT) {
 		// UUID, FLOAT16 and INTERVAL check their own widths; this covers the schema's for the
 		// rest but text, which is verbatim in both modes
 		err = fixedLenByteArrayWidthError(val, pT, int(se.GetTypeLength()))

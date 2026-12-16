@@ -111,9 +111,8 @@ func fixedLenByteArrayWidthError(val any, pT *format.Type, length int) error {
 	return nil
 }
 
-// isTextAnnotated reports whether the annotation guarantees the column holds text,
-// which is verbatim in both modes; base64-decoding it is the corruption in #420.
-func isTextAnnotated(cT *format.ConvertedType, lT *format.LogicalType) bool {
+// IsTextAnnotated reports whether a column carries UTF-8 text in both raw and interpreted modes.
+func IsTextAnnotated(cT *format.ConvertedType, lT *format.LogicalType) bool {
 	if lT != nil {
 		return lT.IsSetSTRING() || lT.IsSetENUM() || lT.IsSetJSON()
 	}
@@ -155,7 +154,7 @@ func textValueString(val any) any {
 // rawStrToParquetType reads back exactly what this writes. The caller has already
 // returned for a nil value.
 func rawRenderValue(val any, pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, length int) (any, error) {
-	if isTextAnnotated(cT, lT) {
+	if IsTextAnnotated(cT, lT) {
 		return textValueString(val), nil
 	}
 	switch pT {
@@ -190,7 +189,7 @@ func rawRenderValue(val any, pT format.Type, cT *format.ConvertedType, lT *forma
 
 // validateTextUTF8 checks text-annotated values when UTF-8 enforcement is enabled.
 func (c ValueConfig) validateTextUTF8(val any, cT *format.ConvertedType, lT *format.LogicalType) error {
-	if !c.EnforceUTF8 || !isTextAnnotated(cT, lT) {
+	if !c.EnforceUTF8 || !IsTextAnnotated(cT, lT) {
 		return nil
 	}
 	var valid bool

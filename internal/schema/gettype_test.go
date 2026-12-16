@@ -304,10 +304,10 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			},
 			path: "list_field",
 			validateType: func(t *testing.T, resultType reflect.Type) {
-				// Should be *[]string
+				// Should be *[][]byte
 				require.Equal(t, reflect.Pointer, resultType.Kind())
 				require.Equal(t, reflect.Slice, resultType.Elem().Kind())
-				require.Equal(t, reflect.String, resultType.Elem().Elem().Kind())
+				require.Equal(t, reflect.TypeFor[[]byte](), resultType.Elem().Elem())
 			},
 		},
 		{
@@ -1315,9 +1315,9 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			validateTypes: func(t *testing.T, types []reflect.Type) {
 				// VARIANT group resolves to interface{} via resolveGroupType
 				require.Equal(t, reflect.Interface, types[1].Kind())
-				// BYTE_ARRAY leaves resolve to string
-				require.Equal(t, reflect.String, types[2].Kind())
-				require.Equal(t, reflect.String, types[3].Kind())
+				// BYTE_ARRAY leaves resolve to []byte
+				require.Equal(t, reflect.TypeFor[[]byte](), types[2])
+				require.Equal(t, reflect.TypeFor[[]byte](), types[3])
 			},
 		},
 	}
@@ -1979,4 +1979,15 @@ func TestCollectionAnnotations(t *testing.T) {
 			require.Equal(t, tc.list, sh.GetTypes()[1].Kind() == reflect.Slice)
 		})
 	}
+}
+
+func TestNonComparableMapKey(t *testing.T) {
+	sh, err := NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
+ {"Tag":"name=entries,type=MAP","Fields":[
+ {"Tag":"name=key","Fields":[{"Tag":"name=tags,type=INT32,repetitiontype=REPEATED"}]},
+ {"Tag":"name=value,type=BYTE_ARRAY"}]}]}`)
+	require.NoError(t, err)
+	_, err = sh.GetType(sh.GetRootInName())
+	require.ErrorContains(t, err, "non-comparable")
+	require.ErrorContains(t, err, "entries")
 }

@@ -52,6 +52,9 @@ func validateLeaf(requested *schema.SchemaHandler, path string, index int32, ele
 	if want.GetType() != got.GetType() {
 		return perr.Errorf(perr.ErrSchemaMismatch, "column %s: physical type %s in reader schema, %s in file", name, want.GetType(), got.GetType())
 	}
+	if schema.IsText(want) && !schema.IsText(got) {
+		return perr.Errorf(perr.ErrSchemaMismatch, "column %s: file has no text annotation, use []byte", name)
+	}
 	if want.GetType() == format.Type_FIXED_LEN_BYTE_ARRAY && want.GetTypeLength() != got.GetTypeLength() {
 		return perr.Errorf(perr.ErrSchemaMismatch, "column %s: fixed byte-array length %d in reader schema, %d in file", name, want.GetTypeLength(), got.GetTypeLength())
 	}

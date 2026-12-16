@@ -48,13 +48,13 @@ func TestHandleOldListLeaf_Coverage(t *testing.T) {
 
 func TestSetPrimitiveValue_ComplexTypes(t *testing.T) {
 	type FixedLenStruct struct {
-		Data string `parquet:"name=data, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+		Data []byte `parquet:"name=data, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(FixedLenStruct))
 	require.NoError(t, err)
 
 	original := []any{
-		FixedLenStruct{Data: "test"},
+		FixedLenStruct{Data: []byte("test")},
 	}
 	tmap, err := Marshal(original, sh)
 	require.NoError(t, err)
@@ -62,7 +62,7 @@ func TestSetPrimitiveValue_ComplexTypes(t *testing.T) {
 	dst := make([]FixedLenStruct, 0)
 	err = Unmarshal(tmap, 0, 1, &dst, sh)
 	require.NoError(t, err)
-	require.Equal(t, "test", dst[0].Data)
+	require.Equal(t, []byte("test"), dst[0].Data)
 }
 
 func TestSetByteSliceValue_Error(t *testing.T) {
@@ -363,4 +363,21 @@ func TestUnmarshalVariantTargetShape(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNamedByteElements(t *testing.T) {
+	type octet byte
+	type binaryValue []octet
+	var b binaryValue
+	dst := reflect.ValueOf(&b).Elem()
+	done, err := setByteSliceValue(dst, []byte{0, 255})
+	require.NoError(t, err)
+	require.True(t, done)
+	require.Equal(t, binaryValue{0, 255}, b)
+	done, err = setByteSliceValue(dst, nil)
+	require.NoError(t, err)
+	require.True(t, done)
+	var legacy struct{ Array []binaryValue }
+	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&legacy).Elem(), "abc", false))
+	require.Equal(t, []binaryValue{{97, 98, 99}}, legacy.Array)
 }

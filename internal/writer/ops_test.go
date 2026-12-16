@@ -777,19 +777,19 @@ func TestWrite_BadRowRejectedAndWriterStaysUsable(t *testing.T) {
 	t.Run("struct_bad_fixed_len_and_cyclic_variant", func(t *testing.T) {
 		type node struct {
 			ID     int64  `parquet:"name=id, type=INT64"`
-			Code   string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+			Code   []byte `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 			Extra  any    `parquet:"name=extra, type=VARIANT, repetitiontype=OPTIONAL"`
 			Parent *node  // untagged self-reference must never be walked
 		}
 		pw, buf, err := createTestParquetWriter(new(node), WithNP(1))
 		require.NoError(t, err)
 
-		n0 := node{ID: 10, Code: "ABCD", Extra: map[string]any{"k": "v"}}
+		n0 := node{ID: 10, Code: []byte("ABCD"), Extra: map[string]any{"k": "v"}}
 		n0.Parent = &n0
 		require.NoError(t, pw.Write(ctx, n0))
 
 		// Bad fixed-len row rejected at row 1.
-		err = pw.Write(ctx, node{ID: 11, Code: "BAD"})
+		err = pw.Write(ctx, node{ID: 11, Code: []byte("BAD")})
 		var rowErr *perr.RowError
 		require.ErrorAs(t, err, &rowErr)
 		require.Equal(t, int64(1), rowErr.Row)
@@ -797,13 +797,13 @@ func TestWrite_BadRowRejectedAndWriterStaysUsable(t *testing.T) {
 		// Cyclic VARIANT rejected at row 1 (still 1 accepted row).
 		cyc := map[string]any{}
 		cyc["self"] = cyc
-		err = pw.Write(ctx, node{ID: 12, Code: "EFGH", Extra: cyc})
+		err = pw.Write(ctx, node{ID: 12, Code: []byte("EFGH"), Extra: cyc})
 		require.ErrorAs(t, err, &rowErr)
 		require.Equal(t, int64(1), rowErr.Row)
 		require.ErrorContains(t, err, "cycle")
 
 		// Subsequent valid row succeeds cleanly.
-		require.NoError(t, pw.Write(ctx, node{ID: 20, Code: "WXYZ"}))
+		require.NoError(t, pw.Write(ctx, node{ID: 20, Code: []byte("WXYZ")}))
 		require.NoError(t, pw.WriteStop(ctx))
 
 		pr, _, err := createTestParquetReader(buf.Bytes(), new(node))
@@ -813,9 +813,9 @@ func TestWrite_BadRowRejectedAndWriterStaysUsable(t *testing.T) {
 		got := make([]node, 2)
 		require.NoError(t, pr.Read(ctx, &got))
 		require.Equal(t, int64(10), got[0].ID)
-		require.Equal(t, "ABCD", got[0].Code)
+		require.Equal(t, []byte("ABCD"), got[0].Code)
 		require.Equal(t, int64(20), got[1].ID)
-		require.Equal(t, "WXYZ", got[1].Code)
+		require.Equal(t, []byte("WXYZ"), got[1].Code)
 	})
 
 	t.Run("csv_and_json_stay_usable_after_bad_row", func(t *testing.T) {

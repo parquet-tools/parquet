@@ -814,9 +814,9 @@ func TestEncryptedWriterColumnOrdinalLimit(t *testing.T) {
 
 // TestColumnKeysFollowReplacedSchema pins that column keys are resolved against each schema set later, so a column keeps its key.
 func TestColumnKeysFollowReplacedSchema(t *testing.T) {
-	const first = `{"Tag": "name=first_root", "Fields": [{"Tag": "name=id, type=INT64"}, {"Tag": "name=name, type=BYTE_ARRAY"}]}`
+	const first = `{"Tag": "name=first_root", "Fields": [{"Tag": "name=id, type=INT64"}, {"Tag": "name=name, type=BYTE_ARRAY, convertedtype=UTF8"}]}`
 	// The same external columns under another root, with other Go names.
-	const second = `{"Tag": "name=second_root", "Fields": [{"Tag": "name=id, inname=Ident, type=INT64"}, {"Tag": "name=name, inname=Label, type=BYTE_ARRAY"}]}`
+	const second = `{"Tag": "name=second_root", "Fields": [{"Tag": "name=id, inname=Ident, type=INT64"}, {"Tag": "name=name, inname=Label, type=BYTE_ARRAY, convertedtype=UTF8"}]}`
 	const missing = `{"Tag": "name=third_root", "Fields": [{"Tag": "name=id, type=INT64"}]}`
 	type row struct {
 		Ident int64

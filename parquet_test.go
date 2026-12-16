@@ -3,6 +3,7 @@ package parquet_test
 import (
 	"bytes"
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -180,4 +181,183 @@ func TestPlatformSizedIntegerRowFields(t *testing.T) {
 	_, err = r.Read(ctx, make([]native, 1))
 	require.ErrorContains(t, err, "fixed-width integer")
 	require.NoError(t, r.Close())
+}
+
+func TestRejectBinaryStringFields(t *testing.T) {
+	type named string
+	type binaryRow struct {
+		V []byte `parquet:"name=v,type=BYTE_ARRAY"`
+	}
+	type stringRow struct {
+		V string `parquet:"name=v,type=BYTE_ARRAY"`
+	}
+	type textRow struct {
+		V string `parquet:"name=v,type=BYTE_ARRAY,convertedtype=UTF8"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	w, err := parquet.NewWriter[binaryRow](ctx, &buf)
+	require.NoError(t, err)
+	require.NoError(t, w.Write(ctx, binaryRow{[]byte("abc")}))
+	require.NoError(t, w.Close())
+	for _, tc := range []struct {
+		name string
+		obj  any
+	}{
+		{"raw", new(stringRow)},
+		{"fixed", new(struct {
+			V *named `parquet:"name=v,type=FIXED_LEN_BYTE_ARRAY,length=3"`
+		})},
+		{"int96", new(struct {
+			V string `parquet:"name=v,type=INT96"`
+		})},
+		{"bson", new(struct {
+			V string `parquet:"name=v,type=BYTE_ARRAY,logicaltype=BSON"`
+		})},
+		{"list", new(struct {
+			V []string `parquet:"name=v,type=LIST,valuetype=BYTE_ARRAY"`
+		})},
+		{"map", new(struct {
+			V map[int32]string `parquet:"name=v,type=MAP,keytype=INT32,valuetype=BYTE_ARRAY"`
+		})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parquet.NewWriter[any](ctx, new(bytes.Buffer), parquet.WithSchema(tc.obj))
+			require.ErrorIs(t, err, parquet.ErrSchemaMismatch)
+			require.ErrorContains(t, err, "use []byte")
+			_, err = parquet.NewReader[any](ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()), parquet.WithSchema(tc.obj))
+			require.ErrorIs(t, err, parquet.ErrSchemaMismatch)
+			require.ErrorContains(t, err, "use []byte")
+		})
+	}
+	t.Run("schema override", func(t *testing.T) {
+		override := parquet.WithSchema(new(binaryRow))
+		bad, err := parquet.NewWriter[stringRow](ctx, new(bytes.Buffer), override)
+		require.NoError(t, err)
+		require.ErrorContains(t, bad.Write(ctx, stringRow{"abc"}), "use []byte")
+		r, err := parquet.NewReader[stringRow](ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()), override)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, r.Close()) }()
+		_, err = r.Read(ctx, make([]stringRow, 1))
+		require.ErrorContains(t, err, "use []byte")
+	})
+	t.Run("file annotation", func(t *testing.T) {
+		r, err := parquet.NewReader[textRow](ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		if err == nil {
+			defer func() { require.NoError(t, r.Close()) }()
+			_, err = r.Read(ctx, make([]textRow, 1))
+		}
+		require.ErrorIs(t, err, parquet.ErrSchemaMismatch)
+	})
+}
+
+func TestTextAnnotations(t *testing.T) {
+	type status string
+	type row struct {
+		Document string `parquet:"name=document,type=BYTE_ARRAY,logicaltype=JSON,encoding=RLE_DICTIONARY"`
+		State    status `parquet:"name=state,type=BYTE_ARRAY,convertedtype=ENUM,encoding=RLE_DICTIONARY"`
+	}
+	ctx := t.Context()
+	want := row{`{ "n": 1.00 }`, "READY"}
+	var buf bytes.Buffer
+	w, err := parquet.NewWriter[row](ctx, &buf)
+	require.NoError(t, err)
+	require.NoError(t, w.Write(ctx, want))
+	require.NoError(t, w.Close())
+	size := int64(buf.Len())
+	r, err := parquet.NewReader[row](ctx, bytes.NewReader(buf.Bytes()), size)
+	require.NoError(t, err)
+	got := make([]row, 1)
+	_, err = r.Read(ctx, got)
+	require.NoError(t, err)
+	require.Equal(t, want, got[0])
+	require.NoError(t, r.Close())
+	for _, tc := range []struct {
+		name   string
+		opts   []parquet.ReaderOption
+		values []any
+	}{
+		{"default", nil, []any{want.Document, string(want.State)}},
+		{"byte slices", []parquet.ReaderOption{parquet.WithByteSlices(true)}, []any{[]byte(want.Document), []byte(want.State)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := parquet.NewReader[any](ctx, bytes.NewReader(buf.Bytes()), size, tc.opts...)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, rows.Close()) }()
+			data := make([]any, 1)
+			_, err = rows.Read(ctx, data)
+			require.NoError(t, err)
+			columns, err := parquet.NewColumnReader(ctx, bytes.NewReader(buf.Bytes()), size, tc.opts...)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, columns.Close()) }()
+			for i, value := range tc.values {
+				require.Equal(t, value, reflect.ValueOf(data[0]).Field(i).Interface())
+				values, _, _, err := columns.ReadColumnByIndex(ctx, int64(i), 1)
+				require.NoError(t, err)
+				require.Equal(t, []any{value}, values)
+				dict, err := columns.ReadDictionaryPageValues(ctx, 0, i)
+				require.NoError(t, err)
+				require.Equal(t, []any{value}, dict)
+				footer := columns.Footer()
+				lo, hi, err := columns.DecodeStatisticsMinMax(footer.Schema[i+1], footer.RowGroups[0].Columns[i].MetaData.Statistics)
+				require.NoError(t, err)
+				require.Equal(t, value, lo)
+				require.Equal(t, value, hi)
+			}
+		})
+	}
+}
+
+func TestCompositeBinaryMapKey(t *testing.T) {
+	type nested struct {
+		Code string `parquet:"name=code,type=FIXED_LEN_BYTE_ARRAY,length=2"`
+	}
+	type key struct {
+		ID     string `parquet:"name=id,type=BYTE_ARRAY"`
+		Nested nested `parquet:"name=nested"`
+	}
+	type row struct {
+		Entries map[key][]byte `parquet:"name=entries,type=MAP,keytype=STRUCT,valuetype=BYTE_ARRAY"`
+	}
+	type invalidRow struct {
+		Entries map[key]nested `parquet:"name=entries,type=MAP,keytype=STRUCT,valuetype=STRUCT"`
+	}
+	_, err := parquet.NewWriter[invalidRow](t.Context(), &bytes.Buffer{})
+	require.ErrorContains(t, err, "field [Code]: FIXED_LEN_BYTE_ARRAY does not accept string")
+
+	want := row{Entries: map[key][]byte{
+		{"\x00\xff", nested{"ab"}}:       {1, 2},
+		{"\x00\xff", nested{"\xff\x00"}}: {3, 4},
+	}}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	w, err := parquet.NewWriter[row](ctx, &buf)
+	require.NoError(t, err)
+	require.NoError(t, w.Write(ctx, want))
+	require.NoError(t, w.Close())
+	size := int64(buf.Len())
+	r, err := parquet.NewReader[row](ctx, bytes.NewReader(buf.Bytes()), size)
+	require.NoError(t, err)
+	got := make([]row, 1)
+	_, err = r.Read(ctx, got)
+	require.NoError(t, err)
+	require.Equal(t, want, got[0])
+	require.NoError(t, r.Close())
+	for _, byteSlices := range []bool{false, true} {
+		rows, err := parquet.NewReader[any](ctx, bytes.NewReader(buf.Bytes()), size, parquet.WithByteSlices(byteSlices))
+		require.NoError(t, err)
+		data := make([]any, 1)
+		_, err = rows.Read(ctx, data)
+		require.NoError(t, err)
+		entries := reflect.ValueOf(data[0]).Field(0)
+		require.Equal(t, len(want.Entries), entries.Len())
+		iter := entries.MapRange()
+		for iter.Next() {
+			k := iter.Key()
+			id := k.Field(0).Interface().(string)
+			code := k.Field(1).Field(0).Interface().(string)
+			require.Equal(t, want.Entries[key{id, nested{code}}], iter.Value().Interface())
+		}
+		require.NoError(t, rows.Close())
+	}
 }

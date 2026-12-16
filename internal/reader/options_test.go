@@ -312,22 +312,23 @@ func TestPageInspectionSizeLimits(t *testing.T) {
 	}
 }
 
-func TestWithByteSlices(t *testing.T) {
+func TestDefaultBinaryValues(t *testing.T) {
 	type row struct {
-		Raw   string            `parquet:"name=raw,type=BYTE_ARRAY,encoding=PLAIN_DICTIONARY"`
-		Ts    *string           `parquet:"name=ts,type=INT96,repetitiontype=OPTIONAL"`
-		Items map[string]string `parquet:"name=items,type=MAP,keytype=BYTE_ARRAY,valuetype=FIXED_LEN_BYTE_ARRAY,valuelength=2,valueencoding=PLAIN_DICTIONARY"`
+		Text  string            `parquet:"name=text,type=BYTE_ARRAY,convertedtype=UTF8,encoding=PLAIN_DICTIONARY"`
+		Raw   []byte            `parquet:"name=raw,type=BYTE_ARRAY,encoding=PLAIN_DICTIONARY"`
+		Ts    *[]byte           `parquet:"name=ts,type=INT96,repetitiontype=OPTIONAL"`
+		Items map[string][]byte `parquet:"name=items,type=MAP,keytype=BYTE_ARRAY,valuetype=FIXED_LEN_BYTE_ARRAY,valuelength=2,valueencoding=PLAIN_DICTIONARY"`
 	}
 	ctx := t.Context()
 	var buf bytes.Buffer
 	w, err := writer.NewParquetWriter(ctx, &buf, new(row))
 	require.NoError(t, err)
-	ts := "abcdefghijkl"
-	require.NoError(t, w.Write(ctx, row{Raw: "abc", Ts: &ts, Items: map[string]string{"key": "xy"}}))
-	require.NoError(t, w.Write(ctx, row{Raw: "abc"}))
+	ts := []byte("abcdefghijkl")
+	require.NoError(t, w.Write(ctx, row{Text: "hello", Raw: []byte("abc"), Ts: &ts, Items: map[string][]byte{"key": []byte("xy")}}))
+	require.NoError(t, w.Write(ctx, row{Text: "hello", Raw: []byte("abc")}))
 	require.NoError(t, w.WriteStop(ctx))
-	open := func() *ParquetReader {
-		r, err := NewParquetReader(ctx, bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil, WithByteSlices(true))
+	open := func(opts ...ReaderOption) *ParquetReader {
+		r, err := NewParquetReader(ctx, bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), nil, opts...)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, r.ReadStop(context.Background())) })
 		return r
@@ -336,6 +337,7 @@ func TestWithByteSlices(t *testing.T) {
 	rows, err := r.ReadByNumber(ctx, 2)
 	require.NoError(t, err)
 	v := reflect.ValueOf(rows[0])
+	require.Equal(t, "hello", v.FieldByName("Text").Interface())
 	require.Equal(t, []byte("abc"), v.FieldByName("Raw").Interface())
 	require.Equal(t, map[string][]byte{"key": []byte("xy")}, v.FieldByName("Items").Interface())
 	require.Equal(t, []byte(ts), *v.FieldByName("Ts").Interface().(*[]byte))
@@ -344,17 +346,41 @@ func TestWithByteSlices(t *testing.T) {
 	require.Equal(t, []byte("abc"), reflect.ValueOf(rows[1]).FieldByName("Raw").Bytes())
 
 	r = open()
-	got, _, _, err := r.ReadColumnByIndex(ctx, 0, 1)
+	got, _, _, err := r.ReadColumnByIndex(ctx, 1, 2)
+	require.NoError(t, err)
+	require.Equal(t, []any{[]byte("abc"), []byte("abc")}, got)
+	got[0].([]byte)[0] = 0
+	require.Equal(t, []byte("abc"), got[1])
+	got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 1)
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("abc")}, got)
-	got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 0)
-	require.NoError(t, err)
-	require.Equal(t, []any{[]byte("abc")}, got)
-	meta := r.Footer.RowGroups[0].Columns[0].MetaData
+	meta := r.Footer.RowGroups[0].Columns[1].MetaData
 	got, err = r.ReadDictionaryPageValues(ctx, meta.GetDictionaryPageOffset(), meta.GetCodec(), meta.GetType())
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("abc")}, got)
-	got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 3)
+	got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 4)
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("xy")}, got)
+
+	for _, tc := range []struct {
+		enabled bool
+		want    any
+	}{{false, "hello"}, {true, []byte("hello")}} {
+		r = open(WithByteSlices(tc.enabled))
+		rows, err = r.ReadByNumber(ctx, 1)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, reflect.ValueOf(rows[0]).FieldByName("Text").Interface())
+		require.Equal(t, map[string][]byte{"key": []byte("xy")}, reflect.ValueOf(rows[0]).FieldByName("Items").Interface())
+		r = open(WithByteSlices(tc.enabled))
+		got, _, _, err = r.ReadColumnByIndex(ctx, 0, 1)
+		require.NoError(t, err)
+		require.Equal(t, []any{tc.want}, got)
+		got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 0)
+		require.NoError(t, err)
+		require.Equal(t, []any{tc.want}, got)
+		minVal, maxVal, err := r.DecodeStatisticsMinMax(fileLeaf(r.Footer, 0), r.Footer.RowGroups[0].Columns[0].MetaData.Statistics)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, minVal)
+		require.Equal(t, tc.want, maxVal)
+	}
 }

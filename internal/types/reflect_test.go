@@ -38,7 +38,7 @@ func TestParquetTypeToGoReflectType(t *testing.T) {
 			name:         "int96_required",
 			pT:           format.TypePtr(format.Type_INT96),
 			rT:           format.FieldRepetitionTypePtr(format.FieldRepetitionType_REQUIRED),
-			expectedType: "string",
+			expectedType: "[]uint8",
 		},
 		{
 			name:         "float_required",
@@ -56,13 +56,13 @@ func TestParquetTypeToGoReflectType(t *testing.T) {
 			name:         "byte_array_required",
 			pT:           format.TypePtr(format.Type_BYTE_ARRAY),
 			rT:           format.FieldRepetitionTypePtr(format.FieldRepetitionType_REQUIRED),
-			expectedType: "string",
+			expectedType: "[]uint8",
 		},
 		{
 			name:         "fixed_len_byte_array_required",
 			pT:           format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			rT:           format.FieldRepetitionTypePtr(format.FieldRepetitionType_REQUIRED),
-			expectedType: "string",
+			expectedType: "[]uint8",
 		},
 		{
 			name:         "boolean_optional",
@@ -86,7 +86,7 @@ func TestParquetTypeToGoReflectType(t *testing.T) {
 			name:         "int96_optional",
 			pT:           format.TypePtr(format.Type_INT96),
 			rT:           format.FieldRepetitionTypePtr(format.FieldRepetitionType_OPTIONAL),
-			expectedType: "*string",
+			expectedType: "*[]uint8",
 		},
 		{
 			name:         "float_optional",
@@ -104,13 +104,13 @@ func TestParquetTypeToGoReflectType(t *testing.T) {
 			name:         "byte_array_optional",
 			pT:           format.TypePtr(format.Type_BYTE_ARRAY),
 			rT:           format.FieldRepetitionTypePtr(format.FieldRepetitionType_OPTIONAL),
-			expectedType: "*string",
+			expectedType: "*[]uint8",
 		},
 		{
 			name:         "fixed_len_byte_array_optional",
 			pT:           format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 			rT:           format.FieldRepetitionTypePtr(format.FieldRepetitionType_OPTIONAL),
-			expectedType: "*string",
+			expectedType: "*[]uint8",
 		},
 		{
 			name:         "nil_repetition_type",
@@ -217,18 +217,18 @@ func TestParquetTypeToGoReflectType_NilChecks(t *testing.T) {
 			expectType: reflect.TypeOf((*int64)(nil)),
 		},
 		{
-			name:       "string_required",
+			name:       "byte_array_required",
 			pT:         &[]format.Type{format.Type_BYTE_ARRAY}[0],
 			rT:         &[]format.FieldRepetitionType{format.FieldRepetitionType_REQUIRED}[0],
 			expectNil:  false,
-			expectType: reflect.TypeOf(""),
+			expectType: reflect.TypeFor[[]byte](),
 		},
 		{
-			name:       "string_optional",
+			name:       "byte_array_optional",
 			pT:         &[]format.Type{format.Type_BYTE_ARRAY}[0],
 			rT:         &[]format.FieldRepetitionType{format.FieldRepetitionType_OPTIONAL}[0],
 			expectNil:  false,
-			expectType: reflect.TypeOf((*string)(nil)),
+			expectType: reflect.TypeFor[*[]byte](),
 		},
 		{
 			name:       "float_required",
@@ -249,14 +249,14 @@ func TestParquetTypeToGoReflectType_NilChecks(t *testing.T) {
 			pT:         &[]format.Type{format.Type_INT96}[0],
 			rT:         &[]format.FieldRepetitionType{format.FieldRepetitionType_REQUIRED}[0],
 			expectNil:  false,
-			expectType: reflect.TypeOf(""),
+			expectType: reflect.TypeFor[[]byte](),
 		},
 		{
 			name:       "fixed_len_byte_array_required",
 			pT:         &[]format.Type{format.Type_FIXED_LEN_BYTE_ARRAY}[0],
 			rT:         &[]format.FieldRepetitionType{format.FieldRepetitionType_REQUIRED}[0],
 			expectNil:  false,
-			expectType: reflect.TypeOf(""),
+			expectType: reflect.TypeFor[[]byte](),
 		},
 	}
 

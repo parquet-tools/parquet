@@ -14,12 +14,12 @@ type TypeList struct {
 	Bool              bool    `parquet:"name=bool, type=BOOLEAN"`
 	Int32             int32   `parquet:"name=int32, type=INT32"`
 	Int64             int64   `parquet:"name=int64, type=INT64"`
-	Int96             string  `parquet:"name=int96, type=INT96"`
+	Int96             []byte  `parquet:"name=int96, type=INT96"`
 	Float             float32 `parquet:"name=float, type=FLOAT"`
 	Double            float64 `parquet:"name=double, type=DOUBLE"`
-	ByteArray         string  `parquet:"name=bytearray, type=BYTE_ARRAY"`
+	ByteArray         []byte  `parquet:"name=bytearray, type=BYTE_ARRAY"`
 	Enum              string  `parquet:"name=enum, type=BYTE_ARRAY, convertedtype=ENUM"`
-	FixedLenByteArray string  `parquet:"name=FixedLenByteArray, type=FIXED_LEN_BYTE_ARRAY, length=10"`
+	FixedLenByteArray []byte  `parquet:"name=FixedLenByteArray, type=FIXED_LEN_BYTE_ARRAY, length=10"`
 
 	Utf8             string `parquet:"name=utf8, type=BYTE_ARRAY, convertedtype=UTF8, encoding=PLAIN_DICTIONARY"`
 	Int_8            int32  `parquet:"name=int_8, type=INT32, convertedtype=INT32, convertedtype=INT_8"`
@@ -40,12 +40,12 @@ type TypeList struct {
 	TimestampMillis2 int64  `parquet:"name=timestampmillis2, type=INT64, logicaltype=TIMESTAMP, logicaltype.isadjustedtoutc=true, logicaltype.unit=MILLIS"`
 	TimestampMicros  int64  `parquet:"name=timestampmicros, type=INT64, convertedtype=TIMESTAMP_MICROS"`
 	TimestampMicros2 int64  `parquet:"name=timestampmicros2, type=INT64, logicaltype=TIMESTAMP, logicaltype.isadjustedtoutc=false, logicaltype.unit=MICROS"`
-	Interval         string `parquet:"name=interval, type=FIXED_LEN_BYTE_ARRAY, convertedtype=INTERVAL, length=12"`
+	Interval         []byte `parquet:"name=interval, type=FIXED_LEN_BYTE_ARRAY, convertedtype=INTERVAL, length=12"`
 
 	Decimal1 int32  `parquet:"name=decimal1, type=INT32, convertedtype=DECIMAL, scale=2, precision=9"`
 	Decimal2 int64  `parquet:"name=decimal2, type=INT64, convertedtype=DECIMAL, scale=2, precision=18"`
-	Decimal3 string `parquet:"name=decimal3, type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=10, length=12"`
-	Decimal4 string `parquet:"name=decimal4, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=20"`
+	Decimal3 []byte `parquet:"name=decimal3, type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=10, length=12"`
+	Decimal4 []byte `parquet:"name=decimal4, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=20"`
 
 	Decimal5 int32 `parquet:"name=decimal5, type=INT32, scale=2, precision=9, logicaltype=DECIMAL, logicaltype.precision=9, logicaltype.scale=2"`
 
@@ -71,9 +71,9 @@ func main() {
 			Int96:             parquet.StrIntToBinary("12345", "LittleEndian", 12, true),
 			Float:             float32(float32(i) * 0.5),
 			Double:            float64(float64(i) * 0.5),
-			ByteArray:         "ByteArray",
+			ByteArray:         []byte("ByteArray"),
 			Enum:              "Enum" + strconv.Itoa(i),
-			FixedLenByteArray: "HelloWorld",
+			FixedLenByteArray: []byte("HelloWorld"),
 
 			Utf8:            "utf8",
 			Int_8:           int32(i),
@@ -121,8 +121,8 @@ func main() {
 		if _, err = pr.Read(context.Background(), tps); err != nil {
 			log.Println("Read error", err)
 		}
-		tps[0].Decimal3 = parquet.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal3), 10, 2)
-		tps[0].Decimal4 = parquet.DECIMAL_BYTE_ARRAY_ToString([]byte(tps[0].Decimal4), 20, 2)
+		log.Println(parquet.FormatDecimalBytes(tps[0].Decimal3, 10, 2))
+		log.Println(parquet.FormatDecimalBytes(tps[0].Decimal4, 20, 2))
 		log.Println(tps)
 	}
 	_ = pr.CloseContext(context.Background())
