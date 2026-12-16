@@ -53,7 +53,7 @@ var encryptionKeys = map[string][]byte{
 	"kc2": []byte("1234567890123451"),
 }
 
-func retrieveEncryptionKey(keyMetadata []byte) ([]byte, error) {
+func retrieveEncryptionKey(_ context.Context, keyMetadata []byte) ([]byte, error) {
 	id := string(keyMetadata)
 	if id == "" {
 		id = "kf"
@@ -507,30 +507,43 @@ func TestPlaintextFooterDefersUnreadEncryptedColumnRetrieverError(t *testing.T) 
 
 	footerKey := []byte("0123456789abcdef")
 	nameKey := []byte("abcdef0123456789")
-	unknownKeyErr := errors.New("unknown key id")
 	data := buildPlaintextFooterEncryptedColumnData(t, footerKey, nameKey)
 
-	pr, err := NewParquetReader(
-		context.Background(), bytes.NewReader(data), int64(len(data)),
-		new(encryptedReaderRecord),
-		WithFooterKey(footerKey),
-		WithKeyRetriever(func(keyMetadata []byte) ([]byte, error) {
-			if string(keyMetadata) == "name-key" {
-				return nil, unknownKeyErr
-			}
-			return nil, nil
-		}),
-	)
-	require.NoError(t, err)
-	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"unknown key", errors.New("unknown key id")},
+		{"KMS deadline", context.DeadlineExceeded},
+		{"KMS cancellation", context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			pr, err := NewParquetReader(
+				context.Background(), bytes.NewReader(data), int64(len(data)),
+				new(encryptedReaderRecord),
+				WithFooterKey(footerKey),
+				WithKeyRetriever(func(_ context.Context, keyMetadata []byte) ([]byte, error) {
+					if string(keyMetadata) == "name-key" {
+						calls.Add(1)
+						return nil, fmt.Errorf("kms: %w", tc.err)
+					}
+					return nil, nil
+				}),
+			)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-	values, _, _, err := pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "id"), 2)
-	require.NoError(t, err)
-	require.Equal(t, []any{int32(1), int32(2)}, values)
+			values, _, _, err := pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "id"), 2)
+			require.NoError(t, err)
+			require.Equal(t, []any{int32(1), int32(2)}, values)
 
-	_, _, _, err = pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "name"), 1)
-	require.ErrorIs(t, err, unknownKeyErr)
-	require.ErrorContains(t, err, "retrieve column key for name")
+			_, _, _, err = pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "name"), 1)
+			require.ErrorIs(t, err, tc.err)
+			require.ErrorContains(t, err, "retrieve column key for name")
+			require.Equal(t, int32(1), calls.Load())
+		})
+	}
 }
 
 func TestResetDoesNotRequireUnreadEncryptedColumnKey(t *testing.T) {
@@ -673,7 +686,7 @@ func TestReadFooterFooterKeyPrecedence(t *testing.T) {
 
 	pr := &ParquetReader{r: bytes.NewReader(file), fileSize: int64(len(file))}
 	// WithFooterKey wins: retriever returning wrongFooterKey is ignored
-	applyReaderOptionsForTest(t, pr, WithFooterKey(footerKey), WithKeyRetriever(func([]byte) ([]byte, error) {
+	applyReaderOptionsForTest(t, pr, WithFooterKey(footerKey), WithKeyRetriever(func(context.Context, []byte) ([]byte, error) {
 		return wrongFooterKey, nil
 	}))
 
@@ -692,7 +705,7 @@ func TestReadFooterReusesRetrievedFooterKeyForColumnMetadata(t *testing.T) {
 	file := buildEncryptedFooterFileWithKeyMetadata(t, footerKey, keyMetadata, aadPrefix, fileUnique, footer)
 
 	pr := &ParquetReader{r: bytes.NewReader(file), fileSize: int64(len(file))}
-	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(got []byte) ([]byte, error) {
+	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(_ context.Context, got []byte) ([]byte, error) {
 		if string(got) != string(keyMetadata) {
 			return nil, fmt.Errorf("unexpected key metadata: %q", got)
 		}
@@ -710,7 +723,7 @@ func TestKeyRetrieverCachesColumnKeyByMetadata(t *testing.T) {
 	keyMetadata := []byte{0x00, 0x01, 'k', 'e', 'y'}
 	var calls int32
 	pr := &ParquetReader{}
-	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(got []byte) ([]byte, error) {
+	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(_ context.Context, got []byte) ([]byte, error) {
 		require.Equal(t, keyMetadata, got)
 		atomic.AddInt32(&calls, 1)
 		return key, nil
@@ -742,7 +755,7 @@ func TestKeyRetrieverCacheIsConcurrentSafe(t *testing.T) {
 	keyMetadata := []byte("shared-key")
 	var calls int32
 	pr := &ParquetReader{}
-	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(got []byte) ([]byte, error) {
+	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(_ context.Context, got []byte) ([]byte, error) {
 		require.Equal(t, keyMetadata, got)
 		atomic.AddInt32(&calls, 1)
 		return key, nil
@@ -791,7 +804,7 @@ func TestKeyRetrieverCacheDoesNotRetryError(t *testing.T) {
 	retrieverErr := errors.New("temporary kms failure")
 	var calls int32
 	pr := &ParquetReader{}
-	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) {
+	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(context.Context, []byte) ([]byte, error) {
 		atomic.AddInt32(&calls, 1)
 		return nil, retrieverErr
 	}))
@@ -1516,7 +1529,7 @@ func TestEncryptionHelperErrors(t *testing.T) {
 
 	retrieverErr := fmt.Errorf("kms failure")
 	pr = &ParquetReader{}
-	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, retrieverErr }))
+	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, retrieverErr }))
 	_, err = pr.resolveColumnKey(&format.ColumnChunk{
 		CryptoMetadata: &format.ColumnCryptoMetaData{
 			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
@@ -1559,7 +1572,7 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 		t.Parallel()
 		key := []byte("0123456789abcdef")
 		pr := &ParquetReader{}
-		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return key, nil }))
+		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return key, nil }))
 
 		got, err := pr.resolveOptionalFooterKeyFromMetadata([]byte("meta"))
 		require.NoError(t, err)
@@ -1570,7 +1583,7 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 	t.Run("footer key retriever returns empty", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{}
-		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, nil }))
+		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, nil }))
 
 		got, err := pr.resolveOptionalFooterKeyFromMetadata(nil)
 		require.NoError(t, err)
@@ -1581,7 +1594,7 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 		t.Parallel()
 		retrieverErr := errors.New("kms unavailable")
 		pr := &ParquetReader{}
-		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, retrieverErr }))
+		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, retrieverErr }))
 
 		_, err := pr.resolveOptionalFooterKeyFromMetadata(nil)
 		require.ErrorIs(t, err, retrieverErr)
@@ -1605,7 +1618,7 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 		t.Parallel()
 		retrieverErr := errors.New("kms unavailable")
 		pr := &ParquetReader{}
-		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, retrieverErr }))
+		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, retrieverErr }))
 		chunk := &format.ColumnChunk{
 			CryptoMetadata: &format.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey()},
 		}
@@ -1617,7 +1630,7 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 		t.Parallel()
 		key := []byte("0123456789abcdef")
 		pr := &ParquetReader{}
-		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return key, nil }))
+		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return key, nil }))
 		chunk := &format.ColumnChunk{
 			CryptoMetadata: &format.ColumnCryptoMetaData{
 				ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
@@ -1634,7 +1647,7 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 	t.Run("optional column key retriever returns empty", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{}
-		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, nil }))
+		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, nil }))
 		chunk := &format.ColumnChunk{
 			CryptoMetadata: &format.ColumnCryptoMetaData{
 				ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
@@ -1649,7 +1662,7 @@ func TestOptionalKeyResolutionHelpers(t *testing.T) {
 		t.Parallel()
 		retrieverErr := errors.New("kms unavailable")
 		pr := &ParquetReader{}
-		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func([]byte) ([]byte, error) { return nil, retrieverErr }))
+		applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, retrieverErr }))
 		chunk := &format.ColumnChunk{
 			CryptoMetadata: &format.ColumnCryptoMetaData{
 				ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"leaf"}},
@@ -2192,4 +2205,28 @@ func int16Ptr(v int16) *int16 {
 
 func int64Ptr(v int64) *int64 {
 	return &v
+}
+
+func TestOptionalColumnKeyRetriesAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pr := &ParquetReader{}
+	key := []byte("0123456789abcdef")
+	applyReaderOptionsForTest(t, pr, WithKeyRetriever(func(lookup context.Context, _ []byte) ([]byte, error) {
+		if lookup == ctx {
+			cancel()
+			return nil, fmt.Errorf("lookup: %w", lookup.Err())
+		}
+		return key, nil
+	}))
+	chunk := &format.ColumnChunk{CryptoMetadata: &format.ColumnCryptoMetaData{
+		ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{KeyMetadata: []byte("kms")},
+	}}
+	require.NoError(t, pr.setContext(ctx))
+	_, err := pr.resolveOptionalColumnKey(chunk)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, pr.setContext(t.Context()))
+	got, err := pr.resolveColumnKey(chunk)
+	require.NoError(t, err)
+	require.Equal(t, key, got)
 }

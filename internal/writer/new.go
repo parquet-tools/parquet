@@ -113,7 +113,7 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 		pw.compressor = c
 	}
 	if pw.encryptionConfig != nil {
-		state, err := newEncryptionState(*pw.encryptionConfig)
+		state, err := newEncryptionState(ctx, *pw.encryptionConfig)
 		if err != nil {
 			return fmt.Errorf("init encryption state: %w", err)
 		}

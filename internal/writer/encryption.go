@@ -32,9 +32,9 @@ type encryptionState struct {
 	plaintextFooter   bool
 }
 
-func newEncryptionState(config EncryptionConfig) (*encryptionState, error) {
+func newEncryptionState(ctx context.Context, config EncryptionConfig) (*encryptionState, error) {
 	if config.KeyRetriever != nil && len(config.FooterKey) == 0 {
-		key, err := config.KeyRetriever(config.FooterKeyMetadata)
+		key, err := config.KeyRetriever(ctx, config.FooterKeyMetadata)
 		if err != nil {
 			return nil, fmt.Errorf("WithKeyRetriever: retrieve footer key: %w", err)
 		}
@@ -73,7 +73,7 @@ func newEncryptionState(config EncryptionConfig) (*encryptionState, error) {
 		plaintextFooter:   config.PlaintextFooter,
 	}
 	for path, entry := range config.ColumnKeys {
-		resolved, err := resolveColumnEntry(path, entry, config.KeyRetriever)
+		resolved, err := resolveColumnEntry(ctx, path, entry, config.KeyRetriever)
 		if err != nil {
 			return nil, err
 		}
@@ -92,7 +92,7 @@ func newEncryptionState(config EncryptionConfig) (*encryptionState, error) {
 //   - {Key: nil, KeyMetadata: md} + KeyRetriever         — retrieve via metadata
 //
 // Other shapes are configuration errors.
-func resolveColumnEntry(path string, entry EncryptionColumnKey, retriever KeyRetriever) (EncryptionColumnKey, error) {
+func resolveColumnEntry(ctx context.Context, path string, entry EncryptionColumnKey, retriever KeyRetriever) (EncryptionColumnKey, error) {
 	// Render the path for messages with "." between components, matching the
 	// sibling validators (validateColumnKeyPaths / validateEncryptionColumnKeys).
 	displayPath := columnpath.Format(common.StrToPath(path))
@@ -106,7 +106,7 @@ func resolveColumnEntry(path string, entry EncryptionColumnKey, retriever KeyRet
 		if retriever == nil {
 			return EncryptionColumnKey{}, fmt.Errorf("WithColumnEncrypted: column %s has KeyMetadata but no KeyRetriever is configured", displayPath)
 		}
-		resolvedKey, err := retriever(entry.KeyMetadata)
+		resolvedKey, err := retriever(ctx, entry.KeyMetadata)
 		if err != nil {
 			return EncryptionColumnKey{}, fmt.Errorf("WithColumnEncrypted: retrieve column key %s: %w", displayPath, err)
 		}

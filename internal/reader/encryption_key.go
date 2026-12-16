@@ -80,12 +80,16 @@ func (pr *ParquetReader) retrieveKeyFromMetadata(keyMetadata []byte) ([]byte, er
 	entryAny, _ := pr.keyCache.LoadOrStore(cacheKey, new(keyCacheEntry))
 	entry := entryAny.(*keyCacheEntry)
 
-	// sync.Once does not tolerate transient retriever failures: if the first
-	// call returns an error, that error is cached and this reader will not retry.
+	// Share each lookup across columns, but let a later operation retry
+	// with a fresh context after cancellation.
 	entry.once.Do(func() {
-		key, err := pr.keyRetriever(keyMetadata)
+		ctx := pr.context()
+		key, err := pr.keyRetriever(ctx, keyMetadata)
 		if err != nil {
 			entry.err = err
+			if ctx.Err() != nil {
+				pr.keyCache.Delete(cacheKey)
+			}
 			return
 		}
 		entry.key = append([]byte(nil), key...)
@@ -145,9 +149,9 @@ func (pr *ParquetReader) resolveOptionalColumnKey(chunk *format.ColumnChunk) ([]
 	}
 	key, err := pr.retrieveKeyFromMetadata(columnKeyMeta.GetKeyMetadata())
 	if err != nil {
-		// Optional paths only probe for keys. Strict page access will surface
-		// the cached retrieval error if the encrypted column is actually read.
-		return nil, nil
+		// A retriever can have its own deadline. Defer its error until
+		// the column is read unless the operation itself was canceled.
+		return nil, pr.context().Err()
 	}
 	return key, nil
 }

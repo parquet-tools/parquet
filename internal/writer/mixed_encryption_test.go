@@ -792,7 +792,7 @@ func TestColumnEncryptedInvalidPathFailsValidation(t *testing.T) {
 			_, _, err := createTestParquetWriter(
 				new(mixedRecord),
 				WithFooterKey(footerKey),
-				WithKeyRetriever(func([]byte) ([]byte, error) { return otherKey, nil }),
+				WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return otherKey, nil }),
 				tc.opt,
 			)
 			require.Error(t, err)

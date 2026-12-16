@@ -19,7 +19,7 @@ var keys = map[string][]byte{
 	"kc2": []byte("1234567890123451"),
 }
 
-func keyRetriever(keyMetadata []byte) ([]byte, error) {
+func keyRetriever(_ context.Context, keyMetadata []byte) ([]byte, error) {
 	id := string(keyMetadata)
 	if id == "" {
 		id = "kf"

@@ -1,5 +1,7 @@
 package writer
 
+import "context"
+
 // EncryptionAlgorithm selects the Parquet modular encryption algorithm.
 type EncryptionAlgorithm int
 
@@ -25,7 +27,7 @@ type EncryptionColumnKey struct {
 }
 
 // KeyRetriever resolves a Parquet encryption key from key metadata.
-type KeyRetriever func(keyMetadata []byte) ([]byte, error)
+type KeyRetriever func(ctx context.Context, keyMetadata []byte) ([]byte, error)
 
 // EncryptionConfig configures Parquet modular encryption for writer output.
 // FooterKey is required unless KeyRetriever resolves a non-empty footer key.

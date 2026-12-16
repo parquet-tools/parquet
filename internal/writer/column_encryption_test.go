@@ -184,7 +184,7 @@ func TestStructLiteralFooterKeySentinel(t *testing.T) {
 			common.PathToStr([]string{"name"}): {},
 		},
 	}
-	state, err := newEncryptionState(cfg)
+	state, err := newEncryptionState(t.Context(), cfg)
 	require.NoError(t, err)
 	require.Contains(t, state.columnKeys, common.PathToStr([]string{"name"}))
 	require.Equal(t, EncryptionColumnKey{}, state.columnKeys[common.PathToStr([]string{"name"})])
@@ -199,7 +199,7 @@ func TestNewEncryptionStateAcceptsFooterKeySentinel(t *testing.T) {
 			common.PathToStr([]string{"name"}): {}, // footer-key sentinel
 		},
 	}
-	state, err := newEncryptionState(cfg)
+	state, err := newEncryptionState(t.Context(), cfg)
 	require.NoError(t, err)
 	require.Equal(t, EncryptionColumnKey{}, state.columnKeys[common.PathToStr([]string{"name"})])
 }
@@ -212,9 +212,9 @@ func TestNewEncryptionStateRejectsEmptyColumnRetrieverResult(t *testing.T) {
 		ColumnKeys: map[string]EncryptionColumnKey{
 			common.PathToStr([]string{"name"}): {KeyMetadata: []byte("name-key")},
 		},
-		KeyRetriever: func([]byte) ([]byte, error) { return nil, nil },
+		KeyRetriever: func(context.Context, []byte) ([]byte, error) { return nil, nil },
 	}
-	_, err := newEncryptionState(cfg)
+	_, err := newEncryptionState(t.Context(), cfg)
 	require.Error(t, err)
 	require.ErrorContains(t, err, `column name resolved to empty key`)
 }
@@ -228,9 +228,9 @@ func TestNewEncryptionStatePropagatesColumnRetrieverError(t *testing.T) {
 		ColumnKeys: map[string]EncryptionColumnKey{
 			common.PathToStr([]string{"name"}): {KeyMetadata: []byte("name-key")},
 		},
-		KeyRetriever: func([]byte) ([]byte, error) { return nil, want },
+		KeyRetriever: func(context.Context, []byte) ([]byte, error) { return nil, want },
 	}
-	_, err := newEncryptionState(cfg)
+	_, err := newEncryptionState(t.Context(), cfg)
 	require.ErrorIs(t, err, want)
 	require.ErrorContains(t, err, `retrieve column key name`)
 }
@@ -245,7 +245,7 @@ func TestNewEncryptionStateRejectsByMetadataWithoutRetriever(t *testing.T) {
 		},
 		// No KeyRetriever.
 	}
-	_, err := newEncryptionState(cfg)
+	_, err := newEncryptionState(t.Context(), cfg)
 	require.Error(t, err)
 	require.ErrorContains(t, err, `column name has KeyMetadata but no KeyRetriever`)
 }
@@ -259,12 +259,12 @@ func TestNewEncryptionStateAcceptsColumnRetrieverSuccess(t *testing.T) {
 		ColumnKeys: map[string]EncryptionColumnKey{
 			common.PathToStr([]string{"name"}): {KeyMetadata: []byte("name-key")},
 		},
-		KeyRetriever: func(md []byte) ([]byte, error) {
+		KeyRetriever: func(_ context.Context, md []byte) ([]byte, error) {
 			require.Equal(t, []byte("name-key"), md)
 			return resolved, nil
 		},
 	}
-	state, err := newEncryptionState(cfg)
+	state, err := newEncryptionState(t.Context(), cfg)
 	require.NoError(t, err)
 	entry := state.columnKeys[common.PathToStr([]string{"name"})]
 	require.Equal(t, resolved, entry.Key)
@@ -282,7 +282,7 @@ func TestColumnKeyByMetadataWritesColumnCryptoMetadata(t *testing.T) {
 		new(encryptedWriterRecord),
 		WithFooterKey(footerKey),
 		WithColumnEncrypted("name", ColumnKeyByMetadata(keyMetadata)),
-		WithKeyRetriever(func(md []byte) ([]byte, error) {
+		WithKeyRetriever(func(_ context.Context, md []byte) ([]byte, error) {
 			require.Equal(t, keyMetadata, md)
 			return resolved, nil
 		}),

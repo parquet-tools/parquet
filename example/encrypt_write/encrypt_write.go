@@ -204,7 +204,7 @@ func main() {
 	}
 }
 
-func keyRetriever(keyMetadata []byte) ([]byte, error) {
+func keyRetriever(_ context.Context, keyMetadata []byte) ([]byte, error) {
 	keys := map[string][]byte{
 		footerKeyID: footerKey,
 		nameKeyID:   nameKey,
