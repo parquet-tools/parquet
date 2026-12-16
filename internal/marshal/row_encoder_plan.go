@@ -26,6 +26,7 @@ type compiledNode struct {
 	isVariant       bool
 	isUnknown       bool
 	isMapStruct     bool
+	binaryValue     bool
 	leafIdx         int
 	childLeaves     []int
 	maxDL           int32
@@ -152,6 +153,7 @@ func compilePathNode(sh *schema.SchemaHandler, pm *schema.PathMapType, inName st
 		inNameVal:       reflect.ValueOf(inName),
 		exPath:          columnpath.FromInternal(sh.InPathToExPath, pm.Path),
 		elem:            se,
+		binaryValue:     schema.IsBinaryValue(sh, idx),
 		isGroup:         isGroup(sh, idx),
 		isRequired:      se.GetRepetitionType() == format.FieldRepetitionType_REQUIRED,
 		isRepeated:      se.GetRepetitionType() == format.FieldRepetitionType_REPEATED,
@@ -200,11 +202,7 @@ func compilePathNode(sh *schema.SchemaHandler, pm *schema.PathMapType, inName st
 			}
 		}
 	}
-	if kvChild := cn.children["Key_value"]; kvChild != nil {
-		cn.mapKVRL = kvChild.maxRL
-		cn.mapKey = kvChild.children["Key"]
-		cn.mapVal = kvChild.children["Value"]
-	}
+	cn.bindMapChildren()
 	if cn.isVariant {
 		if metaChild := cn.children["Metadata"]; metaChild != nil {
 			cn.variantMetaLeaf = metaChild.leafIdx
@@ -215,6 +213,14 @@ func compilePathNode(sh *schema.SchemaHandler, pm *schema.PathMapType, inName st
 	}
 
 	return cn, nil
+}
+
+func (cn *compiledNode) bindMapChildren() {
+	if kvChild := cn.children["Key_value"]; kvChild != nil {
+		cn.mapKVRL = kvChild.maxRL
+		cn.mapKey = kvChild.children["Key"]
+		cn.mapVal = kvChild.children["Value"]
+	}
 }
 
 func leafFixedWidth(se *format.SchemaElement) int {
@@ -306,7 +312,7 @@ func classifyFastField(cn *compiledNode, ft reflect.Type) fastFieldKind {
 			return pickFastKind(isPtr, fkFloat64, fkPtrFloat64)
 		}
 	case format.Type_BYTE_ARRAY:
-		if ft.Kind() == reflect.String {
+		if ft.Kind() == reflect.String && schema.IsText(cn.elem) {
 			return pickFastKind(isPtr, fkString, fkPtrString)
 		}
 		if ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.Uint8 {

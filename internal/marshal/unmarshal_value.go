@@ -19,14 +19,11 @@ func setByteSliceValue(po reflect.Value, val any) (bool, error) {
 		return true, nil
 	}
 	value := reflect.ValueOf(val)
-	if !value.IsValid() {
-		return true, nil
-	}
 	switch {
 	case value.Kind() == reflect.String:
-		po.Set(reflect.ValueOf([]byte(value.String())))
+		po.SetBytes([]byte(value.String()))
 	case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Uint8:
-		po.Set(value)
+		po.SetBytes(value.Bytes())
 	default:
 		return false, fmt.Errorf("cannot assign %v to []byte field", value.Type())
 	}
@@ -91,12 +88,11 @@ func (s *unmarshalState) getSliceRecord(po reflect.Value) *SliceRecord {
 
 func (s *unmarshalState) handleSlice(po reflect.Value, tc *tableContext, index int, rl, dl int32, val any) (reflect.Value, int, bool, error) {
 	poType := po.Type()
-	if poType.Elem().Kind() == reflect.Uint8 {
+	isList := schema.IsListAnnotated(s.schemaHandler.SchemaElements[tc.schemaIndexs[index]])
+	if poType.Elem().Kind() == reflect.Uint8 && !isList {
 		done, err := setByteSliceValue(po, val)
 		return po, index, done, err
 	}
-
-	isList := schema.IsListAnnotated(s.schemaHandler.SchemaElements[tc.schemaIndexs[index]])
 
 	if po.IsNil() {
 		po.Set(reflect.MakeSlice(poType, 0, 0))
@@ -280,38 +276,46 @@ func setPrimitiveValue(po reflect.Value, val any) error {
 		return nil
 	}
 	value := reflect.ValueOf(val)
-	if !value.IsValid() {
-		return nil
-	}
 
+	if !po.CanSet() {
+		return fmt.Errorf("cannot set value for field (unaddressable or unexported)")
+	}
 	poType := po.Type()
 	valueType := value.Type()
 	if poType != valueType {
 		if valueType.Kind() == reflect.String && poType.Kind() == reflect.Slice && poType.Elem().Kind() == reflect.Uint8 {
-			value = reflect.ValueOf([]byte(value.String()))
-		} else if !valueType.ConvertibleTo(poType) || (poType.Kind() == reflect.String && (value.CanInt() || value.CanUint())) {
-			return fmt.Errorf("cannot convert value of type %v to type %v", valueType, poType)
-		} else {
-			if value.CanFloat() && (po.CanInt() || po.CanUint()) && !floatFitsInteger(poType.Kind(), value.Float()) {
-				return fmt.Errorf("value %v out of range for %v", val, poType)
-			}
-			if value.CanFloat() && poType.Kind() == reflect.Float32 && overflowsFloat32(value.Float()) {
-				return fmt.Errorf("value %v out of range for %v", val, poType)
-			}
-			if integerOutOfRange(po, value) {
-				return fmt.Errorf("integer value %v out of range for %v", val, poType)
-			}
-			value = value.Convert(poType)
+			po.SetBytes([]byte(value.String()))
+			return nil
 		}
-	}
-	if !po.CanSet() {
-		return fmt.Errorf("cannot set value for field (unaddressable or unexported)")
+		if !valueType.ConvertibleTo(poType) || (poType.Kind() == reflect.String && (value.CanInt() || value.CanUint())) {
+			return fmt.Errorf("cannot convert value of type %v to type %v", valueType, poType)
+		}
+		if value.CanFloat() && (po.CanInt() || po.CanUint()) && !floatFitsInteger(poType.Kind(), value.Float()) {
+			return fmt.Errorf("value %v out of range for %v", val, poType)
+		}
+		if value.CanFloat() && poType.Kind() == reflect.Float32 && overflowsFloat32(value.Float()) {
+			return fmt.Errorf("value %v out of range for %v", val, poType)
+		}
+		if integerOutOfRange(po, value) {
+			return fmt.Errorf("integer value %v out of range for %v", val, poType)
+		}
+		value = value.Convert(poType)
 	}
 	if !value.Type().AssignableTo(po.Type()) {
 		return fmt.Errorf("cannot assign value of type %v to field of type %v", value.Type(), po.Type())
 	}
 	po.Set(value)
 	return nil
+}
+
+func (tc *tableContext) assignPrimitive(po reflect.Value, val any) error {
+	if po.Kind() == reflect.String && tc.binaryValue {
+		return fmt.Errorf("column [%s]: cannot read binary into string, use []byte", tc.path[len(tc.path)-1])
+	}
+	if tc.unsignedBits {
+		val = unsignedValue(val, po.Kind())
+	}
+	return setPrimitiveValue(po, val)
 }
 
 func (s *unmarshalState) processValue(root reflect.Value, tc *tableContext, rl, dl int32, val any) error {
@@ -353,10 +357,7 @@ func (s *unmarshalState) processValue(root reflect.Value, tc *tableContext, rl, 
 		case reflect.Struct:
 			po, index, done, err = s.handleStruct(po, tc, index, dl)
 		default:
-			if tc.unsignedBits {
-				val = unsignedValue(val, po.Kind())
-			}
-			return setPrimitiveValue(po, val)
+			return tc.assignPrimitive(po, val)
 		}
 		if err != nil {
 			return fmt.Errorf("process value at index %d for %v: %w", index, columnpath.FromInternal(s.schemaHandler.InPathToExPath, common.PathToStr(tc.path)), err)

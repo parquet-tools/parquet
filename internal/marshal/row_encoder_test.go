@@ -78,24 +78,24 @@ func TestRowEncoderMatchesBatchMarshal(t *testing.T) {
 func TestRowEncoderRollbackOnError(t *testing.T) {
 	type row struct {
 		ID   int64  `parquet:"name=id, type=INT64"`
-		Code string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+		Code []byte `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
 	re, err := NewRowEncoder(sh)
 	require.NoError(t, err)
 
-	require.NoError(t, re.Append(row{ID: 1, Code: "ABCD"}))
+	require.NoError(t, re.Append(row{ID: 1, Code: []byte("ABCD")}))
 	bytesBefore := re.BufferedBytes()
 
 	// Bad row fails fixed-length check on second column; first column must roll back.
-	err = re.Append(row{ID: 2, Code: "TOO_LONG"})
+	err = re.Append(row{ID: 2, Code: []byte("TOO_LONG")})
 	require.Error(t, err)
 	require.Equal(t, int64(1), re.NumRows())
 	require.Equal(t, bytesBefore, re.BufferedBytes())
 
 	// Subsequent good row succeeds cleanly.
-	require.NoError(t, re.Append(row{ID: 3, Code: "EFGH"}))
+	require.NoError(t, re.Append(row{ID: 3, Code: []byte("EFGH")}))
 	got, n := re.Tables(), re.NumRows()
 	require.Equal(t, int64(2), n)
 	for _, tbl := range got {

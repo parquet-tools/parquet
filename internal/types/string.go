@@ -51,7 +51,7 @@ func wrapScanErr(typeName, s string, err error) error {
 func strToInterval(s string) (any, error) {
 	res, err := ParseIntervalString(s)
 	if err == nil {
-		return res, nil
+		return string(res), nil
 	}
 	// Anything that is not a bare unsigned integer is a real parse failure: StrIntToBinary
 	// used to swallow it, storing zeros for "garbage" and a partial value for input it
@@ -63,14 +63,14 @@ func strToInterval(s string) (any, error) {
 	if num.BitLen() > common.IntervalByteLen*8 {
 		return nil, fmt.Errorf("INTERVAL %q exceeds %d bytes", s, common.IntervalByteLen)
 	}
-	return StrIntToBinary(s, "LittleEndian", common.IntervalByteLen, false), nil
+	return string(StrIntToBinary(s, "LittleEndian", common.IntervalByteLen, false)), nil
 }
 
 // strToINT96 scans the timestamp form, falling back to the legacy signed integer form.
 func strToINT96(s string) (string, error) {
 	res, err := ParseINT96String(s)
 	if err == nil {
-		return res, nil
+		return string(res), nil
 	}
 	// Anything that is not a bare integer is a real parse failure. The fallback used to
 	// swallow it, so a timestamp the parser rejected was stored as whatever leading digits
@@ -82,7 +82,7 @@ func strToINT96(s string) (string, error) {
 	if num.BitLen() > int96ByteLength*8 {
 		return "", fmt.Errorf("INT96 %q exceeds %d bytes", s, int96ByteLength)
 	}
-	return StrIntToBinary(s, "LittleEndian", int96ByteLength, true), nil
+	return string(StrIntToBinary(s, "LittleEndian", int96ByteLength, true)), nil
 }
 
 // StrToParquetType scans a string to a parquet value; length and scale are only used by
@@ -158,7 +158,7 @@ func strToLogicalType(s string, lT *format.LogicalType, pT *format.Type, length 
 		if err != nil {
 			return v, true, fmt.Errorf("parse FLOAT16 %q: %w", s, err)
 		}
-		return v, true, nil
+		return string(v), true, nil
 	}
 	if lT.IsSetUUID() {
 		if length != common.UUIDByteLen {
@@ -239,7 +239,7 @@ func StrToParquetTypeWithLogical(s string, pT *format.Type, cT *format.Converted
 
 	// Text in both modes. StrToParquetType keeps the converted spelling verbatim too, but
 	// a schema may carry only the logical one, and the physical scan reads text as base64.
-	if isTextAnnotated(cT, lT) {
+	if IsTextAnnotated(cT, lT) {
 		return s, nil
 	}
 	// A geospatial cell is the JSON text of the object its mode renders; CSVWriter has

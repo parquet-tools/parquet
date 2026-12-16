@@ -82,9 +82,9 @@ func TestReadDictionaryPageValues(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, values)
 
-		// Verify we got string values (since our test data uses string columns with dictionaries)
+		// The offset-only decoder has no logical annotation.
 		for _, v := range values {
-			require.NotNil(t, v)
+			require.IsType(t, []byte{}, v)
 		}
 	})
 

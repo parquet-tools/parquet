@@ -97,7 +97,7 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 		valueItem.Info.Encoding = item.Info.Encoding
 		valueItem.Info.CompressionCodec = item.Info.CompressionCodec
 		valueItem.Info.CompressionLevel = item.Info.CompressionLevel
-		valueItem.GoType = reflect.TypeOf("")
+		valueItem.GoType = reflect.TypeFor[[]byte]()
 		*stack = append(*stack, valueItem)
 
 		// Add Metadata child (required binary)
@@ -108,7 +108,7 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 		metadataItem.Info.Encoding = item.Info.Encoding
 		metadataItem.Info.CompressionCodec = item.Info.CompressionCodec
 		metadataItem.Info.CompressionLevel = item.Info.CompressionLevel
-		metadataItem.GoType = reflect.TypeOf("")
+		metadataItem.GoType = reflect.TypeFor[[]byte]()
 		*stack = append(*stack, metadataItem)
 	}
 	return nil

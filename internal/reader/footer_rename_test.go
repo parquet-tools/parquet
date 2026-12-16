@@ -233,21 +233,21 @@ func TestFooterConversionListWrapperAliases(t *testing.T) {
 }
 
 type footerCodeLabelRecord struct {
-	Code  string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
-	Label string `parquet:"name=label, type=BYTE_ARRAY"`
+	Code  []byte `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+	Label string `parquet:"name=label, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
 type footerLabelRecord struct {
-	Label string `parquet:"name=label, type=BYTE_ARRAY"`
+	Label string `parquet:"name=label, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
 type footerUpperLabelRecord struct {
-	Label string `parquet:"name=LABEL, type=BYTE_ARRAY"`
+	Label string `parquet:"name=LABEL, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
 type footerLabelCodeRecord struct {
-	Label string `parquet:"name=label, type=BYTE_ARRAY"`
-	Code  string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+	Label string `parquet:"name=label, type=BYTE_ARRAY, convertedtype=UTF8"`
+	Code  []byte `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 }
 
 type footerNestedListRecord struct {
@@ -256,7 +256,7 @@ type footerNestedListRecord struct {
 
 type footerProfile struct {
 	ID    int64  `parquet:"name=id, type=INT64"`
-	Email string `parquet:"name=email, type=BYTE_ARRAY"`
+	Email string `parquet:"name=email, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
 type footerProfileRecord struct {
@@ -350,16 +350,16 @@ type footerSelectedRecord struct {
 }
 
 type footerCodeUpperLabelRecord struct {
-	Code  string `parquet:"name=code, type=BYTE_ARRAY"`
-	Label string `parquet:"name=Label, type=BYTE_ARRAY"`
+	Code  string `parquet:"name=code, type=BYTE_ARRAY, convertedtype=UTF8"`
+	Label string `parquet:"name=Label, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
 type footerCodeAsLabelRecord struct {
-	Label string `parquet:"name=code, type=BYTE_ARRAY"`
+	Label string `parquet:"name=code, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
 func TestFooterConversionProjectedSchema(t *testing.T) {
-	codeLabel := writeFooterTestParquet(t, new(footerCodeLabelRecord), footerCodeLabelRecord{Code: "C001", Label: "first"})
+	codeLabel := writeFooterTestParquet(t, new(footerCodeLabelRecord), footerCodeLabelRecord{Code: []byte("C001"), Label: "first"})
 	lists := writeListWrapperParquet(t, []listWrapperRecord{{V: []int32{1}, N: []listWrapperItem{{X: []int32{2}}}}}, renameListWrappers)
 
 	tests := []struct {

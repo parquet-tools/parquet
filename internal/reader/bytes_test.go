@@ -23,7 +23,7 @@ func TestDecodeStatisticsMinMaxByteSlices(t *testing.T) {
 	pt := format.Type_BYTE_ARRAY
 	se := &format.SchemaElement{Type: &pt}
 	stats := &format.Statistics{MinValue: []byte{}, MaxValue: []byte{255}}
-	r := &ParquetReader{byteSlices: true}
+	r := &ParquetReader{}
 	minimum, maximum, err := r.DecodeStatisticsMinMax(se, stats)
 	require.NoError(t, err)
 	require.Equal(t, []byte{}, minimum)

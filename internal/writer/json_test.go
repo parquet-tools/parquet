@@ -486,7 +486,7 @@ func TestJSONWriterInterval(t *testing.T) {
 			values, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"span", 1)
 			require.NoError(t, err)
 			require.Len(t, values, 1)
-			require.Equal(t, string(tc.expected), values[0])
+			require.Equal(t, tc.expected, values[0])
 
 			//nolint:staticcheck
 			_ = pr.ReadStop(context.Background())
@@ -790,7 +790,7 @@ func TestJSONWriterFixedLenByteArrayWidth(t *testing.T) {
 }
 
 // TestJSONWriterInt96 pins the text forms an INT96 column takes, each of which must encode to
-// the 12 bytes the writer now requires, read back as []byte and as string.
+// the 12 bytes the writer now requires, read back as []byte.
 func TestJSONWriterInt96(t *testing.T) {
 	jsonSchema := `{
 		"Tag": "name=parquet-go-root",
@@ -848,11 +848,8 @@ func TestJSONWriterInt96(t *testing.T) {
 			require.NoError(t, pr.Read(context.Background(), &gotBytes))
 			require.Equal(t, tc.want, gotBytes[0].V)
 
-			pr, err = reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), new(stringRow))
-			require.NoError(t, err)
-			gotString := make([]stringRow, 1)
-			require.NoError(t, pr.Read(context.Background(), &gotString))
-			require.Equal(t, string(tc.want), gotString[0].V)
+			_, err = reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), new(stringRow))
+			require.ErrorContains(t, err, "use []byte")
 		})
 	}
 }
@@ -911,7 +908,7 @@ func TestJSONWriterRejectsMismatchedShape(t *testing.T) {
 
 		values, err := readBackColumn(buf.Bytes(), 2)
 		require.NoError(t, err)
-		require.Equal(t, []any{"hi", "hello"}, values)
+		require.Equal(t, []any{[]byte("hi"), []byte("hello")}, values)
 	})
 }
 

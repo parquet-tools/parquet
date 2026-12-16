@@ -22,7 +22,7 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 	type row struct {
 		Items []group `parquet:"name=items, repetitiontype=REPEATED"`
 		Group *group  `parquet:"name=group"`
-		Code  string  `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+		Code  []byte  `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 	}
 	ctx := context.Background()
 	for _, count := range []int{0, 1} {
@@ -30,12 +30,12 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 		pw, err := writer.NewParquetWriter(ctx, &buf, new(row))
 		require.NoError(t, err)
 		if count > 0 {
-			require.NoError(t, pw.Write(ctx, row{Items: []group{{Value: 1}, {Value: 2}}, Group: &group{Value: 1 << 33}, Code: "abcd"}))
+			require.NoError(t, pw.Write(ctx, row{Items: []group{{Value: 1}, {Value: 2}}, Group: &group{Value: 1 << 33}, Code: []byte("abcd")}))
 		}
 		require.NoError(t, pw.WriteStop(ctx))
 		t.Run(fmt.Sprintf("%d-rows/compatible-projection", count), func(t *testing.T) {
 			type projected struct {
-				Renamed string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+				Renamed []byte `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 			}
 			f := bytes.NewReader(buf.Bytes())
 			pr, err := NewParquetReader(ctx, f, f.Size(), new(projected))
@@ -45,7 +45,7 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 			rows := make([]projected, count)
 			require.NoError(t, pr.Read(ctx, &rows))
 			if count > 0 {
-				require.Equal(t, "abcd", rows[0].Renamed)
+				require.Equal(t, []byte("abcd"), rows[0].Renamed)
 			}
 		})
 		for _, tc := range []struct {
@@ -57,7 +57,7 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 				Code int32 `parquet:"name=code, type=INT32"`
 			}), "code", "physical type"},
 			{"missing", new(struct {
-				Missing string `parquet:"name=missing, type=BYTE_ARRAY"`
+				Missing string `parquet:"name=missing, type=BYTE_ARRAY, convertedtype=UTF8"`
 			}), "missing", "column not found"},
 			{"moved repeated", `{"Tag":"name=root","Fields":[{"Tag":"name=items","Fields":[{"Tag":"name=value, type=INT64, repetitiontype=REPEATED"}]}]}`, "items.value", "REQUIRED in reader schema, REPEATED in file"},
 			{"moved optional", `{"Tag":"name=root","Fields":[{"Tag":"name=group","Fields":[{"Tag":"name=value, type=INT64, repetitiontype=OPTIONAL"}]}]}`, "group.value", "OPTIONAL"},
@@ -158,11 +158,11 @@ func TestStandaloneColumnListAliases(t *testing.T) {
 
 func TestStandaloneColumnAfterRenameProjection(t *testing.T) {
 	type stored struct {
-		Code  string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
-		Label string `parquet:"name=label, type=BYTE_ARRAY"`
+		Code  []byte `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+		Label string `parquet:"name=label, type=BYTE_ARRAY, convertedtype=UTF8"`
 	}
 	type projected struct {
-		Label string `parquet:"name=label, type=BYTE_ARRAY"`
+		Label string `parquet:"name=label, type=BYTE_ARRAY, convertedtype=UTF8"`
 	}
 	for _, rows := range []int{0, 1} {
 		t.Run(fmt.Sprintf("%d-rows", rows), func(t *testing.T) {
@@ -171,7 +171,7 @@ func TestStandaloneColumnAfterRenameProjection(t *testing.T) {
 			w, err := writer.NewParquetWriter(ctx, &data, new(stored))
 			require.NoError(t, err)
 			if rows > 0 {
-				require.NoError(t, w.Write(ctx, stored{Code: "abcd", Label: "x"}))
+				require.NoError(t, w.Write(ctx, stored{Code: []byte("abcd"), Label: "x"}))
 			}
 			require.NoError(t, w.WriteStop(ctx))
 			f := bytes.NewReader(data.Bytes())
@@ -192,7 +192,7 @@ func TestStandaloneColumnAfterRenameProjection(t *testing.T) {
 
 			// A schema that matches the renamed first leaf must still fail on the second chunk.
 			type wrong struct {
-				Label string `parquet:"name=label, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+				Label []byte `parquet:"name=label, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 			}
 			sh, err := schema.NewSchemaHandlerFromStruct(new(wrong))
 			require.NoError(t, err)

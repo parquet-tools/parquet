@@ -558,7 +558,7 @@ func TestNestedListWithEmptyStrings(t *testing.T) {
 
 func TestGeospatialConfigRoundTrip(t *testing.T) {
 	type GeoRow struct {
-		Geom string `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
+		Geom []byte `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
 	}
 
 	// WKB Point(1, 2) little-endian
@@ -575,7 +575,7 @@ func TestGeospatialConfigRoundTrip(t *testing.T) {
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(GeoRow), writer.WithNP(1))
 	require.NoError(t, err)
 	//nolint:staticcheck
-	require.NoError(t, pw.Write(context.Background(), GeoRow{Geom: wkbPoint}))
+	require.NoError(t, pw.Write(context.Background(), GeoRow{Geom: []byte(wkbPoint)}))
 	//nolint:staticcheck
 	require.NoError(t, pw.WriteStop(context.Background()))
 
@@ -1005,10 +1005,10 @@ func TestRead_FixedLenByteArrayDeltaByteArrayWidthMismatch(t *testing.T) {
 
 func TestDeltaByteArrayRoundTrip(t *testing.T) {
 	type record struct {
-		Uuid    string   `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID, encoding=DELTA_BYTE_ARRAY"`
-		Decimal string   `parquet:"name=decimal, type=FIXED_LEN_BYTE_ARRAY, length=5, logicaltype=DECIMAL, logicaltype.precision=10, logicaltype.scale=2, encoding=DELTA_BYTE_ARRAY"`
-		Fixed   *string  `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=4, repetitiontype=OPTIONAL, encoding=DELTA_BYTE_ARRAY"`
-		Tags    []string `parquet:"name=tags, type=FIXED_LEN_BYTE_ARRAY, length=2, repetitiontype=REPEATED, encoding=DELTA_BYTE_ARRAY"`
+		Uuid    []byte   `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID, encoding=DELTA_BYTE_ARRAY"`
+		Decimal []byte   `parquet:"name=decimal, type=FIXED_LEN_BYTE_ARRAY, length=5, logicaltype=DECIMAL, logicaltype.precision=10, logicaltype.scale=2, encoding=DELTA_BYTE_ARRAY"`
+		Fixed   *[]byte  `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=4, repetitiontype=OPTIONAL, encoding=DELTA_BYTE_ARRAY"`
+		Tags    [][]byte `parquet:"name=tags, type=FIXED_LEN_BYTE_ARRAY, length=2, repetitiontype=REPEATED, encoding=DELTA_BYTE_ARRAY"`
 		Raw     []byte   `parquet:"name=raw, type=FIXED_LEN_BYTE_ARRAY, length=3, encoding=DELTA_BYTE_ARRAY"`
 		Binary  []byte   `parquet:"name=binary, type=BYTE_ARRAY, encoding=DELTA_BYTE_ARRAY"`
 	}
@@ -1016,16 +1016,16 @@ func TestDeltaByteArrayRoundTrip(t *testing.T) {
 	for i := range records {
 		// Consecutive rows share values, so pages hold full-prefix entries with empty suffixes.
 		r := record{
-			Uuid:    string(binary.BigEndian.AppendUint64([]byte("\x01\x23\x45\x67\x89\xab\xcd\xef"), uint64(i/2))),
+			Uuid:    binary.BigEndian.AppendUint64([]byte("\x01\x23\x45\x67\x89\xab\xcd\xef"), uint64(i/2)),
 			Decimal: types.StrIntToBinary(strconv.Itoa(i/3*37-5000), "BigEndian", 5, true),
 			Raw:     []byte{0x00, 0xff, byte(i / 4)},
 			Binary:  []byte(strings.Repeat("\xfe", i%5)),
 		}
 		if i%7 != 0 {
-			r.Fixed = common.ToPtr(fmt.Sprintf("x%03d", i/3%50))
+			r.Fixed = common.ToPtr(fmt.Appendf(nil, "x%03d", i/3%50))
 		}
 		for j := range i % 3 {
-			r.Tags = append(r.Tags, fmt.Sprintf("t%d", (i+j)%4))
+			r.Tags = append(r.Tags, fmt.Appendf(nil, "t%d", (i+j)%4))
 		}
 		records[i] = r
 	}
@@ -1262,23 +1262,23 @@ type namedParityRow struct {
 	TsMs     int64   `parquet:"name=tsms, type=INT64, convertedtype=TIMESTAMP_MILLIS"`
 	TsNsL    int64   `parquet:"name=tsnsl, type=INT64, logicaltype=TIMESTAMP, logicaltype.isadjustedtoutc=true, logicaltype.unit=NANOS"`
 	Uint64   int64   `parquet:"name=uint64, type=INT64, convertedtype=UINT_64"`
-	Int96    string  `parquet:"name=int96, type=INT96"`
+	Int96    []byte  `parquet:"name=int96, type=INT96"`
 	F32      float32 `parquet:"name=f32, type=FLOAT, bloomfilter=true"`
 	F64      float64 `parquet:"name=f64, type=DOUBLE"`
 	F64Inf   float64 `parquet:"name=f64inf, type=DOUBLE"`
-	BA       string  `parquet:"name=ba, type=BYTE_ARRAY, bloomfilter=true"`
+	BA       []byte  `parquet:"name=ba, type=BYTE_ARRAY, bloomfilter=true"`
 	BABytes  []byte  `parquet:"name=babytes, type=BYTE_ARRAY"`
 	UTF8     string  `parquet:"name=utf8, type=BYTE_ARRAY, convertedtype=UTF8, encoding=PLAIN_DICTIONARY"`
-	Enum     string  `parquet:"name=enum, type=BYTE_ARRAY, convertedtype=ENUM"`
-	JSON     string  `parquet:"name=json, type=BYTE_ARRAY, convertedtype=JSON"`
-	BADec    string  `parquet:"name=badec, type=BYTE_ARRAY, convertedtype=DECIMAL, precision=20, scale=2"`
+	Enum     []byte  `parquet:"name=enum, type=BYTE_ARRAY, convertedtype=ENUM"`
+	JSON     []byte  `parquet:"name=json, type=BYTE_ARRAY, convertedtype=JSON"`
+	BADec    []byte  `parquet:"name=badec, type=BYTE_ARRAY, convertedtype=DECIMAL, precision=20, scale=2"`
 	FDec     []byte  `parquet:"name=fdec, type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, precision=10, scale=2, length=12"`
-	UUID     string  `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID"`
-	F16      string  `parquet:"name=f16, type=FIXED_LEN_BYTE_ARRAY, length=2, logicaltype=FLOAT16"`
+	UUID     []byte  `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID"`
+	F16      []byte  `parquet:"name=f16, type=FIXED_LEN_BYTE_ARRAY, length=2, logicaltype=FLOAT16"`
 	Interval []byte  `parquet:"name=interval, type=FIXED_LEN_BYTE_ARRAY, convertedtype=INTERVAL, length=12"`
 	Geom     []byte  `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
-	Geog     string  `parquet:"name=geog, type=BYTE_ARRAY, logicaltype=GEOGRAPHY"`
-	FLBA     string  `parquet:"name=flba, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+	Geog     []byte  `parquet:"name=geog, type=BYTE_ARRAY, logicaltype=GEOGRAPHY"`
+	FLBA     []byte  `parquet:"name=flba, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 
 	OptDec  *int32             `parquet:"name=optdec, type=INT32, convertedtype=DECIMAL, precision=9, scale=2"`
 	OptNil  *int64             `parquet:"name=optnil, type=INT64, convertedtype=TIMESTAMP_MILLIS"`
@@ -1303,16 +1303,16 @@ func TestRoundTrip_NamedTypesMatchBuiltins(t *testing.T) {
 			Int8: -5, Uint16: 60000, Uint32: -1, U8L: 255,
 			I64: 9, I64Dec: -12345, TimeUs: 3723004005, TimeNsL: 3723004005006,
 			TsMs: 1700000000123, TsNsL: 1700000000123456789, Uint64: -1,
-			Int96: int96, F32: 1.5, F64: -2.25, F64Inf: math.Inf(1),
-			BA: "raw\xff", BABytes: []byte{0, 1, 2}, UTF8: "héllo", Enum: "RED", JSON: `{"a":1}`,
-			BADec: "\x01\x00", FDec: fdec, UUID: "0123456789abcdef", F16: "\x00\x3c", Interval: interval,
-			Geom: pointWKB, Geog: string(pointWKB), FLBA: "abcd",
+			Int96: []byte(int96), F32: 1.5, F64: -2.25, F64Inf: math.Inf(1),
+			BA: []byte("raw\xff"), BABytes: []byte{0, 1, 2}, UTF8: "héllo", Enum: []byte("RED"), JSON: []byte(`{"a":1}`),
+			BADec: []byte("\x01\x00"), FDec: fdec, UUID: []byte("0123456789abcdef"), F16: []byte("\x00\x3c"), Interval: interval,
+			Geom: pointWKB, Geog: pointWKB, FLBA: []byte("abcd"),
 			OptDec: &dec, ListDec: []int32{1, 256}, ListStr: []string{"a", "b"}, Rep: []int64{1, 2},
 			Map: map[string]int32{"k": 256}, Nested: namedParityInner{Dec: 256, Txt: "in"},
 			NestedL: []namedParityInner{{Dec: 1, Txt: "x"}},
 		},
 		// Distinct values make the statistics and bloom filters depend on more than one row.
-		{I32: 8, I64: 10, F32: 2.5, BA: "b", Int96: int96, FDec: fdec, UUID: "fedcba9876543210", F16: "\x00\xbc", Interval: interval, FLBA: "wxyz"},
+		{I32: 8, I64: 10, F32: 2.5, BA: []byte("b"), Int96: []byte(int96), FDec: fdec, UUID: []byte("fedcba9876543210"), F16: []byte("\x00\xbc"), Interval: interval, FLBA: []byte("wxyz")},
 	}
 	namedRowType := withNamedTypes(reflect.TypeFor[namedParityRow]())
 	builtinAny := make([]any, len(builtinRows))
@@ -1638,10 +1638,10 @@ func TestReadRejectsInvalidDestination(t *testing.T) {
 // TestReadErrorConsumesBatch pins that a read failing to unmarshal consumes its batch, as in v3.13.2, and leaves the destination unchanged.
 func TestReadErrorConsumesBatch(t *testing.T) {
 	type row struct {
-		Name   string  `parquet:"name=name, type=BYTE_ARRAY"`
+		Name   []byte  `parquet:"name=name, type=BYTE_ARRAY"`
 		Values []int32 `parquet:"name=values, type=INT32, repetitiontype=REPEATED"`
 	}
-	want := []row{{"first", []int32{1, 2}}, {"second", []int32{3}}, {"third", []int32{4, 5, 6}}}
+	want := []row{{[]byte("first"), []int32{1, 2}}, {[]byte("second"), []int32{3}}, {[]byte("third"), []int32{4, 5, 6}}}
 	ctx := t.Context()
 	f := &bytes.Buffer{}
 	pw, err := writer.NewParquetWriter(ctx, f, new(row))

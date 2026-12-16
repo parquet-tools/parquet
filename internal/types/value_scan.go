@@ -24,7 +24,7 @@ func isJSONString(val reflect.Value) bool {
 // for a byte-backed column with nothing to interpret, the string itself for a text one.
 // Rendering a number into that text reads "true" as base64, storing three bytes.
 func carriesTextVerbatim(pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, mode ValueMode) bool {
-	if isTextAnnotated(cT, lT) {
+	if IsTextAnnotated(cT, lT) {
 		return true
 	}
 	switch pT {
@@ -106,7 +106,7 @@ func scalarStrToParquetType(s string, pT format.Type) (any, error) {
 
 // rawStrToParquetType scans the raw form: text columns verbatim, the rest as physical.
 func rawStrToParquetType(s string, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length int) (any, error) {
-	if isTextAnnotated(cT, lT) {
+	if IsTextAnnotated(cT, lT) {
 		return s, nil
 	}
 	val, err := physicalStrToParquetType(s, *pT, length)
@@ -252,7 +252,7 @@ func jsonValueText(val reflect.Value) string {
 // jsonRawValueToParquetType converts a decoded JSON value holding its column's raw form.
 // The caller has already established that the column has a physical type.
 func jsonRawValueToParquetType(val reflect.Value, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length int) (any, error) {
-	if isTextAnnotated(cT, lT) {
+	if IsTextAnnotated(cT, lT) {
 		return val.String(), nil
 	}
 	result, ok, err := jsonPhysicalTypeDirect(val, *pT)

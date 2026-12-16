@@ -15,7 +15,7 @@ import (
 func TestINT96(t *testing.T) {
 	t1 := time.Now().Truncate(time.Microsecond).UTC()
 	s := TimeToINT96(t1)
-	t2, err := INT96ToTime(s)
+	t2, err := DecodeINT96(s)
 	require.NoError(t, err)
 	require.True(t, t1.Equal(t2), "INT96 error: expected %v, got %v", t1, t2)
 }
@@ -35,7 +35,7 @@ func TestINT96ToTime(t *testing.T) {
 	// Test valid input
 	t1 := time.Now().Truncate(time.Microsecond).UTC()
 	s := TimeToINT96(t1)
-	t2, err := INT96ToTime(s)
+	t2, err := DecodeINT96(s)
 	require.NoError(t, err)
 	require.True(t, t1.Equal(t2), "INT96 error: expected %v, got %v", t1, t2)
 
@@ -257,7 +257,7 @@ func TestStrToINT96(t *testing.T) {
 		},
 		"largest_96_bit_integer": {
 			"79228162514264337593543950335",
-			StrIntToBinary("79228162514264337593543950335", "LittleEndian", int96ByteLength, true), "",
+			string(StrIntToBinary("79228162514264337593543950335", "LittleEndian", int96ByteLength, true)), "",
 		},
 		"integer_too_wide": {
 			"79228162514264337593543950336", "", "exceeds 12 bytes",

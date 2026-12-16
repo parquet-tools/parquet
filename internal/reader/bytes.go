@@ -15,7 +15,7 @@ func (pr *ParquetReader) inferredType(path string) (reflect.Type, error) {
 	return t, err
 }
 
-// In inferred Go types every string represents a byte-backed physical value.
+// In inferred Go types the byte-slice option also converts text fields.
 func byteSliceType(t reflect.Type) reflect.Type {
 	switch t.Kind() {
 	case reflect.String:
@@ -45,10 +45,12 @@ func (pr *ParquetReader) inspectionValue(v any) any {
 	return v
 }
 
-func (pr *ParquetReader) inspectionValues(values []any) []any {
-	if pr.byteSlices {
+func (pr *ParquetReader) inspectionValues(values []any, se *format.SchemaElement) []any {
+	if schema.IsByteBacked(se.GetType()) && (pr.byteSlices || !schema.IsText(se)) {
 		for i, v := range values {
-			values[i] = pr.inspectionValue(v)
+			if s, ok := v.(string); ok {
+				values[i] = []byte(s)
+			}
 		}
 	}
 	return values

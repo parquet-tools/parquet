@@ -412,16 +412,16 @@ func TestBloomFilterCheckRejectsWrongWidth(t *testing.T) {
 	type record struct {
 		Fixed       []byte `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=12, bloomfilter=true"`
 		Ts          []byte `parquet:"name=ts, type=INT96, bloomfilter=true"`
-		UUID        string `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID, bloomfilter=true"`
+		UUID        []byte `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID, bloomfilter=true"`
 		FixedNoBF   []byte `parquet:"name=fixed_no_bf, type=FIXED_LEN_BYTE_ARRAY, length=12"`
 		TsNoBF      []byte `parquet:"name=ts_no_bf, type=INT96"`
-		IntervalNoB string `parquet:"name=interval_no_bf, type=FIXED_LEN_BYTE_ARRAY, length=12, convertedtype=INTERVAL"`
+		IntervalNoB []byte `parquet:"name=interval_no_bf, type=FIXED_LEN_BYTE_ARRAY, length=12, convertedtype=INTERVAL"`
 	}
 	v := []byte("abcdefghijkl")
 	var buf bytes.Buffer
 	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(record), writer.WithNP(1))
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(context.Background(), record{v, v, "0123456789abcdef", v, v, string(v)}))
+	require.NoError(t, pw.Write(context.Background(), record{v, v, []byte("0123456789abcdef"), v, v, v}))
 	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pr, err := NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), new(record), WithNP(1))
@@ -449,17 +449,17 @@ func TestBloomFilterCheckRejectsWrongWidth(t *testing.T) {
 
 func TestBloomFilterCheckReorderedColumns(t *testing.T) {
 	type stored struct {
-		Code  string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4, bloomfilter=true"`
+		Code  []byte `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4, bloomfilter=true"`
 		Label string `parquet:"name=label, type=BYTE_ARRAY, convertedtype=UTF8"`
 	}
 	type declared struct {
 		Label string `parquet:"name=label, type=BYTE_ARRAY, convertedtype=UTF8"`
-		Code  string `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+		Code  []byte `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 	}
 	var buf bytes.Buffer
 	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(stored), writer.WithNP(1))
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(context.Background(), stored{"abcd", "x"}))
+	require.NoError(t, pw.Write(context.Background(), stored{[]byte("abcd"), "x"}))
 	require.NoError(t, pw.WriteStop(context.Background()))
 
 	pr, err := NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())), new(declared), WithNP(1))

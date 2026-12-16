@@ -703,3 +703,29 @@ func TestTruncatedColumnChunk(t *testing.T) {
 		})
 	}
 }
+
+func TestNamedBinaryAndByteList(t *testing.T) {
+	type octet byte
+	type data []octet
+	type row struct {
+		Raw  data    `parquet:"name=raw,type=BYTE_ARRAY"`
+		List []uint8 `parquet:"name=list,type=LIST,valuetype=INT32,valueconvertedtype=UINT_8"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	w, err := parquet.NewWriter[row](ctx, &buf)
+	require.NoError(t, err)
+	want := []row{{data{0, 255}, []byte{0, 128, 255}}, {data{}, []byte{}}}
+	for _, v := range want {
+		require.NoError(t, w.Write(ctx, v))
+	}
+	require.NoError(t, w.Close())
+	r, err := parquet.NewReader[row](ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	got := make([]row, len(want))
+	n, err := r.Read(ctx, got)
+	require.NoError(t, err)
+	require.Equal(t, len(want), n)
+	require.Equal(t, want, got)
+}

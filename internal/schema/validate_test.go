@@ -56,7 +56,7 @@ func TestSchemaHandler_ValidateUniqueNames(t *testing.T) {
 			build: func() (*SchemaHandler, error) {
 				return NewSchemaHandlerFromStruct(new(struct {
 					A int64  `parquet:"name=value, type=INT64"`
-					B string `parquet:"name=value, type=BYTE_ARRAY"`
+					B string `parquet:"name=value, type=BYTE_ARRAY, convertedtype=UTF8"`
 				}))
 			},
 			errMsg: `duplicate column name "value" under parquet_go_root`,

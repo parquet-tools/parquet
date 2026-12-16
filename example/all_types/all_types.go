@@ -6,12 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
-	"math"
-	"strings"
 	"time"
 
 	"github.com/parquet-tools/parquet/format"
@@ -21,7 +18,7 @@ import (
 
 type InnerMap struct {
 	Map  map[string]int32 `parquet:"name=Map, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
-	List []string         `parquet:"name=List, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=DECIMAL, valuescale=2, valueprecision=10"`
+	List [][]byte         `parquet:"name=List, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=DECIMAL, valuescale=2, valueprecision=10"`
 }
 
 // there is no TIME_NANOS or TIMESTAMP_NANOS
@@ -31,18 +28,18 @@ type AllTypes struct {
 	Bool              bool                `parquet:"name=Bool, type=BOOLEAN, encoding=BIT_PACKED, compression=UNCOMPRESSED"`
 	Int32             int32               `parquet:"name=Int32, type=INT32, encoding=DELTA_BINARY_PACKED, compression=SNAPPY"`
 	Int64             int64               `parquet:"name=Int64, type=INT64, encoding=DELTA_BINARY_PACKED, compression=GZIP"`
-	Int96             string              `parquet:"name=Int96, type=INT96, compression=LZ4_RAW"`
+	Int96             []byte              `parquet:"name=Int96, type=INT96, compression=LZ4_RAW"`
 	Float             float32             `parquet:"name=Float, type=FLOAT, encoding=BYTE_STREAM_SPLIT, compression=ZSTD"`
-	Float16Val        string              `parquet:"name=Float16Val, type=FIXED_LEN_BYTE_ARRAY, length=2, logicaltype=FLOAT16, encoding=PLAIN, compression=BROTLI"`
+	Float16Val        []byte              `parquet:"name=Float16Val, type=FIXED_LEN_BYTE_ARRAY, length=2, logicaltype=FLOAT16, encoding=PLAIN, compression=BROTLI"`
 	Double            float64             `parquet:"name=Double, type=DOUBLE, encoding=BYTE_STREAM_SPLIT, compression=UNCOMPRESSED"`
-	ByteArray         string              `parquet:"name=ByteArray, type=BYTE_ARRAY, encoding=DELTA_LENGTH_BYTE_ARRAY, compression=SNAPPY"`
+	ByteArray         []byte              `parquet:"name=ByteArray, type=BYTE_ARRAY, encoding=DELTA_LENGTH_BYTE_ARRAY, compression=SNAPPY"`
 	Enum              string              `parquet:"name=Enum, type=BYTE_ARRAY, convertedtype=ENUM, encoding=RLE_DICTIONARY, compression=GZIP"`
-	Uuid              string              `parquet:"name=Uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID, encoding=PLAIN, compression=LZ4_RAW"`
+	Uuid              []byte              `parquet:"name=Uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID, encoding=PLAIN, compression=LZ4_RAW"`
 	Json              string              `parquet:"name=Json, type=BYTE_ARRAY, convertedtype=JSON, encoding=DELTA_BYTE_ARRAY, compression=ZSTD"`
-	Bson              string              `parquet:"name=Bson, type=BYTE_ARRAY, convertedtype=BSON, compression=BROTLI"`
+	Bson              []byte              `parquet:"name=Bson, type=BYTE_ARRAY, convertedtype=BSON, compression=BROTLI"`
 	Json2             string              `parquet:"name=Json2, type=BYTE_ARRAY, logicaltype=JSON, encoding=PLAIN, compression=UNCOMPRESSED"`
-	Bson2             string              `parquet:"name=Bson2, type=BYTE_ARRAY, logicaltype=BSON, encoding=DELTA_BYTE_ARRAY, compression=SNAPPY"`
-	FixedLenByteArray string              `parquet:"name=FixedLenByteArray, type=FIXED_LEN_BYTE_ARRAY, length=10, encoding=RLE_DICTIONARY, compression=LZ4_RAW"`
+	Bson2             []byte              `parquet:"name=Bson2, type=BYTE_ARRAY, logicaltype=BSON, encoding=DELTA_BYTE_ARRAY, compression=SNAPPY"`
+	FixedLenByteArray []byte              `parquet:"name=FixedLenByteArray, type=FIXED_LEN_BYTE_ARRAY, length=10, encoding=RLE_DICTIONARY, compression=LZ4_RAW"`
 	String            string              `parquet:"name=String, type=BYTE_ARRAY, convertedtype=UTF8, encoding=RLE_DICTIONARY, compression=ZSTD"`
 	String2           string              `parquet:"name=String_2, type=BYTE_ARRAY, logicaltype=STRING, encoding=PLAIN, compression=BROTLI"`
 	ConvertedInt8     int32               `parquet:"name=Int_8, type=INT32, convertedtype=INT32, convertedtype=INT_8, encoding=PLAIN, compression=UNCOMPRESSED"`
@@ -67,13 +64,13 @@ type AllTypes struct {
 	TimestampMicros   int64               `parquet:"name=TimestampMicros, type=INT64, convertedtype=TIMESTAMP_MICROS, encoding=DELTA_BINARY_PACKED, compression=BROTLI"`
 	TimestampMicros2  int64               `parquet:"name=TimestampMicros2, type=INT64, logicaltype=TIMESTAMP, logicaltype.isadjustedtoutc=false, logicaltype.unit=MICROS, encoding=RLE_DICTIONARY, compression=UNCOMPRESSED"`
 	TimestampNanos2   int64               `parquet:"name=TimestampNanos2, type=INT64, logicaltype=TIMESTAMP, logicaltype.isadjustedtoutc=false, logicaltype.unit=NANOS, encoding=RLE_DICTIONARY, compression=SNAPPY"`
-	Interval          string              `parquet:"name=Interval, type=FIXED_LEN_BYTE_ARRAY, convertedtype=INTERVAL, length=12, encoding=PLAIN, compression=GZIP"`
+	Interval          []byte              `parquet:"name=Interval, type=FIXED_LEN_BYTE_ARRAY, convertedtype=INTERVAL, length=12, encoding=PLAIN, compression=GZIP"`
 	Decimal1          int32               `parquet:"name=Decimal1, type=INT32, convertedtype=DECIMAL, scale=2, precision=9, encoding=DELTA_BINARY_PACKED, compression=LZ4_RAW"`
 	Decimal2          int64               `parquet:"name=Decimal2, type=INT64, convertedtype=DECIMAL, scale=2, precision=18, encoding=DELTA_BINARY_PACKED, compression=ZSTD"`
-	Decimal3          string              `parquet:"name=Decimal3, type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=10, length=12, encoding=PLAIN, compression=BROTLI"`
-	Decimal4          string              `parquet:"name=Decimal4, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=20, encoding=DELTA_LENGTH_BYTE_ARRAY, compression=UNCOMPRESSED"`
+	Decimal3          []byte              `parquet:"name=Decimal3, type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=10, length=12, encoding=PLAIN, compression=BROTLI"`
+	Decimal4          []byte              `parquet:"name=Decimal4, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=20, encoding=DELTA_LENGTH_BYTE_ARRAY, compression=UNCOMPRESSED"`
 	Decimal5          int32               `parquet:"name=decimal5, type=INT32, scale=2, precision=9, logicaltype=DECIMAL, logicaltype.precision=9, logicaltype.scale=2, encoding=RLE_DICTIONARY, compression=SNAPPY"`
-	DecimalPointer    *string             `parquet:"name=DecimalPointer, type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=10, length=12, repetitiontype=OPTIONAL, encoding=RLE_DICTIONARY, compression=GZIP"`
+	DecimalPointer    *[]byte             `parquet:"name=DecimalPointer, type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=10, length=12, repetitiontype=OPTIONAL, encoding=RLE_DICTIONARY, compression=GZIP"`
 	Map               map[string]int32    `parquet:"name=Map, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32, keyencoding=RLE_DICTIONARY, valueencoding=PLAIN, keycompression=LZ4_RAW, valuecompression=ZSTD"`
 	List              []string            `parquet:"name=List, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8, valuecompression=ZSTD"`
 	Repeated          []int32             `parquet:"name=Repeated, type=INT32, repetitiontype=REPEATED, encoding=DELTA_BINARY_PACKED, compression=BROTLI"`
@@ -81,93 +78,20 @@ type AllTypes struct {
 	NestedList        []InnerMap          `parquet:"name=NestedList, type=LIST, valuetype=STRUCT"`
 
 	// New geospatial logical types
-	Geometry  string `parquet:"name=Geometry, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
-	Geography string `parquet:"name=Geography, type=BYTE_ARRAY, logicaltype=GEOGRAPHY, logicaltype.crs=OGC:CRS84, logicaltype.algorithm=SPHERICAL"`
+	Geometry  []byte `parquet:"name=Geometry, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
+	Geography []byte `parquet:"name=Geography, type=BYTE_ARRAY, logicaltype=GEOGRAPHY, logicaltype.crs=OGC:CRS84, logicaltype.algorithm=SPHERICAL"`
 
 	// RFC 7946 geometry type fields (GEOMETRY)
-	GeometryPoint              string `parquet:"name=GeometryPoint, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
-	GeometryMultiPoint         string `parquet:"name=GeometryMultiPoint, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
-	GeometryLineString         string `parquet:"name=GeometryLineString, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
-	GeometryMultiLineString    string `parquet:"name=GeometryMultiLineString, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
-	GeometryPolygon            string `parquet:"name=GeometryPolygon, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
-	GeometryMultiPolygon       string `parquet:"name=GeometryMultiPolygon, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
-	GeometryGeometryCollection string `parquet:"name=GeometryGeometryCollection, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
+	GeometryPoint              []byte `parquet:"name=GeometryPoint, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
+	GeometryMultiPoint         []byte `parquet:"name=GeometryMultiPoint, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
+	GeometryLineString         []byte `parquet:"name=GeometryLineString, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
+	GeometryMultiLineString    []byte `parquet:"name=GeometryMultiLineString, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
+	GeometryPolygon            []byte `parquet:"name=GeometryPolygon, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
+	GeometryMultiPolygon       []byte `parquet:"name=GeometryMultiPolygon, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
+	GeometryGeometryCollection []byte `parquet:"name=GeometryGeometryCollection, type=BYTE_ARRAY, logicaltype=GEOMETRY, logicaltype.crs=OGC:CRS84"`
 
 	// Note: VARIANT is a GROUP type with metadata and value binary fields per Parquet spec
 	Variant any `parquet:"name=Variant, type=VARIANT, logicaltype=VARIANT, logicaltype.specification_version=1"`
-}
-
-// uuidStringToBytes converts a UUID string to 16-byte binary representation
-func uuidStringToBytes(uuidStr string) string {
-	// Remove dashes from UUID string
-	hexStr := strings.ReplaceAll(uuidStr, "-", "")
-
-	// Convert hex string to bytes
-	bytes, err := hex.DecodeString(hexStr)
-	if err != nil {
-		// If conversion fails, return a default 16-byte UUID
-		return string(make([]byte, 16))
-	}
-
-	// Ensure we have exactly 16 bytes
-	if len(bytes) != 16 {
-		// Pad or truncate to 16 bytes
-		result := make([]byte, 16)
-		copy(result, bytes)
-		return string(result)
-	}
-
-	return string(bytes)
-}
-
-// float32ToFloat16 converts a float32 into IEEE 754 binary16 (little-endian 2 bytes)
-func float32ToFloat16(f float32) string {
-	// Handle NaN/Inf explicitly
-	if f != f { // NaN
-		return string([]byte{0x00, 0x7e})
-	}
-	if f > 65504 { // max half
-		return string([]byte{0x00, 0x7c})
-	}
-	if f < -65504 {
-		return string([]byte{0x00, 0xfc})
-	}
-	bits := math.Float32bits(f)
-	sign := uint16((bits >> 31) & 0x1)
-	exp := int32((bits>>23)&0xff) - 127 + 15 // re-bias
-	mant := uint32(bits & 0x7fffff)
-
-	var half uint16
-	if exp <= 0 {
-		// subnormal or zero in half
-		if exp < -10 {
-			half = sign << 15 // zero
-		} else {
-			// add implicit leading 1 to mantissa
-			mant = (mant | 0x800000) >> uint32(1-exp)
-			// round to nearest
-			mant = (mant + 0x1000) >> 13
-			half = (sign << 15) | uint16(mant)
-		}
-	} else if exp >= 31 {
-		// overflow -> inf
-		half = (sign << 15) | (0x1f << 10)
-	} else {
-		// normalized
-		// round mantissa
-		mant = mant + 0x1000
-		if mant&0x800000 != 0 {
-			// mant overflow -> adjust exp
-			mant = 0
-			exp++
-			if exp >= 31 {
-				half = (sign << 15) | (0x1f << 10)
-				return string([]byte{byte(half), byte(half >> 8)})
-			}
-		}
-		half = (sign << 15) | (uint16(exp) << 10) | uint16(mant>>13)
-	}
-	return string([]byte{byte(half), byte(half >> 8)})
 }
 
 func main() {
@@ -239,15 +163,15 @@ func main() {
 			Int96:             parquet.TimeToINT96(ts),
 			Float:             float32(i) * 0.5,
 			Double:            float64(i) * 0.5,
-			ByteArray:         fmt.Sprintf("ByteArray-%d", i),
+			ByteArray:         fmt.Appendf(nil, "ByteArray-%d", i),
 			Enum:              fmt.Sprintf("Enum-%d", i),
-			Uuid:              string(bytes.Repeat([]byte{byte(i)}, 16)),
-			Float16Val:        float32ToFloat16(float32(i) + 0.5),
+			Uuid:              bytes.Repeat([]byte{byte(i)}, 16),
+			Float16Val:        parquet.Float32ToFloat16(float32(i) + 0.5),
 			Json:              string(jsonStr),
-			Bson:              string(bsonStr),
+			Bson:              bsonStr,
 			Json2:             string(jsonStr),
-			Bson2:             string(bsonStr),
-			FixedLenByteArray: fmt.Sprintf("Fixed-%04d", i),
+			Bson2:             bsonStr,
+			FixedLenByteArray: fmt.Appendf(nil, "Fixed-%04d", i),
 			String:            fmt.Sprintf("UTF8-%d", i),
 			String2:           fmt.Sprintf("String2-%d", i),
 			ConvertedInt8:     int32(i),
@@ -270,7 +194,7 @@ func main() {
 			TimestampMicros:   micros,
 			TimestampMicros2:  localMicros,
 			TimestampNanos2:   nanos,
-			Interval:          string(bytes.Repeat(interval, 3)),
+			Interval:          bytes.Repeat(interval, 3),
 			Int8Logical:       int32(i%128 - 64),
 			Uint16Logical:     int32(i * 1000),
 			Decimal1:          decimals[i],
@@ -296,7 +220,7 @@ func main() {
 				{{{0, 0}, {2, 0}, {2, 2}, {0, 2}, {0, 0}}},
 				{{{3, 3}, {4, 3}, {4, 4}, {3, 4}, {3, 3}}},
 			}),
-			GeometryGeometryCollection: wkbGeometryCollection([]string{
+			GeometryGeometryCollection: wkbGeometryCollection([][]byte{
 				wkbPoint(float64(i), float64(i)+0.25),
 				wkbLineString([][2]float64{{0, 0}, {1, 1}}),
 			}),
@@ -317,7 +241,7 @@ func main() {
 			value.Repeated = append(value.Repeated, int32(j))
 			nested := InnerMap{
 				Map:  map[string]int32{},
-				List: []string{},
+				List: [][]byte{},
 			}
 			for k := range j {
 				key := fmt.Sprintf("Embedded-%d", k)

@@ -305,8 +305,8 @@ func TestConvertToJSONFriendly_Combined(t *testing.T) {
 	type DecimalStruct struct {
 		Decimal1 int32  `parquet:"name=decimal1, type=INT32, convertedtype=DECIMAL, scale=2, precision=9"`
 		Decimal2 int64  `parquet:"name=decimal2, type=INT64, convertedtype=DECIMAL, scale=3, precision=18"`
-		Decimal3 string `parquet:"name=decimal3, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=4, precision=20"`
-		Decimal4 string `parquet:"name=decimal4, type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=10, length=12"`
+		Decimal3 []byte `parquet:"name=decimal3, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=4, precision=20"`
+		Decimal4 []byte `parquet:"name=decimal4, type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=10, length=12"`
 		Decimal5 int32  `parquet:"name=decimal5, type=INT32, logicaltype=DECIMAL, logicaltype.precision=9, logicaltype.scale=2"`
 		Name     string `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
 		Age      int32  `parquet:"name=age, type=INT32"`
@@ -498,7 +498,7 @@ func TestConvertToJSONFriendly_NonFiniteFloat(t *testing.T) {
 	type NonFiniteStruct struct {
 		FloatVal   float32            `parquet:"name=float_val, type=FLOAT"`
 		DoubleVal  float64            `parquet:"name=double_val, type=DOUBLE"`
-		Float16Val string             `parquet:"name=float16_val, type=FIXED_LEN_BYTE_ARRAY, length=2, logicaltype=FLOAT16"`
+		Float16Val []byte             `parquet:"name=float16_val, type=FIXED_LEN_BYTE_ARRAY, length=2, logicaltype=FLOAT16"`
 		Nested     NestedFloat        `parquet:"name=nested"`
 		ListVal    []float64          `parquet:"name=list_val, type=LIST, valuetype=DOUBLE"`
 		MapVal     map[string]float64 `parquet:"name=map_val, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=DOUBLE"`
@@ -512,7 +512,7 @@ func TestConvertToJSONFriendly_NonFiniteFloat(t *testing.T) {
 	input := NonFiniteStruct{
 		FloatVal:   float32(math.NaN()),
 		DoubleVal:  math.Inf(1),
-		Float16Val: float16NaN,
+		Float16Val: []byte(float16NaN),
 		Nested:     NestedFloat{Value: math.Inf(-1)},
 		ListVal:    []float64{1.5, math.NaN(), math.Inf(1)},
 		MapVal:     map[string]float64{"a": math.Inf(-1), "b": 2.5},
@@ -759,7 +759,7 @@ func TestConvertValueToJSONFriendlyWithContext_NilCases(t *testing.T) {
 
 func TestConvertToJSONFriendly_WithGeospatialConfig(t *testing.T) {
 	type GeoRow struct {
-		Geom string `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
+		Geom []byte `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(GeoRow))
 	require.NoError(t, err)
@@ -805,7 +805,7 @@ func TestConvertToJSONFriendly_WithGeospatialConfig(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			input := GeoRow{Geom: wkbPoint}
+			input := GeoRow{Geom: []byte(wkbPoint)}
 			result, err := ConvertToJSONFriendly(input, sh, tt.opts...)
 			require.NoError(t, err)
 			resultMap, ok := result.(map[string]any)
@@ -1000,13 +1000,13 @@ func TestConvertToJSONFriendly_InconsistentSchemaHandler(t *testing.T) {
 // a value the column cannot render is reported rather than handed back as a substitute.
 func TestConvertToJSONFriendly_ReportsUnrenderable(t *testing.T) {
 	type GeomRow struct {
-		Geom string `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
+		Geom []byte `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
 	}
 	type BSONRow struct {
-		Doc string `parquet:"name=doc, type=BYTE_ARRAY, convertedtype=BSON"`
+		Doc []byte `parquet:"name=doc, type=BYTE_ARRAY, convertedtype=BSON"`
 	}
 	type UUIDRow struct {
-		ID string `parquet:"name=id, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID"`
+		ID []byte `parquet:"name=id, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID"`
 	}
 	handler := func(obj any) *schema.SchemaHandler {
 		sh, err := schema.NewSchemaHandlerFromStruct(obj)
@@ -1493,13 +1493,13 @@ func TestConvertToJSONFriendlyByteBackedDecimal(t *testing.T) {
 }
 
 func testDecimalFields[T ~string | ~[]byte](t *testing.T) {
-	type row struct {
-		Variable T `parquet:"name=variable, type=BYTE_ARRAY, convertedtype=DECIMAL, precision=9, scale=2"`
-		Fixed    T `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=4, convertedtype=DECIMAL, precision=9, scale=2"`
+	type row[B any] struct {
+		Variable B `parquet:"name=variable, type=BYTE_ARRAY, convertedtype=DECIMAL, precision=9, scale=2"`
+		Fixed    B `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=4, convertedtype=DECIMAL, precision=9, scale=2"`
 	}
 	for _, annotation := range []string{"logical", "converted"} {
 		t.Run(annotation, func(t *testing.T) {
-			sh, err := schema.NewSchemaHandlerFromStruct(new(row))
+			sh, err := schema.NewSchemaHandlerFromStruct(new(row[[]byte]))
 			require.NoError(t, err)
 			// Struct tags populate both annotations. Keep only the one under test.
 			for _, leaf := range sh.SchemaElements[1:] {
@@ -1509,7 +1509,7 @@ func testDecimalFields[T ~string | ~[]byte](t *testing.T) {
 					leaf.LogicalType = nil
 				}
 			}
-			input := row{Variable: T("\x01\x00"), Fixed: T("\xff\xff\xff\x00")}
+			input := row[T]{Variable: T("\x01\x00"), Fixed: T("\xff\xff\xff\x00")}
 			got, err := ConvertToJSONFriendly(input, sh)
 			require.NoError(t, err)
 			require.Equal(t, map[string]any{"Variable": json.Number("2.56"), "Fixed": json.Number("-2.56")}, got)

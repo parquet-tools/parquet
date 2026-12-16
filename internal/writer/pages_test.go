@@ -144,13 +144,13 @@ func TestOffsetIndexFirstRowIndex(t *testing.T) {
 func TestColumnIndex(t *testing.T) {
 	t.Run("raw_fixed_length_bounds", func(t *testing.T) {
 		type Entry struct {
-			Value string `parquet:"name=value, type=FIXED_LEN_BYTE_ARRAY, length=6"`
+			Value []byte `parquet:"name=value, type=FIXED_LEN_BYTE_ARRAY, length=6"`
 		}
 
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1), WithBinaryMinMaxTruncateLength(3))
 		require.NoError(t, err)
 		for _, value := range []string{"aaaaaa", "zzzzzz"} {
-			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: []byte(value)}))
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
@@ -172,13 +172,13 @@ func TestColumnIndex(t *testing.T) {
 
 	t.Run("annotated_documents_are_not_truncated", func(t *testing.T) {
 		type Entry struct {
-			Value string `parquet:"name=value, type=BYTE_ARRAY, convertedtype=JSON"`
+			Value []byte `parquet:"name=value, type=BYTE_ARRAY, convertedtype=JSON"`
 		}
 
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1), WithBinaryMinMaxTruncateLength(3))
 		require.NoError(t, err)
 		for _, value := range []string{`{"a":1}`, `{"z":9}`} {
-			require.NoError(t, pw.Write(context.Background(), Entry{Value: value}))
+			require.NoError(t, pw.Write(context.Background(), Entry{Value: []byte(value)}))
 		}
 		require.NoError(t, pw.WriteStop(context.Background()))
 
@@ -200,7 +200,7 @@ func TestColumnIndex(t *testing.T) {
 
 	t.Run("default_binary_bounds_are_not_truncated", func(t *testing.T) {
 		type rawEntry struct {
-			Value string `parquet:"name=value, type=BYTE_ARRAY"`
+			Value []byte `parquet:"name=value, type=BYTE_ARRAY"`
 		}
 		type stringEntry struct {
 			Value string `parquet:"name=value, type=BYTE_ARRAY, convertedtype=UTF8"`
@@ -212,7 +212,7 @@ func TestColumnIndex(t *testing.T) {
 			obj  any
 			row  any
 		}{
-			{name: "raw", obj: new(rawEntry), row: rawEntry{Value: value}},
+			{name: "raw", obj: new(rawEntry), row: rawEntry{Value: []byte(value)}},
 			{name: "utf8", obj: new(stringEntry), row: stringEntry{Value: value}},
 		}
 
@@ -308,12 +308,12 @@ func TestColumnIndex(t *testing.T) {
 
 	t.Run("raw_overflow_preserves_exact_max_and_index", func(t *testing.T) {
 		type Entry struct {
-			Value string `parquet:"name=value, type=BYTE_ARRAY"`
+			Value []byte `parquet:"name=value, type=BYTE_ARRAY"`
 		}
 
 		pw, buf, err := createTestParquetWriter(new(Entry), WithNP(1), WithBinaryMinMaxTruncateLength(2))
 		require.NoError(t, err)
-		require.NoError(t, pw.Write(context.Background(), Entry{Value: string([]byte{0xff, 0xff, 0x01})}))
+		require.NoError(t, pw.Write(context.Background(), Entry{Value: []byte{0xff, 0xff, 0x01}}))
 		require.NoError(t, pw.WriteStop(context.Background()))
 
 		pf := bytes.NewReader(buf.Bytes())
@@ -1042,12 +1042,12 @@ func TestDataPageVersion(t *testing.T) {
 
 	t.Run("plain_dictionary_v2_rejected", func(t *testing.T) {
 		type PlainDictStruct struct {
-			Field string `parquet:"name=field, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY"`
+			Field []byte `parquet:"name=field, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY"`
 		}
 		pw, _, err := createTestParquetWriter(new(PlainDictStruct), WithNP(1), WithDataPageVersion(2))
 		require.NoError(t, err)
 
-		err = pw.Write(context.Background(), PlainDictStruct{Field: "test"})
+		err = pw.Write(context.Background(), PlainDictStruct{Field: []byte("test")})
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "PLAIN_DICTIONARY")
 		require.Contains(t, err.Error(), "v1")
@@ -1055,7 +1055,7 @@ func TestDataPageVersion(t *testing.T) {
 
 	t.Run("delta_encoding_v1_rejected", func(t *testing.T) {
 		type DeltaStruct struct {
-			Field string `parquet:"name=field, type=BYTE_ARRAY, encoding=DELTA_LENGTH_BYTE_ARRAY"`
+			Field []byte `parquet:"name=field, type=BYTE_ARRAY, encoding=DELTA_LENGTH_BYTE_ARRAY"`
 		}
 		pw, _, err := createTestParquetWriter(new(DeltaStruct), WithNP(1))
 		require.NoError(t, err)
@@ -1063,7 +1063,7 @@ func TestDataPageVersion(t *testing.T) {
 		// Default is v1
 		require.Equal(t, int32(1), pw.dataPageVersion)
 
-		err = pw.Write(context.Background(), DeltaStruct{Field: "test"})
+		err = pw.Write(context.Background(), DeltaStruct{Field: []byte("test")})
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "DELTA_LENGTH_BYTE_ARRAY")
 		require.Contains(t, err.Error(), "v2")
@@ -1640,10 +1640,10 @@ func TestSignedZeroBounds(t *testing.T) {
 	type entry struct {
 		Float      float32 `parquet:"name=f, type=FLOAT"`
 		Double     float64 `parquet:"name=d, type=DOUBLE"`
-		Half       string  `parquet:"name=h, type=FIXED_LEN_BYTE_ARRAY, logicaltype=FLOAT16"`
+		Half       []byte  `parquet:"name=h, type=FIXED_LEN_BYTE_ARRAY, logicaltype=FLOAT16"`
 		DictFloat  float32 `parquet:"name=df, type=FLOAT, encoding=RLE_DICTIONARY"`
 		DictDouble float64 `parquet:"name=dd, type=DOUBLE, encoding=RLE_DICTIONARY"`
-		DictHalf   string  `parquet:"name=dh, type=FIXED_LEN_BYTE_ARRAY, logicaltype=FLOAT16, encoding=RLE_DICTIONARY"`
+		DictHalf   []byte  `parquet:"name=dh, type=FIXED_LEN_BYTE_ARRAY, logicaltype=FLOAT16, encoding=RLE_DICTIONARY"`
 	}
 
 	negativeZero := math.Copysign(0, -1)

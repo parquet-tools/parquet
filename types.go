@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/schema"
 	itypes "github.com/parquet-tools/parquet/internal/types"
 )
 
@@ -158,36 +159,28 @@ var (
 	DECIMAL_BYTE_ARRAY_ToString = itypes.DECIMAL_BYTE_ARRAY_ToString
 	// DECIMAL_INT_ToString formats an integer-backed decimal with the given precision and scale.
 	DECIMAL_INT_ToString = itypes.DECIMAL_INT_ToString
-	// Float32ToFloat16 encodes a float32 as a 2-byte IEEE 754 binary16 string.
+	// Float32ToFloat16 encodes a float32 as a 2-byte IEEE 754 binary16 byte slice.
 	Float32ToFloat16 = itypes.Float32ToFloat16
-	// INT96ToTime decodes a 12-byte INT96 string to a UTC time.Time.
-	INT96ToTime = itypes.INT96ToTime
-	// TimeToINT96 encodes a time.Time to a 12-byte INT96 string.
+	// TimeToINT96 encodes a time.Time to a 12-byte INT96 byte slice.
 	TimeToINT96 = itypes.TimeToINT96
 	// IntervalToString formats a 12-byte Parquet INTERVAL byte slice.
 	IntervalToString = itypes.IntervalToString
-	// InterfaceToParquetType converts a Go value to a physical Parquet value.
-	InterfaceToParquetType = itypes.InterfaceToParquetType
-	// InterfaceToParquetTypeWithLogical converts a Go value to a physical Parquet value with logical bounds checks.
-	InterfaceToParquetTypeWithLogical = itypes.InterfaceToParquetTypeWithLogical
 	// JSONMapKeyValue converts a JSON object key string to a Parquet map key value.
 	JSONMapKeyValue = itypes.JSONMapKeyValue
 	// ParquetTypeToGoReflectType returns the Go reflect.Type for a Parquet physical and repetition type.
 	ParquetTypeToGoReflectType = itypes.ParquetTypeToGoReflectType
 	// ParseDateString parses an ISO-8601 date string into days since Unix epoch.
 	ParseDateString = itypes.ParseDateString
-	// ParseFloat16String parses a numeric string into a 2-byte FLOAT16 string.
+	// ParseFloat16String parses a numeric string into a 2-byte FLOAT16 byte slice.
 	ParseFloat16String = itypes.ParseFloat16String
-	// ParseINT96String parses a timestamp or integer string into a 12-byte INT96 string.
+	// ParseINT96String parses a timestamp or integer string into a 12-byte INT96 byte slice.
 	ParseINT96String = itypes.ParseINT96String
-	// ParseIntervalString parses an interval string into a 12-byte INTERVAL string.
+	// ParseIntervalString parses an interval string into a 12-byte INTERVAL byte slice.
 	ParseIntervalString = itypes.ParseIntervalString
 	// ParseTimeString parses a clock string into time units since midnight.
 	ParseTimeString = itypes.ParseTimeString
 	// StrIntToBinary converts a decimal integer string to fixed-width binary bytes.
 	StrIntToBinary = itypes.StrIntToBinary
-	// StrToParquetType converts a string to a Parquet physical value.
-	StrToParquetType = itypes.StrToParquetType
 	// TIMESTAMP_MICROSToISO8601 formats microsecond timestamps as ISO-8601 strings.
 	TIMESTAMP_MICROSToISO8601 = itypes.TIMESTAMP_MICROSToISO8601
 	// TIMESTAMP_MICROSToTime converts microsecond timestamps to time.Time.
@@ -230,7 +223,8 @@ func ConvertValue(val any, se *format.SchemaElement, opts ...ValueOption) (any, 
 
 // StrToParquetTypeWithLogical scans a string to a Parquet physical value honoring its logical type.
 func StrToParquetTypeWithLogical(s string, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length, scale int, opts ...ValueOption) (any, error) {
-	return itypes.StrToParquetTypeWithLogical(s, pT, cT, lT, length, scale, collectValueOpts(opts)...)
+	v, err := itypes.StrToParquetTypeWithLogical(s, pT, cT, lT, length, scale, collectValueOpts(opts)...)
+	return physicalValue(v, pT, cT, lT), err
 }
 
 // DecodeINT96 decodes a 12-byte INT96 timestamp from either a string or []byte.
@@ -246,4 +240,37 @@ func FormatDecimalBytes[T ~string | ~[]byte](raw T, precision, scale int) string
 // FormatInterval formats a 12-byte Parquet INTERVAL from either a string or []byte.
 func FormatInterval[T ~string | ~[]byte](interval T) string {
 	return itypes.FormatInterval(interval)
+}
+
+// INT96ToTime decodes a 12-byte INT96 timestamp to UTC.
+func INT96ToTime[T ~string | ~[]byte](int96 T) (time.Time, error) { return DecodeINT96(int96) }
+
+// StrToParquetType parses a string into a physical Parquet value.
+func StrToParquetType(s string, pT *format.Type, cT *format.ConvertedType, length, scale int) (any, error) {
+	v, err := itypes.StrToParquetType(s, pT, cT, length, scale)
+	return physicalValue(v, pT, cT, nil), err
+}
+
+// InterfaceToParquetType converts a Go value to its physical Parquet representation.
+func InterfaceToParquetType(src any, pT *format.Type) (any, error) {
+	v, err := itypes.InterfaceToParquetType(src, pT)
+	return physicalValue(v, pT, nil, nil), err
+}
+
+// InterfaceToParquetTypeWithLogical converts a Go value with logical bounds checks.
+func InterfaceToParquetTypeWithLogical(src any, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType) (any, error) {
+	v, err := itypes.InterfaceToParquetTypeWithLogical(src, pT, cT, lT)
+	return physicalValue(v, pT, cT, lT), err
+}
+
+// The writer stores byte sequences as immutable strings for dictionary lookup.
+func physicalValue(v any, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType) any {
+	s, ok := v.(string)
+	if !ok || pT == nil || !schema.IsByteBacked(*pT) {
+		return v
+	}
+	if schema.IsText(&format.SchemaElement{Type: pT, ConvertedType: cT, LogicalType: lT}) {
+		return s
+	}
+	return []byte(s)
 }

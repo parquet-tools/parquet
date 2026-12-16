@@ -100,7 +100,7 @@ func (pr *ParquetReader) ReadDictionaryPageValues(ctx context.Context, offset in
 		return nil, fmt.Errorf("decode dictionary page: %w", err)
 	}
 
-	return pr.inspectionValues(values), nil
+	return pr.inspectionValues(values, &format.SchemaElement{Type: &physicalType}), nil
 }
 
 // ReadDictionaryPageValuesInColumn reads column dictionary values using ctx.
@@ -148,17 +148,21 @@ func (pr *ParquetReader) ReadDictionaryPageValuesInColumn(ctx context.Context, r
 	}
 
 	physicalType := column.MetaData.GetType()
+	se := &format.SchemaElement{Type: &physicalType}
+	if physicalType == format.Type_BYTE_ARRAY || physicalType == format.Type_FIXED_LEN_BYTE_ARRAY {
+		if leaf := fileLeaf(pr.Footer, colIndex); leaf != nil {
+			se = leaf
+		}
+	}
 	var width int32
 	if physicalType == format.Type_FIXED_LEN_BYTE_ARRAY {
-		if se := fileLeaf(pr.Footer, colIndex); se != nil {
-			width = se.GetTypeLength()
-		}
+		width = se.GetTypeLength()
 	}
 	values, err := decodeDictionaryPage(data, pageHeader, physicalType, width)
 	if err != nil {
 		return nil, fmt.Errorf("decode dictionary page: %w", err)
 	}
-	return pr.inspectionValues(values), nil
+	return pr.inspectionValues(values, se), nil
 }
 
 // pageInspectionDecryptor builds a PageDecryptor when the column is encrypted

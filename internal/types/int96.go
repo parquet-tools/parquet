@@ -11,17 +11,13 @@ import (
 
 // TimeToINT96 converts a time to its INT96 form. A time outside the Julian day range the
 // column can hold wraps; ParseINT96String rejects those rather than wrapping them.
-func TimeToINT96(t time.Time) string {
+func TimeToINT96(t time.Time) []byte {
 	days, nanos := toJulianDay(t)
 
-	bs1 := make([]byte, 8)
-	binary.LittleEndian.PutUint64(bs1, uint64(nanos))
-
-	bs2 := make([]byte, 4)
-	binary.LittleEndian.PutUint32(bs2, uint32(int32(days)))
-
-	bs := append(bs1, bs2...)
-	return string(bs)
+	b := make([]byte, int96ByteLength)
+	binary.LittleEndian.PutUint64(b, uint64(nanos))
+	binary.LittleEndian.PutUint32(b[8:], uint32(days))
+	return b
 }
 
 // int96ByteLength is the required length for INT96 binary data
@@ -45,15 +41,15 @@ func DecodeINT96[T ~string | ~[]byte](int96 T) (time.Time, error) {
 }
 
 // ParseINT96String parses an ISO8601 timestamp string and returns INT96 binary representation
-func ParseINT96String(s string) (string, error) {
+func ParseINT96String(s string) ([]byte, error) {
 	t, err := parseWideYearRFC3339(s)
 	if err != nil {
-		return "", fmt.Errorf("parse INT96 timestamp %q: %w", s, err)
+		return nil, fmt.Errorf("parse INT96 timestamp %q: %w", s, err)
 	}
 	// The column stores the day in 32 bits. Checking here rather than letting TimeToINT96
 	// wrap keeps a day past the end of the range from being stored as an unrelated date.
 	if days, _ := toJulianDay(t); days < math.MinInt32 || days > math.MaxInt32 {
-		return "", fmt.Errorf("INT96 timestamp %q is outside the range an INT96 can hold", s)
+		return nil, fmt.Errorf("INT96 timestamp %q is outside the range an INT96 can hold", s)
 	}
 	return TimeToINT96(t.UTC()), nil
 }

@@ -20,8 +20,7 @@ type (
 	Digest []byte
 )
 
-// Every field below sits on a BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY column. The Go type is
-// the caller's choice; the column decides what the value means and how it renders.
+// UTF8 fields accept strings and byte slices. Binary fields require byte slices.
 type Record struct {
 	// Text: annotated UTF8, so the bytes are the column's text.
 	Text  string `parquet:"name=text, type=BYTE_ARRAY, convertedtype=UTF8"`
@@ -32,14 +31,14 @@ type Record struct {
 	Blob   []byte `parquet:"name=blob, type=BYTE_ARRAY"`
 	Digest Digest `parquet:"name=digest, type=BYTE_ARRAY"`
 
-	// A UUID is a fixed 16 bytes, supplied either way and rendered in its dashed form.
+	// A UUID holds 16 bytes and renders in its dashed form.
 	UUID []byte `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, logicaltype=UUID, length=16"`
 
 	// A byte-backed map key must be a comparable Go type, so it is a string: Go forbids
 	// a slice as a map key.
 	Tags map[string]string `parquet:"name=tags, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
 
-	// A LIST is written as a slice of its element type, so a []byte cannot supply one.
+	// A LIST uses a slice of its element type. These elements are UTF8 strings.
 	Lines []string `parquet:"name=lines, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
 }
 
@@ -101,8 +100,7 @@ func main() {
 	log.Printf("JSON-friendly:\n%s", encoded)
 	_ = pr.CloseContext(context.Background())
 
-	// A reader given no struct infers the schema, and every byte-backed column comes back
-	// as a string whatever was written to it.
+	// An inferred read returns strings for UTF8 and byte slices for Blob, Digest and UUID.
 	ir, err := parquet.OpenFile[any](context.Background(), path, parquet.WithNP(1))
 	if err != nil {
 		log.Println("Can't create parquet reader", err)

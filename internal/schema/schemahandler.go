@@ -57,6 +57,7 @@ type SchemaHandler struct {
 	ValueColumns []string
 
 	// Cached data for performance
+	mapKeyFields []bool
 	childrenMap  [][]int32      // childrenMap[i] contains child indices of element i
 	elementTypes []reflect.Type // cached types from GetTypes()
 
@@ -118,9 +119,8 @@ func (sh *SchemaHandler) setPathMap() {
 	}
 }
 
-// setVariantSchemas identifies and indexes all VARIANT schema groups.
-// This enables efficient lookup during unmarshaling for shredded variant reconstruction.
-func (sh *SchemaHandler) setVariantSchemas() {
+// indexGroups records MAP key subtrees and VARIANT groups.
+func (sh *SchemaHandler) indexGroups() {
 	sh.VariantSchemas = make(map[string]*VariantSchemaInfo)
 
 	// Build children map if not already done
@@ -128,8 +128,17 @@ func (sh *SchemaHandler) setVariantSchemas() {
 		sh.childrenMap = sh.buildChildrenMap()
 	}
 
-	// Scan for variant groups
 	for i, elem := range sh.SchemaElements {
+		if sh.isMapSchema(int32(i), sh.childrenMap) {
+			if sh.mapKeyFields == nil {
+				sh.mapKeyFields = make([]bool, len(sh.SchemaElements))
+			}
+			// Parquet stores the entire key subtree immediately before the value.
+			pair := sh.childrenMap[sh.childrenMap[i][0]]
+			for j := pair[0]; j < pair[1]; j++ {
+				sh.mapKeyFields[j] = true
+			}
+		}
 		if elem.LogicalType != nil && elem.LogicalType.VARIANT != nil {
 			children := sh.childrenMap[i]
 			if info := sh.getVariantSchemaInfo(int32(i), children); info != nil {

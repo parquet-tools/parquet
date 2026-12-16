@@ -175,22 +175,34 @@ func applyRepetition(t reflect.Type, rT *format.FieldRepetitionType) reflect.Typ
 	return t
 }
 
-func resolveLeafType(pT *format.Type, rT *format.FieldRepetitionType) reflect.Type {
-	if rT == nil {
-		return typeOrAny(types.ParquetTypeToGoReflectType(pT, nil))
+// IsByteBacked reports whether the physical value is a sequence of bytes.
+func IsByteBacked(t format.Type) bool {
+	return t == format.Type_BYTE_ARRAY || t == format.Type_FIXED_LEN_BYTE_ARRAY || t == format.Type_INT96
+}
+
+// IsBinary reports byte-backed columns without a text annotation.
+func IsBinary(se *format.SchemaElement) bool { return IsByteBacked(se.GetType()) && !IsText(se) }
+
+// IsText reports whether a BYTE_ARRAY stores STRING, ENUM or JSON text.
+func IsText(se *format.SchemaElement) bool {
+	return se != nil && se.GetType() == format.Type_BYTE_ARRAY && types.IsTextAnnotated(se.ConvertedType, se.LogicalType)
+}
+
+// IsBinaryValue reports whether a binary column requires a byte slice.
+func IsBinaryValue(sh *SchemaHandler, idx int32) bool {
+	return IsBinary(sh.SchemaElements[idx]) && (sh.mapKeyFields == nil || !sh.mapKeyFields[idx])
+}
+
+func (sh *SchemaHandler) resolveLeafType(idx int32, rT *format.FieldRepetitionType) reflect.Type {
+	se := sh.SchemaElements[idx]
+	t := typeOrAny(types.ParquetTypeToGoReflectType(se.Type, nil))
+	if IsText(se) || (IsByteBacked(se.GetType()) && sh.mapKeyFields != nil && sh.mapKeyFields[idx]) {
+		t = reflect.TypeFor[string]()
 	}
-	switch *rT {
-	case format.FieldRepetitionType_REPEATED:
-		return reflect.SliceOf(typeOrAny(types.ParquetTypeToGoReflectType(pT, nil)))
-	case format.FieldRepetitionType_OPTIONAL:
-		et := types.ParquetTypeToGoReflectType(pT, rT)
-		if et == nil {
-			return reflect.PointerTo(anyType)
-		}
-		return et
-	default:
-		return typeOrAny(types.ParquetTypeToGoReflectType(pT, rT))
+	if rT != nil && *rT == format.FieldRepetitionType_REPEATED {
+		return reflect.SliceOf(t)
 	}
+	return applyRepetition(t, rT)
 }
 
 // IsListAnnotated reports whether elem carries the LIST annotation in either spelling.
@@ -257,7 +269,11 @@ func (sh *SchemaHandler) resolveGroupType(idx int32, elements [][]int32, element
 
 	case sh.isMapSchema(idx, elements):
 		kIdx, vIdx := elements[elements[idx][0]][0], elements[elements[idx][0]][1]
-		return applyRepetition(reflect.MapOf(typeOrAny(elementTypes[kIdx]), typeOrAny(elementTypes[vIdx])), rT)
+		key := typeOrAny(elementTypes[kIdx])
+		if !key.Comparable() {
+			return nil
+		}
+		return applyRepetition(reflect.MapOf(key, typeOrAny(elementTypes[vIdx])), rT)
 
 	case sh.isValidVariantSchema(idx, elements[idx]):
 		return applyRepetition(anyType, rT)
@@ -275,13 +291,10 @@ func (sh *SchemaHandler) GetTypes() []reflect.Type {
 
 	ln := int32(len(sh.SchemaElements))
 
-	var elements [][]int32
-	if sh.childrenMap != nil {
-		elements = sh.childrenMap
-	} else {
-		elements = sh.buildChildrenMap()
-		sh.childrenMap = elements
+	if sh.childrenMap == nil {
+		sh.indexGroups()
 	}
+	elements := sh.childrenMap
 
 	elementTypes := make([]reflect.Type, ln)
 
@@ -301,14 +314,14 @@ func (sh *SchemaHandler) GetTypes() []reflect.Type {
 			curlen := len(stack) - 1
 			idx := stack[curlen][0]
 			elem := sh.SchemaElements[idx]
-			pT, rT := elem.Type, elem.RepetitionType
+			rT := elem.RepetitionType
 			if idx == 0 {
 				// The root is the row container; a repetition marker some writers set on it must not reshape rows
 				rT = nil
 			}
 
 			if sh.isLeaf(idx) {
-				elementTypes[idx] = resolveLeafType(pT, rT)
+				elementTypes[idx] = sh.resolveLeafType(idx, rT)
 			} else {
 				elementTypes[idx] = sh.resolveGroupType(idx, elements, elementTypes, rT)
 			}
@@ -357,6 +370,9 @@ func (sh *SchemaHandler) GetType(prefixPath string) (reflect.Type, error) {
 				return nil, fmt.Errorf("corrupt or unsupported schema at %s: unknown physical type", columnpath.FromInternal(sh.InPathToExPath, path))
 			}
 			continue
+		}
+		if ts[cur] == nil && sh.isMapSchema(cur, children) {
+			return nil, fmt.Errorf("non-comparable MAP key at %s", columnpath.FromInternal(sh.InPathToExPath, sh.IndexMap[cur]))
 		}
 		toVisit = append(toVisit, children[cur]...)
 	}

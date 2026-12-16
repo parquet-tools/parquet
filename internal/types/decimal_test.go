@@ -175,7 +175,7 @@ func TestDecimalExactWrite(t *testing.T) {
 			precision: 38,
 			scale:     2,
 			length:    16,
-			expected:  StrIntToBinary("12345678901234567890123456", "BigEndian", 16, true),
+			expected:  string(StrIntToBinary("12345678901234567890123456", "BigEndian", 16, true)),
 		},
 		{
 			name:      "byte_array_38_digits_negative",
@@ -183,7 +183,7 @@ func TestDecimalExactWrite(t *testing.T) {
 			pT:        format.TypePtr(format.Type_BYTE_ARRAY),
 			precision: 38,
 			scale:     2,
-			expected:  StrIntToBinary("-12345678901234567890123456", "BigEndian", 0, true),
+			expected:  string(StrIntToBinary("-12345678901234567890123456", "BigEndian", 0, true)),
 		},
 		{
 			name:      "exponent_form",
@@ -614,13 +614,13 @@ func TestDecimalByteArrayPaddingCanonicalizes(t *testing.T) {
 	se.LogicalType = createDecimalLogicalType(38, 3)
 
 	minimal := StrIntToBinary("-99999999999999999999999999999999999999", "BigEndian", 16, true)
-	padded := "\xff" + minimal
+	padded := append([]byte{255}, minimal...)
 	require.Equal(t, convertForTest(minimal, se), convertForTest(padded, se))
 
 	got, err := StrToParquetTypeWithLogical(fmt.Sprintf("%v", convertForTest(padded, se)),
 		se.Type, nil, se.LogicalType, 0, 3)
 	require.NoError(t, err)
-	require.Equal(t, minimal, got)
+	require.Equal(t, string(minimal), got)
 }
 
 // TestDecimalDigitsEqualScale covers an unscaled value with exactly as many digits as the

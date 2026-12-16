@@ -736,10 +736,10 @@ func TestDeprecatedMinMaxBySortOrder(t *testing.T) {
 
 func TestWriteFixedLenByteArrayValueWidth(t *testing.T) {
 	type uuidRow struct {
-		ID string `parquet:"name=ID, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID"`
+		ID []byte `parquet:"name=ID, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID"`
 	}
 	type dictRow struct {
-		ID string `parquet:"name=ID, type=FIXED_LEN_BYTE_ARRAY, length=16, encoding=RLE_DICTIONARY"`
+		ID []byte `parquet:"name=ID, type=FIXED_LEN_BYTE_ARRAY, length=16, encoding=RLE_DICTIONARY"`
 	}
 
 	testCases := map[string]struct {
@@ -780,15 +780,15 @@ func TestWriteFixedLenByteArrayValueWidth(t *testing.T) {
 			rows := reflect.New(reflect.SliceOf(reflect.TypeOf(tc.obj).Elem()))
 			rows.Elem().Set(reflect.MakeSlice(rows.Type().Elem(), 1, 1))
 			require.NoError(t, pr.Read(context.Background(), rows.Interface()))
-			require.Equal(t, tc.value, rows.Elem().Index(0).Field(0).String())
+			require.Equal(t, []byte(tc.value), rows.Elem().Index(0).Field(0).Bytes())
 		})
 	}
 }
 
-// rowWithValue returns a row of obj's element type with its single string field set to value.
+// rowWithValue returns a row of obj's element type with its single binary field set to value.
 func rowWithValue(obj any, value string) any {
 	row := reflect.New(reflect.TypeOf(obj).Elem()).Elem()
-	row.Field(0).SetString(value)
+	row.Field(0).SetBytes([]byte(value))
 	return row.Interface()
 }
 
@@ -800,57 +800,25 @@ func TestWriteInt96ByteSlice(t *testing.T) {
 		List [][]byte          `parquet:"name=list, type=LIST, valuetype=INT96"`
 		Map  map[string][]byte `parquet:"name=map, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT96"`
 	}
-	type stringRow struct {
-		Req  string            `parquet:"name=req, type=INT96"`
-		Opt  *string           `parquet:"name=opt, type=INT96, repetitiontype=OPTIONAL"`
-		Rep  []string          `parquet:"name=rep, type=INT96, repetitiontype=REPEATED"`
-		List []string          `parquet:"name=list, type=LIST, valuetype=INT96"`
-		Map  map[string]string `parquet:"name=map, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT96"`
-	}
 	int96 := func(i int) []byte { return fmt.Appendf(nil, "%012d", i) }
-	const numRows = 4
-	wantBytes := make([]bytesRow, numRows)
-	wantStrings := make([]stringRow, numRows)
-	for i := range numRows {
-		v, s := int96(i), string(int96(i))
-		wantBytes[i] = bytesRow{
-			Req: v, Rep: [][]byte{v, int96(i + 10)}, List: [][]byte{v}, Map: map[string][]byte{"k": v},
-		}
-		wantStrings[i] = stringRow{
-			Req: s, Rep: []string{s, string(int96(i + 10))}, List: []string{s}, Map: map[string]string{"k": s},
-		}
+	want := make([]bytesRow, 4)
+	for i := range want {
+		v := int96(i)
+		want[i] = bytesRow{Req: v, Rep: [][]byte{v, int96(i + 10)}, List: [][]byte{v}, Map: map[string][]byte{"k": v}}
 		if i%2 == 0 {
-			wantBytes[i].Opt = &v
-			wantStrings[i].Opt = &s
+			want[i].Opt = &v
 		}
-	}
-
-	type shape struct {
-		obj  any
-		rows any
-	}
-	shapes := map[string]shape{
-		"bytes":   {new(bytesRow), wantBytes},
-		"strings": {new(stringRow), wantStrings},
 	}
 	for _, version := range []int32{1, 2} {
-		for from, src := range shapes {
-			t.Run(fmt.Sprintf("v%d/from-%s", version, from), func(t *testing.T) {
-				pw, buf, err := createTestParquetWriter(src.obj, WithNP(1), WithDataPageVersion(version))
-				require.NoError(t, err)
-				rows := reflect.ValueOf(src.rows)
-				for i := range rows.Len() {
-					require.NoError(t, pw.Write(context.Background(), rows.Index(i).Interface()))
-				}
-				require.NoError(t, pw.WriteStop(context.Background()))
-
-				for to, dst := range shapes {
-					t.Run("to-"+to, func(t *testing.T) {
-						testInt96ReadBack(t, buf.Bytes(), dst.obj, dst.rows)
-					})
-				}
-			})
-		}
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			pw, buf, err := createTestParquetWriter(new(bytesRow), WithNP(1), WithDataPageVersion(version))
+			require.NoError(t, err)
+			for _, v := range want {
+				require.NoError(t, pw.Write(t.Context(), v))
+			}
+			require.NoError(t, pw.WriteStop(t.Context()))
+			testInt96ReadBack(t, buf.Bytes(), new(bytesRow), want)
+		})
 	}
 }
 
@@ -860,9 +828,6 @@ func TestWriteInt96ValueWidth(t *testing.T) {
 	type bytesRow struct {
 		Ts []byte `parquet:"name=ts, type=INT96"`
 	}
-	type stringRow struct {
-		Ts string `parquet:"name=ts, type=INT96"`
-	}
 	type dictRow struct {
 		Ts []byte `parquet:"name=ts, type=INT96, encoding=RLE_DICTIONARY"`
 	}
@@ -871,8 +836,8 @@ func TestWriteInt96ValueWidth(t *testing.T) {
 		obj  any
 		rows []any
 	}{
-		"bytes":      {new(bytesRow), []any{bytesRow{[]byte(short)}, bytesRow{[]byte(long)}}},
-		"strings":    {new(stringRow), []any{stringRow{short}, stringRow{long}}},
+		"bytes": {new(bytesRow), []any{bytesRow{[]byte(short)}, bytesRow{[]byte(long)}}},
+
 		"dictionary": {new(dictRow), []any{dictRow{[]byte(short)}, dictRow{[]byte(long)}}},
 	} {
 		for _, version := range []int32{1, 2} {
@@ -890,18 +855,18 @@ func TestWriteInt96ValueWidth(t *testing.T) {
 	}
 }
 
-// TestWriteByteSliceMatchesString pins that a []byte field is sized like the string it
-// replaces, so both flush pages at the same rows and write the same file.
-func TestWriteByteSliceMatchesString(t *testing.T) {
+// Named slices should produce identical page boundaries and file contents.
+func TestWriteByteSliceMatchesNamedBytes(t *testing.T) {
 	type bytesRow struct {
 		Bin   []byte `parquet:"name=bin, type=BYTE_ARRAY"`
 		Fixed []byte `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=12"`
 		Ts    []byte `parquet:"name=ts, type=INT96"`
 	}
-	type stringRow struct {
-		Bin   string `parquet:"name=bin, type=BYTE_ARRAY"`
-		Fixed string `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=12"`
-		Ts    string `parquet:"name=ts, type=INT96"`
+	type binaryValue []byte
+	type namedRow struct {
+		Bin   binaryValue `parquet:"name=bin, type=BYTE_ARRAY"`
+		Fixed binaryValue `parquet:"name=fixed, type=FIXED_LEN_BYTE_ARRAY, length=12"`
+		Ts    binaryValue `parquet:"name=ts, type=INT96"`
 	}
 	write := func(obj any, row func(i int) any) []byte {
 		pw, buf, err := createTestParquetWriter(obj, WithNP(1), WithPageSize(256))
@@ -915,10 +880,10 @@ func TestWriteByteSliceMatchesString(t *testing.T) {
 	value := func(i int) []byte { return fmt.Appendf(nil, "%012d", i) }
 
 	fromBytes := write(new(bytesRow), func(i int) any { return bytesRow{value(i), value(i), value(i)} })
-	fromStrings := write(new(stringRow), func(i int) any {
-		return stringRow{string(value(i)), string(value(i)), string(value(i))}
+	fromNamed := write(new(namedRow), func(i int) any {
+		return namedRow{value(i), value(i), value(i)}
 	})
-	require.Equal(t, fromStrings, fromBytes)
+	require.Equal(t, fromNamed, fromBytes)
 }
 
 // testInt96ReadBack reads buf into rows of obj's type and requires them to equal want.
@@ -937,7 +902,7 @@ func testInt96ReadBack(t *testing.T, buf []byte, obj, want any) {
 // the file rather than any one map-ordered field, so the next such field fails here too.
 func TestWriteIsDeterministic(t *testing.T) {
 	type GeometryEntry struct {
-		Geom string `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
+		Geom []byte `parquet:"name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"`
 	}
 
 	le := binary.LittleEndian
@@ -968,10 +933,10 @@ func TestWriteIsDeterministic(t *testing.T) {
 
 	// Three geometry types, so the chunk's type list has more than one possible order.
 	entries := []GeometryEntry{
-		{Geom: polygon([2]float64{0, 0}, [2]float64{1, 0}, [2]float64{1, 1}, [2]float64{0, 0})},
-		{Geom: point(10.5, 20.3)},
-		{Geom: lineString([2]float64{-170, -80}, [2]float64{30, 40})},
-		{Geom: point(-1, -2)},
+		{Geom: []byte(polygon([2]float64{0, 0}, [2]float64{1, 0}, [2]float64{1, 1}, [2]float64{0, 0}))},
+		{Geom: []byte(point(10.5, 20.3))},
+		{Geom: []byte(lineString([2]float64{-170, -80}, [2]float64{30, 40}))},
+		{Geom: []byte(point(-1, -2))},
 	}
 
 	write := func() []byte {
@@ -1061,13 +1026,13 @@ func TestWriteSchemaWithoutColumns(t *testing.T) {
 
 func BenchmarkPlainByteArrayWriter(b *testing.B) {
 	type text struct {
-		Value string `parquet:"name=value, type=BYTE_ARRAY, encoding=PLAIN"`
+		Value []byte `parquet:"name=value, type=BYTE_ARRAY, encoding=PLAIN"`
 	}
 	const count = 16384
 	for _, size := range []int{16, 128} {
 		rows := make([]text, count)
 		for i := range rows {
-			rows[i].Value = fmt.Sprintf("%0*d", size, i)
+			rows[i].Value = fmt.Appendf(nil, "%0*d", size, i)
 		}
 		for _, codec := range []format.CompressionCodec{format.CompressionCodec_UNCOMPRESSED, format.CompressionCodec_SNAPPY} {
 			b.Run(fmt.Sprintf("text-%d/%s", size, codec), func(b *testing.B) {
@@ -1150,8 +1115,8 @@ func rowCopyBenchCases() []rowCopyBenchCase {
 		I64  int64   `parquet:"name=i64, type=INT64"`
 		F64  float64 `parquet:"name=f64, type=DOUBLE"`
 		Str  string  `parquet:"name=str, type=BYTE_ARRAY, convertedtype=UTF8"`
-		Dec  string  `parquet:"name=dec, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=20"`
-		UUID string  `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID"`
+		Dec  []byte  `parquet:"name=dec, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=20"`
+		UUID []byte  `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID"`
 	}
 	type scalarBytes struct {
 		I32  int32   `parquet:"name=i32, type=INT32"`
@@ -1166,8 +1131,8 @@ func rowCopyBenchCases() []rowCopyBenchCase {
 		I64  *int64   `parquet:"name=i64, type=INT64, repetitiontype=OPTIONAL"`
 		F64  *float64 `parquet:"name=f64, type=DOUBLE, repetitiontype=OPTIONAL"`
 		Str  *string  `parquet:"name=str, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=OPTIONAL"`
-		Dec  *string  `parquet:"name=dec, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=20, repetitiontype=OPTIONAL"`
-		UUID *string  `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID, repetitiontype=OPTIONAL"`
+		Dec  *[]byte  `parquet:"name=dec, type=BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=20, repetitiontype=OPTIONAL"`
+		UUID *[]byte  `parquet:"name=uuid, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID, repetitiontype=OPTIONAL"`
 	}
 	type largeBytes struct {
 		ID      int64  `parquet:"name=id, type=INT64"`
@@ -1182,16 +1147,16 @@ func rowCopyBenchCases() []rowCopyBenchCase {
 		Attrs map[string]string `parquet:"name=attrs, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
 	}
 	text := func(i, width int) string { return fmt.Sprintf("%0*d", width, i) }
-	dec := func(i int) string { return string(binary.BigEndian.AppendUint64(nil, uint64(i)*100)) }
+	dec := func(i int) []byte { return binary.BigEndian.AppendUint64(nil, uint64(i)*100) }
 	cases := []rowCopyBenchCase{
 		{"scalar/string", new(scalarString), func(i int) any {
-			return scalarString{int32(i), int64(i), float64(i), text(i, 16), dec(i), text(i, 16)}
+			return scalarString{int32(i), int64(i), float64(i), text(i, 16), dec(i), []byte(text(i, 16))}
 		}},
 		{"scalar/bytes", new(scalarBytes), func(i int) any {
-			return scalarBytes{int32(i), int64(i), float64(i), []byte(text(i, 16)), []byte(dec(i)), []byte(text(i, 16))}
+			return scalarBytes{int32(i), int64(i), float64(i), []byte(text(i, 16)), dec(i), []byte(text(i, 16))}
 		}},
 		{"scalar/optional", new(scalarOptional), func(i int) any {
-			i32, i64, f64, s, d, u := int32(i), int64(i), float64(i), text(i, 16), dec(i), text(i, 16)
+			i32, i64, f64, s, d, u := int32(i), int64(i), float64(i), text(i, 16), dec(i), []byte(text(i, 16))
 			return scalarOptional{&i32, &i64, &f64, &s, &d, &u}
 		}},
 		{"scalar/bytes-4KiB", new(largeBytes), func(i int) any {

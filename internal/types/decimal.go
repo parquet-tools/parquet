@@ -175,9 +175,9 @@ func strToDecimal(s string, pT *format.Type, precision, length, scale int) (any,
 		if length > 0 && !fitsInTwosComplement(unscaled, length) {
 			return nil, fmt.Errorf("DECIMAL %q does not fit in %d bytes", s, length)
 		}
-		return StrIntToBinary(unscaled.String(), "BigEndian", length, true), nil
+		return string(StrIntToBinary(unscaled.String(), "BigEndian", length, true)), nil
 	default:
-		return StrIntToBinary(unscaled.String(), "BigEndian", 0, true), nil
+		return string(StrIntToBinary(unscaled.String(), "BigEndian", 0, true)), nil
 	}
 }
 

@@ -181,7 +181,7 @@ func jsonValueToParquetDirect(val reflect.Value, pT *format.Type, cT *format.Con
 	}
 
 	// Text on the wire, under either spelling of the annotation.
-	if isTextAnnotated(cT, lT) && val.Kind() == reflect.String {
+	if IsTextAnnotated(cT, lT) && val.Kind() == reflect.String {
 		return val.String(), true, nil
 	}
 

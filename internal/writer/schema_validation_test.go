@@ -60,10 +60,10 @@ func TestWriterRejectsTypedGroups(t *testing.T) {
 
 func TestValidateSchemaForWrite(t *testing.T) {
 	type withLength struct {
-		V string `parquet:"name=V, type=FIXED_LEN_BYTE_ARRAY, length=4"`
+		V []byte `parquet:"name=V, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 	}
 	type withoutLength struct {
-		V string `parquet:"name=V, type=FIXED_LEN_BYTE_ARRAY"`
+		V []byte `parquet:"name=V, type=FIXED_LEN_BYTE_ARRAY"`
 	}
 
 	fromObj := func(obj any) func() error {
@@ -303,7 +303,7 @@ func TestValidateDictionaryEncodings_MissingInfos(t *testing.T) {
 func TestValidateSchemaForWrite_DuplicateColumnNames(t *testing.T) {
 	type row struct {
 		A int64  `parquet:"name=value, type=INT64"`
-		B string `parquet:"name=value, type=BYTE_ARRAY"`
+		B string `parquet:"name=value, type=BYTE_ARRAY, convertedtype=UTF8"`
 	}
 	schemaList := []*format.SchemaElement{
 		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(2))},
@@ -357,7 +357,7 @@ func TestValidateOptionalFields(t *testing.T) {
 			V json.RawMessage `parquet:"name=v, type=BYTE_ARRAY, convertedtype=JSON, repetitiontype=OPTIONAL"`
 		}), "field [v]: OPTIONAL requires a pointer"},
 		"list": {new(struct {
-			V []*string `parquet:"name=v, type=LIST, valuetype=BYTE_ARRAY, repetitiontype=OPTIONAL"`
+			V []*string `parquet:"name=v, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8, repetitiontype=OPTIONAL"`
 		}), "field [v]: OPTIONAL requires a pointer, got []*string"},
 		"map": {new(struct {
 			V map[string]int32 `parquet:"name=v, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32, repetitiontype=OPTIONAL"`
@@ -386,7 +386,7 @@ func TestValidateOptionalFields(t *testing.T) {
 		"pointers": {new(struct {
 			S  *string           `parquet:"name=s, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=OPTIONAL"`
 			B  *[]byte           `parquet:"name=b, type=BYTE_ARRAY, repetitiontype=OPTIONAL"`
-			L  *[]*string        `parquet:"name=l, type=LIST, valuetype=BYTE_ARRAY, repetitiontype=OPTIONAL"`
+			L  *[]*string        `parquet:"name=l, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8, repetitiontype=OPTIONAL"`
 			In *innerOK          `parquet:"name=in"`
 			LS []innerOK         `parquet:"name=ls, type=LIST"`
 			M  map[string]*int32 `parquet:"name=m, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
