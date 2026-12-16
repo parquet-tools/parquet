@@ -193,10 +193,12 @@ func resolveLeafType(pT *format.Type, rT *format.FieldRepetitionType) reflect.Ty
 	}
 }
 
-// isListAnnotated reports whether elem carries the LIST annotation in either spelling.
-func isListAnnotated(elem *format.SchemaElement) bool {
-	// converted_type is optional, so a writer may set only the logical type.
-	return elem.GetConvertedType() == format.ConvertedType_LIST || (elem.LogicalType != nil && elem.LogicalType.IsSetLIST())
+// IsListAnnotated reports whether elem carries the LIST annotation in either spelling.
+func IsListAnnotated(elem *format.SchemaElement) bool {
+	if elem.LogicalType != nil {
+		return elem.LogicalType.IsSetLIST()
+	}
+	return elem.GetConvertedType() == format.ConvertedType_LIST
 }
 
 func (sh *SchemaHandler) isListSchema(idx int32, elements [][]int32) bool {
@@ -206,13 +208,16 @@ func (sh *SchemaHandler) isListSchema(idx int32, elements [][]int32) bool {
 		sh.GetInName(int(elements[wrapperIdx][0])) == "Element"
 }
 
-// isMapAnnotated reports whether elem carries the MAP annotation in either spelling.
-func isMapAnnotated(elem *format.SchemaElement) bool {
-	return elem.GetConvertedType() == format.ConvertedType_MAP || (elem.LogicalType != nil && elem.LogicalType.IsSetMAP())
+// IsMapAnnotated reports whether elem carries the MAP annotation in either spelling.
+func IsMapAnnotated(elem *format.SchemaElement) bool {
+	if elem.LogicalType != nil {
+		return elem.LogicalType.IsSetMAP()
+	}
+	return elem.GetConvertedType() == format.ConvertedType_MAP
 }
 
 func (sh *SchemaHandler) isMapSchema(idx int32, elements [][]int32) bool {
-	return isMapAnnotated(sh.SchemaElements[idx]) &&
+	return IsMapAnnotated(sh.SchemaElements[idx]) &&
 		len(elements[idx]) == 1 &&
 		sh.GetInName(int(elements[idx][0])) == "Key_value" &&
 		len(elements[elements[idx][0]]) == 2 &&

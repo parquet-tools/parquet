@@ -227,7 +227,7 @@ func (r *variantReconstructor) reconstructValue(pathPrefix string, rowIdx int, t
 	}
 
 	idx, ok := r.SchemaHandler.MapIndex[pathPrefix]
-	if ok && isListColumn(r.SchemaHandler.SchemaElements[idx]) {
+	if ok && schema.IsListAnnotated(r.SchemaHandler.SchemaElements[idx]) {
 		if r.elementLevel > 0 {
 			return r.reconstructArray(pathPrefix, tableBgn, tableEnd, metadata)
 		}

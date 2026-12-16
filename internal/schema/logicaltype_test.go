@@ -367,3 +367,19 @@ func TestGetLogicalTypeFromTag(t *testing.T) {
 		})
 	}
 }
+
+func TestPrepareForWrite(t *testing.T) {
+	legacy := &format.SchemaElement{ConvertedType: common.ToPtr(format.ConvertedType_DECIMAL), Precision: common.ToPtr(int32(9)), Scale: common.ToPtr(int32(2))}
+	modern := &format.SchemaElement{LogicalType: &format.LogicalType{DECIMAL: &format.DecimalType{Precision: 10, Scale: 3}}}
+	uuid := &format.SchemaElement{LogicalType: &format.LogicalType{UUID: format.NewUUIDType()}, ConvertedType: common.ToPtr(format.ConvertedType_UTF8)}
+	sh := SchemaHandler{SchemaElements: []*format.SchemaElement{legacy, modern, uuid}}
+	sh.PrepareForWrite()
+	require.Equal(t, &format.DecimalType{Precision: 9, Scale: 2}, sh.SchemaElements[0].LogicalType.DECIMAL)
+	require.Equal(t, format.ConvertedType_DECIMAL, sh.SchemaElements[1].GetConvertedType())
+	require.Equal(t, int32(10), sh.SchemaElements[1].GetPrecision())
+	require.Equal(t, int32(3), sh.SchemaElements[1].GetScale())
+	require.Nil(t, sh.SchemaElements[2].ConvertedType)
+	require.Nil(t, legacy.LogicalType)
+	require.Nil(t, modern.ConvertedType)
+	require.NotNil(t, uuid.ConvertedType)
+}

@@ -73,6 +73,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			schema.RepetitionType = &rt1
 			var numField1 int32 = 1
 			schema.NumChildren = &numField1
+			schema.LogicalType = &format.LogicalType{LIST: format.NewListType()}
 			ct1 := format.ConvertedType_LIST
 			schema.ConvertedType = &ct1
 			schemaElements = append(schemaElements, schema)
@@ -105,6 +106,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			schema.RepetitionType = &rt1
 			var numField1 int32 = 1
 			schema.NumChildren = &numField1
+			schema.LogicalType = &format.LogicalType{MAP: format.NewMapType()}
 			ct1 := format.ConvertedType_MAP
 			schema.ConvertedType = &ct1
 			schemaElements = append(schemaElements, schema)

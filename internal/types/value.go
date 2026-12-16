@@ -111,11 +111,11 @@ func fixedLenByteArrayWidthError(val any, pT *format.Type, length int) error {
 	return nil
 }
 
-// isTextAnnotated reports whether either annotation guarantees the column holds text,
+// isTextAnnotated reports whether the annotation guarantees the column holds text,
 // which is verbatim in both modes; base64-decoding it is the corruption in #420.
 func isTextAnnotated(cT *format.ConvertedType, lT *format.LogicalType) bool {
-	if lT != nil && (lT.IsSetSTRING() || lT.IsSetENUM() || lT.IsSetJSON()) {
-		return true
+	if lT != nil {
+		return lT.IsSetSTRING() || lT.IsSetENUM() || lT.IsSetJSON()
 	}
 	if cT == nil {
 		return false

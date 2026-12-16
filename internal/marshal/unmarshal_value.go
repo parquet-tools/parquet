@@ -43,7 +43,7 @@ func isOldListFormat(path []string, index int, schemaIndexs []int, sh *schema.Sc
 	}
 	// Without the LIST annotation this is just a nested repeated field that happens to be named array.
 	parent, leaf := sh.SchemaElements[schemaIndexs[index-1]], sh.SchemaElements[schemaIndexs[index]]
-	return isListColumn(parent) && leaf.Type != nil
+	return schema.IsListAnnotated(parent) && leaf.Type != nil
 }
 
 func shouldIncrementSlice(isOldList bool, sliceRec *SliceRecord, rl, repetitionLevel int32) bool {
@@ -96,7 +96,7 @@ func (s *unmarshalState) handleSlice(po reflect.Value, tc *tableContext, index i
 		return po, index, done, err
 	}
 
-	isList := isListColumn(s.schemaHandler.SchemaElements[tc.schemaIndexs[index]])
+	isList := schema.IsListAnnotated(s.schemaHandler.SchemaElements[tc.schemaIndexs[index]])
 
 	if po.IsNil() {
 		po.Set(reflect.MakeSlice(poType, 0, 0))

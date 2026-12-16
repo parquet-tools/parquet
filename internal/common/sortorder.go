@@ -6,23 +6,6 @@ import "github.com/parquet-tools/parquet/format"
 // deprecated signed Statistics.Min/Max fields (PARQUET-251). It follows the
 // parquet-mr/Arrow classification and FindFuncTable's type precedence.
 func IsSignedSortOrder(pT *format.Type, cT *format.ConvertedType, logT *format.LogicalType) bool {
-	if cT != nil {
-		switch *cT {
-		case format.ConvertedType_UTF8, format.ConvertedType_ENUM,
-			format.ConvertedType_JSON, format.ConvertedType_BSON,
-			format.ConvertedType_INTERVAL,
-			format.ConvertedType_UINT_8, format.ConvertedType_UINT_16,
-			format.ConvertedType_UINT_32, format.ConvertedType_UINT_64:
-			return false // unsigned
-		case format.ConvertedType_INT_8, format.ConvertedType_INT_16,
-			format.ConvertedType_INT_32, format.ConvertedType_INT_64,
-			format.ConvertedType_DECIMAL, format.ConvertedType_DATE,
-			format.ConvertedType_TIME_MILLIS, format.ConvertedType_TIME_MICROS,
-			format.ConvertedType_TIMESTAMP_MILLIS, format.ConvertedType_TIMESTAMP_MICROS:
-			return true // signed
-		}
-	}
-
 	if logT != nil {
 		switch {
 		case logT.STRING != nil, logT.ENUM != nil, logT.JSON != nil,
@@ -37,6 +20,21 @@ func IsSignedSortOrder(pT *format.Type, cT *format.ConvertedType, logT *format.L
 		case logT.UNKNOWN != nil, logT.VARIANT != nil,
 			logT.GEOMETRY != nil, logT.GEOGRAPHY != nil:
 			return false // unknown order
+		}
+	} else if cT != nil {
+		switch *cT {
+		case format.ConvertedType_UTF8, format.ConvertedType_ENUM,
+			format.ConvertedType_JSON, format.ConvertedType_BSON,
+			format.ConvertedType_INTERVAL,
+			format.ConvertedType_UINT_8, format.ConvertedType_UINT_16,
+			format.ConvertedType_UINT_32, format.ConvertedType_UINT_64:
+			return false // unsigned
+		case format.ConvertedType_INT_8, format.ConvertedType_INT_16,
+			format.ConvertedType_INT_32, format.ConvertedType_INT_64,
+			format.ConvertedType_DECIMAL, format.ConvertedType_DATE,
+			format.ConvertedType_TIME_MILLIS, format.ConvertedType_TIME_MICROS,
+			format.ConvertedType_TIMESTAMP_MILLIS, format.ConvertedType_TIMESTAMP_MICROS:
+			return true // signed
 		}
 	}
 

@@ -146,3 +146,30 @@ func newLogicalTypeFromConvertedType(schemaElement *format.SchemaElement, info *
 
 	return logicalType
 }
+
+func syncConvertedType(elem *format.SchemaElement) {
+	if lt := elem.LogicalType; lt != nil {
+		elem.ConvertedType = convertedTypeFromLogicalType(lt)
+		if d := lt.DECIMAL; d != nil {
+			elem.Scale = &d.Scale
+			elem.Precision = &d.Precision
+		}
+	}
+}
+
+// PrepareForWrite pairs annotations on a private copy of a caller-supplied schema.
+func (sh *SchemaHandler) PrepareForWrite() {
+	elements := make([]*format.SchemaElement, len(sh.SchemaElements))
+	for i, original := range sh.SchemaElements {
+		elem := *original
+		if elem.LogicalType == nil {
+			info := Tag{}
+			info.Precision, info.Scale = elem.GetPrecision(), elem.GetScale()
+			elem.LogicalType = newLogicalTypeFromConvertedType(&elem, &info)
+		} else {
+			syncConvertedType(&elem)
+		}
+		elements[i] = &elem
+	}
+	sh.SchemaElements = elements
+}

@@ -181,7 +181,7 @@ func listElementInPath(sh *schema.SchemaHandler, inPath string) (string, bool) {
 		return "", false
 	}
 	// converted_type is optional, so a LIST may carry only the logical annotation.
-	if elem := sh.SchemaElements[idx]; elem.GetConvertedType() != format.ConvertedType_LIST && (elem.LogicalType == nil || !elem.LogicalType.IsSetLIST()) {
+	if !schema.IsListAnnotated(sh.SchemaElements[idx]) {
 		return "", false
 	}
 	elementPath := common.PathToStr([]string{inPath, "List", "Element"})

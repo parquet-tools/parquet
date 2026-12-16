@@ -709,7 +709,7 @@ func TestStrToParquetTypeWithLogical_Comprehensive(t *testing.T) {
 			lT:       createDecimalLogicalType(9, 2),
 			expected: StrIntToBinary("12345", "BigEndian", 0, true),
 		},
-		// Nil unit: strToTimestampLogical returns error, falls back to StrToParquetType
+		// Without a unit, the physical INT64 parser accepts a bare tick count.
 		{
 			name:     "timestamp_nil_unit_fallback",
 			s:        "123456789",
@@ -1099,4 +1099,15 @@ func TestStrToParquetTypeTextAllocations(t *testing.T) {
 			require.LessOrEqual(t, allocations, tc.max, "disabled validation must not allocate a boxed string")
 		})
 	}
+}
+
+func TestTimestampAnnotationFallback(t *testing.T) {
+	pt, ct := format.Type_INT64, format.ConvertedType_TIMESTAMP_MILLIS
+	const input = "2024-01-15T10:30:00Z"
+	unitless := &format.LogicalType{TIMESTAMP: &format.TimestampType{}}
+	_, err := StrToParquetTypeWithLogical(input, &pt, &ct, unitless, 0, 0)
+	require.ErrorContains(t, err, "INT64")
+	got, err := StrToParquetTypeWithLogical(input, &pt, &ct, nil, 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, int64(1705314600000), got)
 }

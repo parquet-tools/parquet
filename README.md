@@ -333,6 +333,10 @@ When reading into typed fields:
 
 ### Logical Types
 
+Following Apache Parquet’s [`ConvertedType` compatibility rules](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#convertedtype), readers use `LogicalType` when present and consult `ConvertedType` only when `LogicalType` is absent. Writers must emit `LogicalType` where applicable and the corresponding `ConvertedType` when one exists. If a supplied schema contains conflicting annotations, this writer derives `ConvertedType` from `LogicalType`.
+
+The specification’s [unsupported logical types](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#unsupported-logical-types) section says that if a reader does not recognize a logical type or its pairing with the physical type, it should ignore the annotation and column order and use only the physical type. This library’s string parser also falls back to the physical type for a `TIMESTAMP` without a unit.
+
 | Logical Type | Primitive Type | Go Type |
 | --- | --- | --- |
 | `UTF8` | `BYTE_ARRAY` | `string` |

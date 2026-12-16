@@ -140,8 +140,7 @@ func binaryStatisticsTruncationMode(schema *format.SchemaElement) binaryTruncati
 		return binaryTruncationDisabled
 	}
 	if schema.LogicalType != nil {
-		if *schema.Type == format.Type_BYTE_ARRAY && schema.LogicalType.STRING != nil &&
-			(schema.ConvertedType == nil || *schema.ConvertedType == format.ConvertedType_UTF8) {
+		if *schema.Type == format.Type_BYTE_ARRAY && schema.LogicalType.STRING != nil {
 			return binaryTruncationUTF8
 		}
 		return binaryTruncationDisabled
@@ -250,7 +249,7 @@ func dictKeyEqualsLogicalValue(pT *format.Type, cT *format.ConvertedType, logT *
 	if pT == nil {
 		return true
 	}
-	isDecimal := (cT != nil && *cT == format.ConvertedType_DECIMAL) || (logT != nil && logT.IsSetDECIMAL())
+	isDecimal := (logT == nil && cT != nil && *cT == format.ConvertedType_DECIMAL) || (logT != nil && logT.IsSetDECIMAL())
 	switch *pT {
 	case format.Type_BYTE_ARRAY:
 		// A variable width leaves a binary DECIMAL several encodings: 0x01 and 0x0001 both mean 1.

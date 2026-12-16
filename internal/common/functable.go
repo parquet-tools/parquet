@@ -46,9 +46,6 @@ var convertedTypeFuncTable = map[format.ConvertedType]FuncTable{
 }
 
 func findFuncTableByConvertedType(pT *format.Type, cT *format.ConvertedType) (FuncTable, bool) {
-	if cT == nil {
-		return nil, false
-	}
 	if table, ok := convertedTypeFuncTable[*cT]; ok {
 		return table, true
 	} else if *cT == format.ConvertedType_DECIMAL && pT != nil {
@@ -65,12 +62,6 @@ func findFuncTableByConvertedType(pT *format.Type, cT *format.ConvertedType) (Fu
 }
 
 func findFuncTableByLogicalType(pT *format.Type, logT *format.LogicalType) (FuncTable, bool) {
-	if logT == nil {
-		return nil, false
-	}
-	if logT.UNKNOWN != nil {
-		return nil, false
-	}
 	if logT.TIME != nil || logT.TIMESTAMP != nil {
 		table, err := FindFuncTable(pT, nil, nil)
 		if err != nil {
@@ -103,7 +94,7 @@ func findFuncTableByLogicalType(pT *format.Type, logT *format.LogicalType) (Func
 		case format.Type_INT64:
 			return int64FuncTable{}, true
 		}
-	} else if logT.BSON != nil || logT.JSON != nil || logT.STRING != nil || logT.UUID != nil {
+	} else if logT.ENUM != nil || logT.BSON != nil || logT.JSON != nil || logT.STRING != nil || logT.UUID != nil {
 		return stringFuncTable{}, true
 	} else if logT.FLOAT16 != nil {
 		// FLOAT16 stored in FIXED[2]; use numeric ordering
@@ -120,26 +111,20 @@ func FindFuncTable(pT *format.Type, cT *format.ConvertedType, logT *format.Logic
 		return nil, fmt.Errorf("all types are nil")
 	}
 
-	if cT == nil && logT == nil {
+	switch {
+	case logT != nil && logT.UNKNOWN == nil:
+		if table, ok := findFuncTableByLogicalType(pT, logT); ok {
+			return table, nil
+		}
+	case logT == nil && cT != nil:
+		if table, ok := findFuncTableByConvertedType(pT, cT); ok {
+			return table, nil
+		}
+	case pT != nil:
+		// UNKNOWN uses physical ordering.
 		if table, ok := parquetTypeFuncTable[*pT]; ok {
 			return table, nil
 		}
 	}
-
-	if table, ok := findFuncTableByConvertedType(pT, cT); ok {
-		return table, nil
-	}
-
-	if table, ok := findFuncTableByLogicalType(pT, logT); ok {
-		return table, nil
-	}
-
-	// If logT has UNKNOWN set, fall back to physical type
-	if logT != nil && logT.UNKNOWN != nil && pT != nil {
-		if table, ok := parquetTypeFuncTable[*pT]; ok {
-			return table, nil
-		}
-	}
-
 	return nil, fmt.Errorf("find func table for given types: %v, %v, %v", pT, cT, logT)
 }

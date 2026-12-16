@@ -442,3 +442,29 @@ func TestDeferredSchemaWriterFlush(t *testing.T) {
 	require.NoError(t, w.Close())
 	require.ErrorIs(t, w.Flush(t.Context()), parquet.ErrWriterClosed)
 }
+
+func TestWriterCollectionAnnotations(t *testing.T) {
+	type row struct {
+		Values []int32          `parquet:"name=values, type=LIST, valuetype=INT32"`
+		Labels map[string]int32 `parquet:"name=labels, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
+	}
+	var buf bytes.Buffer
+	want := row{Values: []int32{1}, Labels: map[string]int32{"one": 1}}
+	require.NoError(t, writeAll(t.Context(), &buf, []row{want}))
+	r, err := parquet.NewReader[row](t.Context(), bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	fields := r.Footer().Schema
+	list, labels := fields[1], fields[4]
+	require.Equal(t, format.ConvertedType_LIST, list.GetConvertedType())
+	require.Equal(t, format.ConvertedType_MAP, labels.GetConvertedType())
+	require.NotNil(t, list.GetLogicalType().GetLIST())
+	require.NotNil(t, labels.GetLogicalType().GetMAP())
+
+	var got []row
+	for value, err := range r.Rows(t.Context()) {
+		require.NoError(t, err)
+		got = append(got, value)
+	}
+	require.Equal(t, []row{want}, got)
+}

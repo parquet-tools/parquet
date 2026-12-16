@@ -33,7 +33,7 @@ func (d *jsonRowDecoder) marshalJSONRealMap(node *Node, pathStr string, res map[
 	keyPath := node.PathMap.Children["Key_value"].Children["Key"]
 	keyIndex := schemaHandler.MapIndex[keyPath.Path]
 	keySchema := schemaHandler.SchemaElements[keyIndex]
-	structKey := isGroup(schemaHandler, keyIndex) && !isListColumn(keySchema) && !isMapColumn(keySchema) &&
+	structKey := isGroup(schemaHandler, keyIndex) && !schema.IsListAnnotated(keySchema) && !schema.IsMapAnnotated(keySchema) &&
 		(keySchema.LogicalType == nil || !keySchema.LogicalType.IsSetVARIANT())
 	rlNow, _ := schemaHandler.MaxRepetitionLevel(common.StrToPath(pathStr))
 	writeKey := func(j int, key reflect.Value, stack []*Node) ([]*Node, error) {
@@ -198,26 +198,6 @@ func marshalJSONPrimitive(node *Node, se *format.SchemaElement, res map[string]*
 	return nil
 }
 
-// IsListColumn recognises both spellings: a schema built from raw
-// SchemaElement values may carry only the logical type a tag would have backfilled.
-func IsListColumn(se *format.SchemaElement) bool {
-	if lT := se.LogicalType; lT != nil && lT.IsSetLIST() {
-		return true
-	}
-	return se.GetConvertedType() == format.ConvertedType_LIST
-}
-
-func isListColumn(se *format.SchemaElement) bool {
-	return IsListColumn(se)
-}
-
-func isMapColumn(se *format.SchemaElement) bool {
-	if lT := se.LogicalType; lT != nil && lT.IsSetMAP() {
-		return true
-	}
-	return se.GetConvertedType() == format.ConvertedType_MAP
-}
-
 func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node, opts []types.ValueOption) ([]*Node, error) {
 	pathStr := node.PathMap.Path
 	schemaIndex, ok := schemaHandler.MapIndex[pathStr]
@@ -247,9 +227,9 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 		// An object fills a group's fields or a MAP's entries. A LIST's children are its
 		// repeated element, never the object's keys, so it filled none and left a null.
 		switch {
-		case isMapColumn(se):
+		case schema.IsMapAnnotated(se):
 			return d.marshalJSONRealMap(node, pathStr, res, schemaHandler, nodeBuf, stack, opts)
-		case isListColumn(se):
+		case schema.IsListAnnotated(se):
 			return nil, fmt.Errorf("column %s is a LIST and cannot take a JSON object", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		case isGroup(schemaHandler, schemaIndex):
 			return marshalJSONStruct(node, res, schemaHandler, nodeBuf, stack)
@@ -264,7 +244,7 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 		}
 	case reflect.Slice:
 		switch {
-		case isListColumn(se):
+		case schema.IsListAnnotated(se):
 			stack = marshalJSONList(node, pathStr, res, schemaHandler, nodeBuf, stack)
 		case se.GetRepetitionType() == format.FieldRepetitionType_REPEATED:
 			stack = marshalJSONRepeated(node, pathStr, res, schemaHandler, nodeBuf, stack)

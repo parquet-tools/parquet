@@ -115,20 +115,7 @@ func NewSchemaElementFromTagMap(info *Tag) (*format.SchemaElement, error) {
 	}
 
 	schema.LogicalType = logicalType
-
-	// Set ConvertedType for backward compatibility with older Parquet readers.
-	// Per Parquet spec, logical types should have corresponding converted types when applicable.
-	// Only set if not already provided by the user.
-	if logicalType != nil {
-		if schema.ConvertedType == nil {
-			schema.ConvertedType = convertedTypeFromLogicalType(logicalType)
-		}
-		// For DECIMAL, also sync schema's Scale and Precision with the logical type's values.
-		if logicalType.DECIMAL != nil {
-			schema.Scale = &logicalType.DECIMAL.Scale
-			schema.Precision = &logicalType.DECIMAL.Precision
-		}
-	}
+	syncConvertedType(schema)
 
 	applyFixedTypeLength(schema, info)
 

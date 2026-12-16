@@ -1954,3 +1954,29 @@ func TestVariantSchemasMap(t *testing.T) {
 func ptr(v int32) *int32 {
 	return &v
 }
+
+func TestCollectionAnnotations(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		logical   *format.LogicalType
+		converted format.ConvertedType
+		list      bool
+	}{
+		{"list", &format.LogicalType{LIST: format.NewListType()}, format.ConvertedType_MAP, true},
+		{"map", &format.LogicalType{MAP: format.NewMapType()}, format.ConvertedType_LIST, false},
+		{"legacy list", nil, format.ConvertedType_LIST, true},
+		{"legacy map", nil, format.ConvertedType_MAP, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := standardNamedList(format.FieldRepetitionType_REQUIRED)
+			elem := fields[1]
+			elem.LogicalType, elem.ConvertedType = tc.logical, &tc.converted
+			require.Equal(t, tc.list, IsListAnnotated(elem))
+			require.Equal(t, !tc.list, IsMapAnnotated(elem))
+			sh, err := NewSchemaHandlerFromSchemaList(fields)
+			require.NoError(t, err)
+			require.Equal(t, tc.list, sh.IsListWrapper(2))
+			require.Equal(t, tc.list, sh.GetTypes()[1].Kind() == reflect.Slice)
+		})
+	}
+}

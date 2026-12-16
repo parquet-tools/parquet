@@ -218,6 +218,11 @@ func StrToParquetTypeWithLogical(s string, pT *format.Type, cT *format.Converted
 		return nil, errNoPhysicalType(s)
 	}
 
+	// An unhandled logical type falls back to the physical parser.
+	if lT != nil {
+		cT = nil
+	}
+
 	cfg := resolveValueConfig(opts)
 	mode := cfg.Mode
 	if !mode.IsValid() {

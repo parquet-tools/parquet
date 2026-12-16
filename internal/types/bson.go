@@ -21,10 +21,10 @@ func ConvertBSONLogicalValue(val any) any {
 	return rendered
 }
 
-// isBSONAnnotated reports whether either annotation marks the column as BSON.
+// isBSONAnnotated reports whether the annotation marks the column as BSON.
 func isBSONAnnotated(cT *format.ConvertedType, lT *format.LogicalType) bool {
-	if lT != nil && lT.IsSetBSON() {
-		return true
+	if lT != nil {
+		return lT.IsSetBSON()
 	}
 	return cT != nil && *cT == format.ConvertedType_BSON
 }
