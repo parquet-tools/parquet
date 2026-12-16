@@ -300,16 +300,16 @@ Readers check footer tree completeness even when a struct, JSON schema, or schem
 
 ### Primitive Types
 
-| Primitive Type | Go Type |
+| Primitive Type | Inferred Go type |
 | --- | --- |
 | `BOOLEAN` | `bool` |
 | `INT32` | `int32` |
 | `INT64` | `int64` |
-| `INT96` ([deprecated](https://github.com/xitongsys/parquet-go/issues/420)) | `string` |
+| `INT96` ([deprecated](https://parquet.apache.org/docs/file-format/types/)) | `[]byte` |
 | `FLOAT` | `float32` |
 | `DOUBLE` | `float64` |
-| `BYTE_ARRAY` | `string` |
-| `FIXED_LEN_BYTE_ARRAY` | `string` |
+| `BYTE_ARRAY` | `[]byte` |
+| `FIXED_LEN_BYTE_ARRAY` | `[]byte` |
 
 An integer column accepts signed and unsigned Go integer fields with explicit widths of 8, 16, 32, or 64 bits, including named types with those underlying types. The writer checks that each value fits the column.
 
@@ -337,9 +337,9 @@ Following Apache Parquet’s [`ConvertedType` compatibility rules](https://githu
 
 The specification’s [unsupported logical types](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#unsupported-logical-types) section says that if a reader does not recognize a logical type or its pairing with the physical type, it should ignore the annotation and column order and use only the physical type. This library’s string parser also falls back to the physical type for a `TIMESTAMP` without a unit.
 
-| Logical Type | Primitive Type | Go Type |
+| Logical Type | Primitive Type | Inferred Go type |
 | --- | --- | --- |
-| `UTF8` | `BYTE_ARRAY` | `string` |
+| `STRING` (legacy `UTF8`) | `BYTE_ARRAY` | `string` |
 | `INT_8` | `INT32` | `int32` |
 | `INT_16` | `INT32` | `int32` |
 | `INT_32` | `INT32` | `int32` |
@@ -353,66 +353,59 @@ The specification’s [unsupported logical types](https://github.com/apache/parq
 | `TIME_MICROS` | `INT64` | `int64` |
 | `TIMESTAMP_MILLIS` | `INT64` | `int64` |
 | `TIMESTAMP_MICROS` | `INT64` | `int64` |
-| `INTERVAL` | `FIXED_LEN_BYTE_ARRAY` | `string` |
-| `DECIMAL` | `INT32`, `INT64`, `FIXED_LEN_BYTE_ARRAY`, `BYTE_ARRAY` | `int32`, `int64`, `string`, `string` |
-| `UUID` | `FIXED_LEN_BYTE_ARRAY` | `string` |
-| `FLOAT16` | `FIXED_LEN_BYTE_ARRAY` | `string` |
+| `INTERVAL` | `FIXED_LEN_BYTE_ARRAY` | `[]byte` |
+| `DECIMAL` | `INT32`, `INT64`, `FIXED_LEN_BYTE_ARRAY`, `BYTE_ARRAY` | `int32`, `int64`, `[]byte`, `[]byte` |
+| `UUID` | `FIXED_LEN_BYTE_ARRAY` | `[]byte` |
+| `FLOAT16` | `FIXED_LEN_BYTE_ARRAY` | `[]byte` |
 | `UNKNOWN` | `INT32` | `*int32` (always `nil`) |
-| `GEOMETRY` | `BYTE_ARRAY` | `string` |
-| `GEOGRAPHY` | `BYTE_ARRAY` | `string` |
+| `GEOMETRY` | `BYTE_ARRAY` | `[]byte` |
+| `GEOGRAPHY` | `BYTE_ARRAY` | `[]byte` |
+| `ENUM` | `BYTE_ARRAY` | `string` |
 | `JSON` | `BYTE_ARRAY` | `string` |
-| `BSON` | `BYTE_ARRAY` | `string` |
+| `BSON` | `BYTE_ARRAY` | `[]byte` |
 | `LIST` | - | slice |
 | `MAP` | - | map |
 
 ### string versus []byte
 
-By default, `BYTE_ARRAY`, `FIXED_LEN_BYTE_ARRAY`, and `INT96` decode to Go strings, which can hold arbitrary bytes. Typed struct fields can also use byte slices.
+The tables above show the types the reader infers. When you supply a Go struct, the same field types work for reading and writing.
 
-| API | `string` | `[]byte` | Named type of either |
-| --- | --- | --- | --- |
-| Typed writer field | yes | yes | yes, from v3.9.0 for a named `[]byte` |
-| Typed reader destination | yes | yes | yes |
-| Schema-inferred row, column and dictionary inspection | default | with `reader.WithByteSlices(true)` | no |
-| Map key | yes | no, Go map keys must be comparable | a named `string` only |
+| Go field type | Accepted Parquet columns |
+| --- | --- |
+| `[]byte` | All `BYTE_ARRAY`, `FIXED_LEN_BYTE_ARRAY` (FLBA), and `INT96` columns |
+| `string` | Only `BYTE_ARRAY` annotated as `STRING` (legacy `UTF8`), `JSON`, or `ENUM` |
 
-`reader.WithByteSlices(true)` also applies to `INT96` and to bounds returned by `pr.DecodeStatisticsMinMax`. Each returned slice can be modified independently. Inferred MAP keys remain comparable, and explicit Go destinations keep their declared types.
+- Named types follow the same rules. For example, `type Label string` works for text, and `type Digest []byte` works for both text and binary data.
+- Use `*[]byte` for an optional byte array and `[][]byte` for repeated byte arrays or a list of byte arrays. A nil pointer represents null.
+- A `[]uint8` field tagged as `LIST` holds individual integers.
+- Binary fields in `MAP` keys use `string`, even in nested structs, because Go requires comparable keys. Binary fields in `MAP` values use `[]byte`.
 
-`types.DecodeINT96`, `types.FormatInterval`, and `types.FormatDecimalBytes` accept strings, byte slices, and named forms of either. The v3 helpers `types.INT96ToTime(string)`, `types.IntervalToString([]byte)`, and `types.DECIMAL_BYTE_ARRAY_ToString([]byte, int, int)` retain their original signatures.
+Column reads, dictionary values, and statistics bounds follow the inferred types. Each byte slice is independently mutable. JSON text keeps its original whitespace and number formatting.
 
-At a byte-backed primitive column, `marshal.ConvertToJSONFriendly` treats a `[]byte` as one value, including each element of a legacy `repetitiontype=REPEATED` column. At a `LIST` column it treats the bytes as list elements. The typed writer always treats `[]byte` as a primitive value and requires a slice of the declared element type for a `LIST`.
+Use `parquet.WithByteSlices(true)` to get text as `[]byte` in inferred rows, columns, dictionaries, and statistics. Explicit struct fields keep their declared types.
 
-All four Go representations render according to the column annotation.
+See the [byte representation example](example/byte_representation/byte_representation.go) for typed and inferred reads of the same file.
 
-| Byte-backed column | `marshal.ConvertToJSONFriendly` and interpreted `types.ConvertValue` | Raw `types.ConvertValue` |
+#### Fixed widths
+
+Each value must match the column width exactly. The writer rejects empty slices and values of the wrong length.
+
+| Column | Width in bytes | Schema `length` |
 | --- | --- | --- |
-| Text (`UTF8`, `STRING`, `ENUM`, `JSON`) | Go `string` | Go `string` |
-| `DECIMAL` | Exact `json.Number` | Base64 string |
-| Unannotated | Base64 string | Base64 string |
+| Unannotated FLBA or FLBA with `DECIMAL` | Declared width | Required, positive |
+| FLBA with `FLOAT16` | 2 | Omit or set to `2` |
+| FLBA with `INTERVAL` | 12 | Omit or set to `12` |
+| FLBA with `UUID` | 16 | Omit or set to `16` |
+| `INT96` | 12 | Omit |
 
-Up to v3.13.2, interpreted rendering returned a named `string` or `[]byte` at a byte-backed DECIMAL column unconverted. Text annotations also preserved a named string’s Go type in both modes.
+Struct tags, CSV metadata, and JSON schemas reject an explicit `length=0` for FLBA. A `parquet.Tag` built in Go treats zero as an omitted length. When calling `parquet.StrToParquetTypeWithLogical` directly, pass `2` for `FLOAT16` and `16` for `UUID`.
 
-Up to v3.8.3, `marshal.ConvertToJSONFriendly` could render a `[]byte` at a primitive column as a JSON array of numbers depending on `WithEnforceUTF8`. That option now controls only UTF-8 validation. Writing a named `[]byte` also failed with `convert T to string` in those releases, although writing the other three representations and reading into all four worked.
+#### Text conversion
 
-An `INT96` column takes the same four representations, whether required, optional, a `LIST` element or a `MAP` value. Up to v3.13.0 a `[]byte` field for one was mistaken for a `LIST`, so building the schema failed with `not a valid Type string` for both readers and writers, unless the field was a legacy `repetitiontype=REPEATED` column. In the same releases, `marshal.ConvertToJSONFriendly` rendered an `INT96` `[]byte` as a JSON array of its 12 byte values rather than a timestamp, and reported one in a `repetitiontype=REPEATED` column as unrenderable. Given a single `[]byte` with `WithPrefixPath` naming a byte-backed leaf, it took each byte for a row: an `INT96` leaf reported unrenderable, while a `BYTE_ARRAY` or `FIXED_LEN_BYTE_ARRAY` leaf rendered a numeric array rather than base64. A single `[][]byte` with the prefix naming a `LIST` of such values was taken the same way, each element as a row.
-
-Writers size a `[]byte` value by its length, as they do a `string`, when deciding where to end a page, so the two write the same file. Up to v3.13.0 a `[]byte` counted four bytes for each byte it held, so its pages ended early: the values were unchanged, but the column was split into more, smaller pages than the same data written as `string`.
-
-`UUID`, `FLOAT16`, and `INTERVAL` have the column width fixed by the specification at 16, 2, and 12 bytes. A struct tag, CSV metadata entry, or JSON schema that annotates one of them may leave `length` out and get the fixed width filled in; declaring any other width is an error, including an explicit `length=0` in a written-out tag. Code that builds a `common.Tag` directly cannot express an explicit zero, since an unset `Length` and a deliberate `0` are the same value there, and both get the fixed width. `parquet.StrToParquetTypeWithLogical` requires the same width in their `length` argument for `UUID` and `FLOAT16`; releases up to v3.8.2 ignored that argument, so a direct caller that passed `0` has to pass the column width.
-
-An `INTERVAL` is written as `2 mon 3 day 4.500 sec`, the form the read path renders, and each component is read over its whole field. From v3.9.0 a component carrying anything the number does not account for is rejected, naming the component and the text supplied: `2abc mon`, `4.5abc sec`, and `0x10 mon`, which up to v3.8.3 stored 2 months, 4.5 seconds and a zero interval respectively, each because scanning took the digits it could read and reported nothing for what it left behind. Months and days are whole numbers with no sign, seconds a decimal the millisecond field can hold; the unit names match on their first three letters, so `mon`, `mons` and `month` are one unit. The type is annotated by converted type alone and no logical type for it is agreed across implementations, so this text is a parquet-go convention and round-tripping through this library is the fidelity it offers.
-
-A `FIXED_LEN_BYTE_ARRAY` column must declare a positive `length`. The declared width is what values are encoded and decoded with, so a zero-width column is unusable in either direction: everything written to it comes back empty, and reading an existing file through such a declaration decodes every value as empty. A tag, CSV metadata entry, or JSON schema that omits `length` or sets `length=0` is now rejected when the schema is built, which includes building a reader over a struct whose tag left it out; a raw `[]*parquet.SchemaElement` or `*schema.SchemaHandler`, which never passes through tag validation, is rejected when the writer is created.
-
-Every value written to such a column must be exactly that wide, annotated (`DECIMAL`, `INTERVAL`, `FLOAT16`, `UUID`) or not. A value of any other width is rejected by `Write`; up to v3.8.3 it was written verbatim, so a longer value came back truncated and a shorter one left the column chunk unreadable. The Go zero value is not exempt: an empty string in a `FIXED_LEN_BYTE_ARRAY` field is an error, and a column that has to carry no value needs `repetitiontype=OPTIONAL` and a `nil` pointer.
-
-An `INT96` value must be exactly 12 bytes, as a `string` or a `[]byte`, and is rejected the same way otherwise. Up to v3.13.0 the writer concatenated whatever it was given and the reader splits every 12 bytes, so a wrong-width value shifted the bytes of the values around it: an 11-byte value followed by a 13-byte one wrote without error and read back as two different 12-byte values.
-
-Writers that take string input read an unannotated `FIXED_LEN_BYTE_ARRAY` value as base64 and check the decoded width against the column, rejecting anything that is not base64 or does not decode to the declared width, naming the string that was supplied. `CSVWriter` converts each row as it is handed over, so that error returns from `WriteString`; `JSONWriter` returns the conversion error from `Write`. Up to v3.8.3 the reading was guessed per value, base64 first and the literal string as a fallback, so `0123456789abcdef` for an `FLBA(16)` column was stored as the 12 bytes it decodes to while `abc bcd` for an `FLBA(7)` column was stored as its own seven characters. See [Value Modes](#value-modes) for the rule that replaced the guess.
-
-`CSVWriter.Write` takes typed values rather than text. A `BYTE_ARRAY`, `FIXED_LEN_BYTE_ARRAY`, or `INT96` column accepts a `[]byte` there as well as a `string`; up to v3.12.0 a `[]byte` panicked while the page statistics were computed. Only an untyped `nil` is a null: a nil `[]byte` is an empty value, as is a struct field pointing at a nil slice.
-
-Type aliases are supported, for example `type MyString string`, when the base type follows the table. Conversion utilities are available in [types/converter.go](types/converter.go).
+- `parquet.ConvertToJSONFriendly` and `parquet.ConvertValue` accept both strings and byte slices. They render text as strings and unannotated byte arrays as base64. Interpreted mode renders byte-backed `DECIMAL` values as exact `json.Number` values. Raw mode renders them as base64.
+- `CSVWriter.WriteString` and `JSONWriter.Write` expect base64 for unannotated FLBA values. The decoded bytes must match the declared width. See [Value Modes](#value-modes).
+- `CSVWriter.Write` accepts physical values as `string` or `[]byte` for `BYTE_ARRAY`, FLBA, and `INT96`. Only an untyped `nil` represents null. A nil byte slice represents an empty value.
+- `parquet.ParseIntervalString` accepts intervals such as `2 mon 3 day 4.500 sec`. Months and days are unsigned integers. Seconds may include a fraction and are rounded to milliseconds. Unit names start with `mon`, `day`, or `sec`, ignoring case.
 
 ### Reading Values
 
@@ -459,7 +452,7 @@ Text columns render as text. `STRING`, `ENUM` and `JSON`, under either spelling 
 | `[]byte("hello")` | the `[]byte`, which a JSON encoder writes as `"aGVsbG8="` | `"hello"` |
 | a named type defined from `[]byte` | as for `[]byte` above | `"hello"` |
 
-Raw mode already normalized these, so the change is to the interpreted path, and `types.ConvertToJSONType` shares it. No read path in this module produces such a value, since `BYTE_ARRAY` decodes to `string`; it arises from handing bytes to the converter directly, as `marshal.ConvertToJSONFriendly` does for a `[]byte` struct field.
+Raw and interpreted conversion both normalize byte slices for text annotations.
 
 A value whose Go type is defined from `int32` or `int64`, such as `type cents int32`, converts as the built-in integer would. This applies to `marshal.ConvertToJSONFriendly`, both modes of `types.ConvertValue`, and the exported converters such as `types.ConvertDecimalValue`.
 
@@ -562,7 +555,7 @@ The mode reaches the conversion helpers as `types.ValueOption`, which `parquet.S
 
 ### BSON Values
 
-A `BSON` column is a `BYTE_ARRAY` holding a BSON document, and its Go representation is a `string` of those raw bytes. Its interpreted form on both sides is [canonical MongoDB Extended JSON](https://www.mongodb.com/docs/manual/reference/mongodb-extended-json/): `types.ConvertValue` renders a document as Extended JSON text, and `JSONWriter`, `CSVWriter`, and the `types.StrToParquetType` helpers read that text back. Canonical rather than relaxed, because the `{"$numberInt": "1"}` wrappers are what distinguish an `int32` from an `int64` and an `ObjectID` from a string; relaxed and hand-written JSON such as `{"i": 1}` is accepted on input as well.
+A `BSON` column is a `BYTE_ARRAY` holding a BSON document, and its Go representation is a `[]byte` containing the raw document. Its interpreted form on both sides is [canonical MongoDB Extended JSON](https://www.mongodb.com/docs/manual/reference/mongodb-extended-json/): `types.ConvertValue` renders a document as Extended JSON text, and `JSONWriter`, `CSVWriter`, and the `types.StrToParquetType` helpers read that text back. Canonical rather than relaxed, because the `{"$numberInt": "1"}` wrappers are what distinguish an `int32` from an `int64` and an `ObjectID` from a string; relaxed and hand-written JSON such as `{"i": 1}` is accepted on input as well.
 
 The text is a JSON string in JSON output, not a nested object, so the document's own field order survives: a Go map would have reordered the fields and written back a different document. A JSON object for a `BSON` column is therefore an error rather than an alternative spelling. Text that is not exactly one JSON document fails the write with a `parse BSON` error, trailing text included.
 
@@ -614,7 +607,7 @@ The check is also the one way the reader can hand you a value it will not take b
 
 ### UUID Values
 
-A `UUID` column is a `FIXED_LEN_BYTE_ARRAY(16)`, and its Go representation is a `string` holding the 16 raw bytes. Writers that take Go values directly, such as `Writer[T]` over structs or maps, write that string as-is: convert to the raw 16 bytes before handing a value to those writers, since a string of any other width is rejected when the page is built.
+A `UUID` column is a `FIXED_LEN_BYTE_ARRAY(16)`. Pass the 16 raw bytes in a `[]byte` field when writing typed rows.
 
 Writers that take string input parse the value instead. `JSONWriter`, `CSVWriter`, and the `types.StrToParquetTypeWithLogical` helper accept these textual forms:
 
@@ -625,7 +618,7 @@ Writers that take string input parse the value instead. `JSONWriter`, `CSVWriter
 | Braced | `{550e8400-e29b-41d4-a716-446655440000}` |
 | URN | `urn:uuid:550e8400-e29b-41d4-a716-446655440000` |
 
-The writers pass the column's declared width to those helpers themselves; a direct caller has to pass `16`, as noted under [Logical Types](#logical-types).
+The writers pass the column's declared width to those helpers themselves; a direct caller has to pass `16`, as noted under [Fixed widths](#fixed-widths).
 
 Any other input fails the write with a `parse UUID` error, including a 38-byte string in some wrapper other than braces such as `[550e8400-e29b-41d4-a716-446655440000]`. Releases up to v3.8.2 silently wrote unparsable input as the raw bytes of the string itself, padding or truncating it to 16 bytes and corrupting the column value, and a `UUID` column declared with a width other than 16 truncated every value it stored. That fallback also let a 16-byte binary string through unchanged; convert such values to one of the forms above first, for example with `uuid.FromBytes([]byte(v))` and `String()`.
 
@@ -890,7 +883,7 @@ To recover, call `Reset`, or `SetSchemaFromJSON` on a `Reader`. Either clears ev
 
 A reset requested with an already-cancelled context preserves the current position, including rows `Rows` has fetched but not yet yielded. A reset that fails after it starts drops those rows, and reads report `ErrResetRequired` until a reset succeeds. To resume at a known row, track the number of rows successfully consumed and call `SkipRows` with that count after resetting. If the error only indicates cancellation or deadline expiry, retry the operation with a fresh context.
 
-Writers convert each row into column buffers during `Write`. Callers can reuse mutable input immediately. Remove `WithRowCopy` when migrating.
+Writers convert each row into column buffers during `Write`. Callers can reuse mutable input immediately.
 
 Typed, CSV, and JSON writers accept a row before attempting an automatic flush. Recovery depends on where the error occurred.
 
