@@ -661,7 +661,7 @@ JSON output renders a `TIME` as `HH:MM:SS` with the column's fractional width. A
 
 ### TIMESTAMP Values
 
-A `TIMESTAMP` column stores a count of milliseconds, microseconds, or nanoseconds since the Unix epoch, and `JSONWriter`, `CSVWriter`, and `types.StrToParquetTypeWithLogical` accept either an RFC 3339 timestamp or that bare count. Bare counts must occupy the whole field, so `"123abc"` fails for both logical and legacy converted annotations.
+A `TIMESTAMP` column stores a count of milliseconds, microseconds, or nanoseconds since the Unix epoch, and `JSONWriter`, `CSVWriter`, and `parquet.StrToParquetTypeWithLogical` accept either an RFC 3339 timestamp or that bare count. Bare counts must occupy the whole field, so `"123abc"` fails for both logical and legacy converted annotations.
 
 Local timestamps (`isAdjustedToUTC=false`) preserve the input's wall-clock fields. For a local millisecond column, `2023-07-01T00:00:00-07:00`, `2023-07-01T00:00:00Z`, and `2023-07-01T00:00:00` all render as `2023-07-01T00:00:00.000`. Through v3.13.2 the CSV and JSON writers first converted offset-bearing input to UTC, so they stored `07:00` in the local column for that `-07:00` example. They now store `00:00`. For a UTC-adjusted column, the same offset-bearing input renders as `2023-07-01T07:00:00.000Z`, and input without an offset is taken as UTC; through v3.16.0 it was rejected.
 
@@ -671,17 +671,13 @@ Legacy converted timestamp and time types stand for UTC-adjusted values, as the 
 - A local millisecond or microsecond timestamp or time still carries the legacy converted type alongside its local logical type, as the specification requires for older readers. Its logical type decides how it is read. Nanosecond units have no converted type.
 - Through v3.16.0 these tags were written with a local logical type, so readers such as PyArrow read those columns as local. Files already written keep their annotations.
 
-`types.TIMESTAMP_MILLISToTime`, `types.TIMESTAMP_MICROSToTime`, and `types.TIMESTAMP_NANOSToTime` return local timestamp fields in `time.UTC`. Through v3.13.2 they added the count to the epoch in `time.Local` and returned a time in that location. Daylight-saving changes could shift the displayed hour, and JSON output included a trailing `Z`. Callers using `.Unix()` on the returned time can now get a different instant. To interpret those fields in a particular location, construct a `time.Date` with the returned calendar and clock fields and the intended location.
+`parquet.TIMESTAMP_MILLISToTime`, `parquet.TIMESTAMP_MICROSToTime`, and `parquet.TIMESTAMP_NANOSToTime` return local timestamp fields in `time.UTC`. Through v3.13.2 they added the count to the epoch in `time.Local` and returned a time in that location. Daylight-saving changes could shift the displayed hour, and JSON output included a trailing `Z`. Callers using `.Unix()` on the returned time can now get a different instant. To interpret those fields in a particular location, construct a `time.Date` with the returned calendar and clock fields and the intended location.
 
 Millisecond and microsecond conversions use the column's own unit. Through v3.8.3 the string write path scaled both from nanoseconds, so dates such as `2300-01-01T00:00:00Z` wrapped. It also truncated negative fractions toward zero, storing `1969-12-31T23:59:59.9995Z` as zero milliseconds instead of `-1`. Through v3.13.2 the exported time conversion helpers still scaled through nanoseconds, as did the `ToISO8601` helpers used by `marshal.ConvertToJSONFriendly`. They now read `253402300799999` milliseconds as `9999-12-31T23:59:59.999Z`. For `TIMESTAMP_NANOS` columns, the string writers reject dates outside the nanosecond range (roughly 1678 through 2262).
 
-`types.TimeToTIMESTAMP_NANOS` returns no error, so it cannot report a time outside that range:
+`parquet.TimeToTIMESTAMP_MILLIS`, `parquet.TimeToTIMESTAMP_MICROS`, and `parquet.TimeToTIMESTAMP_NANOS` return `(int64, error)`. If the count in the requested unit overflows, the helper returns zero and an error matching `errors.Is(err, strconv.ErrRange)`. Milliseconds and microseconds round down to the start of the tick, including before the epoch. The [all types example](example/all_types/all_types.go) shows how to handle conversion errors for all three units.
 
-- The range runs from `1677-09-21T00:12:43.145224192Z` to `2262-04-11T23:47:16.854775807Z`.
-- Outside it the result is undefined, as for `time.Time.UnixNano`. For example, `2300-01-01` encodes as a count that reads back in 1715.
-- For a UTC-adjusted timestamp, the instant must fall inside the range. Check `t` against `time.Unix(0, math.MinInt64)` and `time.Unix(0, math.MaxInt64)` before calling.
-- For a local timestamp, the wall-clock fields must fall inside it, whatever `t`'s location. Check `time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)` instead. For example, `2262-04-12T00:00:00+01:00` is inside the range as an instant but outside it as a local timestamp.
-- v4 will return an error instead ([#732](https://github.com/hangxie/parquet-go/issues/732)).
+With `adjustedToUTC=true`, the range check applies to the instant. With `false`, it applies to the wall-clock fields interpreted in UTC. The nanosecond range runs from `1677-09-21T00:12:43.145224192Z` through `2262-04-11T23:47:16.854775807Z`. For example, `2262-04-12T00:00:00+01:00` fits as an instant but overflows as a local timestamp.
 
 For `TIMESTAMP` columns, the CSV and JSON writers accept calendar years `0000` through `9999` in timestamp text. MILLIS and MICROS can render years outside that range, but the writers reject the resulting timestamp strings. To write those values back, supply the signed decimal tick count in the column's unit. For example, `10000-01-01T00:00:00.000Z` is `253402300800000` milliseconds or `253402300800000000` microseconds. In JSON, a quoted count preserves every digit even when an intermediate tool uses floating-point numbers.
 
@@ -1410,7 +1406,7 @@ go build -tags example ./example/all_types
 
 ## Local Development
 
-Run `make work` to generate a local, gitignored `go.work` wiring the root module, `source/*` sub-modules, and `example` together without `replace` directives in `go.mod`; targets such as `make all` and `make test` invoke it automatically. Run `make standalone-test` to verify each module builds and passes tests with `GOWORK=off` against its published `go.mod` requirements.
+Run `make work` to generate a local, gitignored `go.work` that connects the root module, storage adapters, and examples. Targets such as `make all` and `make test` do this automatically. Run `make example` to build examples against the current checkout, including unreleased API changes. Run `make standalone-test` to test the library and storage adapters with `GOWORK=off` against the versions in their respective `go.mod` files.
 
 The direct large-string size regression is opt-in because it allocates a 2 GiB string. On a 64-bit system with at least 3 GiB of available memory, run `PARQUET_GO_TEST_LARGE_ALLOC=1 go test ./internal/common -run '^TestStringFuncTable_MinMaxSizeLargeValue$' -count=1`. The test skips during ordinary runs and when `-short` is set.
 

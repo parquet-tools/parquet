@@ -123,12 +123,12 @@ func StrToParquetType(s string, pT *format.Type, cT *format.ConvertedType, lengt
 		return parseTimeOfDay(s, "TIME_MICROS", time.Microsecond)
 	case format.ConvertedType_TIMESTAMP_MILLIS:
 		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-			return t.UnixMilli(), nil
+			return TimeToTIMESTAMP_MILLIS(t, true)
 		}
 		return strToTickCount(s, "TIMESTAMP_MILLIS")
 	case format.ConvertedType_TIMESTAMP_MICROS:
 		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-			return t.UnixMicro(), nil
+			return TimeToTIMESTAMP_MICROS(t, true)
 		}
 		return strToTickCount(s, "TIMESTAMP_MICROS")
 	case format.ConvertedType_INTERVAL:

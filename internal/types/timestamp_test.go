@@ -3,6 +3,7 @@ package types
 import (
 	"math"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -83,7 +84,9 @@ func TestTimestampMillisWideDates(t *testing.T) {
 		t.Run(tc.text, func(t *testing.T) {
 			instant, err := time.Parse(time.RFC3339Nano, tc.text)
 			require.NoError(t, err)
-			require.Equal(t, tc.millis, TimeToTIMESTAMP_MILLIS(instant, true))
+			got, err := TimeToTIMESTAMP_MILLIS(instant, true)
+			require.NoError(t, err)
+			require.Equal(t, tc.millis, got)
 			require.Equal(t, tc.text, TIMESTAMP_MILLISToISO8601(tc.millis, true))
 		})
 	}
@@ -94,7 +97,7 @@ func TestTimestampConversions(t *testing.T) {
 	require.NoError(t, err)
 	for _, unit := range []struct {
 		name      string
-		encode    func(time.Time, bool) int64
+		encode    func(time.Time, bool) (int64, error)
 		decode    func(int64, bool) time.Time
 		ticks     func(time.Time) int64
 		precision time.Duration
@@ -120,7 +123,9 @@ func TestTimestampConversions(t *testing.T) {
 						want = time.Date(input.Year(), input.Month(), input.Day(), input.Hour(), input.Minute(), input.Second(), input.Nanosecond(), time.UTC)
 					}
 					ticks := unit.ticks(want)
-					require.Equal(t, ticks, unit.encode(input, adjusted), "%v adjusted=%v", input, adjusted)
+					got, err := unit.encode(input, adjusted)
+					require.NoError(t, err)
+					require.Equal(t, ticks, got, "%v adjusted=%v", input, adjusted)
 					require.Equal(t, want.Truncate(unit.precision), unit.decode(ticks, adjusted))
 				}
 			}
@@ -128,39 +133,91 @@ func TestTimestampConversions(t *testing.T) {
 	}
 }
 
-// TestTimeToTIMESTAMP_NANOSRange pins the ends of the range the README documents for TimeToTIMESTAMP_NANOS.
-func TestTimeToTIMESTAMP_NANOSRange(t *testing.T) {
-	first := time.Date(1677, 9, 21, 0, 12, 43, 145224192, time.UTC)
-	last := time.Date(2262, 4, 11, 23, 47, 16, 854775807, time.UTC)
-	require.Equal(t, time.Unix(0, math.MinInt64).UTC(), first)
-	require.Equal(t, time.Unix(0, math.MaxInt64).UTC(), last)
-	for _, adjusted := range []bool{false, true} {
-		require.Equal(t, int64(math.MinInt64), TimeToTIMESTAMP_NANOS(first, adjusted))
-		require.Equal(t, int64(math.MaxInt64), TimeToTIMESTAMP_NANOS(last, adjusted))
-		require.Equal(t, last, TIMESTAMP_NANOSToTime(TimeToTIMESTAMP_NANOS(last, adjusted), adjusted))
-	}
-
-	// A local timestamp encodes its wall-clock fields, so the range applies to them, not to the instant.
+func TestTimestampRange(t *testing.T) {
 	east, west := time.FixedZone("UTC+1", 3600), time.FixedZone("UTC-1", -3600)
-	lastEast := time.Date(2262, 4, 11, 23, 47, 16, 854775807, east)
-	firstWest := time.Date(1677, 9, 21, 0, 12, 43, 145224192, west)
-	require.Equal(t, int64(math.MaxInt64), TimeToTIMESTAMP_NANOS(lastEast, false))
-	require.Equal(t, int64(math.MinInt64), TimeToTIMESTAMP_NANOS(firstWest, false))
-	require.Equal(t, int64(math.MaxInt64)-int64(time.Hour), TimeToTIMESTAMP_NANOS(lastEast, true))
-	require.Equal(t, int64(math.MinInt64)+int64(time.Hour), TimeToTIMESTAMP_NANOS(firstWest, true))
+	for _, unit := range []struct {
+		name        string
+		encode      func(time.Time, bool) (int64, error)
+		first, last time.Time
+		precision   time.Duration
+	}{
+		{"TIMESTAMP_MILLIS", TimeToTIMESTAMP_MILLIS, time.UnixMilli(math.MinInt64), time.UnixMilli(math.MaxInt64), time.Millisecond},
+		{"TIMESTAMP_MICROS", TimeToTIMESTAMP_MICROS, time.UnixMicro(math.MinInt64), time.UnixMicro(math.MaxInt64), time.Microsecond},
+		{"TIMESTAMP_NANOS", TimeToTIMESTAMP_NANOS, time.Date(1677, 9, 21, 0, 12, 43, 145224192, time.UTC), time.Date(2262, 4, 11, 23, 47, 16, 854775807, time.UTC), time.Nanosecond},
+	} {
+		t.Run(unit.name, func(t *testing.T) {
+			first, last := unit.first.UTC(), unit.last.UTC()
+			end := last.Add(unit.precision)
+			for _, tc := range []struct {
+				name     string
+				input    time.Time
+				adjusted bool
+				want     int64
+				overflow bool
+			}{
+				{"first", first, true, math.MinInt64, false},
+				{"last tick", last, true, math.MaxInt64, false},
+				{"last instant", end.Add(-time.Nanosecond), true, math.MaxInt64, false},
+				{"before", first.Add(-time.Nanosecond), true, 0, true},
+				{"after", end, true, 0, true},
+				{"local first", first.Add(-time.Hour).In(east), false, math.MinInt64, false},
+				{"local last", last.Add(time.Hour).In(west), false, math.MaxInt64, false},
+				{"local before", first.Add(time.Hour - time.Nanosecond).In(west), false, 0, true},
+				{"local after", end.Add(-time.Hour).In(east), false, 0, true},
+				{"instant east", end.Add(-time.Hour).In(east), true, math.MaxInt64 - int64(time.Hour/unit.precision) + 1, false},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					got, err := unit.encode(tc.input, tc.adjusted)
+					if tc.overflow {
+						require.ErrorIs(t, err, strconv.ErrRange)
+						require.ErrorContains(t, err, unit.name)
+					} else {
+						require.NoError(t, err)
+					}
+					require.Equal(t, tc.want, got)
+				})
+			}
+		})
+	}
+}
 
-	// 2262-04-12T00:00:00+01:00 is inside the range as an instant but past it as wall-clock fields.
-	pastEast := time.Date(2262, 4, 12, 0, 0, 0, 0, east)
-	wallClock := time.Date(pastEast.Year(), pastEast.Month(), pastEast.Day(), pastEast.Hour(), pastEast.Minute(), pastEast.Second(), pastEast.Nanosecond(), time.UTC)
-	require.False(t, pastEast.After(last))
-	require.True(t, wallClock.After(last))
-	require.Equal(t, pastEast.UnixNano(), TimeToTIMESTAMP_NANOS(pastEast, true))
+func TestTimestampLargeZoneOffset(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("Offsets wider than a duration require 64-bit ints")
+	}
+	for _, offset := range []int64{10_000_000_000, -10_000_000_000} {
+		t.Run(strconv.FormatInt(offset, 10), func(t *testing.T) {
+			zone := time.FixedZone("large-offset", int(offset))
+			epoch := time.Unix(0, 0).In(zone)
+			nanos, err := TimeToTIMESTAMP_NANOS(epoch, false)
+			require.ErrorIs(t, err, strconv.ErrRange)
+			require.Zero(t, nanos)
+			nanos, err = TimeToTIMESTAMP_NANOS(epoch, true)
+			require.NoError(t, err)
+			require.Zero(t, nanos)
+			millis, err := TimeToTIMESTAMP_MILLIS(epoch, false)
+			require.NoError(t, err)
+			require.Equal(t, offset*1_000, millis)
+			micros, err := TimeToTIMESTAMP_MICROS(epoch, false)
+			require.NoError(t, err)
+			require.Equal(t, offset*1_000_000, micros)
 
+			// A large offset can also bring an instant back into range.
+			nanos, err = TimeToTIMESTAMP_NANOS(time.Unix(-offset, 123).In(zone), false)
+			require.NoError(t, err)
+			require.Equal(t, int64(123), nanos)
+		})
+	}
+}
+
+func TestTimestampNanosLocalStringRange(t *testing.T) {
+	pastEast := time.Date(2262, 4, 12, 0, 0, 0, 0, time.FixedZone("UTC+1", 3600))
 	int64T := format.Type_INT64
 	got, err := StrToParquetTypeWithLogical("2262-04-12T00:00:00+01:00", &int64T, nil, createTimestampLogicalType(false, false, true, true), 0, 0)
 	require.NoError(t, err)
 	require.Equal(t, pastEast.UnixNano(), got)
 	_, err = StrToParquetTypeWithLogical("2262-04-12T00:00:00+01:00", &int64T, nil, createTimestampLogicalType(false, false, true, false), 0, 0)
+	require.ErrorIs(t, err, strconv.ErrRange)
 	require.ErrorContains(t, err, "outside the range a nanosecond count can hold")
 }
 

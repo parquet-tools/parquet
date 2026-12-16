@@ -101,7 +101,7 @@ jobs:
       - name: Running 32-bit tests
         run: make test-386
 
-  # Verify each module builds and passes tests standalone against published go.mod requirements.
+  # Verify the library and storage adapters against their published dependencies.
   standalone:
     runs-on: ubuntu-latest
     permissions:
