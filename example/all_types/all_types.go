@@ -189,9 +189,38 @@ func main() {
 		fmt.Println("Can't create parquet writer", err)
 		return
 	}
+	closeOnError := func() {
+		if err := pw.Close(); err != nil {
+			log.Println("Close error", err)
+		}
+	}
 	decimals := []int32{0, 1, 22, 333, 4444, 0, -1, -22, -333, -4444}
 	for i := range 10 {
-		ts, _ := time.Parse("2006-01-02T15:04:05.000000Z", fmt.Sprintf("2022-01-01T%02d:%02d:%02d.%03d%03dZ", i, i, i, i, i))
+		ts := time.Date(2022, time.January, 1, i, i, i, i*1_001_000, time.UTC)
+		millis, err := parquet.TimeToTIMESTAMP_MILLIS(ts, true)
+		if err != nil {
+			log.Println("Convert UTC timestamp to milliseconds", err)
+			closeOnError()
+			return
+		}
+		micros, err := parquet.TimeToTIMESTAMP_MICROS(ts, true)
+		if err != nil {
+			log.Println("Convert UTC timestamp to microseconds", err)
+			closeOnError()
+			return
+		}
+		localMicros, err := parquet.TimeToTIMESTAMP_MICROS(ts, false)
+		if err != nil {
+			log.Println("Convert local timestamp to microseconds", err)
+			closeOnError()
+			return
+		}
+		nanos, err := parquet.TimeToTIMESTAMP_NANOS(ts, false)
+		if err != nil {
+			log.Println("Convert local timestamp to nanoseconds", err)
+			closeOnError()
+			return
+		}
 		strI := fmt.Sprintf("%d", i)
 		interval := make([]byte, 4)
 		binary.LittleEndian.PutUint32(interval, uint32(i))
@@ -236,11 +265,11 @@ func main() {
 			TimeMicros:        int64(i) * 1_000_001,
 			TimeMicros2:       int64(i) * 1_000_001,
 			TimeNanos2:        int64(i) * 1_000_000_001,
-			TimestampMillis:   int64(i) + 1_640_995_200_000,
-			TimestampMillis2:  int64(i) + 1_640_995_200_000,
-			TimestampMicros:   int64(i) + 1_640_995_200_000_000,
-			TimestampMicros2:  int64(i) + 1_640_995_200_000_000,
-			TimestampNanos2:   int64(i) + 1_640_995_200_000_000_000,
+			TimestampMillis:   millis,
+			TimestampMillis2:  millis,
+			TimestampMicros:   micros,
+			TimestampMicros2:  localMicros,
+			TimestampNanos2:   nanos,
 			Interval:          string(bytes.Repeat(interval, 3)),
 			Int8Logical:       int32(i%128 - 64),
 			Uint16Logical:     int32(i * 1000),

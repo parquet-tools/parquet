@@ -122,8 +122,7 @@ compat-test: deps testdata
 		(cd "$$m" && CGO_ENABLED=1 go test -race -count 1 -trimpath ./...); \
 	done
 
-# CI-only: verify every module builds and tests standalone (GOWORK=off) against
-# its published go.mod requirements rather than local workspace overrides.
+# Test the library and adapters against published dependencies. Examples use the workspace.
 .PHONY: standalone-test
 standalone-test: testdata
 	@echo "==> Running standalone module checks (GOWORK=off)"
@@ -131,9 +130,7 @@ standalone-test: testdata
 	for m in $(ALL_MODULES); do \
 		echo "    ==> $$m"; \
 		(cd "$$m" && GOWORK=off CGO_ENABLED=1 $(GO) test -mod=readonly -count 1 -trimpath ./...); \
-	done; \
-	echo "    ==> example"; \
-	(cd example && GOWORK=off $(GO) build -mod=readonly -tags example ./...)
+	done
 
 # CI-only: a 32-bit build, where int, uint and uintptr are 32 bits wide; the race detector needs a 64-bit target.
 .PHONY: test-386
@@ -184,7 +181,7 @@ pages-coverage: deps testdata  ## Collect coverage history and build charts (COL
 		$(GO) tool cover -html=$(BUILD_DIR)/test/coverage.out -o $(PAGES_DIR)/coverage.html
 
 .PHONY: example
-example: deps  ## Run all examples
+example: deps  ## Build all examples against the current checkout
 	@echo "==> Compiling all examples"
 	@mkdir -p build/example
 	@set -euo pipefail; \

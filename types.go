@@ -204,11 +204,11 @@ var (
 	TIME_MICROSToTimeFormat = itypes.TIME_MICROSToTimeFormat
 	// TIME_MILLISToTimeFormat formats millisecond times as HH:MM:SS.mmm.
 	TIME_MILLISToTimeFormat = itypes.TIME_MILLISToTimeFormat
-	// TimeToTIMESTAMP_MICROS converts time.Time to microseconds since epoch.
+	// TimeToTIMESTAMP_MICROS encodes the instant if adjustedToUTC or the wall clock otherwise, wrapping strconv.ErrRange on overflow.
 	TimeToTIMESTAMP_MICROS = itypes.TimeToTIMESTAMP_MICROS
-	// TimeToTIMESTAMP_MILLIS converts time.Time to milliseconds since epoch.
+	// TimeToTIMESTAMP_MILLIS encodes the instant if adjustedToUTC or the wall clock otherwise, wrapping strconv.ErrRange on overflow.
 	TimeToTIMESTAMP_MILLIS = itypes.TimeToTIMESTAMP_MILLIS
-	// TimeToTIMESTAMP_NANOS converts time.Time to nanoseconds since epoch.
+	// TimeToTIMESTAMP_NANOS encodes the instant if adjustedToUTC or the wall clock otherwise, wrapping strconv.ErrRange on overflow.
 	TimeToTIMESTAMP_NANOS = itypes.TimeToTIMESTAMP_NANOS
 	// TimeToTIME_MICROS converts time.Time to microseconds since midnight.
 	TimeToTIME_MICROS = itypes.TimeToTIME_MICROS

@@ -3,6 +3,7 @@ package types
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/parquet-tools/parquet/format"
@@ -13,7 +14,16 @@ func timestampTime(t time.Time, adjustedToUTC bool) time.Time {
 	if adjustedToUTC {
 		return t
 	}
-	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+	// Shifting by the offset avoids narrowing very large years to int on 32-bit systems.
+	_, offset := t.Zone()
+	const maxOffsetSeconds = math.MaxInt64 / int64(time.Second)
+	if int64(offset) < -maxOffsetSeconds || int64(offset) > maxOffsetSeconds {
+		// FixedZone accepts offsets wider than a Duration on 64-bit systems.
+		year, month, day := t.Date()
+		hour, minute, second := t.Clock()
+		return time.Date(year, month, day, hour, minute, second, t.Nanosecond(), time.UTC)
+	}
+	return t.UTC().Add(time.Duration(offset) * time.Second)
 }
 
 const localTimestampLayout = "2006-01-02T15:04:05"
@@ -25,9 +35,23 @@ func formatTimestamp(t time.Time, layout string, adjustedToUTC bool) string {
 	return t.Format(layout)
 }
 
-// TimeToTIMESTAMP_MILLIS encodes the instant if adjustedToUTC or the input's wall-clock fields otherwise.
-func TimeToTIMESTAMP_MILLIS(t time.Time, adjustedToUTC bool) int64 {
-	return timestampTime(t, adjustedToUTC).UnixMilli()
+// The last tick includes every fraction that rounds down to MaxInt64.
+var (
+	minMillisecondTime = time.UnixMilli(math.MinInt64)
+	maxMillisecondTime = time.UnixMilli(math.MaxInt64).Add(time.Millisecond - time.Nanosecond)
+	minMicrosecondTime = time.UnixMicro(math.MinInt64)
+	maxMicrosecondTime = time.UnixMicro(math.MaxInt64).Add(time.Microsecond - time.Nanosecond)
+	minNanosecondTime  = time.Unix(0, math.MinInt64)
+	maxNanosecondTime  = time.Unix(0, math.MaxInt64)
+)
+
+// TimeToTIMESTAMP_MILLIS encodes the instant if adjustedToUTC or the wall clock otherwise, wrapping strconv.ErrRange on overflow.
+func TimeToTIMESTAMP_MILLIS(t time.Time, adjustedToUTC bool) (int64, error) {
+	t = timestampTime(t, adjustedToUTC)
+	if t.Before(minMillisecondTime) || t.After(maxMillisecondTime) {
+		return 0, fmt.Errorf("TIMESTAMP_MILLIS %s: %w", t, strconv.ErrRange)
+	}
+	return t.UnixMilli(), nil
 }
 
 // TIMESTAMP_MILLISToTime returns the instant or local wall-clock fields using time.UTC for both.
@@ -40,9 +64,13 @@ func TIMESTAMP_MILLISToISO8601(millis int64, adjustedToUTC bool) string {
 	return formatTimestamp(TIMESTAMP_MILLISToTime(millis, adjustedToUTC), localTimestampLayout+".000", adjustedToUTC)
 }
 
-// TimeToTIMESTAMP_MICROS encodes the instant if adjustedToUTC or the input's wall-clock fields otherwise.
-func TimeToTIMESTAMP_MICROS(t time.Time, adjustedToUTC bool) int64 {
-	return timestampTime(t, adjustedToUTC).UnixMicro()
+// TimeToTIMESTAMP_MICROS encodes the instant if adjustedToUTC or the wall clock otherwise, wrapping strconv.ErrRange on overflow.
+func TimeToTIMESTAMP_MICROS(t time.Time, adjustedToUTC bool) (int64, error) {
+	t = timestampTime(t, adjustedToUTC)
+	if t.Before(minMicrosecondTime) || t.After(maxMicrosecondTime) {
+		return 0, fmt.Errorf("TIMESTAMP_MICROS %s: %w", t, strconv.ErrRange)
+	}
+	return t.UnixMicro(), nil
 }
 
 // TIMESTAMP_MICROSToTime returns the instant or local wall-clock fields using time.UTC for both.
@@ -55,9 +83,13 @@ func TIMESTAMP_MICROSToISO8601(micros int64, adjustedToUTC bool) string {
 	return formatTimestamp(TIMESTAMP_MICROSToTime(micros, adjustedToUTC), localTimestampLayout+".000000", adjustedToUTC)
 }
 
-// TimeToTIMESTAMP_NANOS encodes the instant if adjustedToUTC or the input's wall-clock fields otherwise; the result is undefined if what it encodes, read as UTC, is outside 1677-09-21 to 2262-04-11.
-func TimeToTIMESTAMP_NANOS(t time.Time, adjustedToUTC bool) int64 {
-	return timestampTime(t, adjustedToUTC).UnixNano()
+// TimeToTIMESTAMP_NANOS encodes the instant if adjustedToUTC or the wall clock otherwise, wrapping strconv.ErrRange on overflow.
+func TimeToTIMESTAMP_NANOS(t time.Time, adjustedToUTC bool) (int64, error) {
+	t = timestampTime(t, adjustedToUTC)
+	if t.Before(minNanosecondTime) || t.After(maxNanosecondTime) {
+		return 0, fmt.Errorf("TIMESTAMP_NANOS %s: %w", t, strconv.ErrRange)
+	}
+	return t.UnixNano(), nil
 }
 
 // TIMESTAMP_NANOSToTime returns the instant or local wall-clock fields using time.UTC for both.
@@ -116,17 +148,6 @@ func convertTimestampLogicalValue(val any, timestamp *format.TimestampType) any 
 	return TIMESTAMP_MILLISToISO8601(v, adjustedToUTC)
 }
 
-// nanosecondsRepresentable reports whether t is inside the window a nanosecond count can
-// address, roughly 1678 to 2262, outside which UnixNano wraps. Only NANOS is that narrow.
-func nanosecondsRepresentable(t time.Time) bool {
-	return !t.Before(minNanosecondTime) && !t.After(maxNanosecondTime)
-}
-
-var (
-	minNanosecondTime = time.Unix(0, math.MinInt64)
-	maxNanosecondTime = time.Unix(0, math.MaxInt64)
-)
-
 // hasTimestampUnit reports whether the annotation names a unit this package can read. A
 // thrift union naming an unknown member decodes with no field set, saying as little as nil.
 func hasTimestampUnit(ts *format.TimestampType) bool {
@@ -155,17 +176,17 @@ func strToTimestampLogical(s string, ts *format.TimestampType) (any, error) {
 			t, err = time.Parse(localTimestampLayout, s)
 		}
 		if err == nil {
-			t = timestampTime(t, ts.IsAdjustedToUTC)
 			switch {
 			case ts.Unit.IsSetNANOS():
-				if !nanosecondsRepresentable(t) {
-					return nil, fmt.Errorf("TIMESTAMP_NANOS %q is outside the range a nanosecond count can hold", s)
+				nanos, err := TimeToTIMESTAMP_NANOS(t, ts.IsAdjustedToUTC)
+				if err != nil {
+					return nil, fmt.Errorf("TIMESTAMP_NANOS %q is outside the range a nanosecond count can hold: %w", s, err)
 				}
-				return t.UnixNano(), nil
+				return nanos, nil
 			case ts.Unit.IsSetMICROS():
-				return t.UnixMicro(), nil
+				return TimeToTIMESTAMP_MICROS(t, ts.IsAdjustedToUTC)
 			case ts.Unit.IsSetMILLIS():
-				return t.UnixMilli(), nil
+				return TimeToTIMESTAMP_MILLIS(t, ts.IsAdjustedToUTC)
 			}
 		}
 		return strToTickCount(s, timestampLabel(ts))
