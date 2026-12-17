@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"testing"
 
@@ -24,7 +25,7 @@ type testWriter interface {
 	CloseContext(ctx context.Context) error
 	Flush(ctx context.Context) error
 	SetDistinctCount(column string, count int64) error
-	Footer() *format.FileMetaData
+	Footer() *parquet.WriterFooter
 	Schema() *parquet.SchemaHandler
 }
 
@@ -292,6 +293,42 @@ func TestBaseWriter(t *testing.T) {
 	}
 
 	for name, open := range testCases {
+		t.Run(name+"/created-by", func(t *testing.T) {
+			ctx := t.Context()
+			for _, tc := range []struct {
+				name string
+				opts []parquet.WriterOption
+				want string
+			}{
+				{"default", nil, "github.com/parquet-tools/parquet"},
+				{"custom", []parquet.WriterOption{parquet.WithCreatedBy("app version 1.2.3 (build abc123)")}, "app version 1.2.3 (build abc123)"},
+				{"last option", []parquet.WriterOption{parquet.WithCreatedBy("first"), parquet.WithCreatedBy("分析")}, "分析"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					var out bytes.Buffer
+					w, writeRow, err := open(ctx, &out, tc.opts...)
+					require.NoError(t, err)
+					_, exposed := reflect.TypeOf(w.Footer()).Elem().FieldByName("CreatedBy")
+					require.False(t, exposed)
+					w.Footer().KeyValueMetadata = []*format.KeyValue{{Key: "example"}}
+					require.NoError(t, writeRow(1))
+					require.NoError(t, w.Close())
+					r, err := parquet.NewColumnReader(ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
+					require.NoError(t, err)
+					defer func() { require.NoError(t, r.Close()) }()
+					require.Equal(t, tc.want, r.Footer().GetCreatedBy())
+					require.Len(t, r.Footer().KeyValueMetadata, 1)
+					require.Equal(t, "example", r.Footer().KeyValueMetadata[0].Key)
+				})
+			}
+			for _, invalid := range []string{"", "  ", "\xff"} {
+				var out bytes.Buffer
+				_, _, err := open(ctx, &out, parquet.WithCreatedBy(invalid))
+				require.ErrorIs(t, err, parquet.ErrInvalidOption)
+				require.Zero(t, out.Len())
+			}
+		})
+
 		t.Run(name+"/auto-flush-recovery", func(t *testing.T) {
 			ctx := t.Context()
 			var out bytes.Buffer

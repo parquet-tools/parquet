@@ -18,6 +18,18 @@ import (
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
+// WriterFooter contains the file metadata available while writing.
+type WriterFooter struct {
+	Version                  int32
+	Schema                   []*format.SchemaElement
+	NumRows                  int64
+	RowGroups                []*format.RowGroup
+	KeyValueMetadata         []*format.KeyValue
+	ColumnOrders             []*format.ColumnOrder
+	EncryptionAlgorithm      *format.EncryptionAlgorithm
+	FooterSigningKeyMetadata []byte
+}
+
 // ParquetWriter writes parquet files.
 //
 // A ParquetWriter must not be used by multiple goroutines concurrently.
@@ -26,7 +38,8 @@ import (
 // make concurrent method calls safe.
 type ParquetWriter struct {
 	SchemaHandler *schema.SchemaHandler
-	Footer        *format.FileMetaData
+	Footer        *WriterFooter
+	createdBy     string
 	PFile         io.Writer
 
 	np                            int64 // parallel number

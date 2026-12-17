@@ -368,6 +368,13 @@ func WithCompressionLevel(codec format.CompressionCodec, level int32) WriterOpti
 	})
 }
 
+// WithCreatedBy sets the nonblank UTF-8 application identifier stored in the file footer.
+func WithCreatedBy(createdBy string) WriterOption {
+	return writerOptFunc(func(cfg *writerConfig) {
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithCreatedBy(createdBy))
+	})
+}
+
 // WithDataPageVersion sets the Parquet data page version (1 or 2).
 func WithDataPageVersion(v int32) WriterOption {
 	return writerOptFunc(func(cfg *writerConfig) {

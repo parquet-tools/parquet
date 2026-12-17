@@ -88,6 +88,11 @@ func WithCompressionLevel(codec format.CompressionCodec, level int) WriterOption
 	})
 }
 
+// WithCreatedBy sets the application identifier stored in the file footer.
+func WithCreatedBy(createdBy string) WriterOption {
+	return writerOptionFunc(func(pw *ParquetWriter) { pw.createdBy = createdBy })
+}
+
 // WithDataPageVersion sets the data page version (1 or 2). Default is 1.
 func WithDataPageVersion(v int32) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.dataPageVersion = v })
