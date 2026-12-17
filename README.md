@@ -301,7 +301,7 @@ When rebuilding an existing handler, use `NewSchemaHandlerFromSchemaHandlerWithE
 
 `NewSchemaHandlerFromStruct` requires a pointer to a struct and returns an error for other inputs; typed nil struct pointers are accepted.
 
-Readers check footer tree completeness even when a struct, JSON schema, or schema list is supplied. For compatibility, they treat nodes with children as groups even if the footer also declares a physical type. Writers reject a physical type on the root (even with zero children) or on any other node with children. To check a file for this violation, call `schema.ValidateGroupTypes(pr.Footer.Schema)`.
+Readers check footer tree completeness even when a struct, JSON schema, or schema list is supplied. For compatibility, they treat nodes with children as groups even if the footer also declares a physical type. Writers reject a physical type on the root (even with zero children) or on any other node with children. Writers also reject missing or unknown physical types on non-root leaves. They check the schema before writing the header, recheck each column before building pages and chunks, and validate the footer before finalizing the file. Use `parquet.ValidateSchema` to check these rules without writing a file.
 
 - `InName` is the Go field name. `ExName` is the Parquet field name.
 - Avoid field names that differ only by first-letter case. Sibling fields must have distinct names: schema construction rejects two siblings sharing a Parquet name, or names that map to the same Go name, while the same name under different parent groups is allowed.

@@ -989,19 +989,33 @@ func TestFlushThreshold(t *testing.T) {
 	}
 }
 
-func TestFlushRechecksBufferedPages(t *testing.T) {
+func TestFlushRechecksBufferedRowsAndPages(t *testing.T) {
 	for _, enc := range []string{"PLAIN", "RLE_DICTIONARY"} {
 		t.Run(enc, func(t *testing.T) {
 			ctx := t.Context()
 			var buf bytes.Buffer
-			w, err := NewParquetWriter(ctx, &buf, `{"Tag":"name=root","Fields":[{"Tag":"name=x,type=INT32,encoding=`+enc+`"}]}`, WithNP(1), WithPageSize(8))
+			w, err := NewParquetWriter(ctx, &buf, `{"Tag":"name=root","Fields":[{"Tag":"name=x,type=INT32,encoding=`+enc+`"}]}`, WithNP(1), WithPageSize(16))
 			require.NoError(t, err)
-			for _, n := range []int32{1, 2} {
-				require.NoError(t, w.Write(ctx, map[string]any{"X": n}))
+			checkPhysicalType := func() {
+				t.Helper()
+				leaf := w.Footer.Schema[1]
+				original := leaf.Type
+				before := buf.Len()
+				leaf.Type = nil
+				require.ErrorContains(t, w.Flush(ctx, true), "missing physical type")
+				leaf.Type = common.ToPtr(format.Type(999))
+				require.ErrorContains(t, w.Flush(ctx, true), "unknown physical type 999")
+				require.Equal(t, before, buf.Len())
+				require.Empty(t, w.Footer.RowGroups)
+				leaf.Type = original
 			}
+			require.NoError(t, w.Write(ctx, map[string]any{"X": int32(1)}))
+			require.Equal(t, int64(1), w.rowEncoder.NumRows())
+			checkPhysicalType()
+			require.NoError(t, w.Write(ctx, map[string]any{"X": int32(2)}))
 			require.Zero(t, w.rowEncoder.NumRows())
 			require.NotEmpty(t, w.pagesMapBuf)
-			require.Empty(t, w.Footer.RowGroups)
+			checkPhysicalType()
 			w.Footer.Schema[1].LogicalType = &format.LogicalType{STRING: format.NewStringType()}
 			require.ErrorContains(t, w.Flush(ctx, true), "BYTE_ARRAY")
 			require.Empty(t, w.Footer.RowGroups)

@@ -550,3 +550,46 @@ func TestRejectInvalidIntegerWidths(t *testing.T) {
 		require.Zero(t, buf.Len())
 	}
 }
+
+func TestWriterRejectsInvalidLeafTypes(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		physical *format.Type
+		message  string
+	}{
+		{"missing", nil, "missing physical type"},
+		{"unknown", common.ToPtr(format.Type(999)), "unknown physical type 999"},
+		{"negative", common.ToPtr(format.Type(-1)), "unknown physical type -1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			fields := []*format.SchemaElement{
+				{Name: "root", NumChildren: common.ToPtr(int32(1))},
+				{Name: "value", Type: tc.physical},
+			}
+			sh, err := schema.NewSchemaHandlerFromSchemaList(fields)
+			require.NoError(t, err)
+			for _, input := range []any{fields, sh} {
+				var buf bytes.Buffer
+				_, err := NewParquetWriter(ctx, &buf, input)
+				require.ErrorContains(t, err, tc.message)
+				require.Zero(t, buf.Len())
+			}
+		})
+		t.Run(tc.name+" footer", func(t *testing.T) {
+			var buf bytes.Buffer
+			ctx := t.Context()
+			w, err := NewParquetWriter(ctx, &buf, []*format.SchemaElement{
+				{Name: "root", NumChildren: common.ToPtr(int32(1))},
+				{Name: "value", Type: common.ToPtr(format.Type_INT32)},
+			})
+			require.NoError(t, err)
+			before := buf.Len()
+			w.Footer.Schema[1].Type = tc.physical
+			require.ErrorContains(t, w.WriteStop(ctx), tc.message)
+			require.Equal(t, before, buf.Len())
+			w.Footer.Schema[1].Type = common.ToPtr(format.Type_INT32)
+			require.NoError(t, w.WriteStop(ctx))
+		})
+	}
+}

@@ -204,7 +204,7 @@ func (pw *ParquetWriter) buildChunkMap() (map[string]*layout.Chunk, error) {
 			// Leave structural errors to the chunk builder.
 			continue
 		}
-		if err := schema.ValidateAnnotation(pages[0].Schema); err != nil {
+		if err := schema.ValidateLeaf(pages[0].Schema); err != nil {
 			return nil, fmt.Errorf("column [%s]: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
 		}
 	}

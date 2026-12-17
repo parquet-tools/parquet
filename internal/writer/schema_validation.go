@@ -31,7 +31,7 @@ func (pw *ParquetWriter) validateFooterSchema() error {
 	if err := sh.ValidateUniqueNames(); err != nil {
 		return err
 	}
-	if err := schema.ValidateGroupTypes(sh.SchemaElements); err != nil {
+	if err := schema.ValidatePhysicalTypes(sh.SchemaElements); err != nil {
 		return err
 	}
 	return pw.validateColumnTypes(sh.SchemaElements)
@@ -42,7 +42,7 @@ func (pw *ParquetWriter) validateSchemaForWrite() error {
 	if pw.SchemaHandler == nil {
 		return nil
 	}
-	if err := schema.ValidateGroupTypes(pw.SchemaHandler.SchemaElements); err != nil {
+	if err := schema.ValidatePhysicalTypes(pw.SchemaHandler.SchemaElements); err != nil {
 		return err
 	}
 	if err := pw.SchemaHandler.ValidateUniqueNames(); err != nil {
