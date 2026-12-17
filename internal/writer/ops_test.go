@@ -19,55 +19,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-func TestWriteStopRetriesAfterSchemaRepair(t *testing.T) {
-	type record struct {
-		X int32 `parquet:"name=x, type=INT32"`
-		Y int32 `parquet:"name=y, type=INT32"`
-	}
-	for _, tc := range []struct {
-		name string
-		edit func(*ParquetWriter)
-		want string
-	}{
-		{"typed-root", func(pw *ParquetWriter) { pw.Footer.Schema[0].Type = common.ToPtr(format.Type_INT32) }, "has physical type"},
-		{"missing-child", func(pw *ParquetWriter) { pw.Footer.Schema[0].NumChildren = common.ToPtr(int32(3)) }, "unfulfilled child"},
-		{"nil-element", func(pw *ParquetWriter) { pw.Footer.Schema[1] = nil }, "element 1 is nil"},
-		{"duplicate-external-name", func(pw *ParquetWriter) { pw.SchemaHandler.Infos[2].ExName = pw.SchemaHandler.Infos[1].ExName }, "duplicate column name"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := t.Context()
-			pw, buf, err := createTestParquetWriter(new(record))
-			require.NoError(t, err)
-			row := record{X: 5, Y: 8}
-			require.NoError(t, pw.Write(ctx, row))
-			require.NoError(t, pw.Flush(ctx, true))
-			before := bytes.Clone(buf.Bytes())
-			// Edit a copy so the original footer can be restored for the retry.
-			original := pw.Footer.Schema
-			pw.Footer.Schema = make([]*format.SchemaElement, len(original))
-			for i, se := range original {
-				clone := *se
-				pw.Footer.Schema[i] = &clone
-			}
-			name := pw.SchemaHandler.Infos[2].ExName
-			tc.edit(pw)
-			require.ErrorContains(t, pw.WriteStop(ctx), tc.want)
-			require.False(t, pw.Stopped())
-			require.Equal(t, before, buf.Bytes())
-			pw.Footer.Schema = original
-			pw.SchemaHandler.Infos[2].ExName = name
-			require.NoError(t, pw.WriteStop(ctx))
-			require.True(t, pw.Stopped())
-			pr, _, err := createTestParquetReader(buf.Bytes(), new(record))
-			require.NoError(t, err)
-			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
-			got := make([]record, 1)
-			require.NoError(t, pr.Read(ctx, &got))
-			require.Equal(t, row, got[0])
-		})
-	}
-}
-
 func TestWriteStopUsesExternalNames(t *testing.T) {
 	type record struct {
 		X int32 `parquet:"name=x, type=INT32"`
@@ -79,7 +30,7 @@ func TestWriteStopUsesExternalNames(t *testing.T) {
 	ctx := t.Context()
 	require.NoError(t, pw.Write(ctx, row))
 	require.NoError(t, pw.Flush(ctx, true))
-	pw.Footer.Schema[2].Name = pw.Footer.Schema[1].Name
+
 	require.NoError(t, pw.WriteStop(ctx))
 	pr, _, err := createTestParquetReader(buf.Bytes(), new(record))
 	require.NoError(t, err)
@@ -267,6 +218,8 @@ func TestWrite_NilSchemaHandler(t *testing.T) {
 	err = pw.Write(context.Background(), "some data")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "schema handler not initialized")
+	require.ErrorIs(t, pw.WriteStop(t.Context()), perr.ErrInvalidFile)
+	require.False(t, pw.Stopped())
 }
 
 // TestNewParquetWriter_SchemaHandlerInput covers the *schema.SchemaHandler branch.
@@ -985,49 +938,6 @@ func TestFlushThreshold(t *testing.T) {
 			require.NoError(t, pw.WriteStop(context.Background()))
 			require.Len(t, pw.Footer.RowGroups, tc.wantRowGroups)
 			require.Equal(t, int64(50), pw.Footer.NumRows)
-		})
-	}
-}
-
-func TestFlushRechecksBufferedRowsAndPages(t *testing.T) {
-	for _, enc := range []string{"PLAIN", "RLE_DICTIONARY"} {
-		t.Run(enc, func(t *testing.T) {
-			ctx := t.Context()
-			var buf bytes.Buffer
-			w, err := NewParquetWriter(ctx, &buf, `{"Tag":"name=root","Fields":[{"Tag":"name=x,type=INT32,encoding=`+enc+`"}]}`, WithNP(1), WithPageSize(16))
-			require.NoError(t, err)
-			checkPhysicalType := func() {
-				t.Helper()
-				leaf := w.Footer.Schema[1]
-				original := leaf.Type
-				before := buf.Len()
-				leaf.Type = nil
-				require.ErrorContains(t, w.Flush(ctx, true), "missing physical type")
-				leaf.Type = common.ToPtr(format.Type(999))
-				require.ErrorContains(t, w.Flush(ctx, true), "unknown physical type 999")
-				require.Equal(t, before, buf.Len())
-				require.Empty(t, w.Footer.RowGroups)
-				leaf.Type = original
-			}
-			require.NoError(t, w.Write(ctx, map[string]any{"X": int32(1)}))
-			require.Equal(t, int64(1), w.rowEncoder.NumRows())
-			checkPhysicalType()
-			require.NoError(t, w.Write(ctx, map[string]any{"X": int32(2)}))
-			require.Zero(t, w.rowEncoder.NumRows())
-			require.NotEmpty(t, w.pagesMapBuf)
-			checkPhysicalType()
-			w.Footer.Schema[1].LogicalType = &format.LogicalType{STRING: format.NewStringType()}
-			require.ErrorContains(t, w.Flush(ctx, true), "BYTE_ARRAY")
-			require.Empty(t, w.Footer.RowGroups)
-			w.Footer.Schema[1].LogicalType = nil
-			require.NoError(t, w.Flush(ctx, true))
-			require.NoError(t, w.WriteStop(ctx))
-			r, err := reader.NewParquetColumnReader(ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
-			require.NoError(t, err)
-			defer func() { require.NoError(t, r.ReadStop(ctx)) }()
-			got, _, _, err := r.ReadColumnByIndex(ctx, 0, 2)
-			require.NoError(t, err)
-			require.Equal(t, []any{int32(1), int32(2)}, got)
 		})
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/reader"
 )
@@ -399,7 +400,7 @@ func TestSetSchemaHandlerFromJSONLeavesWriterOnError(t *testing.T) {
 			pw, err := NewJSONWriter(context.Background(), kept, &buf, WithNP(1))
 			require.NoError(t, err)
 			handler, footerSchema, filters := pw.SchemaHandler, append([]*format.SchemaElement(nil), pw.Footer.Schema...), pw.bloomFilters
-			// A caller may hold the footer schema, so a rejected schema must not be written into its array.
+			// A rejected replacement must not overwrite the original schema.
 			held := pw.Footer.Schema
 
 			require.ErrorContains(t, pw.SetSchemaHandlerFromJSON(tc.schema), tc.wantErr)
@@ -1243,4 +1244,13 @@ func (w *failingAfterHeaderWriter) Write(p []byte) (int, error) {
 	}
 	w.written += len(p)
 	return len(p), nil
+}
+
+func TestClosedWriterRejectsSchemaReplacement(t *testing.T) {
+	var buf bytes.Buffer
+	const schema = `{"Tag":"name=root","Fields":[{"Tag":"name=x,type=INT32"}]}`
+	w, err := NewParquetWriter(t.Context(), &buf, schema)
+	require.NoError(t, err)
+	require.NoError(t, w.WriteStop(t.Context()))
+	require.ErrorIs(t, w.SetSchemaHandlerFromJSON(schema), perr.ErrWriterClosed)
 }

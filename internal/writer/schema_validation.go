@@ -8,34 +8,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/schema"
-	"github.com/parquet-tools/parquet/internal/schematree"
 )
-
-// validateFooterSchema checks the mutable footer and the names RenameSchema will write.
-func (pw *ParquetWriter) validateFooterSchema() error {
-	if pw.Footer == nil || pw.SchemaHandler == nil {
-		return fmt.Errorf("writer schema is not initialized")
-	}
-	sh := schema.SchemaHandler{SchemaElements: pw.Footer.Schema, Infos: pw.SchemaHandler.Infos}
-	if err := schematree.Validate(sh.SchemaElements); err != nil {
-		return err
-	}
-	if len(sh.Infos) != len(sh.SchemaElements) {
-		return fmt.Errorf("schema info count %d does not match element count %d", len(sh.Infos), len(sh.SchemaElements))
-	}
-	for i, info := range sh.Infos {
-		if info == nil {
-			return fmt.Errorf("schema info %d is nil", i)
-		}
-	}
-	if err := sh.ValidateUniqueNames(); err != nil {
-		return err
-	}
-	if err := schema.ValidatePhysicalTypes(sh.SchemaElements); err != nil {
-		return err
-	}
-	return pw.validateColumnTypes(sh.SchemaElements)
-}
 
 // validateSchemaForWrite rejects columns no value can be written into.
 func (pw *ParquetWriter) validateSchemaForWrite() error {

@@ -117,7 +117,7 @@ func main() {
 }
 ```
 
-`Close` and `CloseContext` write the footer. `CreateFile`, `CreateCSVFile`, and `CreateJSONFile` own the file they create and close it once finalization starts; `NewWriter`, `NewCSVWriter`, and `NewJSONWriter` leave the `io.Writer` they were given for the caller to close. They are idempotent after successful finalization. If the footer schema fails validation, correct it and retry. A failure after finalization begins leaves the writer stopped, and later calls report that the file is incomplete.
+`Close` and `CloseContext` write the footer. `CreateFile`, `CreateCSVFile`, and `CreateJSONFile` own the file they create and close it once finalization starts; `NewWriter`, `NewCSVWriter`, and `NewJSONWriter` leave the `io.Writer` they were given for the caller to close. They are idempotent after successful finalization. If a deferred writer has no schema yet, supply one with `SetSchemaFromJSON` and retry. A failure after finalization begins leaves the writer stopped, and later calls report that the file is incomplete.
 
 ### Read a File
 
@@ -228,7 +228,24 @@ writer, err := parquet.NewWriter[Student](ctx, fw,
 )
 ```
 
-Writer `Footer()` now returns `*parquet.WriterFooter`. Use its fields directly for metadata such as `KeyValueMetadata` and set `created_by` only through the constructor option. Readers still expose `reader.Footer().GetCreatedBy()`, which returns an empty string when the field is absent.
+Typed, JSON and CSV writers own their schemas. The writer copies caller-supplied schemas at construction. Each call to `Schema()` or `Footer()` returns an independent snapshot. A footer snapshot includes all row groups written so far, so reuse it when inspecting several fields.
+
+Supply the schema with `WithSchema` or call `SetSchemaFromJSON` on a typed writer before the first accepted row. Use `WithCreatedBy` for the application identifier. Readers can retrieve it with `reader.Footer().GetCreatedBy()`.
+
+Use `SetKeyValueMetadata(entries)` for the whole file and `SetColumnKeyValueMetadata(rowGroupIndex, columnIndex, entries)` for one column chunk. Both indexes are zero-based. The column index counts leaf columns in schema order. The row group must already be flushed, either automatically or by calling `Flush`. Set metadata before closing the writer.
+
+Both setters replace the selected entries with a deep copy. Passing nil or an empty slice clears those entries. A nil entry or an out-of-range index returns `ErrInvalidOption` and leaves metadata unchanged.
+
+```go
+// Set the unit on the fourth leaf column in the first row group.
+if err := writer.Flush(ctx); err != nil {
+    return err
+}
+unit := "kg"
+if err := writer.SetColumnKeyValueMetadata(0, 3, []*format.KeyValue{{Key: "unit", Value: &unit}}); err != nil {
+    return err
+}
+```
 
 Use `parquet.WithSortingColumns` to declare that the caller supplies rows in a known order. Each `format.SortingColumn.ColumnIdx` is a zero-based leaf-column ordinal; the option applies the same declaration to every row group, and the writer records but does not enforce or produce that ordering. A writer using this option must be constructed with a schema so the column ordinals can be validated.
 
@@ -295,13 +312,13 @@ md := []string{
 
 Schema notes:
 
-Use `schema.NewSchemaHandlerFromSchemaListWithError` when constructing a handler from raw Parquet schema elements. It rejects empty lists, nil elements, negative child counts, missing children, and elements outside the root subtree. This constructor accepts a physical type on a group. A root with zero children is valid, and primitive leaves may omit the child count or set it to zero. `NewSchemaHandlerFromSchemaList` is deprecated and retains its unchecked behavior for compatibility.
+Use `parquet.NewSchemaHandlerFromSchemaList` when constructing a handler from raw Parquet schema elements. It rejects empty lists, nil elements, negative child counts, missing children, and elements outside the root subtree. This constructor accepts a physical type on a group. A root with zero children is valid, and primitive leaves may omit the child count or set it to zero.
 
-When rebuilding an existing handler, use `NewSchemaHandlerFromSchemaHandlerWithError`; it also checks that every schema element has nonempty internal and external name information and rejects sibling fields sharing either name. The same names in different parent groups remain valid. `NewSchemaHandlerFromSchemaHandler` is deprecated and retains its existing behavior.
+`parquet.NewSchemaHandlerFromSchemaHandler` copies schema elements and tags, including encoding, compression and statistics options, and rebuilds the indexes. It requires nonempty internal and external names and rejects duplicate sibling names. Fields in different groups may share a name.
 
 `NewSchemaHandlerFromStruct` requires a pointer to a struct and returns an error for other inputs; typed nil struct pointers are accepted.
 
-Readers check footer tree completeness even when a struct, JSON schema, or schema list is supplied. For compatibility, they treat nodes with children as groups even if the footer also declares a physical type. Writers reject a physical type on the root (even with zero children) or on any other node with children. Writers also reject missing or unknown physical types on non-root leaves. They check the schema before writing the header, recheck each column before building pages and chunks, and validate the footer before finalizing the file. Use `parquet.ValidateSchema` to check these rules without writing a file.
+Readers check footer tree completeness even when a struct, JSON schema, or schema list is supplied. For compatibility, they treat nodes with children as groups even if the footer also declares a physical type. Writers reject a physical type on the root (even with zero children) or on any other node with children. Writers also reject missing or unknown physical types on non-root leaves. They validate the schema at construction and on replacement. Use `parquet.ValidateSchema` to check these rules without writing a file.
 
 - `InName` is the Go field name. `ExName` is the Parquet field name.
 - Avoid field names that differ only by first-letter case. Sibling fields must have distinct names: schema construction rejects two siblings sharing a Parquet name, or names that map to the same Go name, while the same name under different parent groups is allowed.
@@ -367,7 +384,7 @@ for _, schema := range []any{
 }
 ```
 
-Writers reject incompatible annotations before emitting a header and recheck the schema when building pages, assembling chunks and finalizing the footer.
+Writers reject incompatible annotations before emitting a header or accepting a replacement schema.
 
 Readers can recover data even when `ValidateSchema` reports an incompatible annotation. For [unsupported annotations](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#unsupported-logical-types) in the file or a requested schema, readers use the physical type alone. For example, a field declared `INT32` with logical type `STRING` and converted type `UINT_32` is read as `int32`. For groups with children, readers ignore an extraneous physical type and retain compatible group annotations. The original schema remains in the footer. The reader ignores column indexes and min/max bounds with unreliable ordering. A request for an actual text column with physical type `BYTE_ARRAY` still fails against `INT32`. Malformed schema trees and unreadable data can also prevent recovery.
 

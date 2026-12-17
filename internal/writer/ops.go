@@ -13,7 +13,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
-	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // fileMetadata adds the writer-owned application identifier for serialization.
@@ -54,8 +53,8 @@ func (pw *ParquetWriter) WriteStop(ctx context.Context) (retErr error) {
 	if err := pw.setContext(finalizeCtx); err != nil {
 		return err
 	}
-	if err := pw.validateFooterSchema(); err != nil {
-		return perr.Errorf(perr.ErrInvalidFile, "validate footer schema: %w", err)
+	if pw.SchemaHandler == nil {
+		return perr.Errorf(perr.ErrInvalidFile, "writer schema is not initialized")
 	}
 	pw.stopped = true
 
@@ -197,17 +196,6 @@ func (pw *ParquetWriter) WriteValue(ctx context.Context, val reflect.Value) erro
 }
 
 func (pw *ParquetWriter) buildChunkMap() (map[string]*layout.Chunk, error) {
-	// Pages may outlive a flush of the row encoder. Check their shared schema
-	// before finalizing any dictionaries or comparing page statistics.
-	for name, pages := range pw.pagesMapBuf {
-		if len(pages) == 0 || pages[0] == nil || pages[0].Schema == nil {
-			// Leave structural errors to the chunk builder.
-			continue
-		}
-		if err := schema.ValidateLeaf(pages[0].Schema); err != nil {
-			return nil, fmt.Errorf("column [%s]: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
-		}
-	}
 	chunkMap := make(map[string]*layout.Chunk)
 	for name, pages := range pw.pagesMapBuf {
 		compressionType := pw.compressionType

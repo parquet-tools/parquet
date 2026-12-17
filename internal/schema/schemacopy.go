@@ -36,21 +36,26 @@ func NewSchemaHandlerFromSchemaHandler(sh *SchemaHandler) (*SchemaHandler, error
 	return newSchemaHandlerFromSchemaHandler(sh), nil
 }
 
+// Snapshot rebuilds independent indexes and caches for an initialized writer schema.
+func Snapshot(sh *SchemaHandler) *SchemaHandler {
+	if sh == nil {
+		return nil
+	}
+	return newSchemaHandlerFromSchemaHandler(sh)
+}
+
 func newSchemaHandlerFromSchemaHandler(sh *SchemaHandler) *SchemaHandler {
 	schemaHandler := new(SchemaHandler)
 	schemaHandler.MapIndex = make(map[string]int32)
 	schemaHandler.IndexMap = make(map[int32]string)
 	schemaHandler.InPathToExPath = make(map[string]string)
 	schemaHandler.ExPathToInPath = make(map[string]string)
-	schemaHandler.SchemaElements = sh.SchemaElements
+	schemaHandler.SchemaElements = common.CloneMetadata(sh.SchemaElements)
 
 	schemaHandler.Infos = make([]*Tag, len(sh.SchemaElements))
 	for i := range len(sh.SchemaElements) {
-		InName, ExName := sh.Infos[i].InName, sh.Infos[i].ExName
-		schemaHandler.Infos[i] = &Tag{
-			InName: InName,
-			ExName: ExName,
-		}
+		schemaHandler.Infos[i] = new(Tag)
+		DeepCopy(sh.Infos[i], schemaHandler.Infos[i])
 	}
 	schemaHandler.CreateInExMap()
 
