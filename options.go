@@ -191,9 +191,9 @@ func WithSchema(schemaObj any) Option {
 }
 
 // WithBatchSize sets the internal row batch size used by Reader.Rows. Default is 256.
-func WithBatchSize(n int) ReaderOption {
+func WithBatchSize(n int32) ReaderOption {
 	return readerOptFunc(func(cfg *readerConfig) {
-		cfg.batchSize = n
+		cfg.batchSize = int(n)
 		cfg.batchSizeSet = true
 	})
 }
@@ -341,9 +341,9 @@ func WithAADFileUnique(fileUnique []byte) WriterOption {
 }
 
 // WithBinaryMinMaxTruncateLength sets the truncation length for binary column statistics.
-func WithBinaryMinMaxTruncateLength(length int) WriterOption {
+func WithBinaryMinMaxTruncateLength(length int32) WriterOption {
 	return writerOptFunc(func(cfg *writerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithBinaryMinMaxTruncateLength(length))
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithBinaryMinMaxTruncateLength(int(length)))
 	})
 }
 
@@ -362,9 +362,9 @@ func WithCompressionCodec(ct format.CompressionCodec) WriterOption {
 }
 
 // WithCompressionLevel sets the compression level for a specific codec.
-func WithCompressionLevel(codec format.CompressionCodec, level int) WriterOption {
+func WithCompressionLevel(codec format.CompressionCodec, level int32) WriterOption {
 	return writerOptFunc(func(cfg *writerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithCompressionLevel(codec, level))
+		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithCompressionLevel(codec, int(level)))
 	})
 }
 

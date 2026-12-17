@@ -113,7 +113,7 @@ func resolveReaderType[T any](opts []ReaderOption) (*readerConfig, any, bool, bo
 
 // Read reads up to len(dst) rows into dst and returns the number of rows read.
 // When fewer than len(dst) rows remain, Read returns (n, io.EOF).
-func (r *Reader[T]) Read(ctx context.Context, dst []T) (int, error) {
+func (r *Reader[T]) Read(ctx context.Context, dst []T) (int64, error) {
 	if err := r.checkOpen(ctx); err != nil {
 		return 0, err
 	}
@@ -127,23 +127,23 @@ func (r *Reader[T]) Read(ctx context.Context, dst []T) (int, error) {
 		r.pending = r.pending[n:]
 		written += n
 		if written == len(dst) {
-			return written, nil
+			return int64(written), nil
 		}
 	}
 	if r.eof {
-		return written, io.EOF
+		return int64(written), io.EOF
 	}
 
 	n, err := r.readRaw(ctx, dst[written:])
 	written += n
 	if err != nil {
-		return written, err
+		return int64(written), err
 	}
 	if written < len(dst) {
 		r.eof = true
-		return written, io.EOF
+		return int64(written), io.EOF
 	}
-	return written, nil
+	return int64(written), nil
 }
 
 func (r *Reader[T]) readRaw(ctx context.Context, dst []T) (int, error) {

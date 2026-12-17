@@ -75,9 +75,9 @@ func appendLittleEndianUint(buf []byte, val uint64, size int) []byte {
 // - The encoded metadata bytes
 // - A map from field name to field ID (index in sorted order)
 // This is the recommended way to create metadata for optimal lookup performance.
-func EncodeVariantMetadataSorted(fieldNames []string) ([]byte, map[string]int) {
+func EncodeVariantMetadataSorted(fieldNames []string) ([]byte, map[string]uint32) {
 	if len(fieldNames) == 0 {
-		return []byte{0x01, 0x00, 0x00}, map[string]int{}
+		return []byte{0x01, 0x00, 0x00}, map[string]uint32{}
 	}
 
 	// Create sorted copy
@@ -86,9 +86,9 @@ func EncodeVariantMetadataSorted(fieldNames []string) ([]byte, map[string]int) {
 	slices.Sort(sorted)
 
 	// Build field ID map
-	fieldIDs := make(map[string]int, len(sorted))
+	fieldIDs := make(map[string]uint32, len(sorted))
 	for i, name := range sorted {
-		fieldIDs[name] = i
+		fieldIDs[name] = uint32(i)
 	}
 
 	// Encode with sorted dictionary
@@ -154,7 +154,7 @@ func EncodeVariantString(s string) []byte {
 // EncodeVariantObject returns a variant-encoded object value.
 // The fieldIDs must correspond to indices in the metadata dictionary.
 // Each value should already be variant-encoded.
-func EncodeVariantObject(fieldIDs []int, values [][]byte) []byte {
+func EncodeVariantObject(fieldIDs []uint32, values [][]byte) []byte {
 	if len(fieldIDs) != len(values) {
 		return nil
 	}
@@ -171,7 +171,7 @@ func EncodeVariantObject(fieldIDs []int, values [][]byte) []byte {
 	}
 
 	// Determine field ID size and offset size
-	maxFieldID := 0
+	var maxFieldID uint32
 	for _, id := range fieldIDs {
 		if id > maxFieldID {
 			maxFieldID = id

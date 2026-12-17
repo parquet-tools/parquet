@@ -3,7 +3,7 @@ package writer
 import "context"
 
 // EncryptionAlgorithm selects the Parquet modular encryption algorithm.
-type EncryptionAlgorithm int
+type EncryptionAlgorithm int32
 
 const (
 	// EncryptionAESGCMV1 uses AES-GCM for every encrypted module.

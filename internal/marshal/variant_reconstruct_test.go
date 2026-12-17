@@ -945,7 +945,7 @@ func TestReconstructRepeatedShreddedVariantDictionaries(t *testing.T) {
 	}
 	add([]string{"Metadata"}, []any{types.EncodeVariantMetadata([]string{"f", "p"}), types.EncodeVariantMetadata([]string{"f", "q", "r"})})
 	one := [][]byte{types.EncodeVariantInt8(1)}
-	add([]string{"Typed_value", "F", "Value"}, []any{types.EncodeVariantObject([]int{1}, one), types.EncodeVariantObject([]int{2}, one)})
+	add([]string{"Typed_value", "F", "Value"}, []any{types.EncodeVariantObject([]uint32{1}, one), types.EncodeVariantObject([]uint32{2}, one)})
 	r := variantReconstructor{Path: common.PathToStr(path[:2]), tableMap: &tables, SchemaHandler: sh}
 	got, err := r.Reconstruct(0, bgn, end)
 	require.NoError(t, err)

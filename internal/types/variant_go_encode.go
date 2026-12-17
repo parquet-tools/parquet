@@ -89,14 +89,14 @@ func encodeGoValue(g *cycle.Guard, v any) ([]byte, error) {
 	}
 }
 
-func buildFieldNameToID(metadata []byte, context string) (map[string]int, error) {
+func buildFieldNameToID(metadata []byte, context string) (map[string]uint32, error) {
 	meta, err := decodeVariantMetadata(metadata)
 	if err != nil {
 		return nil, fmt.Errorf("decode metadata for %s encoding: %w", context, err)
 	}
-	fieldNameToID := make(map[string]int)
+	fieldNameToID := make(map[string]uint32)
 	for i, name := range meta.dictionary {
-		fieldNameToID[name] = i
+		fieldNameToID[name] = uint32(i)
 	}
 	return fieldNameToID, nil
 }
@@ -107,7 +107,7 @@ func encodeStructAsVariant(g *cycle.Guard, val reflect.Value, metadata []byte) (
 		return nil, fmt.Errorf("build struct field map: %w", err)
 	}
 
-	fieldIDs := make([]int, 0, val.NumField())
+	fieldIDs := make([]uint32, 0, val.NumField())
 	values := make([][]byte, 0, val.NumField())
 
 	type namedIndex struct {
@@ -153,7 +153,7 @@ func encodeMapAsVariant(g *cycle.Guard, obj map[string]any, metadata []byte) ([]
 		return nil, fmt.Errorf("build object field map: %w", err)
 	}
 
-	fieldIDs := make([]int, 0, len(obj))
+	fieldIDs := make([]uint32, 0, len(obj))
 	values := make([][]byte, 0, len(obj))
 
 	names := make([]string, 0, len(obj))

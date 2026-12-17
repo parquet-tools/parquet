@@ -85,7 +85,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	rows := make([]testRow, 1)
 	n, err := pr.Read(ctx, rows)
 	require.NoError(t, err)
-	require.Equal(t, 1, n)
+	require.Equal(t, int64(1), n)
 	require.Equal(t, []testRow{{ID: 1, Name: "alice"}}, rows)
 
 	// Encrypted read exercising WithFooterKey, WithKeyRetriever, WithAADPrefix, WithColumnKey.
@@ -103,7 +103,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	encRows := make([]testRow, 1)
 	n, err = epr.Read(ctx, encRows)
 	require.NoError(t, err)
-	require.Equal(t, 1, n)
+	require.Equal(t, int64(1), n)
 	require.Equal(t, []testRow{{ID: 2, Name: "secret"}}, encRows)
 
 	// Column reader wrapper.
@@ -296,7 +296,7 @@ func TestTextAnnotations(t *testing.T) {
 				values, _, _, err := columns.ReadColumnByIndex(ctx, int64(i), 1)
 				require.NoError(t, err)
 				require.Equal(t, []any{value}, values)
-				dict, err := columns.ReadDictionaryPageValues(ctx, 0, i)
+				dict, err := columns.ReadDictionaryPageValues(ctx, 0, int32(i))
 				require.NoError(t, err)
 				require.Equal(t, []any{value}, dict)
 				footer := columns.Footer()

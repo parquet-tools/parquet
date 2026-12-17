@@ -1,7 +1,7 @@
 package reader
 
 // CRCMode controls CRC validation behavior when reading pages.
-type CRCMode int
+type CRCMode int32
 
 const (
 	// CRCIgnore skips all CRC validation (default, backward compatible).

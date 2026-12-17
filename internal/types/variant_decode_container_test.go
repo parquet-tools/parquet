@@ -268,7 +268,7 @@ func TestDecodeObjectValue_LegacyShortParse(t *testing.T) {
 	// The spec widths read this object as a one-byte empty string and stop after seven of
 	// its 264 bytes, so the older layout cannot be reached by waiting for an error.
 	value := EncodeVariantString(strings.Repeat("x", 252))
-	legacy := EncodeVariantObject([]int{0}, [][]byte{value})
+	legacy := EncodeVariantObject([]uint32{0}, [][]byte{value})
 	legacy[0] = 0x12 // the widths as releases up to v3.8.3 wrote them
 
 	val, err := decodeVariantValue(legacy, &variantMetadata{dictionary: []string{"a"}})

@@ -54,12 +54,12 @@ Readers issue independent range requests via `obj.NewRangeReader` and are safe f
 
 ## Swift
 
-`swiftsource.NewReader(ctx, conn, container, path, opts...)` probes object size and ETag with `HEAD` and caps concurrent range GETs with a bounded semaphore (default 256, configurable via `WithStreamLimit(n)`). Waiting for a slot respects context cancellation.
+`swiftsource.NewReader(ctx, conn, container, path, opts...)` probes object size and ETag with `HEAD` and caps concurrent range GETs with a bounded semaphore (default 256, configurable via `WithStreamLimit(int32(n))`). Waiting for a slot respects context cancellation.
 
 Every range GET sends `If-Match` and validates the returned ETag and `Content-Range` against the probed metadata so an object overwritten between reads fails rather than mixing versions. Readers require an ETag and reject metadata without one.
 
 ## HDFS
 
-`hdfs.NewReader(ctx, addresses, path, opts...)` fetches the file size via `Stat` and maintains a bounded LRU pool of open HDFS streams (default 256, configurable via `WithStreamLimit(n)`). Sequential reads reuse an offset-matching idle stream when available; at capacity the least recently used idle stream is evicted, and waiting for a busy slot respects context cancellation. Configure user or an existing client with `WithUser` and `WithClient`.
+`hdfs.NewReader(ctx, addresses, path, opts...)` fetches the file size via `Stat` and maintains a bounded LRU pool of open HDFS streams (default 256, configurable via `WithStreamLimit(int32(n))`). Sequential reads reuse an offset-matching idle stream when available; at capacity the least recently used idle stream is evicted, and waiting for a busy slot respects context cancellation. Configure user or an existing client with `WithUser` and `WithClient`.
 
 An HDFS writer's `Close` makes up to six file-close attempts when the namenode reports pending replication. It waits 100 ms before the first retry and doubles the delay between attempts, for up to 3.1 seconds of backoff per call. `CloseContext` can interrupt these waits. Concurrent callers share the active close sequence. A waiting caller can cancel its own wait. An HDFS close RPC already in progress runs to completion. If replication is still pending, the writer rejects further writes and keeps its client open so the caller can retry `Close` or `CloseContext`.

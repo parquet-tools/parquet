@@ -48,7 +48,7 @@ func convertGeographyValue(val any, geo *format.GeographyType, cfg *GeospatialCo
 
 	switch cfg.GeographyJSONMode {
 	case GeospatialModeGeoJSON:
-		gj, ok := wkbToGeoJSON(b, cfg.CoordPrecision)
+		gj, ok := wkbToGeoJSON(b, int(cfg.CoordPrecision))
 		if !ok {
 			return hexForm(), errNotWKB("GEOGRAPHY")
 		}
@@ -60,7 +60,7 @@ func convertGeographyValue(val any, geo *format.GeographyType, cfg *GeospatialCo
 	case GeospatialModeBase64:
 		return map[string]any{"wkb_b64": base64.StdEncoding.EncodeToString(b), "crs": crs, "algorithm": algo}, nil
 	case GeospatialModeHybrid:
-		gj, ok := wkbToGeoJSON(b, cfg.CoordPrecision)
+		gj, ok := wkbToGeoJSON(b, int(cfg.CoordPrecision))
 		if !ok {
 			return hexForm(), errNotWKB("GEOGRAPHY")
 		}

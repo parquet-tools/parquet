@@ -221,11 +221,11 @@ func (sh *SchemaHandler) MaxRepetitionLevel(path []string) (int32, error) {
 	return res, nil
 }
 
-func (sh *SchemaHandler) GetInName(index int) string {
+func (sh *SchemaHandler) GetInName(index int32) string {
 	return sh.Infos[index].InName
 }
 
-func (sh *SchemaHandler) GetExName(index int) string {
+func (sh *SchemaHandler) GetExName(index int32) string {
 	return sh.Infos[index].ExName
 }
 

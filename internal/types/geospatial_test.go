@@ -422,11 +422,11 @@ func TestWithGeospatialGeoJSONAsFeature(t *testing.T) {
 func TestWithGeospatialCoordinatePrecision(t *testing.T) {
 	// Test setting precision to 3
 	cfg := NewGeospatialConfig(WithGeospatialCoordinatePrecision(3))
-	require.Equal(t, 3, cfg.CoordPrecision)
+	require.Equal(t, int32(3), cfg.CoordPrecision)
 
 	// Test setting precision to 8
 	cfg2 := NewGeospatialConfig(WithGeospatialCoordinatePrecision(8))
-	require.Equal(t, 8, cfg2.CoordPrecision)
+	require.Equal(t, int32(8), cfg2.CoordPrecision)
 
 	// Test precision affects coordinate rounding
 	// Create a point with high precision coordinates

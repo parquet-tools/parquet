@@ -14,7 +14,7 @@ import (
 
 // PageHeaderInfo contains metadata about a page extracted from its header
 type PageHeaderInfo struct {
-	Index            int
+	Index            int64
 	Offset           int64
 	PageType         format.PageType
 	CompressedSize   int32
@@ -153,7 +153,7 @@ func pageBodyDiskSize(pFile io.ReadSeeker, pageHeader *format.PageHeader, decryp
 // ExtractPageHeaderInfo converts a parquet.PageHeader to PageHeaderInfo
 func ExtractPageHeaderInfo(pageHeader *format.PageHeader, offset int64, index int) PageHeaderInfo {
 	info := PageHeaderInfo{
-		Index:            index,
+		Index:            int64(index),
 		Offset:           offset,
 		PageType:         pageHeader.Type,
 		CompressedSize:   pageHeader.CompressedPageSize,

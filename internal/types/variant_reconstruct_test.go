@@ -69,7 +69,7 @@ func TestMergeVariantWithTypedValue_BothPresent_Objects(t *testing.T) {
 
 	// Base object: {"name": "John"}
 	baseValue := EncodeVariantObject(
-		[]int{2}, // name
+		[]uint32{2}, // name
 		[][]byte{EncodeVariantString("John")},
 	)
 
@@ -147,7 +147,7 @@ func TestMergeVariantWithTypedValue_ValueObjectTypedNotObject(t *testing.T) {
 	// Object with one field: fieldID=0, value=int32(1)
 	metadata := []byte{0x01, 0x01, 0x00, 0x01, 'a'} // Single key "a"
 	fieldValue := EncodeVariantInt32(1)
-	value := EncodeVariantObject([]int{0}, [][]byte{fieldValue})
+	value := EncodeVariantObject([]uint32{0}, [][]byte{fieldValue})
 
 	// typed_value is a primitive (not an object)
 	typedValue := int64(999)
@@ -299,7 +299,7 @@ func TestMergeVariantWithTypedValue_NonObjectBase(t *testing.T) {
 
 func TestMergeVariantWithInheritedMetadata(t *testing.T) {
 	metadata := EncodeVariantMetadata([]string{"a", "b"})
-	obj := EncodeVariantObject([]int{1}, [][]byte{EncodeVariantString("x")})
+	obj := EncodeVariantObject([]uint32{1}, [][]byte{EncodeVariantString("x")})
 	for _, inherited := range [][]byte{nil, {}} {
 		data, err := MergeVariantWithTypedValue(nil, map[string]any{"a": Variant{inherited, obj}}, metadata)
 		require.NoError(t, err)
@@ -315,7 +315,7 @@ func TestCollectKeysEmbeddedContainers(t *testing.T) {
 		value   Variant
 		wantErr string
 	}{
-		{"array with unresolved field ID", Variant{nil, EncodeVariantArray([][]byte{EncodeVariantObject([]int{3}, [][]byte{EncodeVariantNull()})})}, "field ID 3 exceeds dictionary size 0"},
+		{"array with unresolved field ID", Variant{nil, EncodeVariantArray([][]byte{EncodeVariantObject([]uint32{3}, [][]byte{EncodeVariantNull()})})}, "field ID 3 exceeds dictionary size 0"},
 		{"malformed array", Variant{nil, []byte{3}}, "num_elements"},
 		{"array without metadata", Variant{nil, EncodeVariantArray(nil)}, ""},
 		{"array with explicit empty dictionary", Variant{EncodeVariantMetadata(nil), EncodeVariantArray(nil)}, ""},

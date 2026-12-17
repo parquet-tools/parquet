@@ -32,9 +32,9 @@ type readerOptions struct {
 }
 
 // WithStreamLimit bounds concurrent Swift object requests issued by Reader. Default is 256.
-func WithStreamLimit(limit int) ReaderOption {
+func WithStreamLimit(limit int32) ReaderOption {
 	return func(o *readerOptions) {
-		o.streamLimit = limit
+		o.streamLimit = int(limit)
 		o.streamLimitSet = true
 	}
 }
