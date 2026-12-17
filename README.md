@@ -965,7 +965,7 @@ Readers take any `io.ReaderAt` together with the file's size in bytes, and write
 A handle may also implement `parquet.ReaderAtContext`, `parquet.WriterContext`, or `parquet.CloserContext`, and readers and writers then pass their context to it so a remote backend can cancel in-flight requests. Each storage adapter under `source/` provides a `NewReader` that returns an `io.ReaderAt` with a `Size` method, and a `NewWriter` that returns an `io.Writer`, both implementing those interfaces:
 
 - [HTTP](source/README.md#http) (`source/http`, read-only, in the root module)
-- S3 (`source/s3`, AWS SDK v2)
+- S3 (`source/s3`, AWS SDK v2). `WithReadClient` accepts any client implementing the SDK’s `HeadObject` and `GetObject` methods.
 - [Google Cloud Storage](source/README.md#google-cloud-storage) (`source/gcs`)
 - Azure Blob Storage (`source/azblob`)
 - GoCloud CDK generic blob storage (`source/gocloud`)
