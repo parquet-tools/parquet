@@ -349,6 +349,11 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 			wantMax: nil,
 		},
 		{
+			name:  "incompatible STRING with valid UTF-8 bytes",
+			se:    &format.SchemaElement{Type: typePtr(format.Type_INT32), LogicalType: &format.LogicalType{STRING: format.NewStringType()}},
+			stats: &format.Statistics{MinValue: int32Bytes(1), MaxValue: int32Bytes(9)},
+		},
+		{
 			name: "DATE uses physical validation",
 			se: &format.SchemaElement{
 				Type:        typePtr(format.Type_INT32),

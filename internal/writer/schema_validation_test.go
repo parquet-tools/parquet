@@ -509,3 +509,44 @@ func TestValidateOptionalFieldsRecursiveVariant(t *testing.T) {
 		})
 	}
 }
+
+func TestWriterAnnotationCompatibility(t *testing.T) {
+	ctx := t.Context()
+	for _, leaf := range []*format.SchemaElement{
+		{Name: "x", Type: common.ToPtr(format.Type_INT32), LogicalType: &format.LogicalType{STRING: format.NewStringType()}},
+		{Name: "x", Type: common.ToPtr(format.Type_INT32), ConvertedType: common.ToPtr(format.ConvertedType_UTF8)},
+	} {
+		fields := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, leaf}
+		sh, err := schema.NewSchemaHandlerFromSchemaList(fields)
+		require.NoError(t, err)
+		for _, input := range []any{fields, sh} {
+			var buf bytes.Buffer
+			_, err := NewParquetWriter(ctx, &buf, input)
+			require.ErrorContains(t, err, "BYTE_ARRAY")
+			require.Zero(t, buf.Len())
+		}
+	}
+	var buf bytes.Buffer
+	fields := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "x", Type: common.ToPtr(format.Type_INT32)}}
+	w, err := NewParquetWriter(ctx, &buf, fields)
+	require.NoError(t, err)
+	require.NoError(t, w.Write(ctx, map[string]any{"X": int32(42)}))
+	w.Footer.Schema[1].LogicalType = &format.LogicalType{STRING: format.NewStringType()}
+	require.ErrorContains(t, w.Flush(ctx, true), "BYTE_ARRAY")
+	require.ErrorContains(t, w.WriteStop(ctx), "BYTE_ARRAY")
+	w.Footer.Schema[1].LogicalType = nil
+	require.NoError(t, w.WriteStop(ctx))
+}
+
+func TestRejectInvalidIntegerWidths(t *testing.T) {
+	for _, tc := range []struct {
+		physical format.Type
+		width    int8
+	}{{format.Type_INT32, 7}, {format.Type_INT64, 48}} {
+		var buf bytes.Buffer
+		fields := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "x", Type: &tc.physical, LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: tc.width}}}}
+		_, err := NewParquetWriter(t.Context(), &buf, fields)
+		require.ErrorContains(t, err, "invalid INTEGER bit width")
+		require.Zero(t, buf.Len())
+	}
+}

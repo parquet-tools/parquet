@@ -31,7 +31,10 @@ func (pw *ParquetWriter) validateFooterSchema() error {
 	if err := sh.ValidateUniqueNames(); err != nil {
 		return err
 	}
-	return schema.ValidateGroupTypes(sh.SchemaElements)
+	if err := schema.ValidateGroupTypes(sh.SchemaElements); err != nil {
+		return err
+	}
+	return pw.validateColumnTypes(sh.SchemaElements)
 }
 
 // validateSchemaForWrite rejects columns no value can be written into.
@@ -48,8 +51,15 @@ func (pw *ParquetWriter) validateSchemaForWrite() error {
 	if err := pw.validateDictionaryEncodings(); err != nil {
 		return err
 	}
-	for idx, se := range pw.SchemaHandler.SchemaElements {
-		if se == nil || se.Type == nil || *se.Type != format.Type_FIXED_LEN_BYTE_ARRAY {
+	return pw.validateColumnTypes(pw.SchemaHandler.SchemaElements)
+}
+
+func (pw *ParquetWriter) validateColumnTypes(elements []*format.SchemaElement) error {
+	for idx, se := range elements {
+		if err := schema.ValidateAnnotation(se); err != nil {
+			return fmt.Errorf("column [%s]: %w", pw.columnPath(idx), err)
+		}
+		if se.Type == nil || *se.Type != format.Type_FIXED_LEN_BYTE_ARRAY {
 			continue
 		}
 		// A zero-width column accepts no value at all: everything written to it

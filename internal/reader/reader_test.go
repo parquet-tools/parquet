@@ -21,6 +21,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
@@ -1612,4 +1613,63 @@ func TestOpenFile(t *testing.T) {
 		require.ErrorContains(t, pr.ReadStop(context.Background()), "close failed")
 		require.NoError(t, f.Close())
 	})
+}
+
+func TestFileAnnotationCompatibility(t *testing.T) {
+	for _, leaf := range []*format.SchemaElement{
+		{Name: "x", Type: common.ToPtr(format.Type_INT32), LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 7}}, ConvertedType: common.ToPtr(format.ConvertedType_UINT_8)},
+		{Name: "x", Type: common.ToPtr(format.Type_INT64), LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 48}}, ConvertedType: common.ToPtr(format.ConvertedType_UINT_64)},
+		{Name: "x", Type: common.ToPtr(format.Type_INT32), LogicalType: &format.LogicalType{STRING: format.NewStringType()}, ConvertedType: common.ToPtr(format.ConvertedType_DATE)},
+		{Name: "x", Type: common.ToPtr(format.Type_INT32), ConvertedType: common.ToPtr(format.ConvertedType_UTF8)},
+	} {
+		footer := &format.FileMetaData{Schema: []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, leaf}}
+		sh, err := newFileSchemaHandler(footer)
+		require.NoError(t, err)
+		got := sh.SchemaElements[1]
+		require.Nil(t, got.LogicalType)
+		require.Nil(t, got.ConvertedType)
+		require.Equal(t, leaf.GetType(), got.GetType())
+		require.NotNil(t, leaf.ConvertedType)
+	}
+}
+
+func TestRequestedAnnotationCompatibility(t *testing.T) {
+	fields := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "x", Type: common.ToPtr(format.Type_INT32), ConvertedType: common.ToPtr(format.ConvertedType_UTF8)}}
+	sh, err := schema.NewSchemaHandlerFromSchemaList(fields)
+	require.NoError(t, err)
+	for _, obj := range []any{fields, sh} {
+		pr := new(ParquetReader)
+		require.ErrorContains(t, pr.initSchema(obj), "BYTE_ARRAY")
+	}
+}
+
+func TestReadUnsupportedAnnotation(t *testing.T) {
+	type row struct {
+		X int32 `parquet:"name=x,type=INT32"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	w, err := writer.NewParquetWriter(ctx, &buf, new(row))
+	require.NoError(t, err)
+	require.NoError(t, w.Write(ctx, row{-1}))
+	require.NoError(t, w.WriteStop(ctx))
+	data := rewriteFooter(t, buf.Bytes(), func(footer *format.FileMetaData) {
+		leaf := footer.Schema[1]
+		leaf.LogicalType = &format.LogicalType{STRING: format.NewStringType()}
+		leaf.ConvertedType = common.ToPtr(format.ConvertedType_UINT_32)
+	})
+	r, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.ReadStop(ctx)) }()
+	rows, err := r.ReadByNumber(ctx, 1)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, int32(-1), reflect.ValueOf(rows[0]).Field(0).Interface())
+	require.NotNil(t, r.Footer.Schema[1].LogicalType.STRING)
+	require.Equal(t, format.ConvertedType_UINT_32, r.Footer.Schema[1].GetConvertedType())
+	type textRow struct {
+		X string `parquet:"name=x,type=BYTE_ARRAY,convertedtype=UTF8"`
+	}
+	_, err = NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(textRow))
+	require.ErrorIs(t, err, perr.ErrSchemaMismatch)
 }

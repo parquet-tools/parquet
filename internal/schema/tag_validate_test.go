@@ -328,15 +328,14 @@ func TestValidateLogicalInteger(t *testing.T) {
 			format.Type_INT64,
 			"LogicalType INTEGER(bitwidth<=32) can only be used with INT32",
 		},
-		"bitwidth-33-int64-valid": {
-			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 33}},
-			format.Type_INT64,
-			"",
+		"bitwidth-7-int32-invalid": {
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 7}}, format.Type_INT32, "invalid INTEGER bit width 7",
 		},
-		"bitwidth-33-int32-invalid": {
-			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 33}},
-			format.Type_INT32,
-			"LogicalType INTEGER(bitwidth=64) can only be used with INT64",
+		"bitwidth-33-int64-invalid": {
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 33}}, format.Type_INT64, "invalid INTEGER bit width 33",
+		},
+		"bitwidth-48-int64-invalid": {
+			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 48}}, format.Type_INT64, "invalid INTEGER bit width 48",
 		},
 		"bitwidth-64-int64-valid": {
 			&format.LogicalType{INTEGER: &format.IntType{BitWidth: 64}},
@@ -436,4 +435,29 @@ func TestValidateLogicalUnknown(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEffectiveAnnotationCompatibility(t *testing.T) {
+	require.Error(t, ValidateSchemaElement(nil))
+	require.Error(t, ValidateSchemaElement(&format.SchemaElement{LogicalType: format.NewLogicalType()}))
+	require.Error(t, ValidateSchemaElement(&format.SchemaElement{Type: common.ToPtr(format.Type_INT32), ConvertedType: common.ToPtr(format.ConvertedType(999))}))
+	require.Error(t, ValidateSchemaElement(&format.SchemaElement{Type: common.ToPtr(format.Type_INT64), LogicalType: &format.LogicalType{TIMESTAMP: format.NewTimestampType()}}))
+	require.NoError(t, ValidateSchemaElement(&format.SchemaElement{LogicalType: &format.LogicalType{MAP: format.NewMapType()}}))
+
+	se := &format.SchemaElement{Type: common.ToPtr(format.Type_INT32), LogicalType: &format.LogicalType{DATE: format.NewDateType()}, ConvertedType: common.ToPtr(format.ConvertedType_UTF8)}
+	require.NoError(t, ValidateSchemaElement(se))
+	se.LogicalType = &format.LogicalType{LIST: format.NewListType()}
+	require.Error(t, ValidateSchemaElement(se))
+	se.LogicalType = nil
+	se.ConvertedType = common.ToPtr(format.ConvertedType_MAP)
+	require.Error(t, ValidateSchemaElement(se))
+	se.Type = nil
+	require.NoError(t, ValidateSchemaElement(se))
+	se.ConvertedType = common.ToPtr(format.ConvertedType_DATE)
+	require.Error(t, ValidateSchemaElement(se))
+	se.LogicalType = &format.LogicalType{STRING: format.NewStringType()}
+	require.Error(t, ValidateSchemaElement(se))
+	se.Type = common.ToPtr(format.Type_INT64)
+	se.LogicalType = &format.LogicalType{TIME: format.NewTimeType()}
+	require.Error(t, ValidateSchemaElement(se))
 }
