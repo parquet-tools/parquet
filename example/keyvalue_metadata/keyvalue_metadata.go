@@ -50,32 +50,24 @@ func main() {
 		}
 	}
 
-	// To add KeyValueMetadata, you must call the Flush after all data written
-	_ = pw.Flush(context.Background())
-
-	// add global KeyValueMetadata
-	pw.Footer().KeyValueMetadata = make([]*format.KeyValue, 0)
-	keyValueGlobal := format.NewKeyValue()
-	valueGlobal := "valueGlobal"
-	keyValueGlobal.Key, keyValueGlobal.Value = "keyGlobal", &valueGlobal
-
-	// see column information
-	// log.Println(pw.Schema().MapIndex)
-
-	// add KeyValueMetadata in ColumnChunk
-	for _, rowGroup := range pw.Footer().RowGroups {
-		for _, column := range rowGroup.Columns {
-			pathInSchema := column.MetaData.PathInSchema
-			ln := len(pathInSchema)
-			if pathInSchema[ln-1] == "Weight" {
-				key, value := "unit", "kg"
-				keyValue := format.NewKeyValue()
-				keyValue.Key, keyValue.Value = key, &value
-
-				column.MetaData.KeyValueMetadata = []*format.KeyValue{
-					keyValue,
-				}
-			}
+	dataset := "students"
+	if err = pw.SetKeyValueMetadata([]*format.KeyValue{{Key: "dataset", Value: &dataset}}); err != nil {
+		log.Println("File metadata error", err)
+		_ = pw.Close()
+		return
+	}
+	if err = pw.Flush(context.Background()); err != nil {
+		log.Println("Flush error", err)
+		_ = pw.Close()
+		return
+	}
+	const weightColumn = 3 // Weight is the fourth leaf in Student.
+	unit := "kg"
+	for i := range pw.Footer().RowGroups {
+		if err = pw.SetColumnKeyValueMetadata(int32(i), weightColumn, []*format.KeyValue{{Key: "unit", Value: &unit}}); err != nil {
+			log.Println("Column metadata error", err)
+			_ = pw.Close()
+			return
 		}
 	}
 
@@ -90,6 +82,14 @@ func main() {
 	if err != nil {
 		log.Println("Can't create parquet reader", err)
 		return
+	}
+	for _, entry := range pr.Footer().KeyValueMetadata {
+		log.Println(entry.Key, entry.GetValue())
+	}
+	for _, group := range pr.Footer().RowGroups {
+		for _, entry := range group.Columns[weightColumn].MetaData.KeyValueMetadata {
+			log.Println("Weight", entry.Key, entry.GetValue())
+		}
 	}
 	num = int(pr.NumRows())
 	for range num {

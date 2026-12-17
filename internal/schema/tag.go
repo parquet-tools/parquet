@@ -195,17 +195,16 @@ func parseTag(tag, defaultName string) (*Tag, error) {
 
 func DeepCopy(src, dst *Tag) {
 	*dst = *src
-	if src.logicalTypeFields != nil {
-		dst.logicalTypeFields = make(map[string]string)
-		maps.Copy(dst.logicalTypeFields, src.logicalTypeFields)
-	}
-	if src.Key.logicalTypeFields != nil {
-		dst.Key.logicalTypeFields = make(map[string]string)
-		maps.Copy(dst.Key.logicalTypeFields, src.Key.logicalTypeFields)
-	}
-	if src.Value.logicalTypeFields != nil {
-		dst.Value.logicalTypeFields = make(map[string]string)
-		maps.Copy(dst.Value.logicalTypeFields, src.Value.logicalTypeFields)
+	for _, attr := range []*fieldAttr{&dst.fieldAttr, &dst.Key, &dst.Value} {
+		attr.logicalTypeFields = maps.Clone(attr.logicalTypeFields)
+		if attr.CompressionCodec != nil {
+			codec := *attr.CompressionCodec
+			attr.CompressionCodec = &codec
+		}
+		if attr.CompressionLevel != nil {
+			level := *attr.CompressionLevel
+			attr.CompressionLevel = &level
+		}
 	}
 }
 

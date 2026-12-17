@@ -526,16 +526,6 @@ func TestWriterAnnotationCompatibility(t *testing.T) {
 			require.Zero(t, buf.Len())
 		}
 	}
-	var buf bytes.Buffer
-	fields := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "x", Type: common.ToPtr(format.Type_INT32)}}
-	w, err := NewParquetWriter(ctx, &buf, fields)
-	require.NoError(t, err)
-	require.NoError(t, w.Write(ctx, map[string]any{"X": int32(42)}))
-	w.Footer.Schema[1].LogicalType = &format.LogicalType{STRING: format.NewStringType()}
-	require.ErrorContains(t, w.Flush(ctx, true), "BYTE_ARRAY")
-	require.ErrorContains(t, w.WriteStop(ctx), "BYTE_ARRAY")
-	w.Footer.Schema[1].LogicalType = nil
-	require.NoError(t, w.WriteStop(ctx))
 }
 
 func TestRejectInvalidIntegerWidths(t *testing.T) {
@@ -575,21 +565,6 @@ func TestWriterRejectsInvalidLeafTypes(t *testing.T) {
 				require.ErrorContains(t, err, tc.message)
 				require.Zero(t, buf.Len())
 			}
-		})
-		t.Run(tc.name+" footer", func(t *testing.T) {
-			var buf bytes.Buffer
-			ctx := t.Context()
-			w, err := NewParquetWriter(ctx, &buf, []*format.SchemaElement{
-				{Name: "root", NumChildren: common.ToPtr(int32(1))},
-				{Name: "value", Type: common.ToPtr(format.Type_INT32)},
-			})
-			require.NoError(t, err)
-			before := buf.Len()
-			w.Footer.Schema[1].Type = tc.physical
-			require.ErrorContains(t, w.WriteStop(ctx), tc.message)
-			require.Equal(t, before, buf.Len())
-			w.Footer.Schema[1].Type = common.ToPtr(format.Type_INT32)
-			require.NoError(t, w.WriteStop(ctx))
 		})
 	}
 }

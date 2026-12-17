@@ -234,25 +234,3 @@ func TestValidateDecimalSchema(t *testing.T) {
 		})
 	}
 }
-
-func TestValidateLeaf(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		leaf    *format.SchemaElement
-		message string
-	}{
-		{"valid", &format.SchemaElement{Type: common.ToPtr(format.Type_BOOLEAN)}, ""},
-		{"missing", &format.SchemaElement{}, "missing physical type"},
-		{"unknown", &format.SchemaElement{Type: common.ToPtr(format.Type(999))}, "unknown physical type 999"},
-		{"zero width", &format.SchemaElement{Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY)}, "positive length"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			err := ValidateLeaf(tc.leaf)
-			if tc.message == "" {
-				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, tc.message)
-			}
-		})
-	}
-}

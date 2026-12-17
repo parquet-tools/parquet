@@ -195,7 +195,7 @@ func NewParquetWriter(ctx context.Context, w io.Writer, obj any, opts ...WriterO
 	case *schema.SchemaHandler:
 		res.SchemaHandler, err = schema.NewSchemaHandlerFromSchemaHandler(v)
 	case []*format.SchemaElement:
-		res.SchemaHandler, err = schema.NewSchemaHandlerFromSchemaList(v)
+		res.SchemaHandler, err = schema.NewSchemaHandlerFromSchemaList(common.CloneMetadata(v))
 	default:
 		res.SchemaHandler, err = schema.NewSchemaHandlerFromStruct(obj)
 		if err == nil {
@@ -232,7 +232,7 @@ func (pw *ParquetWriter) start() error {
 // initSchema configures the footer and writer options that depend on the schema.
 func (pw *ParquetWriter) initSchema() error {
 	if pw.SchemaHandler != nil {
-		// A fresh slice, so a caller holding the previous footer schema never sees a rejected one.
+		// Keep the old schema intact until replacement succeeds.
 		pw.Footer.Schema = slices.Clone(pw.SchemaHandler.SchemaElements)
 	}
 	if err := pw.validateSchemaForWrite(); err != nil {

@@ -130,6 +130,9 @@ func (pw *ParquetWriter) checkWritable() error {
 
 // SetSchemaHandlerFromJSON replaces the schema before any row is written; a rejected schema leaves the writer unchanged.
 func (pw *ParquetWriter) SetSchemaHandlerFromJSON(jsonSchema string) error {
+	if pw.stopped {
+		return perr.ErrWriterClosed
+	}
 	// Row groups and buffered pages were laid out for the current schema, so the footer could not describe them.
 	if pw.rowsAccepted > 0 || (pw.rowEncoder != nil && pw.rowEncoder.NumRows() > 0) ||
 		len(pw.pagesMapBuf) > 0 || pw.numRows > 0 || (pw.Footer != nil && len(pw.Footer.RowGroups) > 0) {

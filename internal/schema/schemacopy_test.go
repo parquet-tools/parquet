@@ -124,3 +124,16 @@ func TestNewSchemaHandlerFromSchemaHandlerWithErrorNamesAcrossGroups(t *testing.
 	require.Len(t, rebuilt.ValueColumns, 2)
 	require.NotEqual(t, rebuilt.ValueColumns[0], rebuilt.ValueColumns[1])
 }
+
+func TestWriterSnapshot(t *testing.T) {
+	require.Nil(t, Snapshot(nil))
+	sh, err := NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=x,type=INT32,compression=GZIP:1,omitstats=true"}]}`)
+	require.NoError(t, err)
+	snap := Snapshot(sh)
+	require.True(t, snap.Infos[1].OmitStats)
+	require.NotSame(t, sh.Infos[1].CompressionLevel, snap.Infos[1].CompressionLevel)
+	require.NotSame(t, sh.Infos[1].CompressionCodec, snap.Infos[1].CompressionCodec)
+	require.NotSame(t, sh.SchemaElements[1].Type, snap.SchemaElements[1].Type)
+	require.Equal(t, sh.MapIndex, snap.MapIndex)
+	require.Equal(t, sh.PathMap, snap.PathMap)
+}

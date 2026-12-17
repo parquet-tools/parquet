@@ -25,6 +25,8 @@ type testWriter interface {
 	CloseContext(ctx context.Context) error
 	Flush(ctx context.Context) error
 	SetDistinctCount(column string, count int64) error
+	SetKeyValueMetadata([]*format.KeyValue) error
+	SetColumnKeyValueMetadata(int32, int32, []*format.KeyValue) error
 	Footer() *parquet.WriterFooter
 	Schema() *parquet.SchemaHandler
 }
@@ -293,6 +295,44 @@ func TestBaseWriter(t *testing.T) {
 	}
 
 	for name, open := range testCases {
+		t.Run(name+"/column-metadata", func(t *testing.T) {
+			ctx := t.Context()
+			var out bytes.Buffer
+			w, writeRow, err := open(ctx, &out)
+			require.NoError(t, err)
+			require.NoError(t, w.SetKeyValueMetadata([]*format.KeyValue{{Key: "file"}}))
+			require.NoError(t, writeRow(1))
+			require.ErrorIs(t, w.SetColumnKeyValueMetadata(0, 0, nil), parquet.ErrInvalidOption)
+			require.NoError(t, w.Flush(ctx))
+			require.NoError(t, writeRow(2))
+			require.NoError(t, w.Flush(ctx))
+			for _, idx := range [][2]int32{{-1, 0}, {2, 0}, {0, -1}, {0, 2}} {
+				require.ErrorIs(t, w.SetColumnKeyValueMetadata(idx[0], idx[1], nil), parquet.ErrInvalidOption)
+			}
+			value := "kg"
+			entries := []*format.KeyValue{{Key: "unit", Value: &value}}
+			require.NoError(t, w.SetColumnKeyValueMetadata(0, 1, entries))
+			require.NoError(t, w.SetColumnKeyValueMetadata(1, 1, entries))
+			require.NoError(t, w.SetColumnKeyValueMetadata(1, 1, []*format.KeyValue{{Key: "second"}}))
+			require.NoError(t, w.SetColumnKeyValueMetadata(0, 0, entries))
+			require.NoError(t, w.SetColumnKeyValueMetadata(0, 0, nil))
+			value = "changed"
+			entries[0].Key = "changed"
+			*w.Footer().RowGroups[0].Columns[1].MetaData.KeyValueMetadata[0].Value = "changed"
+			require.ErrorIs(t, w.SetColumnKeyValueMetadata(0, 1, []*format.KeyValue{nil}), parquet.ErrInvalidOption)
+			require.NoError(t, w.Close())
+			require.ErrorIs(t, w.SetColumnKeyValueMetadata(0, 1, nil), parquet.ErrWriterClosed)
+			r, err := parquet.NewColumnReader(ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.Close()) }()
+			f := r.Footer()
+			require.Equal(t, []*format.KeyValue{{Key: "file"}}, f.KeyValueMetadata)
+			require.Empty(t, f.RowGroups[0].Columns[0].MetaData.KeyValueMetadata)
+			require.Empty(t, f.RowGroups[1].Columns[0].MetaData.KeyValueMetadata)
+			kg := "kg"
+			require.Equal(t, []*format.KeyValue{{Key: "unit", Value: &kg}}, f.RowGroups[0].Columns[1].MetaData.KeyValueMetadata)
+			require.Equal(t, []*format.KeyValue{{Key: "second"}}, f.RowGroups[1].Columns[1].MetaData.KeyValueMetadata)
+		})
 		t.Run(name+"/created-by", func(t *testing.T) {
 			ctx := t.Context()
 			for _, tc := range []struct {
@@ -310,7 +350,14 @@ func TestBaseWriter(t *testing.T) {
 					require.NoError(t, err)
 					_, exposed := reflect.TypeOf(w.Footer()).Elem().FieldByName("CreatedBy")
 					require.False(t, exposed)
-					w.Footer().KeyValueMetadata = []*format.KeyValue{{Key: "example"}}
+					value := "original"
+					entries := []*format.KeyValue{{Key: "example", Value: &value}}
+					require.NoError(t, w.SetKeyValueMetadata(entries))
+					entries[0].Key = "changed"
+					value = "changed"
+					*w.Footer().KeyValueMetadata[0].Value = "changed"
+					require.ErrorIs(t, w.SetKeyValueMetadata([]*format.KeyValue{nil}), parquet.ErrInvalidOption)
+					require.Equal(t, "original", w.Footer().KeyValueMetadata[0].GetValue())
 					require.NoError(t, writeRow(1))
 					require.NoError(t, w.Close())
 					r, err := parquet.NewColumnReader(ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
@@ -319,6 +366,8 @@ func TestBaseWriter(t *testing.T) {
 					require.Equal(t, tc.want, r.Footer().GetCreatedBy())
 					require.Len(t, r.Footer().KeyValueMetadata, 1)
 					require.Equal(t, "example", r.Footer().KeyValueMetadata[0].Key)
+					require.Equal(t, "original", r.Footer().KeyValueMetadata[0].GetValue())
+					require.ErrorIs(t, w.SetKeyValueMetadata(nil), parquet.ErrWriterClosed)
 				})
 			}
 			for _, invalid := range []string{"", "  ", "\xff"} {
@@ -357,6 +406,17 @@ func TestBaseWriter(t *testing.T) {
 			require.NotNil(t, w.Footer())
 			require.Equal(t, int64(2), w.Schema().GetColumnNum())
 
+			require.NoError(t, w.SetKeyValueMetadata([]*format.KeyValue{{Key: "first"}}))
+			require.NoError(t, w.SetKeyValueMetadata([]*format.KeyValue{{Key: "second"}}))
+			require.Len(t, w.Footer().KeyValueMetadata, 1)
+			require.Equal(t, "second", w.Footer().KeyValueMetadata[0].Key)
+			require.NoError(t, w.SetKeyValueMetadata(nil))
+			require.Nil(t, w.Footer().KeyValueMetadata)
+			w.Schema().Infos[1].ExName = "changed"
+			w.Footer().Schema[1].Type = nil
+			require.NotNil(t, w.Schema().SchemaElements[1].Type)
+			require.Equal(t, "id", w.Schema().Infos[1].ExName)
+
 			// Flush cuts a row group at each call.
 			require.NoError(t, writeRow(1))
 			require.NoError(t, w.SetDistinctCount("id", 1))
@@ -367,6 +427,10 @@ func TestBaseWriter(t *testing.T) {
 			stats := w.Footer().RowGroups[0].Columns[0].MetaData.Statistics
 			require.NotNil(t, stats.DistinctCount)
 			require.Equal(t, int64(1), stats.GetDistinctCount())
+			*stats.DistinctCount = 9
+			stats.MinValue[0] = 99
+			require.Equal(t, int64(1), w.Footer().RowGroups[0].Columns[0].MetaData.Statistics.GetDistinctCount())
+			require.NotEqual(t, byte(99), w.Footer().RowGroups[0].Columns[0].MetaData.Statistics.MinValue[0])
 			require.NoError(t, writeRow(2))
 
 			// A canceled context still finishes the footer, then reports the cancellation.
@@ -504,4 +568,108 @@ func TestWriterCollectionAnnotations(t *testing.T) {
 		got = append(got, value)
 	}
 	require.Equal(t, []row{want}, got)
+}
+
+func TestWriterOwnsSchema(t *testing.T) {
+	type row struct {
+		X int32 `parquet:"name=x,type=INT32,encoding=RLE_DICTIONARY,compression=GZIP:1"`
+	}
+	for _, input := range []string{"raw", "handler", "struct"} {
+		t.Run(input, func(t *testing.T) {
+			ctx := t.Context()
+			sh, err := parquet.NewSchemaHandlerFromStruct(new(row))
+			require.NoError(t, err)
+			sh.SchemaElements[1].LogicalType = &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32, IsSigned: true}}
+			opts := []parquet.WriterOption{parquet.WithNP(1), parquet.WithPageSize(16)}
+			switch input {
+			case "raw":
+				sh.SchemaElements[1].Name = "x"
+				opts = append(opts, parquet.WithSchema(sh.SchemaElements))
+			case "handler":
+				opts = append(opts, parquet.WithSchema(sh))
+			}
+			var buf bytes.Buffer
+			w, err := parquet.NewWriter[row](ctx, &buf, opts...)
+			require.NoError(t, err)
+			*sh.SchemaElements[1].Type = format.Type_INT64
+			sh.SchemaElements[1].LogicalType.INTEGER.BitWidth = 64
+			if input != "struct" {
+				require.Equal(t, int8(32), w.Schema().SchemaElements[1].LogicalType.INTEGER.BitWidth)
+			}
+			if input == "handler" {
+				*sh.Infos[1].CompressionLevel = 9
+				*sh.Infos[1].CompressionCodec = format.CompressionCodec_SNAPPY
+				require.Equal(t, 1, *w.Schema().Infos[1].CompressionLevel)
+				require.Equal(t, format.CompressionCodec_GZIP, *w.Schema().Infos[1].CompressionCodec)
+				require.Equal(t, format.Encoding_RLE_DICTIONARY, w.Schema().Infos[1].Encoding)
+			}
+			for _, n := range []int32{1, 2, 3} {
+				require.NoError(t, w.Write(ctx, row{n}))
+				footer := w.Footer()
+				*footer.Schema[1].Type = format.Type_INT64
+				schema := w.Schema()
+				schema.SchemaElements[1].Type = nil
+				schema.SchemaElements[1].LogicalType = &format.LogicalType{STRING: format.NewStringType()}
+				footer.Schema[0].NumChildren = nil
+				schema.Infos[1].ExName = "changed"
+				clear(schema.MapIndex)
+				clear(schema.PathMap.Children)
+				schema.ValueColumns[0] = "changed"
+				require.Equal(t, format.Type_INT32, w.Footer().Schema[1].GetType())
+				require.NotEmpty(t, w.Schema().MapIndex)
+				require.NotEmpty(t, w.Schema().PathMap.Children)
+				require.NotEqual(t, "changed", w.Schema().ValueColumns[0])
+				if n == 2 {
+					require.NoError(t, w.Flush(ctx))
+				}
+			}
+			require.NoError(t, w.Close())
+			r, err := parquet.NewReader[row](ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.Close()) }()
+			require.Len(t, r.Footer().RowGroups, 2)
+			got := make([]row, 3)
+			_, err = r.Read(ctx, got)
+			require.NoError(t, err)
+			require.Equal(t, []row{{1}, {2}, {3}}, got)
+		})
+	}
+}
+
+func TestWriterSchemaReplacementOwnership(t *testing.T) {
+	ctx := t.Context()
+	var buf bytes.Buffer
+	w, err := parquet.NewWriter[any](ctx, &buf)
+	require.NoError(t, err)
+	require.Nil(t, w.Schema())
+	require.NoError(t, w.SetSchemaFromJSON(testRowSchema))
+	before := w.Schema()
+	require.Error(t, w.SetSchemaFromJSON("bad"))
+	require.Equal(t, before, w.Schema())
+	require.NoError(t, w.SetSchemaFromJSON(testRowSchema))
+	require.NoError(t, w.Write(ctx, testRow{ID: 7, Name: "n"}))
+	require.Error(t, w.SetSchemaFromJSON(testRowSchema))
+	require.NoError(t, w.Close())
+	require.Equal(t, []testRow{{ID: 7, Name: "n"}}, readTestRows(t, buf.Bytes()))
+}
+
+func BenchmarkWriterSnapshots(b *testing.B) {
+	ctx := b.Context()
+	w, err := parquet.NewWriter[testRow](ctx, io.Discard)
+	require.NoError(b, err)
+	for i := range 10 {
+		require.NoError(b, w.Write(ctx, testRow{ID: int64(i), Name: "n"}))
+		require.NoError(b, w.Flush(ctx))
+	}
+	b.Run("schema", func(b *testing.B) {
+		for b.Loop() {
+			w.Schema()
+		}
+	})
+	b.Run("footer", func(b *testing.B) {
+		for b.Loop() {
+			w.Footer()
+		}
+	})
+	require.NoError(b, w.Close())
 }

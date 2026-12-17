@@ -8,8 +8,11 @@ import (
 	"os"
 	"reflect"
 
+	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
+	"github.com/parquet-tools/parquet/internal/schema"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
 )
 
@@ -62,17 +65,54 @@ type baseWriter struct {
 	ownedFile io.Closer // opened by CreateFile, CreateCSVFile, or CreateJSONFile
 }
 
-// WriterFooter exposes mutable file metadata while reserving created_by for WithCreatedBy.
+// WriterFooter is a snapshot of writer metadata excluding created_by.
 type WriterFooter = iwriter.WriterFooter
 
-// Footer returns the metadata being constructed by the writer.
+// Footer returns a deep copy of the current file metadata.
 func (b *baseWriter) Footer() *WriterFooter {
-	return b.pw.Footer
+	return common.CloneMetadata(b.pw.Footer)
 }
 
-// Schema returns the SchemaHandler describing the writer's Parquet schema.
+// Schema returns an independent copy of the schema, or nil before a schema is set.
 func (b *baseWriter) Schema() *SchemaHandler {
-	return b.pw.SchemaHandler
+	return schema.Snapshot(b.pw.SchemaHandler)
+}
+
+// SetKeyValueMetadata replaces file-level metadata with a copy of entries, or clears it for nil or empty input.
+func (b *baseWriter) SetKeyValueMetadata(entries []*format.KeyValue) error {
+	if b.pw.Stopped() {
+		return perr.ErrWriterClosed
+	}
+	return replaceKeyValueMetadata(&b.pw.Footer.KeyValueMetadata, entries)
+}
+
+// SetColumnKeyValueMetadata replaces metadata on one flushed chunk by zero-based row group and leaf column indexes.
+func (b *baseWriter) SetColumnKeyValueMetadata(rowGroupIndex, columnIndex int32, entries []*format.KeyValue) error {
+	if b.pw.Stopped() {
+		return perr.ErrWriterClosed
+	}
+	groups := b.pw.Footer.RowGroups
+	if rowGroupIndex < 0 || int(rowGroupIndex) >= len(groups) {
+		return perr.Errorf(perr.ErrInvalidOption, "row group index %d out of range for %d flushed row groups", rowGroupIndex, len(groups))
+	}
+	columns := groups[rowGroupIndex].Columns
+	if columnIndex < 0 || int(columnIndex) >= len(columns) {
+		return perr.Errorf(perr.ErrInvalidOption, "column index %d out of range for %d columns", columnIndex, len(columns))
+	}
+	return replaceKeyValueMetadata(&columns[columnIndex].MetaData.KeyValueMetadata, entries)
+}
+
+func replaceKeyValueMetadata(dst *[]*format.KeyValue, entries []*format.KeyValue) error {
+	for i, entry := range entries {
+		if entry == nil {
+			return perr.Errorf(perr.ErrInvalidOption, "nil key-value metadata entry at index %d", i)
+		}
+	}
+	if len(entries) == 0 {
+		entries = nil
+	}
+	*dst = common.CloneMetadata(entries)
+	return nil
 }
 
 // Flush flushes all buffered rows as a new row group using ctx.
@@ -93,7 +133,7 @@ func (b *baseWriter) Close() error {
 // CloseContext flushes pending rows and writes the footer, reporting ctx cancellation after finishing; it closes only a file the writer created.
 func (b *baseWriter) CloseContext(ctx context.Context) error {
 	err := b.pw.WriteStop(ctx)
-	// A footer schema rejected before finalization can be fixed and retried, so the file stays open until the writer stops.
+	// A deferred schema can still be supplied after a premature close.
 	if b.ownedFile == nil || !b.pw.Stopped() {
 		return err
 	}

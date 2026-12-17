@@ -89,14 +89,6 @@ func validateLeafType(physical *format.Type) error {
 	return nil
 }
 
-// ValidateLeaf checks a column's annotation and physical type before encoding.
-func ValidateLeaf(se *format.SchemaElement) error {
-	if err := ValidateSchemaElement(se); err != nil {
-		return err
-	}
-	return validateLeafType(se.Type)
-}
-
 // builder drops incompatible annotations only when constructing a reader projection.
 type builder struct{ forRead bool }
 
