@@ -41,11 +41,7 @@ func (re *RowEncoder) AppendCSV(row []any) error {
 		}
 		re.appendLeaf(i, pv, tbl.MaxDefinitionLevel, 0, physicalValueSize(pv))
 	}
-	if len(re.tables) == 0 {
-		re.bufferedBytes++
-	}
-	re.numRows++
-	return nil
+	return re.finishRow(prevBytes)
 }
 
 func convertCSVValue(v any, cn *compiledNode) (any, error) {
@@ -91,7 +87,7 @@ func convertCSVValue(v any, cn *compiledNode) (any, error) {
 			return s, nil
 		}
 	}
-	pv, err := types.InterfaceToParquetTypeWithLogical(v, cn.elem.Type, cn.elem.ConvertedType, cn.elem.LogicalType)
+	pv, err := types.WriterValue(v, cn.elem.Type, cn.elem.ConvertedType, cn.elem.LogicalType)
 	if err != nil {
 		return nil, fmt.Errorf("convert value for %s: %w", cn.exPath, err)
 	}

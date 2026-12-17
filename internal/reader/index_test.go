@@ -8,6 +8,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/parquet-tools/parquet/internal/types"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
@@ -386,5 +388,34 @@ func encryptionAlgorithm(aadPrefix, fileUnique []byte) *format.EncryptionAlgorit
 			AadPrefix:     aadPrefix,
 			AadFileUnique: fileUnique,
 		},
+	}
+}
+
+func TestReadColumnIndexUTF8(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		min, max          []byte
+		nullPage, invalid bool
+	}{
+		{"minimum", []byte{0xff}, []byte("ok"), false, true},
+		{"maximum", []byte("ok"), []byte{0xff}, false, true},
+		{"null page", []byte{0xff}, []byte{0xff}, true, false},
+		{"valid", []byte("a"), []byte("z"), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			idx := &format.ColumnIndex{NullPages: []bool{tc.nullPage}, MinValues: [][]byte{tc.min}, MaxValues: [][]byte{tc.max}}
+			buf := serializeThrift(t, idx)
+			pr := indexTestReader(buf, false, nil, nil, int32(len(buf)), 0)
+			pr.Footer.Schema = []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "text", Type: common.ToPtr(format.Type_BYTE_ARRAY), ConvertedType: common.ToPtr(format.ConvertedType_UTF8)}}
+			pr.enforceUTF8 = true
+			got, err := pr.ReadColumnIndex(t.Context(), 0, 0)
+			if tc.invalid {
+				require.ErrorIs(t, err, types.ErrUnrenderable)
+				require.Nil(t, got)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, idx, got)
+		})
 	}
 }

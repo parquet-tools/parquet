@@ -1079,3 +1079,26 @@ func TestLogicalBinaryAnnotations(t *testing.T) {
 	require.False(t, IsTextAnnotated(common.ToPtr(format.ConvertedType_UTF8), bsonType))
 	require.False(t, isBSONAnnotated(common.ToPtr(format.ConvertedType_BSON), text))
 }
+
+func TestValidateTextValues(t *testing.T) {
+	for _, ct := range []format.ConvertedType{format.ConvertedType_UTF8, format.ConvertedType_JSON, format.ConvertedType_ENUM} {
+		se := readSE(format.Type_BYTE_ARRAY, &ct, nil, 0)
+		require.NoError(t, ValidateTextValues(se, []any{nil, "", []byte("世界")}))
+		require.ErrorIs(t, ValidateTextValues(se, []any{"ok", "\xff"}), ErrUnrenderable)
+	}
+	require.NoError(t, ValidateTextValues(&format.SchemaElement{}, []any{[]byte{0xff}}))
+}
+
+func TestUTF8IncompatiblePhysicalType(t *testing.T) {
+	for _, se := range []*format.SchemaElement{
+		readSE(format.Type_INT32, nil, &format.LogicalType{STRING: format.NewStringType()}, 0),
+		readSE(format.Type_INT32, format.ConvertedTypePtr(format.ConvertedType_UTF8), nil, 0),
+	} {
+		require.NoError(t, ValidateTextValues(se, []any{int32(42)}))
+		for _, mode := range []ValueMode{ValueModeInterpreted, ValueModeRaw} {
+			got, err := ConvertValue(int32(42), se, WithValueMode(mode), WithEnforceUTF8(true))
+			require.NoError(t, err)
+			require.Equal(t, int32(42), got)
+		}
+	}
+}

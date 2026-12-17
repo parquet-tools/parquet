@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"sync"
 
+	"github.com/parquet-tools/parquet/internal/types"
+
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/marshal"
 )
@@ -69,6 +71,19 @@ func (pr *ParquetReader) read(dstInterface any) error {
 		return fmt.Errorf("fetch column data: %w", err)
 	}
 	// Every column fetched the batch, so consuming it on an unmarshal error keeps them aligned, as in v3.13.2.
+	if pr.enforceUTF8 {
+		for path, table := range tmap {
+			// A projection can request text as unannotated bytes.
+			se := table.Schema
+			if ordinal := pr.ColumnBuffers[path].leafOrdinal; ordinal >= 0 {
+				elements := pr.columnSchema.leafPaths[ordinal]
+				se = elements[len(elements)-1]
+			}
+			if err := types.ValidateTextValues(se, table.Values); err != nil {
+				return err
+			}
+		}
+	}
 	return pr.unmarshalToResult(num, tmap, dstInterface)
 }
 

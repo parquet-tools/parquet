@@ -408,3 +408,55 @@ func TestKeyRetrieverDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestEnforceUTF8Rows(t *testing.T) {
+	type row struct {
+		Raw  []byte `parquet:"name=raw,type=BYTE_ARRAY,encoding=RLE_DICTIONARY"`
+		Text string `parquet:"name=text,type=BYTE_ARRAY,convertedtype=UTF8,encoding=RLE_DICTIONARY"`
+	}
+	ctx := t.Context()
+	bad := row{[]byte{0xff}, "\xff"}
+	good := row{[]byte{0xfe, 0}, "世界"}
+	var buf bytes.Buffer
+	w, err := parquet.NewWriter[row](ctx, &buf, parquet.WithEnforceUTF8(true))
+	require.NoError(t, err)
+	require.ErrorIs(t, w.Write(ctx, bad), parquet.ErrUnrenderable)
+	require.NoError(t, w.Write(ctx, good))
+	require.NoError(t, w.Close())
+	r, err := parquet.NewReader[row](ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()), parquet.WithEnforceUTF8(true))
+	require.NoError(t, err)
+	got := make([]row, 1)
+	_, err = r.Read(ctx, got)
+	require.NoError(t, err)
+	require.Equal(t, good, got[0])
+	require.Equal(t, int64(1), r.Footer().NumRows)
+	require.NoError(t, r.Close())
+}
+
+func TestEnforceUTF8Read(t *testing.T) {
+	type row struct {
+		Text string `parquet:"name=text,type=BYTE_ARRAY,convertedtype=UTF8,encoding=RLE_DICTIONARY"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	w, err := parquet.NewWriter[row](ctx, &buf)
+	require.NoError(t, err)
+	require.NoError(t, w.Write(ctx, row{"\xff"}))
+	require.NoError(t, w.Close())
+	size := int64(buf.Len())
+	opts := []parquet.ReaderOption{parquet.WithEnforceUTF8(true), parquet.WithByteSlices(true)}
+	r, err := parquet.NewReader[row](ctx, bytes.NewReader(buf.Bytes()), size, opts...)
+	require.NoError(t, err)
+	_, err = r.Read(ctx, make([]row, 1))
+	require.ErrorIs(t, err, parquet.ErrUnrenderable)
+	require.NoError(t, r.Close())
+	c, err := parquet.NewColumnReader(ctx, bytes.NewReader(buf.Bytes()), size, opts...)
+	require.NoError(t, err)
+	_, _, _, err = c.ReadColumnByIndex(ctx, 0, 1)
+	require.ErrorIs(t, err, parquet.ErrUnrenderable)
+	_, err = c.ReadDictionaryPageValues(ctx, 0, 0)
+	require.ErrorIs(t, err, parquet.ErrUnrenderable)
+	_, _, err = c.DecodeStatisticsMinMax(c.Footer().Schema[1], c.Footer().RowGroups[0].Columns[0].MetaData.Statistics)
+	require.ErrorIs(t, err, parquet.ErrUnrenderable)
+	require.NoError(t, c.Close())
+}

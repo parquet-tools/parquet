@@ -1856,3 +1856,66 @@ func TestReadNamesTruncatedColumn(t *testing.T) {
 		})
 	}
 }
+
+func TestReadInvalidUTF8Batch(t *testing.T) {
+	type row struct {
+		Text string `parquet:"name=text,type=BYTE_ARRAY,convertedtype=UTF8"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	w, err := writer.NewParquetWriter(ctx, &buf, new(row))
+	require.NoError(t, err)
+	for _, s := range []string{"\xff", "ok"} {
+		require.NoError(t, w.Write(ctx, row{s}))
+	}
+	require.NoError(t, w.WriteStop(ctx))
+	size := int64(buf.Len())
+	r, err := NewParquetReader(ctx, bytes.NewReader(buf.Bytes()), size, new(row), WithReadUTF8(true))
+	require.NoError(t, err)
+	dst := []row{{"initial"}}
+	require.ErrorIs(t, r.Read(ctx, &dst), types.ErrUnrenderable)
+	require.Equal(t, "initial", dst[0].Text)
+	require.NoError(t, r.Read(ctx, &dst))
+	require.Equal(t, "ok", dst[0].Text)
+	require.NoError(t, r.ReadStop(ctx))
+	c, err := NewParquetColumnReader(ctx, bytes.NewReader(buf.Bytes()), size, WithReadUTF8(true))
+	require.NoError(t, err)
+	_, _, _, err = c.ReadColumnByIndex(ctx, 0, 1)
+	require.ErrorIs(t, err, types.ErrUnrenderable)
+	_, _, err = c.DecodeStatisticsMinMax(c.Footer.Schema[1], &format.Statistics{MaxValue: []byte{0xff}})
+	require.ErrorIs(t, err, types.ErrUnrenderable)
+	require.NoError(t, c.ReadStop(ctx))
+}
+
+func TestReadProjectedUTF8(t *testing.T) {
+	type record struct {
+		Raw  []byte `parquet:"name=raw,type=BYTE_ARRAY"`
+		Text string `parquet:"name=text,type=BYTE_ARRAY,convertedtype=UTF8"`
+	}
+	type projected struct {
+		Text []byte `parquet:"name=text,type=BYTE_ARRAY"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	w, err := writer.NewParquetWriter(ctx, &buf, new(record))
+	require.NoError(t, err)
+	for _, s := range []string{"\xff", "ok"} {
+		require.NoError(t, w.Write(ctx, record{[]byte{0xff}, s}))
+	}
+	require.NoError(t, w.WriteStop(ctx))
+	for _, strict := range []bool{false, true} {
+		r, err := NewParquetReader(ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()), new(projected), WithReadUTF8(strict))
+		require.NoError(t, err)
+		dst := make([]projected, 1)
+		err = r.Read(ctx, &dst)
+		if strict {
+			require.ErrorIs(t, err, types.ErrUnrenderable)
+		} else {
+			require.NoError(t, err)
+			require.Equal(t, []byte{0xff}, dst[0].Text)
+		}
+		require.NoError(t, r.Read(ctx, &dst))
+		require.Equal(t, []byte("ok"), dst[0].Text)
+		require.NoError(t, r.ReadStop(ctx))
+	}
+}

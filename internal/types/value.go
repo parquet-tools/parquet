@@ -110,7 +110,12 @@ func fixedLenByteArrayWidthError(val any, pT *format.Type, length int) error {
 	return nil
 }
 
-// IsTextAnnotated reports whether a column carries UTF-8 text in both raw and interpreted modes.
+// IsTextColumn reports whether a physical byte array carries a supported text annotation.
+func IsTextColumn(pt *format.Type, ct *format.ConvertedType, lt *format.LogicalType) bool {
+	return pt != nil && *pt == format.Type_BYTE_ARRAY && IsTextAnnotated(ct, lt)
+}
+
+// IsTextAnnotated reports whether the effective annotation denotes text.
 func IsTextAnnotated(cT *format.ConvertedType, lT *format.LogicalType) bool {
 	if lT != nil {
 		return lT.IsSetSTRING() || lT.IsSetENUM() || lT.IsSetJSON()
@@ -186,11 +191,24 @@ func rawRenderValue(val any, pT format.Type, cT *format.ConvertedType, lT *forma
 	}
 }
 
-// validateTextUTF8 checks text-annotated values when UTF-8 enforcement is enabled.
-func (c ValueConfig) validateTextUTF8(val any, cT *format.ConvertedType, lT *format.LogicalType) error {
-	if !c.EnforceUTF8 || !IsTextAnnotated(cT, lT) {
+// ValidateTextValues checks non-null values in a decoded text column.
+func ValidateTextValues(se *format.SchemaElement, values []any) error {
+	if se == nil || !IsTextColumn(se.Type, se.ConvertedType, se.LogicalType) {
 		return nil
 	}
+	for _, v := range values {
+		if v == nil {
+			continue
+		}
+		if err := validateTextUTF8(v); err != nil {
+			return fmt.Errorf("column [%s]: %w", se.Name, err)
+		}
+	}
+	return nil
+}
+
+// validateTextUTF8 checks a non-null text value.
+func validateTextUTF8(val any) error {
 	var valid bool
 	switch v := val.(type) {
 	case string:

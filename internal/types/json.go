@@ -26,8 +26,8 @@ func ConvertValue(val any, se *format.SchemaElement, opts ...ValueOption) (any, 
 		convert = convertIntegerKind
 	}
 	rendered, err := convert(val, se, cfg)
-	if err == nil && cfg.EnforceUTF8 && val != nil {
-		err = cfg.validateTextUTF8(val, se.ConvertedType, se.LogicalType)
+	if err == nil && cfg.EnforceUTF8 && val != nil && IsTextColumn(se.Type, se.ConvertedType, se.LogicalType) {
+		err = validateTextUTF8(val)
 	}
 	return rendered, err
 }

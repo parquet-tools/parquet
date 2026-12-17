@@ -205,7 +205,11 @@ func (pr *ParquetReader) ReadColumnByPath(ctx context.Context, pathStr string, n
 	if rerr != nil {
 		return []any{}, []int32{}, []int32{}, pr.invalidateColumn(cb, fmt.Errorf("read rows %v: %w", columnDisplayName(pr.SchemaHandler, pathStr), rerr))
 	}
-	return pr.inspectionValues(table.Values, pr.SchemaHandler.SchemaElements[idx]), table.RepetitionLevels, table.DefinitionLevels, nil
+	values, err = pr.inspectionValues(table.Values, pr.SchemaHandler.SchemaElements[idx])
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return values, table.RepetitionLevels, table.DefinitionLevels, nil
 }
 
 // ReadColumnByIndex reads a column by index using ctx. See [ErrResetRequired] for cursor recovery.

@@ -30,6 +30,11 @@ func WithNP(np int64) ReaderOption {
 	return readerOptionFunc(func(pr *ParquetReader) { pr.np = np })
 }
 
+// WithReadUTF8 validates decoded text before returning it to callers.
+func WithReadUTF8(enabled bool) ReaderOption {
+	return readerOptionFunc(func(pr *ParquetReader) { pr.enforceUTF8 = enabled })
+}
+
 // WithByteSlices also returns STRING, ENUM and JSON values as []byte when enabled.
 func WithByteSlices(enabled bool) ReaderOption {
 	return readerOptionFunc(func(pr *ParquetReader) { pr.byteSlices = enabled })
