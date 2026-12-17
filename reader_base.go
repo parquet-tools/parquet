@@ -90,7 +90,7 @@ func (b *baseReader) RowGroupSortingColumns(rowGroupIndex int32) ([]*format.Sort
 	return b.pr.RowGroupSortingColumns(int(rowGroupIndex))
 }
 
-// ReadColumnIndex reads the ColumnIndex for a row group and column, returning (nil, nil) if absent.
+// ReadColumnIndex skips absent or unusable indexes and reports malformed text bounds with WithEnforceUTF8(true).
 func (b *baseReader) ReadColumnIndex(ctx context.Context, rowGroupIndex, columnIndex int32) (*format.ColumnIndex, error) {
 	return b.pr.ReadColumnIndex(ctx, int(rowGroupIndex), int(columnIndex))
 }

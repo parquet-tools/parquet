@@ -52,8 +52,9 @@ type GeospatialConvertOption interface {
 	ValueOption
 }
 
-// UTF8Option configures UTF-8 enforcement for writers, ConvertToJSONFriendly, and ConvertValue.
+// UTF8Option configures UTF-8 enforcement for readers, writers, ConvertToJSONFriendly, and ConvertValue.
 type UTF8Option interface {
+	ReaderOption
 	WriterOption
 	JSONConvertOption
 	ValueOption
@@ -114,9 +115,14 @@ func (o geospatialOpt) applyJSONConvert(dst *[]ireader.JSONConvertOption) {
 func (o geospatialOpt) applyValue(dst *[]itypes.ValueOption) { *dst = append(*dst, o.value) }
 
 type utf8Opt struct {
+	reader ireader.ReaderOption
 	writer iwriter.WriterOption
 	json   ireader.JSONConvertOption
 	value  itypes.ValueOption
+}
+
+func (o utf8Opt) applyReader(cfg *readerConfig) {
+	cfg.internalOpts = append(cfg.internalOpts, o.reader)
 }
 
 func (o utf8Opt) applyWriter(cfg *writerConfig) {
@@ -243,6 +249,7 @@ func WithGeospatialConfig(cfg *GeospatialConfig) GeospatialConvertOption {
 // WithEnforceUTF8 validates UTF-8 on STRING/JSON/ENUM values.
 func WithEnforceUTF8(enabled bool) UTF8Option {
 	return utf8Opt{
+		reader: ireader.WithReadUTF8(enabled),
 		writer: iwriter.WithEnforceUTF8(enabled),
 		json:   ireader.WithEnforceUTF8(enabled),
 		value:  itypes.WithEnforceUTF8(enabled),

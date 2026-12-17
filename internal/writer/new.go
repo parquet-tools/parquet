@@ -251,7 +251,7 @@ func (pw *ParquetWriter) initSchema() error {
 		return fmt.Errorf("validate encryption column keys: %w", err)
 	}
 	if pw.SchemaHandler != nil {
-		enc, err := marshal.NewRowEncoder(pw.SchemaHandler)
+		enc, err := marshal.NewRowEncoder(pw.SchemaHandler, pw.valueOptions...)
 		if err != nil {
 			return fmt.Errorf("compile row encoder: %w", err)
 		}

@@ -29,8 +29,8 @@ func JSONTypeToParquetTypeWithLogical(val reflect.Value, pT *format.Type, cT *fo
 	if !mode.IsValid() {
 		return nil, fmt.Errorf("%w %d", ErrUnsupportedValueMode, int(mode))
 	}
-	if cfg.EnforceUTF8 && isJSONString(val) {
-		if err := cfg.validateTextUTF8(val.String(), cT, lT); err != nil {
+	if cfg.EnforceUTF8 && isJSONString(val) && IsTextColumn(pT, cT, lT) {
+		if err := validateTextUTF8(val.String()); err != nil {
 			return nil, err
 		}
 	}

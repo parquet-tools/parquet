@@ -219,17 +219,15 @@ func StrToParquetType(s string, pT *format.Type, cT *format.ConvertedType, lengt
 
 // InterfaceToParquetType converts a Go value to its physical Parquet representation.
 func InterfaceToParquetType(src any, pT *format.Type) (any, error) {
-	v, err := itypes.InterfaceToParquetType(src, pT)
-	return physicalValue(v, pT, nil, nil), err
+	return itypes.InterfaceToParquetType(src, pT)
 }
 
 // InterfaceToParquetTypeWithLogical converts a Go value with logical bounds checks.
 func InterfaceToParquetTypeWithLogical(src any, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType) (any, error) {
-	v, err := itypes.InterfaceToParquetTypeWithLogical(src, pT, cT, lT)
-	return physicalValue(v, pT, cT, lT), err
+	return itypes.InterfaceToParquetTypeWithLogical(src, pT, cT, lT)
 }
 
-// The writer stores byte sequences as immutable strings for dictionary lookup.
+// String parsers also feed the writer, which uses immutable dictionary keys.
 func physicalValue(v any, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType) any {
 	s, ok := v.(string)
 	if !ok || pT == nil || !schema.IsByteBacked(*pT) {

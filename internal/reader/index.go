@@ -15,8 +15,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// ReadColumnIndex reads a column index using ctx. It returns nil when
-// the column chunk does not have an index or any non-null page has invalid bounds.
+// ReadColumnIndex skips unusable indexes and reports malformed text bounds when UTF-8 enforcement is enabled.
 func (pr *ParquetReader) ReadColumnIndex(ctx context.Context, rowGroupIndex, columnIndex int) (*format.ColumnIndex, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
@@ -38,16 +37,19 @@ func (pr *ParquetReader) ReadColumnIndex(ctx context.Context, rowGroupIndex, col
 		return nil, fmt.Errorf("read column index: %w", err)
 	}
 	// The chunk holds the file leaf at its position, whatever its stored path names.
-	if leaf := fileLeaf(pr.Footer, columnIndex); leaf != nil && !validColumnIndexBounds(leaf, index) {
-		return nil, nil
+	if leaf := fileLeaf(pr.Footer, columnIndex); leaf != nil {
+		if ok, err := pr.validColumnIndexBounds(leaf, index); !ok {
+			return nil, err
+		}
 	}
 	return index, nil
 }
 
-func validColumnIndexBounds(schemaElement *format.SchemaElement, index *format.ColumnIndex) bool {
+func (pr *ParquetReader) validColumnIndexBounds(schemaElement *format.SchemaElement, index *format.ColumnIndex) (bool, error) {
 	if index == nil || len(index.NullPages) != len(index.MinValues) || len(index.NullPages) != len(index.MaxValues) {
-		return false
+		return false, nil
 	}
+	valid := true
 	stats := format.Statistics{}
 	for i, nullPage := range index.NullPages {
 		if nullPage {
@@ -55,12 +57,18 @@ func validColumnIndexBounds(schemaElement *format.SchemaElement, index *format.C
 		}
 		stats.MinValue = index.MinValues[i]
 		stats.MaxValue = index.MaxValues[i]
-		min, max, err := schema.DecodeStatisticsMinMax(schemaElement, &stats)
-		if err != nil || min == nil || max == nil {
-			return false
+		if err := pr.validateBoundsUTF8(schemaElement, &stats); err != nil {
+			return false, fmt.Errorf("column index page %d: %w", i, err)
+		}
+		if valid {
+			min, max, err := schema.DecodeStatisticsMinMax(schemaElement, &stats)
+			valid = err == nil && min != nil && max != nil
+			if !valid && !pr.enforceUTF8 {
+				break
+			}
 		}
 	}
-	return true
+	return valid, nil
 }
 
 // ReadOffsetIndex reads an offset index using ctx.

@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/parquet-tools/parquet/internal/types"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -413,5 +415,24 @@ func BenchmarkRowEncoderTyped_Nested(b *testing.B) {
 			}
 		}
 		re.Reset()
+	}
+}
+
+func TestRowEncoderTextRollback(t *testing.T) {
+	type row struct {
+		ID   int64    `parquet:"name=id,type=INT64"`
+		Text []string `parquet:"name=text,type=BYTE_ARRAY,convertedtype=UTF8,repetitiontype=REPEATED"`
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
+	require.NoError(t, err)
+	enc, err := NewRowEncoder(sh, types.WithEnforceUTF8(true))
+	require.NoError(t, err)
+	require.NoError(t, enc.Append(row{1, []string{"ok"}}))
+	size := enc.BufferedBytes()
+	require.ErrorIs(t, enc.Append(row{2, []string{"ok", "\xff"}}), types.ErrUnrenderable)
+	require.Equal(t, size, enc.BufferedBytes())
+	require.Equal(t, int64(1), enc.NumRows())
+	for _, tbl := range enc.Tables() {
+		require.Len(t, tbl.Values, 1)
 	}
 }

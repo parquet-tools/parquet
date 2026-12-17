@@ -27,6 +27,7 @@ import (
 // make concurrent method calls safe.
 type ParquetReader struct {
 	byteSlices    bool
+	enforceUTF8   bool
 	SchemaHandler *schema.SchemaHandler
 	// Footer is loaded once by ReadFooter and then treated as immutable for the
 	// reader lifetime. Direct mutation or reassignment by callers is unsupported.

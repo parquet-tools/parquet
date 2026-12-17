@@ -185,7 +185,7 @@ func IsBinary(se *format.SchemaElement) bool { return IsByteBacked(se.GetType())
 
 // IsText reports whether a BYTE_ARRAY stores STRING, ENUM or JSON text.
 func IsText(se *format.SchemaElement) bool {
-	return se != nil && se.GetType() == format.Type_BYTE_ARRAY && types.IsTextAnnotated(se.ConvertedType, se.LogicalType)
+	return se != nil && types.IsTextColumn(se.Type, se.ConvertedType, se.LogicalType)
 }
 
 // IsBinaryValue reports whether a binary column requires a byte slice.

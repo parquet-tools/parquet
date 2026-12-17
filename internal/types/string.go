@@ -228,8 +228,8 @@ func StrToParquetTypeWithLogical(s string, pT *format.Type, cT *format.Converted
 	if !mode.IsValid() {
 		return nil, fmt.Errorf("%w %d", ErrUnsupportedValueMode, int(mode))
 	}
-	if cfg.EnforceUTF8 {
-		if err := cfg.validateTextUTF8(s, cT, lT); err != nil {
+	if cfg.EnforceUTF8 && IsTextColumn(pT, cT, lT) {
+		if err := validateTextUTF8(s); err != nil {
 			return nil, err
 		}
 	}

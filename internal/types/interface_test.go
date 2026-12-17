@@ -61,19 +61,19 @@ func TestInterfaceToParquetType(t *testing.T) {
 			name:     "string_byte_array_direct",
 			value:    "hello",
 			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
-			expected: "hello",
+			expected: []byte("hello"),
 		},
 		{
 			name:     "string_int96_direct",
 			value:    "hello",
 			pT:       format.TypePtr(format.Type_INT96),
-			expected: "hello",
+			expected: []byte("hello"),
 		},
 		{
 			name:     "string_fixed_len_direct",
 			value:    "hello",
 			pT:       format.TypePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
-			expected: "hello",
+			expected: []byte("hello"),
 		},
 
 		// Type conversions (via reflection)
@@ -143,7 +143,7 @@ func TestInterfaceToParquetType(t *testing.T) {
 			name:   "int_to_string_error",
 			value:  42,
 			pT:     format.TypePtr(format.Type_BYTE_ARRAY),
-			errMsg: "convert int to string",
+			errMsg: "convert int to bytes",
 		},
 
 		// Edge cases
@@ -229,19 +229,17 @@ func TestInterfaceToParquetType(t *testing.T) {
 			pT:       format.TypePtr(format.Type_INT64),
 			expected: int64(42),
 		},
-		// []byte to string: exercises convertToString []byte path
 		{
-			name:     "bytes_to_string",
+			name:     "bytes_to_bytes",
 			value:    []byte("hello"),
 			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
-			expected: "hello",
+			expected: []byte("hello"),
 		},
-		// Named string type: exercises convertToString rv.String() path
 		{
-			name:     "named_string_to_string",
+			name:     "named_string_to_bytes",
 			value:    myStr("hello"),
 			pT:       format.TypePtr(format.Type_BYTE_ARRAY),
-			expected: "hello",
+			expected: []byte("hello"),
 		},
 	}
 
@@ -283,10 +281,35 @@ func TestInterfaceToParquetType_NamedByteSlice(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := InterfaceToParquetType(tc.value, &byteArray)
 			require.NoError(t, err)
-			require.Equal(t, "hi", got)
+			require.Equal(t, []byte("hi"), got)
 		})
 	}
 
 	_, err := InterfaceToParquetType(42, &byteArray)
-	require.ErrorContains(t, err, "convert int to string")
+	require.ErrorContains(t, err, "convert int to bytes")
+}
+
+func TestWriterValue(t *testing.T) {
+	pt := format.Type_BYTE_ARRAY
+	ct := format.ConvertedType_UTF8
+	type named []byte
+	for _, src := range []any{[]byte("hi"), named("hi"), "hi"} {
+		v, err := WriterValue(src, &pt, nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, "hi", v)
+		text, err := InterfaceToParquetTypeWithLogical(src, &pt, &ct, nil)
+		require.NoError(t, err)
+		require.Equal(t, "hi", text)
+	}
+	_, err := WriterValue(42, &pt, nil, nil)
+	require.Error(t, err)
+	n := format.Type_INT32
+	v, err := WriterValue(int32(2), &n, nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, int32(2), v)
+	raw := named{0xff, 0}
+	b, err := InterfaceToParquetTypeWithLogical(raw, &pt, nil, nil)
+	require.NoError(t, err)
+	raw[0] = 0
+	require.Equal(t, []byte{0xff, 0}, b)
 }

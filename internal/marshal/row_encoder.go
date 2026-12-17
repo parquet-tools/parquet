@@ -19,6 +19,7 @@ var stringReflectType = reflect.TypeFor[string]()
 // RowEncoder converts rows one at a time into reusable per-column layout.Table buffers.
 // If a row fails conversion, all column buffers are rolled back to their exact state before the row.
 type RowEncoder struct {
+	textColumns   []int
 	sh            *schema.SchemaHandler
 	root          *compiledNode
 	paths         []string
@@ -34,7 +35,7 @@ type RowEncoder struct {
 }
 
 // NewRowEncoder compiles sh into a reusable per-row encoder.
-func NewRowEncoder(sh *schema.SchemaHandler) (*RowEncoder, error) {
+func NewRowEncoder(sh *schema.SchemaHandler, opts ...types.ValueOption) (*RowEncoder, error) {
 	root, paths, tables, leafNodes, err := compileSchema(sh)
 	if err != nil {
 		return nil, err
@@ -43,7 +44,16 @@ func NewRowEncoder(sh *schema.SchemaHandler) (*RowEncoder, error) {
 	for i, tbl := range tables {
 		tableMap[paths[i]] = tbl
 	}
+	var textColumns []int
+	if types.NewValueConfig(opts...).EnforceUTF8 {
+		for i, leaf := range leafNodes {
+			if schema.IsText(leaf.elem) {
+				textColumns = append(textColumns, i)
+			}
+		}
+	}
 	return &RowEncoder{
+		textColumns: textColumns,
 		sh:          sh,
 		root:        root,
 		paths:       paths,
@@ -88,6 +98,16 @@ func (re *RowEncoder) AppendValue(val reflect.Value) error {
 	if err := re.encodeValue(re.root, val, 0, 0, &guard); err != nil {
 		re.rollback(prevBytes)
 		return err
+	}
+	return re.finishRow(prevBytes)
+}
+
+func (re *RowEncoder) finishRow(prevBytes int64) error {
+	for _, i := range re.textColumns {
+		if err := types.ValidateTextValues(re.leafNodes[i].elem, re.tables[i].Values[re.marks[i]:]); err != nil {
+			re.rollback(prevBytes)
+			return err
+		}
 	}
 	if len(re.tables) == 0 {
 		re.bufferedBytes++
@@ -290,7 +310,7 @@ func (re *RowEncoder) encodePrimitive(cn *compiledNode, val reflect.Value, dl, r
 	if val.IsValid() {
 		raw = val.Interface()
 	}
-	pv, err := types.InterfaceToParquetTypeWithLogical(raw, cn.elem.Type, cn.elem.ConvertedType, cn.elem.LogicalType)
+	pv, err := types.WriterValue(raw, cn.elem.Type, cn.elem.ConvertedType, cn.elem.LogicalType)
 	if err != nil {
 		return fmt.Errorf("convert value for %s: %w", cn.exPath, err)
 	}
