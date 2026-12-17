@@ -460,7 +460,7 @@ func TestConvertVariantValue_RoundTrip(t *testing.T) {
 	metadata := EncodeVariantMetadata(dictionary)
 
 	value := EncodeVariantObject(
-		[]int{0, 1},
+		[]uint32{0, 1},
 		[][]byte{
 			EncodeVariantString("Example"),
 			EncodeVariantInt32(123),
@@ -779,7 +779,7 @@ func TestDecodeVariantValueConsumedLength(t *testing.T) {
 		{name: "array", value: EncodeVariantArray([][]byte{EncodeVariantBool(true)})},
 		{name: "legacy empty object", value: []byte{0x02, 0x00}},
 		{name: "spec empty object", value: []byte{0x02, 0x00, 0x00}},
-		{name: "object", value: EncodeVariantObject([]int{0}, [][]byte{EncodeVariantBool(true)})},
+		{name: "object", value: EncodeVariantObject([]uint32{0}, [][]byte{EncodeVariantBool(true)})},
 	}
 
 	for _, tt := range tests {
@@ -805,7 +805,7 @@ func TestDecodeVariantValueRejectsTrailingData(t *testing.T) {
 		{name: "legacy empty array", value: []byte{0x03, 0x00}},
 		{name: "array", value: EncodeVariantArray([][]byte{EncodeVariantBool(true)})},
 		{name: "legacy empty object", value: []byte{0x02, 0x00}},
-		{name: "object", value: EncodeVariantObject([]int{0}, [][]byte{EncodeVariantBool(true)})},
+		{name: "object", value: EncodeVariantObject([]uint32{0}, [][]byte{EncodeVariantBool(true)})},
 	}
 
 	for _, tt := range tests {
@@ -931,7 +931,7 @@ func TestEmbeddedVariantScalarValidation(t *testing.T) {
 		{"trailing bytes", []byte{0, 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			v := Variant{src, EncodeVariantObject([]int{0}, [][]byte{tc.scalar})}
+			v := Variant{src, EncodeVariantObject([]uint32{0}, [][]byte{tc.scalar})}
 			_, err := EncodeGoValueAsVariantWithMetadata(v, dst)
 			require.ErrorContains(t, err, "decode embedded variant value")
 		})

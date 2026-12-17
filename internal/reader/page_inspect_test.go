@@ -24,7 +24,7 @@ func TestGetAllPageHeaders(t *testing.T) {
 
 		// Verify page headers have sensible values
 		for i, header := range headers {
-			require.Equal(t, i, header.Index)
+			require.Equal(t, int64(i), header.Index)
 			require.Positive(t, header.CompressedSize)
 			require.Positive(t, header.UncompressedSize)
 			require.Positive(t, header.Offset)

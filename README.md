@@ -7,6 +7,10 @@
 
 parquet is a pure-Go library for reading and writing Apache Parquet files. It grew out of Xitong Zhang's [xitongsys/parquet-go](https://github.com/xitongsys/parquet-go); see [Acknowledgements](#acknowledgements).
 
+## Fixed-width API migration
+
+Use `int32` for row-group, column and schema indexes, batch size, compression level, truncation length, coordinate precision, decimal precision and scale, binary lengths and adapter stream limits. Check the range before converting runtime values. `Reader.Read` returns an `int64` row count and `PageHeaderInfo.Index` is `int64`. VARIANT object field IDs are `uint32`, including the map returned by `EncodeVariantMetadataSorted`. Mode and encryption enums use `int32`. Standard Go I/O byte counts and their context counterparts remain `int`.
+
 ## Highlights
 
 - Read and write flat and nested Parquet data.

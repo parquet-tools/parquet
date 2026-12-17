@@ -15,7 +15,7 @@ var errReaderClosed = errors.New("reader closed")
 // PageHeaderInfo describes a Parquet page header and its file offset.
 type PageHeaderInfo struct {
 	// Index is the page's 0-based position in its column chunk, counting a dictionary page.
-	Index            int
+	Index            int64
 	Offset           int64
 	PageType         format.PageType
 	CompressedSize   int32
@@ -86,28 +86,28 @@ func (b *baseReader) Schema() *SchemaHandler {
 }
 
 // RowGroupSortingColumns returns a copy of the sorting-column metadata for rowGroupIndex.
-func (b *baseReader) RowGroupSortingColumns(rowGroupIndex int) ([]*format.SortingColumn, error) {
-	return b.pr.RowGroupSortingColumns(rowGroupIndex)
+func (b *baseReader) RowGroupSortingColumns(rowGroupIndex int32) ([]*format.SortingColumn, error) {
+	return b.pr.RowGroupSortingColumns(int(rowGroupIndex))
 }
 
 // ReadColumnIndex reads the ColumnIndex for a row group and column, returning (nil, nil) if absent.
-func (b *baseReader) ReadColumnIndex(ctx context.Context, rowGroupIndex, columnIndex int) (*format.ColumnIndex, error) {
-	return b.pr.ReadColumnIndex(ctx, rowGroupIndex, columnIndex)
+func (b *baseReader) ReadColumnIndex(ctx context.Context, rowGroupIndex, columnIndex int32) (*format.ColumnIndex, error) {
+	return b.pr.ReadColumnIndex(ctx, int(rowGroupIndex), int(columnIndex))
 }
 
 // ReadOffsetIndex reads the OffsetIndex for a row group and column, returning (nil, nil) if absent.
-func (b *baseReader) ReadOffsetIndex(ctx context.Context, rowGroupIndex, columnIndex int) (*format.OffsetIndex, error) {
-	return b.pr.ReadOffsetIndex(ctx, rowGroupIndex, columnIndex)
+func (b *baseReader) ReadOffsetIndex(ctx context.Context, rowGroupIndex, columnIndex int32) (*format.OffsetIndex, error) {
+	return b.pr.ReadOffsetIndex(ctx, int(rowGroupIndex), int(columnIndex))
 }
 
 // BloomFilterCheck tests whether value might exist in columnPath's Bloom filter for rowGroupIndex.
-func (b *baseReader) BloomFilterCheck(ctx context.Context, columnPath string, rowGroupIndex int, value any) (bool, error) {
-	return b.pr.BloomFilterCheck(ctx, columnPath, rowGroupIndex, value)
+func (b *baseReader) BloomFilterCheck(ctx context.Context, columnPath string, rowGroupIndex int32, value any) (bool, error) {
+	return b.pr.BloomFilterCheck(ctx, columnPath, int(rowGroupIndex), value)
 }
 
 // BloomFilterSize returns the Bloom filter bitset byte length for columnPath in rowGroupIndex.
-func (b *baseReader) BloomFilterSize(ctx context.Context, columnPath string, rowGroupIndex int) (int32, error) {
-	return b.pr.BloomFilterSize(ctx, columnPath, rowGroupIndex)
+func (b *baseReader) BloomFilterSize(ctx context.Context, columnPath string, rowGroupIndex int32) (int32, error) {
+	return b.pr.BloomFilterSize(ctx, columnPath, int(rowGroupIndex))
 }
 
 // DecodeStatisticsMinMax decodes column statistics min/max values using the reader's byte-slice setting.
@@ -116,8 +116,8 @@ func (b *baseReader) DecodeStatisticsMinMax(se *format.SchemaElement, stats *for
 }
 
 // GetAllPageHeaders returns all page headers in the specified column chunk.
-func (b *baseReader) GetAllPageHeaders(ctx context.Context, rowGroupIndex, columnIndex int) ([]PageHeaderInfo, error) {
-	infos, err := b.pr.GetAllPageHeaders(ctx, rowGroupIndex, columnIndex)
+func (b *baseReader) GetAllPageHeaders(ctx context.Context, rowGroupIndex, columnIndex int32) ([]PageHeaderInfo, error) {
+	infos, err := b.pr.GetAllPageHeaders(ctx, int(rowGroupIndex), int(columnIndex))
 	if err != nil {
 		return nil, err
 	}
@@ -129,8 +129,8 @@ func (b *baseReader) GetAllPageHeaders(ctx context.Context, rowGroupIndex, colum
 }
 
 // GetFirstDataPageHeader returns the first data page header in the specified column chunk.
-func (b *baseReader) GetFirstDataPageHeader(ctx context.Context, rowGroupIndex, columnIndex int) (*PageHeaderInfo, error) {
-	info, err := b.pr.GetFirstDataPageHeader(ctx, rowGroupIndex, columnIndex)
+func (b *baseReader) GetFirstDataPageHeader(ctx context.Context, rowGroupIndex, columnIndex int32) (*PageHeaderInfo, error) {
+	info, err := b.pr.GetFirstDataPageHeader(ctx, int(rowGroupIndex), int(columnIndex))
 	if err != nil {
 		return nil, err
 	}
@@ -139,8 +139,8 @@ func (b *baseReader) GetFirstDataPageHeader(ctx context.Context, rowGroupIndex, 
 }
 
 // ReadDictionaryPageValues reads and decodes dictionary values for the specified column chunk, or (nil, nil) if none exist.
-func (b *baseReader) ReadDictionaryPageValues(ctx context.Context, rowGroupIndex, columnIndex int) ([]any, error) {
-	return b.pr.ReadDictionaryPageValuesInColumn(ctx, rowGroupIndex, columnIndex)
+func (b *baseReader) ReadDictionaryPageValues(ctx context.Context, rowGroupIndex, columnIndex int32) ([]any, error) {
+	return b.pr.ReadDictionaryPageValuesInColumn(ctx, int(rowGroupIndex), int(columnIndex))
 }
 
 // Close is CloseContext with context.Background().

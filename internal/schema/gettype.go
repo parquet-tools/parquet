@@ -70,7 +70,7 @@ func (sh *SchemaHandler) isValidVariantSchema(idx int32, children []int32) bool 
 			continue
 		}
 		child := sh.SchemaElements[childIdx]
-		childName := sh.GetInName(int(childIdx))
+		childName := sh.GetInName(childIdx)
 
 		switch {
 		case strings.EqualFold(childName, "Metadata"):
@@ -103,7 +103,7 @@ func (sh *SchemaHandler) getVariantSchemaInfo(idx int32, children []int32) *Vari
 
 	for _, childIdx := range children {
 		child := sh.SchemaElements[childIdx]
-		childName := sh.GetInName(int(childIdx))
+		childName := sh.GetInName(childIdx)
 
 		if strings.EqualFold(childName, "Metadata") {
 			info.MetadataIdx = childIdx
@@ -216,8 +216,8 @@ func IsListAnnotated(elem *format.SchemaElement) bool {
 func (sh *SchemaHandler) isListSchema(idx int32, elements [][]int32) bool {
 	// The structural rule decides; the internal names are what unmarshaling walks.
 	wrapperIdx, ok := sh.listWrapperIndex(idx, elements)
-	return ok && sh.GetInName(int(wrapperIdx)) == "List" &&
-		sh.GetInName(int(elements[wrapperIdx][0])) == "Element"
+	return ok && sh.GetInName(wrapperIdx) == "List" &&
+		sh.GetInName(elements[wrapperIdx][0]) == "Element"
 }
 
 // IsMapAnnotated reports whether elem carries the MAP annotation in either spelling.
@@ -231,10 +231,10 @@ func IsMapAnnotated(elem *format.SchemaElement) bool {
 func (sh *SchemaHandler) isMapSchema(idx int32, elements [][]int32) bool {
 	return IsMapAnnotated(sh.SchemaElements[idx]) &&
 		len(elements[idx]) == 1 &&
-		sh.GetInName(int(elements[idx][0])) == "Key_value" &&
+		sh.GetInName(elements[idx][0]) == "Key_value" &&
 		len(elements[elements[idx][0]]) == 2 &&
-		sh.GetInName(int(elements[elements[idx][0]][0])) == "Key" &&
-		sh.GetInName(int(elements[elements[idx][0]][1])) == "Value"
+		sh.GetInName(elements[elements[idx][0]][0]) == "Key" &&
+		sh.GetInName(elements[elements[idx][0]][1]) == "Value"
 }
 
 func (sh *SchemaHandler) resolveStructType(idx int32, elements [][]int32, elementTypes []reflect.Type, rT *format.FieldRepetitionType) reflect.Type {

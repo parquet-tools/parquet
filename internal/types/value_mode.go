@@ -6,7 +6,7 @@ import (
 )
 
 // ValueMode selects how a logical value is represented outside the parquet file.
-type ValueMode int
+type ValueMode int32
 
 const (
 	// ValueModeInterpreted carries the canonical text of the logical type.

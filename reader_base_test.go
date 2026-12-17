@@ -22,15 +22,15 @@ type testReader interface {
 	InternalFooter() (*format.FileMetaData, error)
 	GetFooterSize(ctx context.Context) (uint32, error)
 	Schema() *parquet.SchemaHandler
-	RowGroupSortingColumns(rowGroupIndex int) ([]*format.SortingColumn, error)
-	ReadColumnIndex(ctx context.Context, rowGroupIndex, columnIndex int) (*format.ColumnIndex, error)
-	ReadOffsetIndex(ctx context.Context, rowGroupIndex, columnIndex int) (*format.OffsetIndex, error)
-	BloomFilterCheck(ctx context.Context, columnPath string, rowGroupIndex int, value any) (bool, error)
-	BloomFilterSize(ctx context.Context, columnPath string, rowGroupIndex int) (int32, error)
+	RowGroupSortingColumns(rowGroupIndex int32) ([]*format.SortingColumn, error)
+	ReadColumnIndex(ctx context.Context, rowGroupIndex, columnIndex int32) (*format.ColumnIndex, error)
+	ReadOffsetIndex(ctx context.Context, rowGroupIndex, columnIndex int32) (*format.OffsetIndex, error)
+	BloomFilterCheck(ctx context.Context, columnPath string, rowGroupIndex int32, value any) (bool, error)
+	BloomFilterSize(ctx context.Context, columnPath string, rowGroupIndex int32) (int32, error)
 	DecodeStatisticsMinMax(se *format.SchemaElement, stats *format.Statistics) (minVal, maxVal any, err error)
-	GetAllPageHeaders(ctx context.Context, rowGroupIndex, columnIndex int) ([]parquet.PageHeaderInfo, error)
-	GetFirstDataPageHeader(ctx context.Context, rowGroupIndex, columnIndex int) (*parquet.PageHeaderInfo, error)
-	ReadDictionaryPageValues(ctx context.Context, rowGroupIndex, columnIndex int) ([]any, error)
+	GetAllPageHeaders(ctx context.Context, rowGroupIndex, columnIndex int32) ([]parquet.PageHeaderInfo, error)
+	GetFirstDataPageHeader(ctx context.Context, rowGroupIndex, columnIndex int32) (*parquet.PageHeaderInfo, error)
+	ReadDictionaryPageValues(ctx context.Context, rowGroupIndex, columnIndex int32) ([]any, error)
 }
 
 func TestBaseReader(t *testing.T) {

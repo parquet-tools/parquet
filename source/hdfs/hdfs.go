@@ -42,9 +42,9 @@ func WithClient(client *hdfs.Client) Option {
 }
 
 // WithStreamLimit bounds concurrent and pooled HDFS data streams opened by Reader. Default is 256.
-func WithStreamLimit(limit int) Option {
+func WithStreamLimit(limit int32) Option {
 	return func(o *options) {
-		o.streamLimit = limit
+		o.streamLimit = int(limit)
 		o.streamLimitSet = true
 	}
 }

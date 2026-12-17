@@ -254,7 +254,7 @@ func TestEncodeVariantString_Long(t *testing.T) {
 }
 
 func TestEncodeVariantObject_Empty(t *testing.T) {
-	result := EncodeVariantObject([]int{}, [][]byte{})
+	result := EncodeVariantObject([]uint32{}, [][]byte{})
 	require.Equal(t, []byte{0x02, 0x00, 0x00}, result)
 	meta := &variantMetadata{dictionary: []string{}}
 
@@ -278,7 +278,7 @@ func TestEncodeVariantObject_Simple(t *testing.T) {
 	meta, _ := decodeVariantMetadata(metadata)
 
 	value := EncodeVariantObject(
-		[]int{1, 0}, // field IDs for "name", "age"
+		[]uint32{1, 0}, // field IDs for "name", "age"
 		[][]byte{
 			EncodeVariantString("test"),
 			EncodeVariantInt32(42),
@@ -429,10 +429,10 @@ func TestEncodeVariantObject_Large(t *testing.T) {
 	metadata := EncodeVariantMetadata(dictionary)
 	meta, _ := decodeVariantMetadata(metadata)
 
-	fieldIDs := make([]int, numFields)
+	fieldIDs := make([]uint32, numFields)
 	values := make([][]byte, numFields)
 	for i := range numFields {
-		fieldIDs[i] = i
+		fieldIDs[i] = uint32(i)
 		values[i] = EncodeVariantInt32(int32(i))
 	}
 
@@ -453,7 +453,7 @@ func TestEncodeVariantObject_Large(t *testing.T) {
 
 func TestEncodeVariantObject_MismatchedLengths(t *testing.T) {
 	// fieldIDs and values have different lengths
-	result := EncodeVariantObject([]int{0, 1}, [][]byte{EncodeVariantInt32(1)})
+	result := EncodeVariantObject([]uint32{0, 1}, [][]byte{EncodeVariantInt32(1)})
 	if result != nil {
 		t.Error("expected nil for mismatched lengths")
 	}
@@ -559,13 +559,13 @@ func TestEncodeVariantObject_SizeBits(t *testing.T) {
 	// object_header = is_large << 4 | field_id_size_minus_one << 2 | field_offset_size_minus_one
 	testCases := []struct {
 		name          string
-		fieldIDs      []int
+		fieldIDs      []uint32
 		values        [][]byte
 		valueMetadata byte
 	}{
-		{"one byte each", []int{0}, [][]byte{EncodeVariantInt8(1)}, 0x02},
-		{"two byte offsets", []int{0}, [][]byte{EncodeVariantString(strings.Repeat("x", 300))}, 0x06},
-		{"two byte field IDs", []int{300}, [][]byte{EncodeVariantInt8(1)}, 0x12},
+		{"one byte each", []uint32{0}, [][]byte{EncodeVariantInt8(1)}, 0x02},
+		{"two byte offsets", []uint32{0}, [][]byte{EncodeVariantString(strings.Repeat("x", 300))}, 0x06},
+		{"two byte field IDs", []uint32{300}, [][]byte{EncodeVariantInt8(1)}, 0x12},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {

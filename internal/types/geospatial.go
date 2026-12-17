@@ -5,7 +5,7 @@ import (
 )
 
 // GeospatialJSONMode controls how GEOMETRY/GEOGRAPHY values are rendered to JSON
-type GeospatialJSONMode int
+type GeospatialJSONMode int32
 
 const (
 	GeospatialModeHex     GeospatialJSONMode = iota // wkb_hex (+ crs/algorithm)
@@ -68,7 +68,7 @@ type GeospatialConfig struct {
 	// CoordPrecision sets decimal places to round coordinates for GeoJSON output.
 	// Default is 6. Use -1 to disable rounding.
 	// See RFC 7946 §11.2: https://datatracker.ietf.org/doc/html/rfc7946#section-11.2
-	CoordPrecision int
+	CoordPrecision int32
 }
 
 // GeospatialOption is a functional option for configuring GeospatialConfig.
@@ -120,7 +120,7 @@ func WithGeospatialGeoJSONAsFeature(asFeature bool) GeospatialOption {
 
 // WithGeospatialCoordinatePrecision sets decimal places to round coordinates for GeoJSON.
 // Default is 6. Use -1 to disable rounding.
-func WithGeospatialCoordinatePrecision(precision int) GeospatialOption {
+func WithGeospatialCoordinatePrecision(precision int32) GeospatialOption {
 	return func(c *GeospatialConfig) { c.CoordPrecision = precision }
 }
 

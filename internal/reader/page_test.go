@@ -93,7 +93,7 @@ func TestReadAllPageHeaders(t *testing.T) {
 
 	// Verify the page headers have sensible values
 	for i, header := range headers {
-		require.Equal(t, i, header.Index)
+		require.Equal(t, int64(i), header.Index)
 		require.Positive(t, header.CompressedSize)
 		require.Positive(t, header.UncompressedSize)
 		require.Positive(t, header.Offset)
@@ -125,7 +125,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 		info := ExtractPageHeaderInfo(pageHeader, 5000, 3)
 
 		// Verify basic fields
-		require.Equal(t, 3, info.Index)
+		require.Equal(t, int64(3), info.Index)
 		require.Equal(t, int64(5000), info.Offset)
 		require.Equal(t, format.PageType_DATA_PAGE, info.PageType)
 		require.Equal(t, int32(1024), info.CompressedSize)
@@ -169,7 +169,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 		info := ExtractPageHeaderInfo(pageHeader, 10000, 5)
 
 		// Verify basic fields
-		require.Equal(t, 5, info.Index)
+		require.Equal(t, int64(5), info.Index)
 		require.Equal(t, int64(10000), info.Offset)
 		require.Equal(t, format.PageType_DATA_PAGE_V2, info.PageType)
 		require.Equal(t, int32(512), info.CompressedSize)
@@ -313,7 +313,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 		info := ExtractPageHeaderInfo(pageHeader, 20000, 10)
 
 		// Verify all fields are correctly extracted
-		require.Equal(t, 10, info.Index)
+		require.Equal(t, int64(10), info.Index)
 		require.Equal(t, int64(20000), info.Offset)
 		require.Equal(t, format.PageType_DATA_PAGE_V2, info.PageType)
 		require.Equal(t, int32(4096), info.CompressedSize)

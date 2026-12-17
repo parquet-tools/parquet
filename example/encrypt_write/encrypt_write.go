@@ -262,7 +262,7 @@ func readBack(path string, example encryptedFile) error {
 	if example.checkIndex {
 		for rg, rowGroup := range pr.Footer().RowGroups {
 			for col := range rowGroup.GetColumns() {
-				index, err := pr.ReadColumnIndex(context.Background(), rg, col)
+				index, err := pr.ReadColumnIndex(context.Background(), int32(rg), int32(col))
 				if err != nil {
 					return fmt.Errorf("read column index rg %d col %d: %w", rg, col, err)
 				}

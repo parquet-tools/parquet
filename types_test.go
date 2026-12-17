@@ -1,6 +1,7 @@
 package parquet_test
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -68,4 +69,22 @@ func TestBinaryConversions(t *testing.T) {
 	got, err := parquet.INT96ToTime(ts)
 	require.NoError(t, err)
 	require.Equal(t, 2000, got.Year())
+}
+
+func TestFixedWidthAPI(t *testing.T) {
+	var scale int32 = 2
+	require.Equal(t, "1.23", parquet.DECIMAL_INT_ToString(123, 3, scale))
+	require.Equal(t, "1.23", parquet.DECIMAL_BYTE_ARRAY_ToString([]byte{123}, 3, scale))
+	require.Equal(t, json.Number("1.23"), parquet.ConvertDecimalValue(int32(123), format.TypePtr(format.Type_INT32), 3, scale))
+	require.Equal(t, []byte{0, 123}, parquet.StrIntToBinary("123", "BigEndian", scale, true))
+	require.Equal(t, "1.23", parquet.FormatDecimalBytes([]byte{123}, 3, scale))
+	_, ids := parquet.EncodeVariantMetadataSorted([]string{"b", "a"})
+	require.Equal(t, map[string]uint32{"a": 0, "b": 1}, ids)
+	for _, id := range []uint32{0, 255, 256, 65535, 65536, 0xffffffff} {
+		b := parquet.EncodeVariantObject([]uint32{id}, [][]byte{parquet.EncodeVariantNull()})
+		require.NotEmpty(t, b)
+		if id == 0xffffffff {
+			require.Equal(t, []byte{255, 255, 255, 255}, b[2:6])
+		}
+	}
 }

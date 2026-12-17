@@ -103,7 +103,7 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		batch := make([]sampleStudent, 3)
 		n, err = r.Read(ctx, batch)
 		require.NoError(t, err)
-		require.Equal(t, 3, n)
+		require.Equal(t, int64(3), n)
 		require.Equal(t, int64(5), batch[0].ID)
 		require.Equal(t, int64(7), batch[2].ID)
 
@@ -128,7 +128,7 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		one := make([]sampleStudent, 1)
 		n, err = r.Read(ctx, one)
 		require.NoError(t, err)
-		require.Equal(t, 1, n)
+		require.Equal(t, int64(1), n)
 		require.Equal(t, int64(0), one[0].ID)
 
 		// Read and SkipRows satisfied purely from pending buffer.
@@ -140,7 +140,7 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		oneFromPending := make([]sampleStudent, 1)
 		n, err = r.Read(ctx, oneFromPending)
 		require.NoError(t, err)
-		require.Equal(t, 1, n)
+		require.Equal(t, int64(1), n)
 		require.Equal(t, int64(1), oneFromPending[0].ID)
 		require.NoError(t, r.SkipRows(ctx, 1))
 	})
@@ -153,7 +153,7 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		gotPtrs := make([]*sampleStudent, 30)
 		n, err := prPtr.Read(ctx, gotPtrs)
 		require.ErrorIs(t, err, io.EOF)
-		require.Equal(t, 25, n)
+		require.Equal(t, int64(25), n)
 		require.Equal(t, int64(0), gotPtrs[0].ID)
 		require.Equal(t, int64(24), gotPtrs[24].ID)
 
@@ -177,7 +177,7 @@ func TestReaderTypedPointerAndDynamic(t *testing.T) {
 		one := make([]any, 1)
 		n, err = prJSON.Read(ctx, one)
 		require.NoError(t, err)
-		require.Equal(t, 1, n)
+		require.Equal(t, int64(1), n)
 
 		require.NoError(t, prJSON.SetSchemaFromJSON(projJSON))
 		require.Error(t, prJSON.SetSchemaFromJSON("not-json"))
@@ -331,7 +331,7 @@ func TestReaderResetFailure(t *testing.T) {
 			if tc.drain {
 				n, err := r.Read(ctx, make([]sampleStudent, 20))
 				require.ErrorIs(t, err, io.EOF)
-				require.Equal(t, 10, n)
+				require.Equal(t, int64(10), n)
 			} else {
 				primeRows(t, r)
 			}
@@ -344,7 +344,7 @@ func TestReaderResetFailure(t *testing.T) {
 				require.Zero(t, n)
 			} else {
 				require.NoError(t, err)
-				require.Equal(t, 2, n)
+				require.Equal(t, int64(2), n)
 				require.Equal(t, tc.wantIDs, []int64{got[0].ID, got[1].ID})
 			}
 
@@ -352,7 +352,7 @@ func TestReaderResetFailure(t *testing.T) {
 			require.NoError(t, r.Reset(ctx))
 			n, err = r.Read(ctx, got)
 			require.NoError(t, err)
-			require.Equal(t, 2, n)
+			require.Equal(t, int64(2), n)
 			require.Equal(t, []int64{0, 1}, []int64{got[0].ID, got[1].ID})
 		})
 	}
@@ -434,7 +434,7 @@ func TestReaderRowsChecksContextPerRow(t *testing.T) {
 			got := make([]sampleStudent, 2)
 			n, err := r.Read(context.Background(), got)
 			require.NoError(t, err)
-			require.Equal(t, 2, n)
+			require.Equal(t, int64(2), n)
 			require.Equal(t, []int64{1, 2}, []int64{got[0].ID, got[1].ID})
 		})
 	}
@@ -513,7 +513,7 @@ func TestReaderWithSchema(t *testing.T) {
 			rows := make([]any, 3)
 			n, err := r.Read(ctx, rows)
 			require.NoError(t, err)
-			require.Equal(t, 3, n)
+			require.Equal(t, int64(3), n)
 			converted, err := parquet.ConvertToJSONFriendly(rows, r.Schema())
 			require.NoError(t, err)
 			var ids []any
@@ -539,7 +539,7 @@ func TestConvertToJSONFriendlyValueMode(t *testing.T) {
 	rows := make([]any, 1)
 	n, err := r.Read(ctx, rows)
 	require.NoError(t, err)
-	require.Equal(t, 1, n)
+	require.Equal(t, int64(1), n)
 
 	testCases := map[string]struct {
 		opts    []parquet.JSONConvertOption
@@ -613,7 +613,7 @@ func TestOpenFile(t *testing.T) {
 			rows := make([]sampleStudent, 30)
 			n, err := r.Read(context.Background(), rows)
 			require.ErrorIs(t, err, io.EOF)
-			require.Equal(t, 25, n)
+			require.Equal(t, int64(25), n)
 			require.Equal(t, int64(24), rows[24].ID)
 			require.NoError(t, r.Close())
 			require.NoError(t, r.Close())
@@ -726,6 +726,6 @@ func TestNamedBinaryAndByteList(t *testing.T) {
 	got := make([]row, len(want))
 	n, err := r.Read(ctx, got)
 	require.NoError(t, err)
-	require.Equal(t, len(want), n)
+	require.Equal(t, int64(len(want)), n)
 	require.Equal(t, want, got)
 }
