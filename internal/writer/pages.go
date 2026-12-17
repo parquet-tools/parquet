@@ -36,7 +36,7 @@ func (pw *ParquetWriter) tableToPlainPages(name string, table *layout.Table, com
 
 func (pw *ParquetWriter) convertTableToPages(name string, table *layout.Table) ([]*layout.Page, error) {
 	// A caller may have edited the schema since the encoder was built.
-	if err := schema.ValidateAnnotation(table.Schema); err != nil {
+	if err := schema.ValidateLeaf(table.Schema); err != nil {
 		return nil, fmt.Errorf("column [%s]: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
 	}
 	compressionType := pw.tableCompressionCodec(table)

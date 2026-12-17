@@ -63,6 +63,40 @@ func ValidateGroupTypes(elements []*format.SchemaElement) error {
 	return nil
 }
 
+// ValidatePhysicalTypes requires known physical types on leaves and none on groups.
+func ValidatePhysicalTypes(elements []*format.SchemaElement) error {
+	if err := ValidateGroupTypes(elements); err != nil {
+		return err
+	}
+	for i, se := range elements {
+		if i == 0 || se.GetNumChildren() > 0 {
+			continue
+		}
+		if err := validateLeafType(se.Type); err != nil {
+			return fmt.Errorf("field [%s]: %w", se.Name, err)
+		}
+	}
+	return nil
+}
+
+func validateLeafType(physical *format.Type) error {
+	if physical == nil {
+		return fmt.Errorf("missing physical type")
+	}
+	if *physical < format.Type_BOOLEAN || *physical > format.Type_FIXED_LEN_BYTE_ARRAY {
+		return fmt.Errorf("unknown physical type %d", *physical)
+	}
+	return nil
+}
+
+// ValidateLeaf checks a column's annotation and physical type before encoding.
+func ValidateLeaf(se *format.SchemaElement) error {
+	if err := ValidateSchemaElement(se); err != nil {
+		return err
+	}
+	return validateLeafType(se.Type)
+}
+
 // builder drops incompatible annotations only when constructing a reader projection.
 type builder struct{ forRead bool }
 
@@ -75,21 +109,13 @@ func ValidateSchema(obj any) error {
 	if err != nil {
 		return perr.Errorf(perr.ErrSchemaMismatch, "build schema: %w", err)
 	}
-	if err := ValidateGroupTypes(sh.SchemaElements); err != nil {
-		return perr.Errorf(perr.ErrSchemaMismatch, "validate groups: %w", err)
+	if err := ValidatePhysicalTypes(sh.SchemaElements); err != nil {
+		return perr.Errorf(perr.ErrSchemaMismatch, "validate physical types: %w", err)
 	}
 	if err := sh.ValidateUniqueNames(); err != nil {
 		return perr.Errorf(perr.ErrSchemaMismatch, "validate column names: %w", err)
 	}
-	for i, se := range sh.SchemaElements {
-		if i > 0 && se.GetNumChildren() == 0 {
-			if se.Type == nil {
-				return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: missing physical type", se.Name)
-			}
-			if *se.Type < format.Type_BOOLEAN || *se.Type > format.Type_FIXED_LEN_BYTE_ARRAY {
-				return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: unknown physical type %d", se.Name, *se.Type)
-			}
-		}
+	for _, se := range sh.SchemaElements {
 		if err := ValidateSchemaElement(se); err != nil {
 			return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: %w", se.Name, err)
 		}
