@@ -211,3 +211,13 @@ func TestReader(t *testing.T) {
 	_, err = NewReader(ctx, "b", "k")
 	require.ErrorContains(t, err, "head S3 object")
 }
+
+func TestReaderCloseContext(t *testing.T) {
+	r := new(Reader)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, r.CloseContext(ctx), context.Canceled)
+	require.NoError(t, r.CloseContext(t.Context()))
+	var missing context.Context
+	require.Error(t, r.CloseContext(missing))
+}

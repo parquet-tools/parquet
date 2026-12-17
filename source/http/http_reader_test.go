@@ -1081,3 +1081,13 @@ func TestHttpReader_TransportDiagnostics(t *testing.T) {
 		require.NotContains(t, err.Error(), "secret")
 	})
 }
+
+func TestReaderCloseContext(t *testing.T) {
+	r := new(Reader)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, r.CloseContext(ctx), context.Canceled)
+	require.NoError(t, r.CloseContext(t.Context()))
+	var missing context.Context
+	require.Error(t, r.CloseContext(missing))
+}
