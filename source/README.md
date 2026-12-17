@@ -2,7 +2,7 @@
 
 Parquet readers accept any `io.ReaderAt` together with its size in bytes, and writers accept any `io.Writer`, so `*os.File`, `*bytes.Reader`, `*bytes.Buffer`, `io.SectionReader`, and `mime/multipart.File` work without wrapper packages.
 
-Remote and cloud storage adapters live under `source/` and return concrete `*Reader` (implementing `io.ReaderAt`, `parquet.ReaderAtContext`, `io.Closer`, and `Size() int64`) and `*Writer` (implementing `io.Writer`, `parquet.WriterContext`, `io.Closer`, and `parquet.CloserContext`) types. Readers and writers detect the optional context interfaces declared in the root `parquet` package:
+Remote and cloud storage adapters live under `source/` and return concrete `*Reader` (implementing `io.ReaderAt`, `parquet.ReaderAtContext`, `io.Closer`, `parquet.CloserContext`, and `Size() int64`) and `*Writer` (implementing `io.Writer`, `parquet.WriterContext`, `io.Closer`, and `parquet.CloserContext`) types. Readers and writers detect the optional context interfaces declared in the root `parquet` package:
 
 ```go
 type ReaderAtContext interface {
@@ -17,6 +17,8 @@ type CloserContext interface {
     CloseContext(ctx context.Context) error
 }
 ```
+
+Reader cleanup runs even when the close context is canceled. S3 loads default AWS configuration with each constructor’s context. Supply a shared config or client to avoid repeated lookups. Canceling a blocked S3 or Azure `WriteContext` closes the pipe and cancels the SDK upload, including in-flight requests. The write waits for both cancellation steps before returning, so a subsequent `Close` cannot signal a successful end of input. The constructor context remains usable. Close the writer and create a new one to retry.
 
 Every adapter uses one `NewReader(ctx, ..., opts...)` and one `NewWriter(ctx, ..., opts...)` constructor with typed `With*` options. Callers own any handle they pass to `parquet.NewReader`, `parquet.NewColumnReader`, or a writer constructor; closing the Parquet reader or writer does not close it. On cloud adapters, clients passed via `WithClient` / `WithReadClient` / `WithWriteClient` remain owned by the caller, while default constructors own and close the client they create.
 

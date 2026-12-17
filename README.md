@@ -961,7 +961,7 @@ A handle may also implement `parquet.ReaderAtContext`, `parquet.WriterContext`, 
 - HDFS (`source/hdfs`), with retryable writer close while replication is pending. See the [HDFS adapter documentation](source/README.md#hdfs).
 - OpenStack Swift (`source/swift`)
 
-See [source/README.md](source/README.md) for source-specific details.
+All [storage adapters](source/README.md) support `CloseContext` on readers. S3 configuration lookup uses the constructor context, and canceling a blocked S3 or Azure pipe write ends the upload.
 
 ### Swift Stream Limits
 

@@ -190,3 +190,13 @@ func TestReader(t *testing.T) {
 	require.Equal(t, int64(len(payload)), r2.Size())
 	require.NoError(t, r2.Close())
 }
+
+func TestReaderCloseContext(t *testing.T) {
+	r := new(Reader)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, r.CloseContext(ctx), context.Canceled)
+	require.NoError(t, r.CloseContext(t.Context()))
+	var missing context.Context
+	require.Error(t, r.CloseContext(missing))
+}

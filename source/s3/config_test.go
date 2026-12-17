@@ -1,8 +1,11 @@
 package s3
 
 import (
+	"context"
 	"os"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
 
 	"github.com/stretchr/testify/require"
 )
@@ -23,8 +26,28 @@ func TestMain(m *testing.M) {
 }
 
 func TestGetConfig(t *testing.T) {
-	cfg, err := getConfig()
+	cfg, err := getConfig(t.Context())
 	require.NoError(t, err)
 	require.NotEmpty(t, cfg.DefaultsMode)
 	require.NotEmpty(t, cfg.AccountIDEndpointMode)
+}
+
+func TestConstructorConfigContext(t *testing.T) {
+	original := getConfig
+	t.Cleanup(func() { getConfig = original })
+	for _, open := range []func(context.Context) error{
+		func(ctx context.Context) error { _, err := NewReader(ctx, "b", "k"); return err },
+		func(ctx context.Context) error { _, err := NewWriter(ctx, "b", "k"); return err },
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		getConfig = func(got context.Context) (aws.Config, error) {
+			require.Same(t, ctx, got)
+			cancel()
+			return aws.Config{}, got.Err()
+		}
+		require.ErrorIs(t, open(ctx), context.Canceled)
+		cancel()
+	}
+	_, err := original(t.Context())
+	require.NoError(t, err)
 }

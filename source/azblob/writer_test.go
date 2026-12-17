@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
@@ -113,4 +115,110 @@ func TestWriter(t *testing.T) {
 	broken.uploadErr = errors.New("async upload error")
 	_, err = broken.Write([]byte("x"))
 	require.ErrorContains(t, err, "async upload error")
+}
+
+func TestCancelBlockedWrite(t *testing.T) {
+	r, p := io.Pipe()
+	defer func() { require.NoError(t, r.Close()) }()
+	uploadCtx, cancelUpload := context.WithCancel(t.Context())
+	defer cancelUpload()
+	w := &Writer{pipeWriter: p, cancelUpload: cancelUpload}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := w.WriteContext(ctx, []byte("ab")); done <- err }()
+	_, err := io.ReadFull(r, make([]byte, 1))
+	require.NoError(t, err)
+	cancel()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		t.Fatal("blocked write ignored cancellation")
+	}
+	_, err = io.ReadAll(r)
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, uploadCtx.Err(), context.Canceled)
+}
+
+type stalledTransport struct{ started chan struct{} }
+
+func (s *stalledTransport) Do(req *http.Request) (*http.Response, error) {
+	close(s.started)
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
+func TestCancelStalledUpload(t *testing.T) {
+	parent, cleanup := context.WithCancel(t.Context())
+	defer cleanup()
+	started := make(chan struct{})
+	// Stall the only block upload so the SDK cannot read the entire payload.
+	t.Setenv("AZURE_STORAGE_USE_LEGACY_DEFAULT_CONCURRENCY", "true")
+	opts := blockblob.ClientOptions{ClientOptions: policy.ClientOptions{Transport: &stalledTransport{started}, Retry: policy.RetryOptions{MaxRetries: -1}}}
+	w, err := NewWriter(parent, "https://example.invalid/container/blob", WithClientOptions(opts))
+	data := make([]byte, 3<<20)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	written := make(chan error, 1)
+	go func() { _, err := w.WriteContext(ctx, data); written <- err }()
+	select {
+	case <-started:
+	case err := <-written:
+		t.Fatalf("write finished before SDK request: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("SDK request never started")
+	}
+	cancel()
+	select {
+	case err := <-written:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("write blocked after cancellation")
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- w.Close() }()
+	select {
+	case err := <-closed:
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorIs(t, w.Close(), context.Canceled)
+		require.NoError(t, parent.Err())
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close still waiting on stalled SDK request")
+	}
+}
+
+func TestCloseAfterCanceledWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, p := io.Pipe()
+		defer func() { require.NoError(t, r.Close()) }()
+		release := make(chan struct{})
+		w := &Writer{pipeWriter: p, cancelUpload: func() { <-release }}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		written := make(chan error, 1)
+		closed := make(chan error, 1)
+		go func() {
+			_, err := w.WriteContext(ctx, []byte("ab"))
+			written <- err
+			closed <- w.Close()
+		}()
+		// Finish the pipe write while the cancellation callback is paused.
+		var b [1]byte
+		_, err := io.ReadFull(r, b[:])
+		require.NoError(t, err)
+		cancel()
+		synctest.Wait()
+		_, err = io.ReadFull(r, b[:])
+		require.NoError(t, err)
+		synctest.Wait()
+		early := len(written) > 0
+		close(release)
+		require.ErrorIs(t, <-written, context.Canceled)
+		require.NoError(t, <-closed)
+		_, err = r.Read(b[:])
+		require.ErrorIs(t, err, context.Canceled)
+		require.False(t, early, "WriteContext returned before cancellation completed")
+	})
 }

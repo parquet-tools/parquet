@@ -104,7 +104,7 @@ func NewReader(ctx context.Context, bucket, key string, opts ...ReaderOption) (*
 	case cfg.awsCfg != nil:
 		client = s3.NewFromConfig(*cfg.awsCfg)
 	default:
-		awsCfg, err := getConfig()
+		awsCfg, err := getConfig(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("load AWS config: %w", err)
 		}
@@ -200,4 +200,12 @@ func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, e
 // Close is a no-op; the caller retains ownership of any client supplied via WithReadClient.
 func (r *Reader) Close() error {
 	return nil
+}
+
+// CloseContext releases owned resources even when ctx has been canceled.
+func (r *Reader) CloseContext(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("context is nil")
+	}
+	return errors.Join(ctx.Err(), r.Close())
 }

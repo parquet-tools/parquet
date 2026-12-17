@@ -92,3 +92,13 @@ func TestReader(t *testing.T) {
 	_, err = r.ReadAt(make([]byte, 4), 0)
 	require.ErrorContains(t, err, "open range reader")
 }
+
+func TestReaderCloseContext(t *testing.T) {
+	r := new(Reader)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, r.CloseContext(ctx), context.Canceled)
+	require.NoError(t, r.CloseContext(t.Context()))
+	var missing context.Context
+	require.Error(t, r.CloseContext(missing))
+}

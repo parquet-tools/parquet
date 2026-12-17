@@ -324,3 +324,11 @@ func (r *Reader) Close() error {
 	}
 	return nil
 }
+
+// CloseContext releases owned resources even when ctx has been canceled.
+func (r *Reader) CloseContext(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("context is nil")
+	}
+	return errors.Join(ctx.Err(), r.Close())
+}

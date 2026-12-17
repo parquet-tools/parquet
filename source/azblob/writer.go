@@ -19,8 +19,9 @@ var (
 
 // Writer streams writes to an Azure Block Blob.
 type Writer struct {
-	pipeWriter *io.PipeWriter
-	writeDone  chan error
+	cancelUpload context.CancelFunc
+	pipeWriter   *io.PipeWriter
+	writeDone    chan error
 
 	mu        sync.Mutex
 	uploadErr error
@@ -44,13 +45,16 @@ func NewWriter(ctx context.Context, blobURL string, opts ...Option) (*Writer, er
 	}
 
 	pr, pw := io.Pipe()
+	uploadCtx, cancel := context.WithCancel(ctx)
 	w := &Writer{
-		pipeWriter: pw,
-		writeDone:  make(chan error, 1),
+		cancelUpload: cancel,
+		pipeWriter:   pw,
+		writeDone:    make(chan error, 1),
 	}
 	go func() {
 		defer close(w.writeDone)
-		_, uploadErr := client.UploadStream(ctx, pr, nil)
+		defer cancel()
+		_, uploadErr := client.UploadStream(uploadCtx, pr, nil)
 		if uploadErr != nil {
 			w.mu.Lock()
 			w.uploadErr = uploadErr
@@ -67,7 +71,7 @@ func (w *Writer) Write(p []byte) (int, error) {
 	return w.WriteContext(context.Background(), p)
 }
 
-// WriteContext writes p to the blob upload stream after checking ctx.
+// WriteContext writes p to the blob upload stream and aborts a blocked upload on cancellation.
 func (w *Writer) WriteContext(ctx context.Context, p []byte) (int, error) {
 	if ctx == nil {
 		return 0, fmt.Errorf("context is nil")
@@ -86,7 +90,23 @@ func (w *Writer) WriteContext(ctx context.Context, p []byte) (int, error) {
 		return 0, uploadErr
 	}
 
+	var stop func() bool
+	var canceled chan struct{}
+	if ctx.Done() != nil {
+		canceled = make(chan struct{})
+		stop = context.AfterFunc(ctx, func() {
+			// The SDK may be waiting for a network response instead of reading the pipe.
+			w.cancelUpload()
+			_ = w.pipeWriter.CloseWithError(ctx.Err())
+			close(canceled)
+		})
+	}
 	n, err := w.pipeWriter.Write(p)
+	if stop != nil && !stop() {
+		// A subsequent Close must not signal EOF before the callback closes the pipe.
+		<-canceled
+		return n, errors.Join(ctx.Err(), err)
+	}
 	if err != nil {
 		w.mu.Lock()
 		if w.uploadErr != nil {
