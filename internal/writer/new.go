@@ -7,6 +7,8 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
@@ -53,13 +55,11 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 	pw.PFile = w
 	pw.pagesMapBuf = make(map[string][]*layout.Page)
 	// DictRecs sync.Map zero value is ready to use
-	pw.Footer = format.NewFileMetaData()
-	pw.Footer.Version = 1
+	pw.Footer = &WriterFooter{Version: 1}
 	pw.columnIndexes = make([]*format.ColumnIndex, 0)
 	pw.offsetIndexes = make([]*format.OffsetIndex, 0)
-	// include the createdBy to avoid
-	// WARN  CorruptStatistics:118 - Ignoring statistics because created_by is null or empty! See PARQUET-251 and PARQUET-297
-	pw.Footer.CreatedBy = common.ToPtr("github.com/parquet-tools/parquet")
+	// Some readers ignore statistics when created_by is missing or empty (PARQUET-251).
+	pw.createdBy = "github.com/parquet-tools/parquet"
 	// stopped starts true so that a partially-constructed writer (e.g. after
 	// schema failure) rejects Write calls rather than panicking.
 	pw.stopped = true
@@ -76,6 +76,9 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 	}
 
 	// Validate options before any IO to avoid partial writes on invalid input.
+	if strings.TrimSpace(pw.createdBy) == "" || !utf8.ValidString(pw.createdBy) {
+		return perr.Errorf(perr.ErrInvalidOption, "WithCreatedBy: expected a nonblank UTF-8 string")
+	}
 	if pw.np <= 0 {
 		return perr.Errorf(perr.ErrInvalidOption, "WithNP: value must be positive, got %d", pw.np)
 	}

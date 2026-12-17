@@ -220,6 +220,16 @@ Reader footers expose schema and column paths as stored in the Parquet file. Use
 - Columns outside a projected reader schema keep their file names.
 - It returns an error when the converted names would be ambiguous, such as two siblings sharing a name.
 
+The Parquet footer’s `created_by` field defaults to `github.com/parquet-tools/parquet`. To record your application’s name, version, and build hash, pass `parquet.WithCreatedBy` to the typed, CSV, or JSON writer constructor. The value must be a nonblank UTF-8 string.
+
+```go
+writer, err := parquet.NewWriter[Student](ctx, fw,
+    parquet.WithCreatedBy("my-app version 1.2.3 (build abc123)"),
+)
+```
+
+Writer `Footer()` now returns `*parquet.WriterFooter`. Use its fields directly for metadata such as `KeyValueMetadata` and set `created_by` only through the constructor option. Readers still expose `reader.Footer().GetCreatedBy()`, which returns an empty string when the field is absent.
+
 Use `parquet.WithSortingColumns` to declare that the caller supplies rows in a known order. Each `format.SortingColumn.ColumnIdx` is a zero-based leaf-column ordinal; the option applies the same declaration to every row group, and the writer records but does not enforce or produce that ordering. A writer using this option must be constructed with a schema so the column ordinals can be validated.
 
 ```go

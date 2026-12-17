@@ -20,7 +20,7 @@ func TestWriteOffsetIndexes(t *testing.T) {
 	t.Run("write_error", func(t *testing.T) {
 		pw := &ParquetWriter{
 			PFile: &invalidFileWriter{},
-			Footer: &format.FileMetaData{
+			Footer: &WriterFooter{
 				RowGroups: []*format.RowGroup{
 					{
 						Columns: []*format.ColumnChunk{
@@ -53,7 +53,7 @@ func TestWriteColumnIndexes(t *testing.T) {
 	t.Run("write_error", func(t *testing.T) {
 		pw := &ParquetWriter{
 			PFile: &invalidFileWriter{},
-			Footer: &format.FileMetaData{
+			Footer: &WriterFooter{
 				RowGroups: []*format.RowGroup{
 					{
 						Columns: []*format.ColumnChunk{

@@ -281,7 +281,7 @@ func TestValidateDictionaryEncodings(t *testing.T) {
 }
 
 func TestValidateDictionaryEncodings_SetSchemaHandlerFromJSON(t *testing.T) {
-	pw := &ParquetWriter{Footer: format.NewFileMetaData()}
+	pw := &ParquetWriter{Footer: &WriterFooter{}}
 	err := pw.SetSchemaHandlerFromJSON(`{"Tag": "name=parquet_go_root", "Fields": [{"Tag": "name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"}]}`)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "dictionary encoding is not supported for BOOLEAN")

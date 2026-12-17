@@ -15,6 +15,22 @@ import (
 	"github.com/parquet-tools/parquet/internal/perr"
 )
 
+// fileMetadata adds the writer-owned application identifier for serialization.
+func (pw *ParquetWriter) fileMetadata() *format.FileMetaData {
+	f := pw.Footer
+	return &format.FileMetaData{
+		Version:                  f.Version,
+		Schema:                   f.Schema,
+		NumRows:                  f.NumRows,
+		RowGroups:                f.RowGroups,
+		KeyValueMetadata:         f.KeyValueMetadata,
+		CreatedBy:                &pw.createdBy,
+		ColumnOrders:             f.ColumnOrders,
+		EncryptionAlgorithm:      f.EncryptionAlgorithm,
+		FooterSigningKeyMetadata: f.FooterSigningKeyMetadata,
+	}
+}
+
 // Stopped reports whether finalization has begun.
 func (pw *ParquetWriter) Stopped() bool { return pw.stopped }
 
@@ -82,7 +98,7 @@ func (pw *ParquetWriter) WriteStop(ctx context.Context) (retErr error) {
 		}
 	}
 
-	footerBuf, err := ts.Write(finalizeCtx, pw.Footer)
+	footerBuf, err := ts.Write(finalizeCtx, pw.fileMetadata())
 	if err != nil {
 		return fmt.Errorf("serialize footer: %w", err)
 	}

@@ -8,7 +8,6 @@ import (
 	"os"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 	iwriter "github.com/parquet-tools/parquet/internal/writer"
@@ -63,8 +62,11 @@ type baseWriter struct {
 	ownedFile io.Closer // opened by CreateFile, CreateCSVFile, or CreateJSONFile
 }
 
-// Footer returns the Parquet FileMetaData being constructed by the writer.
-func (b *baseWriter) Footer() *format.FileMetaData {
+// WriterFooter exposes mutable file metadata while reserving created_by for WithCreatedBy.
+type WriterFooter = iwriter.WriterFooter
+
+// Footer returns the metadata being constructed by the writer.
+func (b *baseWriter) Footer() *WriterFooter {
 	return b.pw.Footer
 }
 

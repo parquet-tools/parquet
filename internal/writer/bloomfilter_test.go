@@ -145,7 +145,7 @@ func TestSerializeBloomFilters(t *testing.T) {
 			bloomFilters: map[string]*bloomfilter.Filter{
 				internalPath: bf,
 			},
-			Footer: &format.FileMetaData{
+			Footer: &WriterFooter{
 				RowGroups: []*format.RowGroup{
 					{
 						Columns: []*format.ColumnChunk{
