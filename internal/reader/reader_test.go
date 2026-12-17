@@ -1633,16 +1633,6 @@ func TestFileAnnotationCompatibility(t *testing.T) {
 	}
 }
 
-func TestRequestedAnnotationCompatibility(t *testing.T) {
-	fields := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "x", Type: common.ToPtr(format.Type_INT32), ConvertedType: common.ToPtr(format.ConvertedType_UTF8)}}
-	sh, err := schema.NewSchemaHandlerFromSchemaList(fields)
-	require.NoError(t, err)
-	for _, obj := range []any{fields, sh} {
-		pr := new(ParquetReader)
-		require.ErrorContains(t, pr.initSchema(obj), "BYTE_ARRAY")
-	}
-}
-
 func TestReadUnsupportedAnnotation(t *testing.T) {
 	type row struct {
 		X int32 `parquet:"name=x,type=INT32"`
@@ -1658,15 +1648,27 @@ func TestReadUnsupportedAnnotation(t *testing.T) {
 		leaf.LogicalType = &format.LogicalType{STRING: format.NewStringType()}
 		leaf.ConvertedType = common.ToPtr(format.ConvertedType_UINT_32)
 	})
-	r, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), nil)
+	type recoveryRow struct {
+		X int32 `parquet:"name=x,type=INT32,logicaltype=STRING"`
+	}
+	fields := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "x", Type: common.ToPtr(format.Type_INT32), ConvertedType: common.ToPtr(format.ConvertedType_UTF8)}}
+	sh, err := schema.NewSchemaHandlerFromSchemaList(fields)
 	require.NoError(t, err)
-	defer func() { require.NoError(t, r.ReadStop(ctx)) }()
-	rows, err := r.ReadByNumber(ctx, 1)
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	require.Equal(t, int32(-1), reflect.ValueOf(rows[0]).Field(0).Interface())
-	require.NotNil(t, r.Footer.Schema[1].LogicalType.STRING)
-	require.Equal(t, format.ConvertedType_UINT_32, r.Footer.Schema[1].GetConvertedType())
+	for _, obj := range []any{nil, recoveryRow{}, new(recoveryRow), fields, sh, []string{"name=x,type=INT32,convertedtype=UTF8"}, `{"Tag":"name=root","Fields":[{"Tag":"name=x,type=INT32,logicaltype=STRING"}]}`} {
+		if obj != nil {
+			require.Error(t, schema.ValidateSchema(obj))
+		}
+		r, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), obj)
+		require.NoError(t, err)
+		rows, err := r.ReadByNumber(ctx, 1)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, int32(-1), reflect.ValueOf(rows[0]).Field(0).Interface())
+		require.NotNil(t, r.Footer.Schema[1].LogicalType.STRING)
+		require.Equal(t, format.ConvertedType_UINT_32, r.Footer.Schema[1].GetConvertedType())
+		require.NoError(t, r.ReadStop(ctx))
+	}
+	require.NotNil(t, fields[1].ConvertedType)
 	type textRow struct {
 		X string `parquet:"name=x,type=BYTE_ARRAY,convertedtype=UTF8"`
 	}

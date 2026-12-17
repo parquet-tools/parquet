@@ -71,3 +71,8 @@ var (
 	// StringToTag parses a parquet struct tag string into a Tag.
 	StringToTag = ischema.StringToTag
 )
+
+// ValidateSchema checks a tagged struct or pointer, JSON schema string, CSV metadata []string, schema handler or raw schema list without file I/O.
+func ValidateSchema(obj any) error {
+	return ischema.ValidateSchema(obj)
+}

@@ -29,8 +29,12 @@ func parseJSONSchemaTag(tag string) (*Tag, error) {
 }
 
 func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
-	schema := NewJSONSchemaItem()
-	if err := json.Unmarshal([]byte(str), schema); err != nil {
+	return builder{}.fromJSON(str)
+}
+
+func (b builder) fromJSON(str string) (*SchemaHandler, error) {
+	var schema *JSONSchemaItemType
+	if err := json.Unmarshal([]byte(str), &schema); err != nil {
 		return nil, fmt.Errorf("unmarshal json schema string: %w", err)
 	}
 
@@ -43,6 +47,9 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 		ln := len(stack)
 		item := stack[ln-1]
 		stack = stack[:ln-1]
+		if item == nil {
+			return nil, fmt.Errorf("null JSON schema node")
+		}
 		info, err := parseJSONSchemaTag(item.Tag)
 		if err != nil {
 			return nil, fmt.Errorf("parse JSON schema tag: %w", err)
@@ -190,7 +197,7 @@ func NewSchemaHandlerFromJSON(str string) (sh *SchemaHandler, err error) {
 			valueInfo.CompressionLevel = info.CompressionLevel
 			infos = append(infos, valueInfo)
 		default: // normal variable
-			schema, err := NewSchemaElementFromTagMap(info)
+			schema, err := b.element(info)
 			if err != nil {
 				return nil, fmt.Errorf("create schema from tag map: %w", err)
 			}

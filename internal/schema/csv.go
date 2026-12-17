@@ -10,6 +10,10 @@ import (
 
 // NewSchemaHandlerFromMetadata builds a schema handler from CSV metadata.
 func NewSchemaHandlerFromMetadata(mds []string) (*SchemaHandler, error) {
+	return builder{}.fromMetadata(mds)
+}
+
+func (b builder) fromMetadata(mds []string) (*SchemaHandler, error) {
 	schemaList := make([]*format.SchemaElement, 0)
 	infos := make([]*Tag, 0)
 
@@ -33,7 +37,7 @@ func NewSchemaHandlerFromMetadata(mds []string) (*SchemaHandler, error) {
 			return nil, fmt.Errorf("parse metadata: %w", err)
 		}
 		infos = append(infos, info)
-		schema, err := NewSchemaElementFromTagMap(info)
+		schema, err := b.element(info)
 		if err != nil {
 			return nil, fmt.Errorf("create schema from tag map: %w", err)
 		}

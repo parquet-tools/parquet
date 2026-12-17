@@ -39,11 +39,15 @@ func NewItem() *Item {
 
 // NewSchemaHandlerFromStruct builds a schema from a pointer to a tagged struct.
 func NewSchemaHandlerFromStruct(obj any) (sh *SchemaHandler, err error) {
+	return builder{}.fromStruct(obj)
+}
+
+func (b builder) fromStruct(obj any) (*SchemaHandler, error) {
 	objType := reflect.TypeOf(obj)
 	if objType == nil || objType.Kind() != reflect.Pointer || objType.Elem().Kind() != reflect.Struct {
 		return nil, fmt.Errorf("schema object must be a pointer to a struct")
 	}
-	return newSchemaHandlerFromStruct(objType.Elem())
+	return b.newSchemaHandlerFromStruct(objType.Elem())
 }
 
 // enterItem returns the types enclosing item's children, or an error when item's type already encloses it.
@@ -59,14 +63,14 @@ func enterItem(path []reflect.Type, item *Item) ([]reflect.Type, error) {
 }
 
 // expandItem adds item's schema elements and pushes the items it contains onto stack.
-func expandItem(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag, binaryStrings *[]int32) error {
+func (b builder) expandItem(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag, binaryStrings *[]int32) error {
 	switch {
 	case item.Info.Type == "VARIANT":
 		if err := createVariantSchema(item, stack, schemaElements, infos); err != nil {
 			return fmt.Errorf("create variant schema for %s: %w", item.Info.InName, err)
 		}
 	case !expandsGoType(item):
-		return createLeafSchema(item, schemaElements, infos, binaryStrings)
+		return b.createLeafSchema(item, schemaElements, infos, binaryStrings)
 	case item.GoType.Kind() == reflect.Struct:
 		if err := createStructSchema(item, stack, schemaElements, infos); err != nil {
 			return fmt.Errorf("create struct schema for %s: %w", item.Info.InName, err)
@@ -84,7 +88,7 @@ func expandItem(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElem
 	return nil
 }
 
-func newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, error) {
+func (b builder) newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, error) {
 	item := NewItem()
 	item.GoType = ot
 	item.Info.InName = common.ParGoRootInName
@@ -108,7 +112,7 @@ func newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, error) {
 		}
 		stack, enclosing = stack[:ln-1], enclosing[:ln-1]
 		pending := len(stack)
-		if err := expandItem(item, &stack, &schemaElements, &infos, &binaryStrings); err != nil {
+		if err := b.expandItem(item, &stack, &schemaElements, &infos, &binaryStrings); err != nil {
 			return nil, err
 		}
 		for range len(stack) - pending {
@@ -175,7 +179,7 @@ func ValidateIntegerKind(kind reflect.Kind) error {
 }
 
 // createLeafSchema adds a primitive column.
-func createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag, binaryStrings *[]int32) error {
+func (b builder) createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag, binaryStrings *[]int32) error {
 	// A repeated field's elements reach here still behind their pointer, and type P *P never stops being one.
 	leaf := item.GoType
 	for seen := map[reflect.Type]bool{}; leaf.Kind() == reflect.Pointer; leaf = leaf.Elem() {
@@ -187,7 +191,7 @@ func createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos
 	if err := ValidateIntegerKind(leaf.Kind()); err != nil {
 		return fmt.Errorf("field [%s]: %w", item.Info.InName, err)
 	}
-	schema, err := NewSchemaElementFromTagMap(item.Info)
+	schema, err := b.element(item.Info)
 	if err != nil {
 		return fmt.Errorf("create schema from tag map: %w", err)
 	}

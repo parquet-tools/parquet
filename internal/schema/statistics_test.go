@@ -271,6 +271,7 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 				Type:          typePtr(format.Type_FIXED_LEN_BYTE_ARRAY),
 				TypeLength:    int32Ptr(4),
 				ConvertedType: convertedTypePtr(format.ConvertedType_DECIMAL),
+				Precision:     int32Ptr(9),
 			},
 			stats:   &format.Statistics{MinValue: []byte{1, 2, 3}, MaxValue: []byte{1, 2, 3, 4}},
 			wantMin: nil,
@@ -281,6 +282,7 @@ func TestDecodeStatisticsMinMax(t *testing.T) {
 			se: &format.SchemaElement{
 				Type:          typePtr(format.Type_BYTE_ARRAY),
 				ConvertedType: convertedTypePtr(format.ConvertedType_DECIMAL),
+				Precision:     int32Ptr(9),
 			},
 			stats:   &format.Statistics{MinValue: []byte{}, MaxValue: []byte{0}},
 			wantMin: nil,

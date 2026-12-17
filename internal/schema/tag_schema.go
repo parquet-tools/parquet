@@ -35,6 +35,10 @@ func applyFixedTypeLength(schema *format.SchemaElement, info *Tag) {
 }
 
 func NewSchemaElementFromTagMap(info *Tag) (*format.SchemaElement, error) {
+	return builder{}.element(info)
+}
+
+func (b builder) element(info *Tag) (*format.SchemaElement, error) {
 	schema := format.NewSchemaElement()
 	schema.Name = info.InName
 	schema.TypeLength = &info.Length
@@ -119,8 +123,11 @@ func NewSchemaElementFromTagMap(info *Tag) (*format.SchemaElement, error) {
 
 	applyFixedTypeLength(schema, info)
 
+	if b.forRead {
+		discardIncompatibleAnnotation(schema)
+	}
 	if err := ValidateSchemaElement(schema); err != nil {
-		return nil, fmt.Errorf("validate schema element: %w", err)
+		return nil, fmt.Errorf("validate schema element [%s]: %w", info.ExName, err)
 	}
 
 	return schema, nil

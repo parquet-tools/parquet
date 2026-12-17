@@ -654,9 +654,10 @@ func TestJSONWriterDecimalPrecision(t *testing.T) {
 
 func TestJSONWriterDecimalRejectsOutOfRange(t *testing.T) {
 	for name, tc := range map[string]struct {
-		field  string
-		value  string
-		errMsg string
+		field         string
+		value         string
+		invalidSchema bool
+		errMsg        string
 	}{
 		"not_a_number": {
 			field:  "type=INT64, convertedtype=DECIMAL, scale=2, precision=18",
@@ -669,14 +670,14 @@ func TestJSONWriterDecimalRejectsOutOfRange(t *testing.T) {
 			errMsg: "exceeds precision 9",
 		},
 		"int32_overflow": {
-			field:  "type=INT32, convertedtype=DECIMAL, scale=0, precision=11",
-			value:  "99999999999",
-			errMsg: "does not fit in INT32",
+			field:         "type=INT32, convertedtype=DECIMAL, scale=0, precision=11",
+			invalidSchema: true,
+			errMsg:        "precision 11 exceeds maximum 9 for INT32",
 		},
 		"flba_too_narrow": {
-			field:  "type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=38, length=4",
-			value:  `"123456789012345678901234.56"`,
-			errMsg: "does not fit in 4 bytes",
+			field:         "type=FIXED_LEN_BYTE_ARRAY, convertedtype=DECIMAL, scale=2, precision=38, length=4",
+			invalidSchema: true,
+			errMsg:        "precision 38 exceeds maximum 9 for FIXED_LEN_BYTE_ARRAY",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -689,6 +690,10 @@ func TestJSONWriterDecimalRejectsOutOfRange(t *testing.T) {
 
 			var buf bytes.Buffer
 			jw, err := NewJSONWriter(context.Background(), jsonSchema, &buf, WithNP(1))
+			if tc.invalidSchema {
+				require.ErrorContains(t, err, tc.errMsg)
+				return
+			}
 			require.NoError(t, err)
 			err = jw.Write(context.Background(), fmt.Sprintf(`{"v": %s}`, tc.value))
 			require.Error(t, err)

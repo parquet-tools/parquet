@@ -134,3 +134,103 @@ func TestSchemaHandler_ValidateUniqueNames(t *testing.T) {
 		})
 	}
 }
+
+func TestStandaloneSchemaValidation(t *testing.T) {
+	type row struct {
+		X int32 `parquet:"name=x,type=INT32"`
+	}
+	for _, input := range []any{row{}, new(row), `{"Tag":"name=root","Fields":[{"Tag":"name=x,type=INT32"}]}`, []string{"name=x,type=INT32"}} {
+		require.NoError(t, ValidateSchema(input))
+	}
+	fields := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "x", Type: common.ToPtr(format.Type_INT32), ConvertedType: common.ToPtr(format.ConvertedType_UTF8)}}
+	sh, err := NewSchemaHandlerFromSchemaList(fields)
+	require.NoError(t, err)
+	for _, input := range []any{fields, sh} {
+		require.ErrorContains(t, ValidateSchema(input), "BYTE_ARRAY")
+		got, err := NewReadSchema(input)
+		require.NoError(t, err)
+		require.Nil(t, got.SchemaElements[1].ConvertedType)
+		require.NotNil(t, fields[1].ConvertedType)
+	}
+	require.Error(t, ValidateSchema(nil))
+	require.ErrorContains(t, ValidateSchema("null"), "null JSON schema node")
+	require.Error(t, ValidateSchema([]*format.SchemaElement{fields[1]}))
+	require.Error(t, ValidateSchema([]*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(2))}, fields[1], fields[1]}))
+	_, err = NewReadSchema([]*format.SchemaElement{nil})
+	require.Error(t, err)
+	for _, input := range []any{[]string{"name=x,type=INT32,convertedtype=UTF8"}, `{"Tag":"name=root","Fields":[{"Tag":"name=x,type=INT32,logicaltype=STRING"}]}`} {
+		require.Error(t, ValidateSchema(input))
+		sh, err := NewReadSchema(input)
+		require.NoError(t, err)
+		require.Nil(t, sh.SchemaElements[1].LogicalType)
+	}
+}
+
+func TestReadTypedGroup(t *testing.T) {
+	for name, lt := range map[string]*format.LogicalType{
+		"list": {LIST: &format.ListType{}}, "map": {MAP: &format.MapType{}}, "variant": {VARIANT: &format.VariantType{}}, "legacy list": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			group := &format.SchemaElement{Name: "items", NumChildren: common.ToPtr(int32(1)), Type: common.ToPtr(format.Type_INT32), LogicalType: lt}
+			if lt == nil {
+				group.ConvertedType = common.ToPtr(format.ConvertedType_LIST)
+			}
+			raw := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, group, {Name: "value", Type: common.ToPtr(format.Type_INT32)}}
+			require.Error(t, ValidateSchema(raw))
+			sh, err := NewReadSchema(raw)
+			require.NoError(t, err)
+			got := sh.SchemaElements[1]
+			require.Nil(t, got.Type)
+			require.Equal(t, lt, got.LogicalType)
+			require.Equal(t, group.ConvertedType, got.ConvertedType)
+			require.NotNil(t, group.Type)
+		})
+	}
+}
+
+func TestValidatePhysicalLeaf(t *testing.T) {
+	for _, pt := range []*format.Type{nil, common.ToPtr(format.Type(999)), common.ToPtr(format.Type(-1))} {
+		require.Error(t, ValidateSchema([]*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, {Name: "value", Type: pt}}))
+	}
+}
+
+func TestValidateDecimalSchema(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		physical                 format.Type
+		length, precision, scale int32
+		valid                    bool
+	}{
+		{"zero", format.Type_BYTE_ARRAY, 0, 0, 0, false},
+		{"negative precision", format.Type_BYTE_ARRAY, 0, -1, 0, false},
+		{"negative scale", format.Type_BYTE_ARRAY, 0, 1, -1, false},
+		{"large scale", format.Type_BYTE_ARRAY, 0, 1, 2, false},
+		{"variable", format.Type_BYTE_ARRAY, 0, 100, 100, true},
+		{"int32", format.Type_INT32, 0, 9, 2, true},
+		{"int32 overflow", format.Type_INT32, 0, 10, 2, false},
+		{"int64", format.Type_INT64, 0, 18, 0, true},
+		{"int64 overflow", format.Type_INT64, 0, 19, 0, false},
+		{"one byte", format.Type_FIXED_LEN_BYTE_ARRAY, 1, 2, 0, true},
+		{"one byte overflow", format.Type_FIXED_LEN_BYTE_ARRAY, 1, 3, 0, false},
+		{"fixed", format.Type_FIXED_LEN_BYTE_ARRAY, 16, 38, 0, true},
+		{"fixed overflow", format.Type_FIXED_LEN_BYTE_ARRAY, 16, 39, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			leaf := &format.SchemaElement{Name: "amount", Type: &tc.physical, TypeLength: &tc.length, ConvertedType: common.ToPtr(format.ConvertedType_DECIMAL), Precision: &tc.precision, Scale: &tc.scale}
+			raw := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, leaf}
+			for _, logical := range []bool{false, true} {
+				if logical {
+					leaf.LogicalType = &format.LogicalType{DECIMAL: &format.DecimalType{Precision: tc.precision, Scale: tc.scale}}
+					leaf.Precision = nil
+					leaf.Scale = nil
+				}
+				err := ValidateSchema(raw)
+				if tc.valid {
+					require.NoError(t, err)
+				} else {
+					require.Error(t, err)
+				}
+			}
+		})
+	}
+}
