@@ -93,6 +93,31 @@ func (m *mockS3ReadClient) GetObject(ctx context.Context, input *s3.GetObjectInp
 	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(chunk))}, nil
 }
 
+type objectMap map[string][]byte
+
+func (objects objectMap) HeadObject(_ context.Context, in *s3.HeadObjectInput, _ ...func(*s3.Options)) (*s3.HeadObjectOutput, error) {
+	return &s3.HeadObjectOutput{ContentLength: aws.Int64(int64(len(objects[aws.ToString(in.Key)])))}, nil
+}
+
+func (objects objectMap) GetObject(_ context.Context, in *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+	return &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(objects[aws.ToString(in.Key)]))}, nil
+}
+
+func TestReaderMapClient(t *testing.T) {
+	ctx := t.Context()
+	_, err := NewReader(ctx, "bucket", "key", WithReadClient(objectMap(nil)))
+	require.ErrorContains(t, err, "client is nil")
+
+	r, err := NewReader(ctx, "bucket", "key", WithReadClient(objectMap{"key": []byte("ok")}))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	require.Equal(t, int64(2), r.Size())
+	buf := make([]byte, 2)
+	_, err = r.ReadAtContext(ctx, buf, 0)
+	require.NoError(t, err)
+	require.Equal(t, []byte("ok"), buf)
+}
+
 func TestReader(t *testing.T) {
 	ctx := context.Background()
 	payload := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
@@ -111,8 +136,10 @@ func TestReader(t *testing.T) {
 	require.ErrorContains(t, err, "bucket is empty")
 	_, err = NewReader(ctx, "b", "", WithReadClient(client))
 	require.ErrorContains(t, err, "key is empty")
-	_, err = NewReader(ctx, "b", "k", WithReadClient(nil))
-	require.ErrorContains(t, err, "client is nil")
+	for _, opt := range []ReaderOption{WithReadClient(nil), WithReadClient((*s3.Client)(nil)), WithReadClient((*mockS3ReadClient)(nil))} {
+		_, err = NewReader(ctx, "b", "k", opt)
+		require.ErrorContains(t, err, "client is nil")
+	}
 
 	_, err = NewReader(ctx, "b", "k", WithReadClient(&mockS3ReadClient{headErr: errors.New("denied")}))
 	require.ErrorContains(t, err, "head S3 object")
@@ -199,6 +226,8 @@ func TestReader(t *testing.T) {
 		HTTPClient:       srv.Client(),
 		RetryMaxAttempts: 1,
 	}
+	_, err = NewReader(ctx, "b", "k", WithReadClient(s3.NewFromConfig(cfg)))
+	require.ErrorContains(t, err, "head S3 object")
 	_, err = NewReader(ctx, "b", "k", WithAWSConfig(cfg))
 	require.ErrorContains(t, err, "head S3 object")
 
