@@ -8,12 +8,12 @@ import (
 
 // ConvertUUIDValue handles UUID conversion from binary data to standard UUID string format.
 func ConvertUUIDValue(val any) any {
-	rendered, _ := convertUUIDValue(val)
+	rendered, _ := RenderUUID(val)
 	return rendered
 }
 
-// convertUUIDValue renders a UUID, reporting bytes that are not one.
-func convertUUIDValue(val any) (any, error) {
+// RenderUUID renders a UUID, reporting bytes that are not one.
+func RenderUUID(val any) (any, error) {
 	if val == nil {
 		return nil, nil
 	}

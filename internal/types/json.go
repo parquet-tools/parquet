@@ -78,7 +78,7 @@ func convertValue(val any, se *format.SchemaElement, cfg ValueConfig) (any, erro
 		converted, err = parquetTypeToJSONTypeWithLogical(val, pT, lT, cfg.Geospatial)
 	} else {
 		// Fall back to ConvertedType (legacy)
-		converted, err = parquetTypeToJSONTypeWithConverted(val, pT, cT, int(se.GetPrecision()), int(se.GetScale()))
+		converted, err = parquetTypeToJSONTypeWithConverted(val, pT, cT, se.GetPrecision(), se.GetScale())
 	}
 	if err == nil && !IsTextAnnotated(cT, lT) {
 		// UUID, FLOAT16 and INTERVAL check their own widths; this covers the schema's for the
@@ -128,16 +128,11 @@ func nonFiniteFloatToJSONString(val any) any {
 // parquetTypeToJSONTypeWithLogical converts a value using its LogicalType.
 func parquetTypeToJSONTypeWithLogical(val any, pT *format.Type, lT *format.LogicalType, geoCfg *GeospatialConfig) (any, error) {
 	if lT.IsSetDECIMAL() {
-		if pT == nil {
-			// The only interpreted converter that reads the physical type, and it takes
-			// it by pointer: without one this panicked rather than reporting anything.
-			return val, errNoPhysicalType(fmt.Sprintf("%v", val))
-		}
 		decimal := lT.GetDECIMAL()
-		return ConvertDecimalValue(val, pT, int(decimal.GetPrecision()), int(decimal.GetScale())), nil
+		return RenderDecimal(val, pT, decimal.GetPrecision(), decimal.GetScale())
 	}
 	if lT.IsSetFLOAT16() {
-		return convertFloat16Value(val)
+		return RenderFloat16(val)
 	}
 	if lT.IsSetTIMESTAMP() {
 		return convertTimestampLogicalValue(val, lT.GetTIMESTAMP()), nil
@@ -152,31 +147,31 @@ func parquetTypeToJSONTypeWithLogical(val any, pT *format.Type, lT *format.Logic
 		return val, nil
 	}
 	if lT.IsSetINTEGER() {
-		return convertIntegerLogicalValue(val, pT, lT.GetINTEGER())
+		return RenderInteger(val, pT, lT.GetINTEGER())
 	}
 	if lT.IsSetUUID() {
-		return convertUUIDValue(val)
+		return RenderUUID(val)
 	}
 	if lT.IsSetGEOMETRY() {
 		if geoCfg == nil {
 			geoCfg = defaultGeospatialConfig
 		}
-		return convertGeometryValue(val, lT.GetGEOMETRY(), geoCfg)
+		return RenderGeometry(val, lT.GetGEOMETRY(), geoCfg)
 	}
 	if lT.IsSetGEOGRAPHY() {
 		if geoCfg == nil {
 			geoCfg = defaultGeospatialConfig
 		}
-		return convertGeographyValue(val, lT.GetGEOGRAPHY(), geoCfg)
+		return RenderGeography(val, lT.GetGEOGRAPHY(), geoCfg)
 	}
 	if lT.IsSetBSON() {
-		return convertBSONValue(val)
+		return RenderBSON(val)
 	}
 	return val, nil
 }
 
 // parquetTypeToJSONTypeWithConverted converts a value using its ConvertedType (legacy path).
-func parquetTypeToJSONTypeWithConverted(val any, pT *format.Type, cT *format.ConvertedType, precision, scale int) (any, error) {
+func parquetTypeToJSONTypeWithConverted(val any, pT *format.Type, cT *format.ConvertedType, precision, scale int32) (any, error) {
 	if cT == nil {
 		if pT != nil && (*pT == format.Type_BYTE_ARRAY || *pT == format.Type_FIXED_LEN_BYTE_ARRAY) {
 			return convertBinaryValue(val), nil
@@ -186,10 +181,7 @@ func parquetTypeToJSONTypeWithConverted(val any, pT *format.Type, cT *format.Con
 
 	switch *cT {
 	case format.ConvertedType_DECIMAL:
-		if pT == nil {
-			return val, errNoPhysicalType(fmt.Sprintf("%v", val))
-		}
-		return ConvertDecimalValue(val, pT, precision, scale), nil
+		return RenderDecimal(val, pT, precision, scale)
 	case format.ConvertedType_UTF8, format.ConvertedType_DATE,
 		format.ConvertedType_INT_32, format.ConvertedType_INT_64:
 		return val, nil
@@ -240,7 +232,7 @@ func parquetTypeToJSONTypeWithConverted(val any, pT *format.Type, cT *format.Con
 	case format.ConvertedType_INTERVAL:
 		return convertIntervalValue(val)
 	case format.ConvertedType_BSON:
-		return convertBSONValue(val)
+		return RenderBSON(val)
 	default:
 		return val, nil
 	}

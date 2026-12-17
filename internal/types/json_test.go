@@ -1542,20 +1542,22 @@ func TestConvertToJSONType_ConvertedTypes_Comprehensive(t *testing.T) {
 		},
 		// Decimal conversions
 		{
-			name:     "decimal_int32",
-			value:    int32(12345),
-			pT:       format.TypePtr(format.Type_INT32),
-			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
-			scale:    2,
-			expected: json.Number("123.45"),
+			name:      "decimal_int32",
+			value:     int32(12345),
+			pT:        format.TypePtr(format.Type_INT32),
+			cT:        format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
+			precision: 5,
+			scale:     2,
+			expected:  json.Number("123.45"),
 		},
 		{
-			name:     "decimal_int64",
-			value:    int64(123456789),
-			pT:       format.TypePtr(format.Type_INT64),
-			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
-			scale:    3,
-			expected: json.Number("123456.789"),
+			name:      "decimal_int64",
+			value:     int64(123456789),
+			pT:        format.TypePtr(format.Type_INT64),
+			cT:        format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
+			precision: 9,
+			scale:     3,
+			expected:  json.Number("123456.789"),
 		},
 		{
 			name:      "decimal_byte_array",
@@ -1576,12 +1578,13 @@ func TestConvertToJSONType_ConvertedTypes_Comprehensive(t *testing.T) {
 			expected:  json.Number("2112956140.05"),
 		},
 		{
-			name:     "decimal_wrong_type",
-			value:    "wrong_type",
-			pT:       format.TypePtr(format.Type_INT32),
-			cT:       format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
-			scale:    2,
-			expected: "wrong_type", // fallback to original value
+			name:      "decimal_wrong_type",
+			value:     "wrong_type",
+			pT:        format.TypePtr(format.Type_INT32),
+			cT:        format.ConvertedTypePtr(format.ConvertedType_DECIMAL),
+			precision: 5,
+			scale:     2,
+			expected:  "wrong_type", // fallback to original value
 		},
 		// UTF8 string
 		{
@@ -2695,4 +2698,32 @@ func TestConvertValueIntegerKindsRawRoundTrip(t *testing.T) {
 func convertForTest(val any, se *format.SchemaElement, opts ...ValueOption) any {
 	v, _ := ConvertValue(val, se, opts...)
 	return v
+}
+
+func TestConvertValueBinaryDecimal(t *testing.T) {
+	precision, scale := int32(2), int32(1)
+	for _, pt := range []format.Type{format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY} {
+		for _, annotation := range []string{"logical", "converted"} {
+			t.Run(pt.String()+"/"+annotation, func(t *testing.T) {
+				se := roundTripSE(pt, nil, nil, 1)
+				if annotation == "logical" {
+					se.LogicalType = createDecimalLogicalType(precision, scale)
+				} else {
+					se.ConvertedType = format.ConvertedTypePtr(format.ConvertedType_DECIMAL)
+					se.Precision, se.Scale = &precision, &scale
+				}
+				for _, val := range []any{[]byte(nil), []byte{}, "", false} {
+					got, err := ConvertValue(val, se)
+					require.ErrorIs(t, err, ErrUnrenderable)
+					require.Equal(t, val, got)
+				}
+				got, err := ConvertValue([]byte{0}, se)
+				require.NoError(t, err)
+				require.Equal(t, json.Number("0.0"), got)
+				got, err = ConvertValue(nil, se)
+				require.NoError(t, err)
+				require.Nil(t, got)
+			})
+		}
+	}
 }

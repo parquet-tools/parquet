@@ -439,8 +439,8 @@ func TestDecimalExactRead(t *testing.T) {
 		name      string
 		val       any
 		pT        *format.Type
-		precision int
-		scale     int
+		precision int32
+		scale     int32
 		expected  any
 	}{
 		{
@@ -559,7 +559,8 @@ func TestDecimalExactRead(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ConvertDecimalValue(tt.val, tt.pT, tt.precision, tt.scale)
+			got, err := RenderDecimal(tt.val, tt.pT, tt.precision, tt.scale)
+			require.NoError(t, err)
 			require.Equal(t, tt.expected, got)
 
 			// the JSON form must be a bare number carrying every digit
@@ -571,11 +572,18 @@ func TestDecimalExactRead(t *testing.T) {
 }
 
 func TestDecimalUnsupportedValue(t *testing.T) {
-	// a value whose Go type does not back the physical type passes through untouched
-	pT := format.TypePtr(format.Type_BYTE_ARRAY)
-	require.Equal(t, float32(123.45), ConvertDecimalValue(float32(123.45), pT, 10, 2))
 	type namedInt64 int64
-	require.Equal(t, namedInt64(256), ConvertDecimalValue(namedInt64(256), format.TypePtr(format.Type_INT32), 9, 2))
+	for _, tc := range []struct {
+		val any
+		pt  format.Type
+	}{
+		{float32(123.45), format.Type_BYTE_ARRAY},
+		{namedInt64(256), format.Type_INT32},
+	} {
+		got, err := RenderDecimal(tc.val, &tc.pt, 9, 2)
+		require.ErrorIs(t, err, ErrUnrenderable)
+		require.Equal(t, tc.val, got)
+	}
 }
 
 func TestDecimalRoundTrip(t *testing.T) {
@@ -599,7 +607,8 @@ func TestDecimalRoundTrip(t *testing.T) {
 			lT := createDecimalLogicalType(v.precision, v.scale)
 			stored, err := StrToParquetTypeWithLogical(v.s, v.pT, nil, lT, v.length, int(v.scale))
 			require.NoError(t, err)
-			got := ConvertDecimalValue(stored, v.pT, int(v.precision), int(v.scale))
+			got, err := RenderDecimal(stored, v.pT, v.precision, v.scale)
+			require.NoError(t, err)
 			require.Equal(t, json.Number(v.s), got)
 		})
 	}
@@ -660,5 +669,26 @@ func TestDecimalDigitsEqualScale(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.expected, string(marshalled))
 		})
+	}
+}
+
+func TestRenderDecimal(t *testing.T) {
+	for _, tc := range []struct {
+		value, want any
+		err         error
+	}{
+		{nil, nil, nil}, {[]byte{123}, json.Number("1.23"), nil}, {[]byte{}, []byte{}, ErrUnrenderable}, {int32(123), int32(123), ErrUnrenderable},
+	} {
+		got, err := RenderDecimal(tc.value, format.TypePtr(format.Type_BYTE_ARRAY), 3, 2)
+		require.ErrorIs(t, err, tc.err)
+		require.Equal(t, tc.want, got)
+	}
+}
+
+func TestRenderDecimalInvalidAnnotation(t *testing.T) {
+	for _, tc := range []struct{ precision, scale int32 }{{0, 0}, {2, -1}, {1, 2}} {
+		got, err := RenderDecimal(int32(1), format.TypePtr(format.Type_INT32), tc.precision, tc.scale)
+		require.ErrorIs(t, err, ErrInvalidSchemaElement)
+		require.Equal(t, int32(1), got)
 	}
 }

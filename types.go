@@ -131,38 +131,24 @@ var (
 	EncodeVariantString = itypes.EncodeVariantString
 	// EncodeVariantArray encodes a VARIANT array from encoded element bytes.
 	EncodeVariantArray = itypes.EncodeVariantArray
-	// EncodeVariantObject encodes a VARIANT object from field IDs and encoded value bytes.
-	EncodeVariantObject = itypes.EncodeVariantObject
 
 	// ConvertBSONLogicalValue renders a BSON value to canonical Extended JSON.
-	ConvertBSONLogicalValue = itypes.ConvertBSONLogicalValue
-	// ConvertDateLogicalValue renders a Parquet DATE int32 to an ISO-8601 date string.
-	ConvertDateLogicalValue = itypes.ConvertDateLogicalValue
+	ConvertBSONLogicalValue = itypes.RenderBSON
 	// ConvertFloat16LogicalValue renders a Parquet FLOAT16 value.
-	ConvertFloat16LogicalValue = itypes.ConvertFloat16LogicalValue
+	ConvertFloat16LogicalValue = itypes.RenderFloat16
 	// ConvertGeographyLogicalValue renders a Parquet GEOGRAPHY WKB value.
-	ConvertGeographyLogicalValue = itypes.ConvertGeographyLogicalValue
+	ConvertGeographyLogicalValue = itypes.RenderGeography
 	// ConvertGeometryLogicalValue renders a Parquet GEOMETRY WKB value.
-	ConvertGeometryLogicalValue = itypes.ConvertGeometryLogicalValue
-	// ConvertIntegerLogicalValue converts a Parquet integer value according to its IntType annotation.
-	ConvertIntegerLogicalValue = itypes.ConvertIntegerLogicalValue
-	// ConvertTimeLogicalValue renders a Parquet TIME value.
-	ConvertTimeLogicalValue = itypes.ConvertTimeLogicalValue
-	// ConvertTimestampValue renders a Parquet TIMESTAMP value.
-	ConvertTimestampValue = itypes.ConvertTimestampValue
+	ConvertGeometryLogicalValue = itypes.RenderGeometry
 	// ConvertUUIDValue renders a 16-byte Parquet UUID value as a canonical hyphenated string.
-	ConvertUUIDValue = itypes.ConvertUUIDValue
+	ConvertUUIDValue = itypes.RenderUUID
 
 	// Float32ToFloat16 encodes a float32 as a 2-byte IEEE 754 binary16 byte slice.
 	Float32ToFloat16 = itypes.Float32ToFloat16
 	// TimeToINT96 encodes a time.Time to a 12-byte INT96 byte slice.
 	TimeToINT96 = itypes.TimeToINT96
-	// IntervalToString formats a 12-byte Parquet INTERVAL byte slice.
-	IntervalToString = itypes.IntervalToString
 	// JSONMapKeyValue converts a JSON object key string to a Parquet map key value.
 	JSONMapKeyValue = itypes.JSONMapKeyValue
-	// ParquetTypeToGoReflectType returns the Go reflect.Type for a Parquet physical and repetition type.
-	ParquetTypeToGoReflectType = itypes.ParquetTypeToGoReflectType
 	// ParseDateString parses an ISO-8601 date string into days since Unix epoch.
 	ParseDateString = itypes.ParseDateString
 	// ParseFloat16String parses a numeric string into a 2-byte FLOAT16 byte slice.
@@ -199,8 +185,6 @@ var (
 	TimeToTIME_MICROS = itypes.TimeToTIME_MICROS
 	// TimeToTIME_MILLIS converts time.Time to milliseconds since midnight.
 	TimeToTIME_MILLIS = itypes.TimeToTIME_MILLIS
-	// WKBGeometryType extracts the base WKB geometry type code from WKB bytes.
-	WKBGeometryType = itypes.WKBGeometryType
 )
 
 // NewValueConfig builds a ValueConfig with default values modified by opts.
@@ -222,16 +206,6 @@ func StrToParquetTypeWithLogical(s string, pT *format.Type, cT *format.Converted
 // DecodeINT96 decodes a 12-byte INT96 timestamp from either a string or []byte.
 func DecodeINT96[T ~string | ~[]byte](int96 T) (time.Time, error) {
 	return itypes.DecodeINT96(int96)
-}
-
-// FormatDecimalBytes formats a big-endian two's-complement decimal from either a string or []byte.
-func FormatDecimalBytes[T ~string | ~[]byte](raw T, precision, scale int32) string {
-	return itypes.FormatDecimalBytes(raw, int(precision), int(scale))
-}
-
-// FormatInterval formats a 12-byte Parquet INTERVAL from either a string or []byte.
-func FormatInterval[T ~string | ~[]byte](interval T) string {
-	return itypes.FormatInterval(interval)
 }
 
 // INT96ToTime decodes a 12-byte INT96 timestamp to UTC.
@@ -265,24 +239,4 @@ func physicalValue(v any, pT *format.Type, cT *format.ConvertedType, lT *format.
 		return s
 	}
 	return []byte(s)
-}
-
-// ConvertDecimalValue renders a Parquet DECIMAL value to a string.
-func ConvertDecimalValue(val any, pT *format.Type, precision, scale int32) any {
-	return itypes.ConvertDecimalValue(val, pT, int(precision), int(scale))
-}
-
-// DECIMAL_BYTE_ARRAY_ToString formats a big-endian two's-complement decimal byte slice.
-func DECIMAL_BYTE_ARRAY_ToString(raw []byte, precision, scale int32) string {
-	return itypes.DECIMAL_BYTE_ARRAY_ToString(raw, int(precision), int(scale))
-}
-
-// DECIMAL_INT_ToString formats an integer-backed decimal with the given precision and scale.
-func DECIMAL_INT_ToString(dec int64, precision, scale int32) string {
-	return itypes.DECIMAL_INT_ToString(dec, int(precision), int(scale))
-}
-
-// StrIntToBinary converts a decimal integer string to fixed-width binary bytes.
-func StrIntToBinary(num, order string, length int32, signed bool) []byte {
-	return itypes.StrIntToBinary(num, order, int(length), signed)
 }

@@ -94,6 +94,14 @@ type AllTypes struct {
 	Variant any `parquet:"name=Variant, type=VARIANT, logicaltype=VARIANT, logicaltype.specification_version=1"`
 }
 
+func binaryInteger(num, order string, length int32, signed bool) []byte {
+	b, err := parquet.StrIntToBinary(num, order, length, signed)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return b
+}
+
 func main() {
 	// Geospatial JSON rendering is configured per-instance via parquet.GeospatialConfig.
 	// Example: parquet.NewGeospatialConfig(
@@ -199,8 +207,8 @@ func main() {
 			Uint16Logical:     int32(i * 1000),
 			Decimal1:          decimals[i],
 			Decimal2:          int64(decimals[i]),
-			Decimal3:          parquet.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 12, true),
-			Decimal4:          parquet.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[i]/100.0)), "BigEndian", 0, true),
+			Decimal3:          binaryInteger(fmt.Sprint(decimals[i]), "BigEndian", 12, true),
+			Decimal4:          binaryInteger(fmt.Sprint(decimals[i]), "BigEndian", 0, true),
 			Decimal5:          decimals[i],
 			DecimalPointer:    nil,
 			Map:               map[string]int32{},
@@ -246,7 +254,7 @@ func main() {
 			for k := range j {
 				key := fmt.Sprintf("Embedded-%d", k)
 				nested.Map[key] = int32(k)
-				nested.List = append(nested.List, parquet.StrIntToBinary(fmt.Sprintf("%0.2f", float32(decimals[k]/100.0)), "BigEndian", 12, true))
+				nested.List = append(nested.List, binaryInteger(fmt.Sprint(decimals[k]), "BigEndian", 12, true))
 			}
 			value.NestedMap[key] = nested
 			value.NestedList = append(value.NestedList, nested)

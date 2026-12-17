@@ -119,3 +119,11 @@ func TestConvertGeometryLogicalValue_GeoJSONMode_WithReprojector(t *testing.T) {
 	result := ConvertGeometryLogicalValue(wkb, geom, cfg)
 	require.Equal(t, reprojected, result)
 }
+
+func TestRenderGeometryDefaultConfig(t *testing.T) {
+	wkb := []byte{1, 1, 0, 0, 0}
+	want, wantErr := RenderGeometry(wkb, nil, DefaultGeospatialConfig())
+	got, err := RenderGeometry(wkb, nil, nil)
+	require.Equal(t, wantErr, err)
+	require.Equal(t, want, got)
+}

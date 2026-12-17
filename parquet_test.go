@@ -152,8 +152,12 @@ func TestRootTypesWrappers(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, decoded.Equal(now))
 
-	require.Equal(t, "1.23", parquet.FormatDecimalBytes([]byte{0x7b}, 4, 2))
-	require.Equal(t, "0.000 sec", parquet.FormatInterval(make([]byte, 12)))
+	decimalText, err := parquet.FormatDecimalBytes([]byte{0x7b}, 4, 2)
+	require.NoError(t, err)
+	require.Equal(t, "1.23", decimalText)
+	intervalText, err := parquet.FormatInterval(make([]byte, 12))
+	require.NoError(t, err)
+	require.Equal(t, "0.000 sec", intervalText)
 }
 
 func TestPlatformSizedIntegerRowFields(t *testing.T) {

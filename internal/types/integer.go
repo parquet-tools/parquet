@@ -217,9 +217,9 @@ func errNarrowInteger(val any, it *format.IntType) error {
 	return nil
 }
 
-// convertIntegerLogicalValue renders an annotated integer, reporting one the annotation
+// RenderInteger renders an annotated integer, reporting one the annotation
 // cannot hold.
-func convertIntegerLogicalValue(val any, pT *format.Type, it *format.IntType) (any, error) {
+func RenderInteger(val any, pT *format.Type, it *format.IntType) (any, error) {
 	return ConvertIntegerLogicalValue(val, pT, it), errNarrowInteger(val, it)
 }
 

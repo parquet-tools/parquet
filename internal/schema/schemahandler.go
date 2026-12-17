@@ -221,12 +221,29 @@ func (sh *SchemaHandler) MaxRepetitionLevel(path []string) (int32, error) {
 	return res, nil
 }
 
-func (sh *SchemaHandler) GetInName(index int32) string {
-	return sh.Infos[index].InName
+func (sh *SchemaHandler) fieldInfo(index int32) (*Tag, error) {
+	if sh == nil || index < 0 || int(index) >= len(sh.Infos) || sh.Infos[index] == nil {
+		return nil, fmt.Errorf("missing schema information at index %d", index)
+	}
+	return sh.Infos[index], nil
 }
 
-func (sh *SchemaHandler) GetExName(index int32) string {
-	return sh.Infos[index].ExName
+// GetInName returns the internal field name at a schema index.
+func (sh *SchemaHandler) GetInName(index int32) (string, error) {
+	info, err := sh.fieldInfo(index)
+	if err != nil {
+		return "", err
+	}
+	return info.InName, nil
+}
+
+// GetExName returns the external field name at a schema index.
+func (sh *SchemaHandler) GetExName(index int32) (string, error) {
+	info, err := sh.fieldInfo(index)
+	if err != nil {
+		return "", err
+	}
+	return info.ExName, nil
 }
 
 func (sh *SchemaHandler) CreateInExMap() {

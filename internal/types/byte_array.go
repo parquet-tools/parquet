@@ -9,6 +9,11 @@ import (
 func StrIntToBinary(num, order string, length int, signed bool) []byte {
 	bigNum := new(big.Int)
 	bigNum.SetString(num, 10)
+	return IntegerBytes(bigNum, order, length, signed)
+}
+
+// IntegerBytes encodes an already parsed integer, consuming bigNum.
+func IntegerBytes(bigNum *big.Int, order string, length int, signed bool) []byte {
 	if !signed {
 		res := bigNum.Bytes()
 		if len(res) < length {

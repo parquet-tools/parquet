@@ -54,6 +54,14 @@ type TypeList struct {
 	Repeated []int32          `parquet:"name=repeated, type=INT32, repetitiontype=REPEATED"`
 }
 
+func binaryInteger(num, order string, length int32, signed bool) []byte {
+	b, err := parquet.StrIntToBinary(num, order, length, signed)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return b
+}
+
 func main() {
 	var err error
 	// write
@@ -68,7 +76,7 @@ func main() {
 			Bool:              bool(i%2 == 0),
 			Int32:             int32(i),
 			Int64:             int64(i),
-			Int96:             parquet.StrIntToBinary("12345", "LittleEndian", 12, true),
+			Int96:             binaryInteger("12345", "LittleEndian", 12, true),
 			Float:             float32(float32(i) * 0.5),
 			Double:            float64(float64(i) * 0.5),
 			ByteArray:         []byte("ByteArray"),
@@ -89,12 +97,12 @@ func main() {
 			TimeMicros:      int64(i),
 			TimestampMillis: int64(i),
 			TimestampMicros: int64(i),
-			Interval:        parquet.StrIntToBinary("12345", "LittleEndian", 12, false),
+			Interval:        binaryInteger("12345", "LittleEndian", 12, false),
 
 			Decimal1: int32(12345),
 			Decimal2: int64(12345),
-			Decimal3: parquet.StrIntToBinary("-12345", "BigEndian", 12, true),
-			Decimal4: parquet.StrIntToBinary("12345", "BigEndian", 0, true),
+			Decimal3: binaryInteger("-12345", "BigEndian", 12, true),
+			Decimal4: binaryInteger("12345", "BigEndian", 0, true),
 
 			Map:      map[string]int32{"One": 1, "Two": 2},
 			List:     []string{"item1", "item2"},
@@ -121,8 +129,16 @@ func main() {
 		if _, err = pr.Read(context.Background(), tps); err != nil {
 			log.Println("Read error", err)
 		}
-		log.Println(parquet.FormatDecimalBytes(tps[0].Decimal3, 10, 2))
-		log.Println(parquet.FormatDecimalBytes(tps[0].Decimal4, 20, 2))
+		if text, err := parquet.FormatDecimalBytes(tps[0].Decimal3, 10, 2); err != nil {
+			log.Println(err)
+		} else {
+			log.Println(text)
+		}
+		if text, err := parquet.FormatDecimalBytes(tps[0].Decimal4, 20, 2); err != nil {
+			log.Println(err)
+		} else {
+			log.Println(text)
+		}
 		log.Println(tps)
 	}
 	_ = pr.CloseContext(context.Background())

@@ -9,14 +9,17 @@ import (
 
 // ConvertGeometryLogicalValue converts WKB bytes to a JSON-friendly wrapper with hex and CRS.
 func ConvertGeometryLogicalValue(val any, geom *format.GeometryType, cfg *GeospatialConfig) any {
-	rendered, _ := convertGeometryValue(val, geom, cfg)
+	rendered, _ := RenderGeometry(val, geom, cfg)
 	return rendered
 }
 
-// convertGeometryValue renders a GEOMETRY, reporting bytes the requested rendering cannot
+// RenderGeometry renders a GEOMETRY, reporting bytes the requested rendering cannot
 // be produced from. Hex and base64 render any bytes; GeoJSON and hybrid need WKB this
 // parser understands, and fall back to a wkb_hex map when it is not.
-func convertGeometryValue(val any, geom *format.GeometryType, cfg *GeospatialConfig) (any, error) {
+func RenderGeometry(val any, geom *format.GeometryType, cfg *GeospatialConfig) (any, error) {
+	if cfg == nil {
+		cfg = defaultGeospatialConfig
+	}
 	if val == nil {
 		return nil, nil
 	}

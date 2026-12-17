@@ -57,25 +57,43 @@ func FormatDecimalBytes[T ~string | ~[]byte](raw T, precision, scale int) string
 	return sign + sa
 }
 
-// ConvertDecimalValue handles decimal conversion for both logical and converted types.
-// The result is a json.Number carrying the exact decimal text: float64 cannot hold a
-// DECIMAL wider than ~15.9 significant digits, and DECIMAL exists to avoid binary floats.
-func ConvertDecimalValue(val any, pT *format.Type, precision, scale int) any {
+// ValidateDecimal checks the precision and scale of a DECIMAL annotation.
+func ValidateDecimal(precision, scale int32) error {
+	if precision < 1 || scale < 0 || scale > precision {
+		return fmt.Errorf("%w: invalid DECIMAL precision %d and scale %d", ErrInvalidSchemaElement, precision, scale)
+	}
+	return nil
+}
+
+// RenderDecimal returns an exact JSON number or the original value and a conversion error.
+func RenderDecimal(val any, pT *format.Type, precision, scale int32) (any, error) {
+	if pT == nil {
+		return val, errNoPhysicalType(fmt.Sprintf("%v", val))
+	}
+	if err := ValidateDecimal(precision, scale); err != nil {
+		return val, err
+	}
+	if val == nil {
+		return nil, nil
+	}
 	switch *pT {
 	case format.Type_INT32:
 		if v, ok := valueInt32(val); ok {
-			return json.Number(DECIMAL_INT_ToString(int64(v), precision, scale))
+			return json.Number(DECIMAL_INT_ToString(int64(v), int(precision), int(scale))), nil
 		}
 	case format.Type_INT64:
 		if v, ok := valueInt64(val); ok {
-			return json.Number(DECIMAL_INT_ToString(v, precision, scale))
+			return json.Number(DECIMAL_INT_ToString(v, int(precision), int(scale))), nil
 		}
 	case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY:
 		if v, ok := valueBytes(val); ok {
-			return json.Number(DECIMAL_BYTE_ARRAY_ToString(v, precision, scale))
+			if len(v) == 0 {
+				return val, errUnrenderable("DECIMAL", "empty binary value")
+			}
+			return json.Number(DECIMAL_BYTE_ARRAY_ToString(v, int(precision), int(scale))), nil
 		}
 	}
-	return val
+	return val, errUnrenderable("DECIMAL", "cannot render %T on %s", val, *pT)
 }
 
 // decimalStrToUnscaled scans a decimal string into its unscaled value at the given scale.

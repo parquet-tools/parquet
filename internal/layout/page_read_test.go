@@ -1358,7 +1358,7 @@ func TestReadPageHugeBooleanRunUsesBoundedBatch(t *testing.T) {
 			sh.SchemaElements[1].Type = common.ToPtr(format.Type_BOOLEAN)
 			meta := testColumnMetaData()
 			meta.Type, meta.NumValues = format.Type_BOOLEAN, int64(count)
-			meta.PathInSchema = []string{sh.GetInName(1)}
+			meta.PathInSchema = []string{sh.Infos[1].InName}
 			mem := thrift.NewTMemoryBuffer()
 			require.NoError(t, header.Write(context.Background(), thrift.NewTCompactProtocolConf(mem, nil)))
 			_, err := mem.Write(data)
@@ -1385,7 +1385,7 @@ func TestReadPageRawDataValueCountExceedsChunk(t *testing.T) {
 		t.Run(pageType.String(), func(t *testing.T) {
 			sh := testSchemaHandler(t)
 			meta := testColumnMetaData()
-			meta.PathInSchema = []string{sh.GetInName(1)}
+			meta.PathInSchema = []string{sh.Infos[1].InName}
 			meta.NumValues = 1
 			header := &format.PageHeader{
 				Type: pageType, CompressedPageSize: 8, UncompressedPageSize: 8,
