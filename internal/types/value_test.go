@@ -344,6 +344,8 @@ func TestConvertValueRawWidths(t *testing.T) {
 		require.NoError(t, err, "%d bytes", n)
 	}
 
+	decimalSE := readSE(format.Type_FIXED_LEN_BYTE_ARRAY, ct(format.ConvertedType_DECIMAL), nil, 8)
+	decimalSE.Precision = common.ToPtr(int32(18))
 	// A width the schema fixes but the annotation does not is reported in both modes, as no
 	// column of that width can hold the value. Interpreted mode still hands back what it
 	// rendered, base64 or a decimal, alongside the error.
@@ -352,7 +354,7 @@ func TestConvertValueRawWidths(t *testing.T) {
 		want any
 	}{
 		{readSE(format.Type_FIXED_LEN_BYTE_ARRAY, nil, nil, 8), base64.StdEncoding.EncodeToString([]byte("short"))},
-		{readSE(format.Type_FIXED_LEN_BYTE_ARRAY, ct(format.ConvertedType_DECIMAL), nil, 8), nil},
+		{decimalSE, nil},
 	} {
 		for _, v := range []any{"short", []byte("short")} {
 			_, err := ConvertValue(v, tc.se, raw)

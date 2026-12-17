@@ -631,3 +631,19 @@ func TestSchemaHandler_ConvertToInPathStr_DottedName(t *testing.T) {
 	_, err = sh.ConvertToInPathStr(common.PathToStr([]string{common.ParGoRootExName, "a", "b"}))
 	require.Error(t, err)
 }
+
+func TestCheckedNames(t *testing.T) {
+	sh := &SchemaHandler{Infos: []*Tag{{InName: "ID", ExName: "id"}, nil}}
+	for _, tc := range []struct {
+		lookup func(int32) (string, error)
+		want   string
+	}{{sh.GetInName, "ID"}, {sh.GetExName, "id"}} {
+		name, err := tc.lookup(0)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, name)
+		for _, idx := range []int32{-1, 1, 2, 2147483647} {
+			_, err = tc.lookup(idx)
+			require.Error(t, err)
+		}
+	}
+}

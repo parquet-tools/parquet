@@ -46,7 +46,7 @@ func newSchemaHandlerFromSchemaHandler(sh *SchemaHandler) *SchemaHandler {
 
 	schemaHandler.Infos = make([]*Tag, len(sh.SchemaElements))
 	for i := range len(sh.SchemaElements) {
-		InName, ExName := sh.GetInName(int32(i)), sh.GetExName(int32(i))
+		InName, ExName := sh.Infos[i].InName, sh.Infos[i].ExName
 		schemaHandler.Infos[i] = &Tag{
 			InName: InName,
 			ExName: ExName,

@@ -9,13 +9,16 @@ import (
 
 // ConvertGeographyLogicalValue converts WKB bytes to a JSON-friendly wrapper with hex, CRS and algorithm.
 func ConvertGeographyLogicalValue(val any, geo *format.GeographyType, cfg *GeospatialConfig) any {
-	rendered, _ := convertGeographyValue(val, geo, cfg)
+	rendered, _ := RenderGeography(val, geo, cfg)
 	return rendered
 }
 
-// convertGeographyValue renders a GEOGRAPHY, reporting bytes the requested rendering cannot
+// RenderGeography renders a GEOGRAPHY, reporting bytes the requested rendering cannot
 // be produced from. GeoJSON is the default here, so that is the usual path.
-func convertGeographyValue(val any, geo *format.GeographyType, cfg *GeospatialConfig) (any, error) {
+func RenderGeography(val any, geo *format.GeographyType, cfg *GeospatialConfig) (any, error) {
+	if cfg == nil {
+		cfg = defaultGeospatialConfig
+	}
 	if val == nil {
 		return nil, nil
 	}

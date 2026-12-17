@@ -64,7 +64,7 @@ func FuzzConvertBSONLogicalValue(f *testing.F) {
 // bsonRenderScan renders a document and scans it back, reporting whether both worked.
 func bsonRenderScan(t *testing.T, raw []byte) ([]byte, bool) {
 	t.Helper()
-	rendered, err := convertBSONValue(raw)
+	rendered, err := RenderBSON(raw)
 	if err != nil {
 		return nil, false
 	}
@@ -128,7 +128,7 @@ func FuzzStrToBSON(f *testing.F) {
 		}
 		// Scanned bytes render. Not that the rendering scans back to them: the parser
 		// takes a raw byte in a key that the renderer then spells U+FFFD.
-		rendered, err := convertBSONValue(raw)
+		rendered, err := RenderBSON(raw)
 		require.NoError(t, err)
 		require.True(t, json.Valid([]byte(rendered.(string))), "rendered %q", rendered)
 	})

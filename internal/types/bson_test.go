@@ -74,7 +74,7 @@ func TestConvertBSONLogicalValue(t *testing.T) {
 // TestConvertBSONValueKeepsCause pins the driver's own reason inside the chain.
 func TestConvertBSONValueKeepsCause(t *testing.T) {
 	// A document declaring five bytes and carrying two.
-	rendered, err := convertBSONValue("\x05\x00")
+	rendered, err := RenderBSON("\x05\x00")
 	require.ErrorIs(t, err, ErrUnrenderable)
 	require.ErrorContains(t, err, "too few bytes")
 	// The message alone would pass a reformat, so the error value itself has to be
@@ -130,7 +130,7 @@ func TestConvertBSONValueBadLength(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rendered, err := convertBSONValue(tt.raw)
+			rendered, err := RenderBSON(tt.raw)
 			require.ErrorIs(t, err, ErrUnrenderable)
 			require.ErrorContains(t, err, tt.errMsg)
 			require.Equal(t, base64.StdEncoding.EncodeToString(tt.raw), rendered)
@@ -139,7 +139,7 @@ func TestConvertBSONValueBadLength(t *testing.T) {
 }
 
 func TestConvertBSONValueEmpty(t *testing.T) {
-	rendered, err := convertBSONValue([]byte{})
+	rendered, err := RenderBSON([]byte{})
 	require.ErrorIs(t, err, ErrUnrenderable)
 	require.ErrorContains(t, err, "document is empty")
 	require.Equal(t, "{}", rendered)
@@ -192,7 +192,7 @@ var byteArrayType = format.TypePtr(format.Type_BYTE_ARRAY)
 // TestConvertBSONValueCanonicalExtJSON pins the rendering: the wrappers tell an int32
 // from an int64, which the map could not, and the field order is the document's own.
 func TestConvertBSONValueCanonicalExtJSON(t *testing.T) {
-	rendered, err := convertBSONValue(mustRichBSON())
+	rendered, err := RenderBSON(mustRichBSON())
 	require.NoError(t, err)
 	require.Equal(t,
 		`{"z":{"$numberInt":"1"},"a":{"$numberDouble":"2.5"},"oid":{"$oid":"6112233445566778899aabbc"`+
@@ -210,7 +210,7 @@ func TestConvertBSONValueCanonicalExtJSON(t *testing.T) {
 // order included. TestBSONFormatLimits has the ones it cannot.
 func TestBSONExtJSONRoundTrip(t *testing.T) {
 	raw := mustRichBSON()
-	rendered, err := convertBSONValue(raw)
+	rendered, err := RenderBSON(raw)
 	require.NoError(t, err)
 
 	back, err := strToBSON(rendered.(string), byteArrayType)
@@ -327,7 +327,7 @@ func TestBSONFormatLimits(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			rendered, err := convertBSONValue(raw)
+			rendered, err := RenderBSON(raw)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, rendered)
 
@@ -378,7 +378,7 @@ func TestBSONNestingTooDeep(t *testing.T) {
 	raw, err := bson.Marshal(doc)
 	require.NoError(t, err)
 
-	rendered, err := convertBSONValue(raw)
+	rendered, err := RenderBSON(raw)
 	require.NoError(t, err)
 
 	_, err = strToBSON(rendered.(string), byteArrayType)
@@ -408,7 +408,7 @@ func TestStrToBSONAcceptsTextTheRenderingCannotCarry(t *testing.T) {
 	raw, err := strToBSON("{\"\xb1\":0}", byteArrayType)
 	require.NoError(t, err)
 
-	rendered, err := convertBSONValue(raw)
+	rendered, err := RenderBSON(raw)
 	require.NoError(t, err)
 	require.Equal(t, `{"\ufffd":{"$numberInt":"0"}}`, rendered)
 
@@ -423,7 +423,7 @@ func TestBSONDuplicateKeys(t *testing.T) {
 	raw, err := bson.Marshal(bson.D{{Key: "a", Value: int32(1)}, {Key: "a", Value: int32(2)}})
 	require.NoError(t, err)
 
-	rendered, err := convertBSONValue(raw)
+	rendered, err := RenderBSON(raw)
 	require.NoError(t, err)
 	require.Equal(t, `{"a":{"$numberInt":"1"},"a":{"$numberInt":"2"}}`, rendered)
 
@@ -448,7 +448,7 @@ func TestBSONTextBearingTypes(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	rendered, err := convertBSONValue(raw)
+	rendered, err := RenderBSON(raw)
 	require.NoError(t, err)
 	back, err := strToBSON(rendered.(string), byteArrayType)
 	require.NoError(t, err)
@@ -554,13 +554,13 @@ func bsonBenchCases(t require.TestingT) []bsonBenchCase {
 		raw  []byte
 	}{{"rich", mustRichBSON()}, {"wide", wideRaw}} {
 		doc, size := string(shape.raw), len(shape.raw)
-		ext, err := convertBSONValue(doc)
+		ext, err := RenderBSON(doc)
 		require.NoError(t, err)
 		text := ext.(string)
 
 		cases = append(cases,
 			bsonBenchCase{shape.name + "/read", size, func() error {
-				_, err := convertBSONValue(doc)
+				_, err := RenderBSON(doc)
 				return err
 			}},
 			bsonBenchCase{shape.name + "/write", size, func() error {

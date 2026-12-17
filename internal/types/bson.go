@@ -17,7 +17,7 @@ const emptyBSONExtJSON = "{}"
 
 // ConvertBSONLogicalValue renders a BSON document as canonical Extended JSON text.
 func ConvertBSONLogicalValue(val any) any {
-	rendered, _ := convertBSONValue(val)
+	rendered, _ := RenderBSON(val)
 	return rendered
 }
 
@@ -29,8 +29,8 @@ func isBSONAnnotated(cT *format.ConvertedType, lT *format.LogicalType) bool {
 	return cT != nil && *cT == format.ConvertedType_BSON
 }
 
-// convertBSONValue renders a BSON document as canonical Extended JSON.
-func convertBSONValue(val any) (any, error) {
+// RenderBSON renders a BSON document as canonical Extended JSON.
+func RenderBSON(val any) (any, error) {
 	if val == nil {
 		return nil, nil
 	}

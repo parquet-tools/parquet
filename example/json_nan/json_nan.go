@@ -175,8 +175,9 @@ func reportBounds(path string) error {
 func boundDecoder(meta *format.ColumnMetaData) (func([]byte) float64, bool) {
 	if isFloat16Column(meta) {
 		return func(b []byte) float64 {
-			f, ok := parquet.ConvertFloat16LogicalValue(string(b)).(float32)
-			if !ok {
+			v, err := parquet.ConvertFloat16LogicalValue(b)
+			f, ok := v.(float32)
+			if err != nil || !ok {
 				return math.NaN()
 			}
 			return float64(f)

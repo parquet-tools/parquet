@@ -926,8 +926,12 @@ func TestInferredSiblingNames(t *testing.T) {
 			sh, err := NewSchemaHandlerFromSchemaList(elements)
 			require.NoError(t, err)
 			for i, want := range tc.want {
-				require.Equal(t, want, sh.GetInName(int32(i+1)))
-				require.Equal(t, tc.columns[i], sh.GetExName(int32(i+1)))
+				in, err := sh.GetInName(int32(i + 1))
+				require.NoError(t, err)
+				require.Equal(t, want, in)
+				ex, err := sh.GetExName(int32(i + 1))
+				require.NoError(t, err)
+				require.Equal(t, tc.columns[i], ex)
 			}
 		})
 	}

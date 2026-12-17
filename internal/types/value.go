@@ -10,8 +10,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 )
 
-// ErrInvalidSchemaElement reports a schema element that says nothing about how to render or
-// scan a value: a nil element, or one with no physical type where the rendering needs one.
+// ErrInvalidSchemaElement reports missing or invalid schema information needed for conversion.
 var ErrInvalidSchemaElement = errors.New("invalid schema element")
 
 // errNoSchemaElement reports a value handed over with no schema element to render against.

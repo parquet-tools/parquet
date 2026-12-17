@@ -129,3 +129,11 @@ func TestConvertGeographyLogicalValue_HybridMode_ValidWKB_WithReprojector(t *tes
 	require.True(t, ok)
 	require.Contains(t, m, "crs")
 }
+
+func TestRenderGeographyDefaultConfig(t *testing.T) {
+	wkb := []byte{1, 1, 0, 0, 0}
+	want, wantErr := RenderGeography(wkb, nil, DefaultGeospatialConfig())
+	got, err := RenderGeography(wkb, nil, nil)
+	require.Equal(t, wantErr, err)
+	require.Equal(t, want, got)
+}

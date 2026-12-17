@@ -73,12 +73,12 @@ func Float32ToFloat16(f32 float32) []byte {
 
 // ConvertFloat16LogicalValue converts FIXED[2] IEEE 754 half-precision to float32.
 func ConvertFloat16LogicalValue(val any) any {
-	rendered, _ := convertFloat16Value(val)
+	rendered, _ := RenderFloat16(val)
 	return rendered
 }
 
-// convertFloat16Value renders a FLOAT16, reporting bytes that are not one.
-func convertFloat16Value(val any) (any, error) {
+// RenderFloat16 renders a FLOAT16, reporting bytes that are not one.
+func RenderFloat16(val any) (any, error) {
 	if val == nil {
 		return nil, nil
 	}
