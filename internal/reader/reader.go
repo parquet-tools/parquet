@@ -232,6 +232,13 @@ func (pr *ParquetReader) initSchema(obj any) error {
 	} else {
 		sh = pr.fileSchemaHandler()
 	}
+	if obj != nil && objType == nil {
+		for _, se := range sh.SchemaElements {
+			if err := schema.ValidateAnnotation(se); err != nil {
+				return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: %w", se.Name, err)
+			}
+		}
+	}
 	return pr.useSchema(pr.context(), sh, objType)
 }
 
@@ -322,6 +329,11 @@ func newFileSchemaHandler(footer *format.FileMetaData) (*schema.SchemaHandler, e
 			return nil, fmt.Errorf("malformed schema: element %d is nil", i)
 		}
 		clone := *element
+		// An unsupported logical type also shadows any legacy annotation.
+		if schema.ValidateAnnotation(element) != nil {
+			clone.LogicalType = nil
+			clone.ConvertedType = nil
+		}
 		elements[i] = &clone
 	}
 	return schema.NewSchemaHandlerFromSchemaList(elements)

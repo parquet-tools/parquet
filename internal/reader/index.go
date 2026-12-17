@@ -28,6 +28,12 @@ func (pr *ParquetReader) ReadColumnIndex(ctx context.Context, rowGroupIndex, col
 		return nil, nil
 	}
 
+	// A physical fallback cannot recover the ordering the writer used.
+	leaf := fileLeaf(pr.Footer, columnIndex)
+	if leaf != nil && schema.ValidateAnnotation(leaf) != nil {
+		return nil, nil
+	}
+
 	buf, err := pr.readIndexModule(ctx, column, rowGroupOrdinal, columnOrdinal, column.GetColumnIndexOffset(), column.GetColumnIndexLength(), encryption.ModuleColumnIndex)
 	if err != nil {
 		return nil, fmt.Errorf("read column index module: %w", err)
@@ -36,8 +42,7 @@ func (pr *ParquetReader) ReadColumnIndex(ctx context.Context, rowGroupIndex, col
 	if err := readCompactThrift(ctx, buf, index); err != nil {
 		return nil, fmt.Errorf("read column index: %w", err)
 	}
-	// The chunk holds the file leaf at its position, whatever its stored path names.
-	if leaf := fileLeaf(pr.Footer, columnIndex); leaf != nil {
+	if leaf != nil {
 		if ok, err := pr.validColumnIndexBounds(leaf, index); !ok {
 			return nil, err
 		}

@@ -32,7 +32,7 @@ func DecodeStatisticsMinMax(se *format.SchemaElement, stats *format.Statistics) 
 	if se == nil || se.Type == nil || stats == nil {
 		return nil, nil, nil
 	}
-	if stats.MinValue == nil && stats.MaxValue == nil {
+	if (stats.MinValue == nil && stats.MaxValue == nil) || ValidateAnnotation(se) != nil {
 		return nil, nil, nil
 	}
 

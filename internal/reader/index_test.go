@@ -59,6 +59,16 @@ func TestReadColumnIndexInvalidBounds(t *testing.T) {
 		wantIndex bool
 	}{
 		{
+			name:    "incompatible STRING with valid UTF-8 bounds",
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_INT32), LogicalType: &format.LogicalType{STRING: format.NewStringType()}, ConvertedType: common.ToPtr(format.ConvertedType_DATE)},
+			min:     []byte("aaaa"), max: []byte("zzzz"),
+		},
+		{
+			name:    "incompatible converted DATE",
+			element: &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_INT64), ConvertedType: common.ToPtr(format.ConvertedType_DATE)},
+			min:     make([]byte, 8), max: make([]byte, 8),
+		},
+		{
 			name:      "compact raw fixed bounds",
 			element:   &format.SchemaElement{Name: "leaf", Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(4))},
 			min:       []byte{0x01},

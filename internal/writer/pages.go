@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/parquet-tools/parquet/internal/schema"
+
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/compress"
@@ -33,6 +35,10 @@ func (pw *ParquetWriter) tableToPlainPages(name string, table *layout.Table, com
 }
 
 func (pw *ParquetWriter) convertTableToPages(name string, table *layout.Table) ([]*layout.Page, error) {
+	// A caller may have edited the schema since the encoder was built.
+	if err := schema.ValidateAnnotation(table.Schema); err != nil {
+		return nil, fmt.Errorf("column [%s]: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
+	}
 	compressionType := pw.tableCompressionCodec(table)
 	compressor := pw.compressorForColumn(name)
 	if usesDictionaryEncoding(table) {

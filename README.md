@@ -349,7 +349,11 @@ When reading into typed fields:
 
 Following Apache Parquet’s [`ConvertedType` compatibility rules](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#convertedtype), readers use `LogicalType` when present and consult `ConvertedType` only when `LogicalType` is absent. Writers must emit `LogicalType` where applicable and the corresponding `ConvertedType` when one exists. If a supplied schema contains conflicting annotations, this writer derives `ConvertedType` from `LogicalType`.
 
-The specification’s [unsupported logical types](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#unsupported-logical-types) section says that if a reader does not recognize a logical type or its pairing with the physical type, it should ignore the annotation and column order and use only the physical type. This library’s string parser also falls back to the physical type for a `TIMESTAMP` without a unit.
+Readers and writers reject incompatible annotations in caller-supplied schemas. For example, `INTEGER` permits widths of 8, 16, or 32 on `INT32` and 64 on `INT64`. Writers validate the schema before emitting a header and recheck it when building pages, assembling chunks and finalizing the footer.
+
+For [unsupported annotations in an existing file](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#unsupported-logical-types), readers use the physical type alone. For example, if a file declares `INT32` with logical type `STRING` and converted type `UINT_32`, an inferred reader returns the stored `int32`. Requesting a text column fails with `ErrSchemaMismatch`. The original annotations remain visible in the footer. The reader skips the column index and ignores min/max bounds because the writer’s sort order is unreliable.
+
+The string parser also falls back to the physical type for a `TIMESTAMP` without a unit.
 
 | Logical Type | Primitive Type | Inferred Go type |
 | --- | --- | --- |

@@ -22,10 +22,12 @@ func ValidateTagAnnotations(info *Tag) error {
 	return nil
 }
 
-// ValidateSchemaElement checks if the ConvertedType and LogicalType are compatible with the physical Type.
 func validateLogicalTime(lt *format.LogicalType, pT *format.Type) error {
 	if lt.TIME == nil {
 		return nil
+	}
+	if lt.TIME.Unit == nil || lt.TIME.Unit.CountSetFieldsTimeUnit() != 1 {
+		return fmt.Errorf("TIME requires one unit")
 	}
 	if lt.TIME.Unit.MILLIS != nil {
 		if *pT != format.Type_INT32 {
@@ -43,14 +45,17 @@ func validateLogicalInteger(lt *format.LogicalType, pT *format.Type) error {
 	if lt.INTEGER == nil {
 		return nil
 	}
-	if lt.INTEGER.BitWidth <= 32 {
+	switch lt.INTEGER.BitWidth {
+	case 8, 16, 32:
 		if *pT != format.Type_INT32 {
 			return fmt.Errorf("LogicalType INTEGER(bitwidth<=32) can only be used with INT32")
 		}
-	} else {
+	case 64:
 		if *pT != format.Type_INT64 {
 			return fmt.Errorf("LogicalType INTEGER(bitwidth=64) can only be used with INT64")
 		}
+	default:
+		return fmt.Errorf("invalid INTEGER bit width %d, expected 8, 16, 32 or 64", lt.INTEGER.BitWidth)
 	}
 	return nil
 }
@@ -100,13 +105,13 @@ func validateLogicalDateTimestamp(lt *format.LogicalType, pT *format.Type) error
 	if lt.TIMESTAMP != nil && *pT != format.Type_INT64 {
 		return fmt.Errorf("LogicalType TIMESTAMP can only be used with INT64")
 	}
+	if lt.TIMESTAMP != nil && (lt.TIMESTAMP.Unit == nil || lt.TIMESTAMP.Unit.CountSetFieldsTimeUnit() != 1) {
+		return fmt.Errorf("TIMESTAMP requires one unit")
+	}
 	return nil
 }
 
 func validateLogicalType(schema *format.SchemaElement) error {
-	if schema.LogicalType == nil {
-		return nil
-	}
 	lt := schema.LogicalType
 	if lt.UNKNOWN != nil {
 		if schema.Type == nil || *schema.Type != format.Type_INT32 {
@@ -166,21 +171,53 @@ func validateConvertedType(schema *format.SchemaElement) error {
 		if schema.TypeLength == nil || *schema.TypeLength != common.IntervalByteLen {
 			return fmt.Errorf("ConvertedType %s requires FIXED_LEN_BYTE_ARRAY with length %d", ct, common.IntervalByteLen)
 		}
+	default:
+		return fmt.Errorf("unsupported converted type %d", ct)
 	}
 	return nil
 }
 
+// ValidateAnnotation checks only the annotation selected by logical type precedence.
+func ValidateAnnotation(se *format.SchemaElement) error {
+	if se == nil {
+		return fmt.Errorf("nil schema element")
+	}
+	if lt := se.LogicalType; lt != nil {
+		if lt.CountSetFieldsLogicalType() != 1 {
+			return fmt.Errorf("expected one logical type")
+		}
+		group := lt.LIST != nil || lt.MAP != nil || lt.VARIANT != nil
+		if group != (se.Type == nil) {
+			return fmt.Errorf("logical type does not match group or primitive field")
+		}
+		if group {
+			return nil
+		}
+		if err := validateLogicalType(se); err != nil {
+			return fmt.Errorf("validate logical type: %w", err)
+		}
+	} else if ct := se.ConvertedType; ct != nil {
+		group := *ct == format.ConvertedType_LIST || *ct == format.ConvertedType_MAP || *ct == format.ConvertedType_MAP_KEY_VALUE
+		if group != (se.Type == nil) {
+			return fmt.Errorf("converted type %s does not match group or primitive field", *ct)
+		}
+		if group {
+			return nil
+		}
+		if err := validateConvertedType(se); err != nil {
+			return fmt.Errorf("validate converted type: %w", err)
+		}
+	}
+	return nil
+}
+
+// ValidateSchemaElement checks the effective annotation and fixed byte width.
 func ValidateSchemaElement(schema *format.SchemaElement) error {
+	if err := ValidateAnnotation(schema); err != nil {
+		return err
+	}
 	if schema.Type == nil {
 		return nil
-	}
-
-	if err := validateLogicalType(schema); err != nil {
-		return fmt.Errorf("validate logical type: %w", err)
-	}
-
-	if err := validateConvertedType(schema); err != nil {
-		return fmt.Errorf("validate converted type: %w", err)
 	}
 
 	// Checked after the annotations so that a UUID, FLOAT16, or INTERVAL column
