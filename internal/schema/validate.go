@@ -2,6 +2,9 @@ package schema
 
 import (
 	"fmt"
+	"reflect"
+
+	"github.com/parquet-tools/parquet/internal/perr"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
@@ -58,4 +61,90 @@ func ValidateGroupTypes(elements []*format.SchemaElement) error {
 		}
 	}
 	return nil
+}
+
+// builder drops incompatible annotations only when constructing a reader projection.
+type builder struct{ forRead bool }
+
+// ValidateSchema checks a schema without opening a file or converting any rows.
+func ValidateSchema(obj any) error {
+	if t := reflect.TypeOf(obj); t != nil && t.Kind() == reflect.Struct {
+		obj = reflect.New(t).Interface()
+	}
+	sh, err := builder{}.build(obj)
+	if err != nil {
+		return perr.Errorf(perr.ErrSchemaMismatch, "build schema: %w", err)
+	}
+	if err := ValidateGroupTypes(sh.SchemaElements); err != nil {
+		return perr.Errorf(perr.ErrSchemaMismatch, "validate groups: %w", err)
+	}
+	if err := sh.ValidateUniqueNames(); err != nil {
+		return perr.Errorf(perr.ErrSchemaMismatch, "validate column names: %w", err)
+	}
+	for i, se := range sh.SchemaElements {
+		if i > 0 && se.GetNumChildren() == 0 {
+			if se.Type == nil {
+				return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: missing physical type", se.Name)
+			}
+			if *se.Type < format.Type_BOOLEAN || *se.Type > format.Type_FIXED_LEN_BYTE_ARRAY {
+				return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: unknown physical type %d", se.Name, *se.Type)
+			}
+		}
+		if err := ValidateSchemaElement(se); err != nil {
+			return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: %w", se.Name, err)
+		}
+	}
+	return nil
+}
+
+// NewReadSchema builds a projection that can recover physical values from conflicting annotations.
+func NewReadSchema(obj any) (*SchemaHandler, error) {
+	return builder{forRead: true}.build(obj)
+}
+
+func (b builder) build(obj any) (*SchemaHandler, error) {
+	switch v := obj.(type) {
+	case string:
+		return b.fromJSON(v)
+	case []string:
+		return b.fromMetadata(v)
+	case []*format.SchemaElement:
+		if b.forRead {
+			v = readElements(v)
+		}
+		return NewSchemaHandlerFromSchemaList(v)
+	case *SchemaHandler:
+		if b.forRead && v != nil {
+			clone := *v
+			clone.SchemaElements = readElements(v.SchemaElements)
+			v = &clone
+		}
+		return NewSchemaHandlerFromSchemaHandler(v)
+	default:
+		return b.fromStruct(obj)
+	}
+}
+
+func readElements(src []*format.SchemaElement) []*format.SchemaElement {
+	elements := make([]*format.SchemaElement, len(src))
+	for i, se := range src {
+		if se == nil {
+			continue
+		}
+		clone := *se
+		if clone.GetNumChildren() > 0 {
+			clone.Type = nil
+		}
+		discardIncompatibleAnnotation(&clone)
+		elements[i] = &clone
+	}
+	return elements
+}
+
+func discardIncompatibleAnnotation(se *format.SchemaElement) {
+	// An unsupported logical type still shadows the converted type.
+	if ValidateAnnotation(se) != nil {
+		se.LogicalType = nil
+		se.ConvertedType = nil
+	}
 }

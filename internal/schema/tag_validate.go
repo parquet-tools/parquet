@@ -2,9 +2,11 @@ package schema
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 // ValidateTagAnnotations validates converted and logical type annotations supplied on tags.
@@ -177,6 +179,29 @@ func validateConvertedType(schema *format.SchemaElement) error {
 	return nil
 }
 
+func validateDecimalParameters(se *format.SchemaElement, precision, scale int32) error {
+	if err := types.ValidateDecimal(precision, scale); err != nil {
+		return err
+	}
+	var limit int64
+	switch se.GetType() {
+	case format.Type_INT32:
+		limit = 9
+	case format.Type_INT64:
+		limit = 18
+	case format.Type_FIXED_LEN_BYTE_ARRAY:
+		// One bit is reserved for the sign of the unscaled integer.
+		bits := int64(se.GetTypeLength())*8 - 1
+		limit = int64(float64(bits) * math.Log10(2))
+	default:
+		return nil
+	}
+	if int64(precision) > limit {
+		return fmt.Errorf("DECIMAL precision %d exceeds maximum %d for %s", precision, limit, se.GetType())
+	}
+	return nil
+}
+
 // ValidateAnnotation checks only the annotation selected by logical type precedence.
 func ValidateAnnotation(se *format.SchemaElement) error {
 	if se == nil {
@@ -196,6 +221,9 @@ func ValidateAnnotation(se *format.SchemaElement) error {
 		if err := validateLogicalType(se); err != nil {
 			return fmt.Errorf("validate logical type: %w", err)
 		}
+		if d := lt.DECIMAL; d != nil {
+			return validateDecimalParameters(se, d.Precision, d.Scale)
+		}
 	} else if ct := se.ConvertedType; ct != nil {
 		group := *ct == format.ConvertedType_LIST || *ct == format.ConvertedType_MAP || *ct == format.ConvertedType_MAP_KEY_VALUE
 		if group != (se.Type == nil) {
@@ -206,6 +234,9 @@ func ValidateAnnotation(se *format.SchemaElement) error {
 		}
 		if err := validateConvertedType(se); err != nil {
 			return fmt.Errorf("validate converted type: %w", err)
+		}
+		if *ct == format.ConvertedType_DECIMAL {
+			return validateDecimalParameters(se, se.GetPrecision(), se.GetScale())
 		}
 	}
 	return nil

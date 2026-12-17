@@ -349,9 +349,27 @@ When reading into typed fields:
 
 Following Apache Parquet’s [`ConvertedType` compatibility rules](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#convertedtype), readers use `LogicalType` when present and consult `ConvertedType` only when `LogicalType` is absent. Writers must emit `LogicalType` where applicable and the corresponding `ConvertedType` when one exists. If a supplied schema contains conflicting annotations, this writer derives `ConvertedType` from `LogicalType`.
 
-Readers and writers reject incompatible annotations in caller-supplied schemas. For example, `INTEGER` permits widths of 8, 16, or 32 on `INT32` and 64 on `INT64`. Writers validate the schema before emitting a header and recheck it when building pages, assembling chunks and finalizing the footer.
+Use `parquet.ValidateSchema` to check a tagged Go struct or pointer, a JSON schema string, CSV metadata (`[]string`), a `*parquet.SchemaHandler` or a raw `[]*format.SchemaElement` without opening a file. It checks the schema declaration, including column names and the effective annotation on each physical type. For example, `INTEGER` permits widths of 8, 16, or 32 on `INT32` and 64 on `INT64`. Each non-root leaf needs a known physical type. For `DECIMAL`, precision must be positive and scale must be between zero and precision, inclusive. Precision is limited to 9 digits for `INT32`, 18 for `INT64`, and the [signed capacity of the declared width](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#decimal) for `FIXED_LEN_BYTE_ARRAY`. Validation errors wrap `parquet.ErrSchemaMismatch`. This check does not inspect row values or compare the schema with a file.
 
-For [unsupported annotations in an existing file](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#unsupported-logical-types), readers use the physical type alone. For example, if a file declares `INT32` with logical type `STRING` and converted type `UINT_32`, an inferred reader returns the stored `int32`. Requesting a text column fails with `ErrSchemaMismatch`. The original annotations remain visible in the footer. The reader skips the column index and ignores min/max bounds because the writer’s sort order is unreliable.
+```go
+type Row struct {
+    X int32 `parquet:"name=x,type=INT32"`
+}
+
+for _, schema := range []any{
+    Row{},
+    `{"Tag":"name=root","Fields":[{"Tag":"name=x,type=INT32"}]}`,
+    []string{"name=x,type=INT32"},
+} {
+    if err := parquet.ValidateSchema(schema); err != nil {
+        return err
+    }
+}
+```
+
+Writers reject incompatible annotations before emitting a header and recheck the schema when building pages, assembling chunks and finalizing the footer.
+
+Readers can recover data even when `ValidateSchema` reports an incompatible annotation. For [unsupported annotations](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#unsupported-logical-types) in the file or a requested schema, readers use the physical type alone. For example, a field declared `INT32` with logical type `STRING` and converted type `UINT_32` is read as `int32`. For groups with children, readers ignore an extraneous physical type and retain compatible group annotations. The original schema remains in the footer. The reader ignores column indexes and min/max bounds with unreliable ordering. A request for an actual text column with physical type `BYTE_ARRAY` still fails against `INT32`. Malformed schema trees and unreadable data can also prevent recovery.
 
 The string parser also falls back to the physical type for a `TIMESTAMP` without a unit.
 
@@ -914,7 +932,7 @@ A file whose schema has no columns, such as one PyArrow writes for `pa.table({})
 
 ### Reading a Subset of Columns
 
-To read only some columns, open a `Reader[T]` whose struct `T`, or a JSON schema passed with `WithSchema`, lists just those columns. The reader opens and decodes only the listed columns, and each row comes back as that type:
+To read only some columns, list them in the struct `T` for `Reader[T]` or pass a JSON schema string or CSV metadata slice to `WithSchema`. The reader opens and decodes only the listed columns, and each row comes back as that type:
 
 ```go
 type studentScores struct {

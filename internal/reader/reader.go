@@ -204,40 +204,27 @@ func (pr *ParquetReader) readerAt() io.ReaderAt {
 
 // initSchema builds the reader schema from obj and opens a column buffer for each of its leaves.
 func (pr *ParquetReader) initSchema(obj any) error {
-	var sh *schema.SchemaHandler
-	var objType reflect.Type
-	var err error
-	if obj != nil {
-		if sa, ok := obj.(string); ok {
-			err = pr.setSchemaHandlerFromJSON(pr.context(), sa)
-			if err != nil {
-				return fmt.Errorf("set schema from JSON: %w", err)
-			}
-			return nil
-		} else if sa, ok := obj.([]*format.SchemaElement); ok {
-			if sh, err = schema.NewSchemaHandlerFromSchemaList(sa); err != nil {
-				return perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
-			}
-		} else if sa, ok := obj.(*schema.SchemaHandler); ok {
-			if sh, err = schema.NewSchemaHandlerFromSchemaHandler(sa); err != nil {
-				return perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
-			}
-		} else {
-			if sh, err = schema.NewSchemaHandlerFromStruct(obj); err != nil {
-				return perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
-			}
-
-			objType = reflect.TypeOf(obj).Elem()
-		}
-	} else {
-		sh = pr.fileSchemaHandler()
+	if obj == nil {
+		return pr.useSchema(pr.context(), pr.fileSchemaHandler(), nil)
 	}
-	if obj != nil && objType == nil {
-		for _, se := range sh.SchemaElements {
-			if err := schema.ValidateAnnotation(se); err != nil {
-				return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: %w", se.Name, err)
-			}
+	if raw, ok := obj.(string); ok {
+		if err := pr.setSchemaHandlerFromJSON(pr.context(), raw); err != nil {
+			return fmt.Errorf("set schema from JSON: %w", err)
 		}
+		return nil
+	}
+	if t := reflect.TypeOf(obj); t.Kind() == reflect.Struct {
+		obj = reflect.New(t).Interface()
+	}
+	sh, err := schema.NewReadSchema(obj)
+	if err != nil {
+		return perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
+	}
+	var objType reflect.Type
+	switch obj.(type) {
+	case []*format.SchemaElement, *schema.SchemaHandler, []string:
+	default:
+		objType = reflect.TypeOf(obj).Elem()
 	}
 	return pr.useSchema(pr.context(), sh, objType)
 }
@@ -248,7 +235,7 @@ func (pr *ParquetReader) SetSchemaHandlerFromJSON(jsonSchema string) error {
 }
 
 func (pr *ParquetReader) setSchemaHandlerFromJSON(ctx context.Context, jsonSchema string) error {
-	sh, err := schema.NewSchemaHandlerFromJSON(jsonSchema)
+	sh, err := schema.NewReadSchema(jsonSchema)
 	if err != nil {
 		return perr.Errorf(perr.ErrSchemaMismatch, "parse JSON schema: %w", err)
 	}
@@ -322,21 +309,8 @@ func (pr *ParquetReader) fileSchemaHandler() *schema.SchemaHandler {
 
 // newFileSchemaHandler builds a validated handler over a copy of the footer schema.
 func newFileSchemaHandler(footer *format.FileMetaData) (*schema.SchemaHandler, error) {
-	// The copy keeps RenameSchema, which rewrites Footer names in place, from changing it.
-	elements := make([]*format.SchemaElement, len(footer.GetSchema()))
-	for i, element := range footer.GetSchema() {
-		if element == nil {
-			return nil, fmt.Errorf("malformed schema: element %d is nil", i)
-		}
-		clone := *element
-		// An unsupported logical type also shadows any legacy annotation.
-		if schema.ValidateAnnotation(element) != nil {
-			clone.LogicalType = nil
-			clone.ConvertedType = nil
-		}
-		elements[i] = &clone
-	}
-	return schema.NewSchemaHandlerFromSchemaList(elements)
+	// The copy isolates the handler from RenameSchema and preserves the original annotations.
+	return schema.NewReadSchema(footer.GetSchema())
 }
 
 // pageReadOptions returns the page options built from the reader's configuration.
