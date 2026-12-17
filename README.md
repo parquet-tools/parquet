@@ -710,9 +710,11 @@ An `OPTIONAL` field must be a pointer, including `[]byte`, LIST, MAP, and struct
 
 LIST and REPEATED are different in the Parquet format. Prefer LIST for list data. Standard and non-standard LIST/MAP layouts are both supported.
 
-The reader recognizes LIST and MAP groups by their annotation and structure, not by their names:
+The reader uses the logical type when present and falls back to the converted type only when the logical type is absent. The writer emits both annotations when a mapping exists. Nanosecond timestamps have only a logical type, and `INTERVAL` has only a converted type.
 
-- A group is a LIST or MAP if its logical type or its converted type says so. Either one is enough.
+The reader recognizes LIST and MAP groups by their annotation and structure.
+
+- For example, a group with logical type `LIST` and converted type `MAP` is read as a LIST.
 - A three-level LIST can use any names for its repeated group and element. For example, Athena writes `bag` and `array_element` instead of `list` and `element`. Such a file reads into a Go slice declared with `type=LIST`. Without a schema, it infers as a slice.
 - Some repeated groups are the list element itself, not a wrapper, whatever they are named. This applies when the group's only field is itself repeated, or when the group is named `array` or `<list>_tuple`. This is the Parquet spec's legacy rule, and a typed read never skips such a group as a wrapper. The same goes for a repeated field directly under the LIST, whether a leaf or a group of several fields. Without a schema these infer as a struct holding the repeated field, and `marshal.ConvertToJSONFriendly` renders them as a list of that element, so `[{"element":[1,2]},{"element":[3]}]` for a `list` group around a repeated `element`.
 
