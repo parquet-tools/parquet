@@ -18,8 +18,9 @@ jobs:
           fetch-depth: 0
       - name: Generate change log
         run: |
-          VERSION=$(git describe --tags --always)
-          PREV_VERSION=$(git describe --abbrev=0 --tags "${VERSION}^" 2>/dev/null || true)
+          # source/* tags share the release commit, so name the root tags explicitly.
+          VERSION="${GITHUB_REF_NAME}"
+          PREV_VERSION=$(git describe --abbrev=0 --tags --match 'v[0-9]*' "${VERSION}^" 2>/dev/null || true)
           (
               if [ -n "${PREV_VERSION}" ]; then
                   echo "Changes since [${PREV_VERSION}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${PREV_VERSION}):"
