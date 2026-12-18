@@ -8,15 +8,15 @@ import (
 	"io"
 	"maps"
 	"net/http"
+
+	"github.com/parquet-tools/parquet"
 )
 
 var (
-	_ io.ReaderAt = (*Reader)(nil)
-	_ io.Closer   = (*Reader)(nil)
-	// parquet.ReaderAtContext, spelled out until this module can require a root release without this package.
-	_ interface {
-		ReadAtContext(ctx context.Context, p []byte, off int64) (int, error)
-	} = (*Reader)(nil)
+	_ io.ReaderAt             = (*Reader)(nil)
+	_ parquet.ReaderAtContext = (*Reader)(nil)
+	_ io.Closer               = (*Reader)(nil)
+	_ parquet.CloserContext   = (*Reader)(nil)
 )
 
 // Option configures an HTTP Reader.

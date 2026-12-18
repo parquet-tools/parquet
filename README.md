@@ -66,7 +66,7 @@ parquet-go builds with the latest Go toolchain and is guaranteed to stay compati
 
 ## Package Layout
 
-The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `Writer[T]`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,http,s3,swift}`. `source/http` used to ship in the root module; its import path is unchanged, so add it with `go get github.com/parquet-tools/parquet/source/http` after upgrading the root module.
+The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `Writer[T]`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,http,s3,swift}`. `source/http` used to ship in the root module; its import path is unchanged, so add it with `go get github.com/parquet-tools/parquet/source/http`, which also moves the root module to v0.8.0 or later.
 
 ## Quick Start
 
