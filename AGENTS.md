@@ -9,7 +9,7 @@ This document defines expectations for contributors to the `github.com/parquet-t
 - Comfortable with Apache Parquet file format, including metadata, schemas, encodings, and compression.
 - Experienced with Go library design, including clean public APIs and streaming IO.
 - Familiarity with Parquet physical types, logical types (including geospatial, FLOAT16, UUID, VARIANT), and encoding schemes.
-- Understanding of storage abstractions for multiple backends (local, S3, GCS, Azure, HDFS, HTTP).
+- Understanding of storage abstractions for multiple backends (local, S3, GCS, Azure, HDFS, OpenStack Swift, Go CDK blob, and read-only HTTP).
 
 ---
 
@@ -64,8 +64,22 @@ When asked to “check how other libraries deal with it”, use the readers, wri
 - Public APIs must have clear GoDoc comments.
 - Examples in `example/` should be buildable (tagged with `//go:build example`) and demonstrate real use cases.
 - Documentation (`README.md`, `source/README.md`) must reflect all behavioral changes.
+- The public API is the root `parquet` package and `format`; everything under `internal/` reaches users only through aliases in the root package. Documentation and examples must use public names, such as `parquet.WithPageSize` and `format.SchemaElement`, never internal package names such as `writer.`, `types.` or `marshal.`.
+- Describe current behavior. Do not carry release history from the predecessor parquet-go ("Up to v3.x ..."); keep only notes that files it wrote are still read.
 - Markdown prose must not use hard line breaks: keep each paragraph and list item on a single source line and let renderers wrap. Code blocks and tables are exempt. Markdown files must not contain tabs; indent Go code inside code blocks with four spaces.
 - Compatibility notes should reflect supported platforms and Parquet format versions.
+
+---
+
+## Modules and Releases
+
+- The root module `github.com/parquet-tools/parquet` and seven adapter sub-modules under `source/{azblob,gcs,gocloud,hdfs,http,s3,swift}` are published. Each sub-module has its own `go.mod`, requires a published root version, and carries a copy of `NOTICE`, which `make lint` checks.
+- `example/` is a separate module that is never tagged, so the cloud SDKs the examples need stay out of the root `go.mod`. Its `go.mod` requires the latest release tags of the root and every adapter.
+- `make work` generates the gitignored `go.work` that connects all modules for local development. Never commit `go.work` or `replace` directives.
+- `make standalone-test` tests the root and every adapter with `GOWORK=off` against the versions their `go.mod` files require. A change an adapter needs from the root cannot pass until the root is released, so stage it: land the root change, release, then update the adapter in a follow-up PR. Do not plan on bypassing the required check.
+- The root `go.mod` `go` directive stays at the current Go release minus two, which CI's `check-go-version` job enforces; keep the sub-modules and `example/` on the same version.
+- Before v1, breaking changes are allowed without compatibility shims. Mark them `feat!` or `refactor!`, add a migration note to the README, and release them as a minor version.
+- A release tags the root `vX.Y.Z` and every `source/<name>/vX.Y.Z` on the same commit, with signed annotated tags whose message is `Release <tag>`. Push the root tag on its own so `release.yml` creates the GitHub release; GitHub sends no push event when more than three tags are pushed at once. Then bump `example/go.mod` to the new tags and confirm `cd example && GOWORK=off go build -tags example ./...` passes.
 
 ---
 
@@ -87,7 +101,8 @@ When asked to “check how other libraries deal with it”, use the readers, wri
 
 ## Quality Gates
 
-- `make all` (format, lint, test, example, build) MUST pass before any commit; run it on a current Go toolchain.
+- `make all` (format, lint, test, example) MUST pass before any commit; run it on a current Go toolchain.
+- Run `make standalone-test` when a change touches a `go.mod` or root API that an adapter uses. CI runs it as the `standalone` job, part of the required check.
 - Maintain or exceed the test coverage from the `main` branch; obtain approval for any coverage gaps.
 - Refactoring and cleanup must preserve behavior and pass validation.
 

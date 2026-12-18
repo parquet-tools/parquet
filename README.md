@@ -15,7 +15,7 @@ Use `int32` for row-group, column and schema indexes, batch size, compression le
 
 - Read and write flat and nested Parquet data.
 - Use Go struct tags, JSON schema, or CSV metadata.
-- Work with local files, memory buffers, cloud object stores, HDFS, HTTP, and GoCloud CDK blobs.
+- Work with local files, memory buffers, cloud object stores, HDFS, OpenStack Swift, GoCloud CDK blobs, and read-only HTTP.
 - Configure readers and writers with per-instance functional options.
 - Use modern Parquet features including Data Page V2, CRC page checksums, modular encryption, bloom filters, and newer logical types.
 - Convert geospatial logical types with configurable GeoJSON, hex, base64, or hybrid JSON output.
@@ -62,7 +62,7 @@ Use `int32` for row-group, column and schema indexes, batch size, compression le
 go get github.com/parquet-tools/parquet
 ```
 
-parquet-go builds with the latest Go toolchain and is guaranteed to stay compatible two releases back, so `go.mod` never requires anything newer than the current Go release minus two. CI enforces that floor and runs the test suite against it and the two releases above it. See [go.mod](go.mod) for the exact minimum, currently Go 1.25.
+parquet builds with the latest Go toolchain and is guaranteed to stay compatible two releases back, so `go.mod` never requires anything newer than the current Go release minus two. CI enforces that floor and runs the test suite against it and the two releases above it. See [go.mod](go.mod) for the exact minimum, currently Go 1.25.
 
 ## Package Layout
 
@@ -161,33 +161,33 @@ Readers and writers are configured per instance by passing functional options to
 
 Common writer options:
 
-- `writer.WithNP`
-- `writer.WithPageSize`
-- `writer.WithRowGroupSize`
-- `writer.WithFlushThreshold`
-- `writer.WithMaxDictionarySize`
-- `writer.WithBinaryMinMaxTruncateLength`
-- `writer.WithCompressionCodec`
-- `writer.WithCompressionLevel`
-- `writer.WithDataPageVersion`
-- `writer.WithWriteCRC`
-- `writer.WithSortingColumns`
+- `parquet.WithNP`
+- `parquet.WithPageSize`
+- `parquet.WithRowGroupSize`
+- `parquet.WithFlushThreshold`
+- `parquet.WithMaxDictionarySize`
+- `parquet.WithBinaryMinMaxTruncateLength`
+- `parquet.WithCompressionCodec`
+- `parquet.WithCompressionLevel`
+- `parquet.WithDataPageVersion`
+- `parquet.WithWriteCRC`
+- `parquet.WithSortingColumns`
 
-`writer.WithPageSize` accepts at most 2,147,483,647 bytes (`math.MaxInt32`), the largest size a page header can record; the writer constructor rejects larger values.
+`parquet.WithPageSize` accepts at most 2,147,483,647 bytes (`math.MaxInt32`), the largest size a page header can record; the writer constructor rejects larger values.
 
 Common reader options:
 
-- `reader.WithByteSlices`
-- `reader.WithNP`
-- `reader.WithCaseInsensitive`
-- `reader.WithCRCMode`
-- `reader.WithMaxPageSize`
-- `reader.WithMaxDecompressedSize`
-- `reader.WithMaxDecodedBatchBytes`
-- `reader.WithTailPrefetchSize`
-- `reader.WithReadCoalesceGap`
-- `reader.WithMaxReadSpan`
-- `reader.WithReadMemoryLimit`
+- `parquet.WithByteSlices`
+- `parquet.WithNP`
+- `parquet.WithCaseInsensitive`
+- `parquet.WithCRCMode`
+- `parquet.WithMaxPageSize`
+- `parquet.WithMaxDecompressedSize`
+- `parquet.WithMaxDecodedBatchBytes`
+- `parquet.WithTailPrefetchSize`
+- `parquet.WithReadCoalesceGap`
+- `parquet.WithMaxReadSpan`
+- `parquet.WithReadMemoryLimit`
 
 Readers read through `io.ReaderAt`, so they make few, large requests. Opening a file reads its last 64 KiB in one request (`WithTailPrefetchSize`), which usually covers the footer. Reading a row group fetches its column chunks in ranges, merging chunks separated by at most 64 KiB (`WithReadCoalesceGap`) into reads of at most 8 MiB (`WithMaxReadSpan`), and caches at most 64 MiB of those ranges across row groups (`WithReadMemoryLimit`). Pass -1 to `WithTailPrefetchSize` or `WithReadCoalesceGap` to turn that step off, which suits sources where every read is already cheap.
 
@@ -195,15 +195,15 @@ Each reader limit defaults to 256 MB. Parquet allows larger pages and values. If
 
 | Reader option | What it limits |
 | --- | --- |
-| `reader.WithMaxPageSize` | Bytes stored per page. |
-| `reader.WithMaxDecompressedSize` | Decoded bytes per page, including level bytes. Applies to compressed and uncompressed pages. |
-| `reader.WithMaxDecodedBatchBytes` | Value bytes decoded per batch for `DELTA_BYTE_ARRAY` and `DELTA_LENGTH_BYTE_ARRAY`. |
+| `parquet.WithMaxPageSize` | Bytes stored per page. |
+| `parquet.WithMaxDecompressedSize` | Decoded bytes per page, including level bytes. Applies to compressed and uncompressed pages. |
+| `parquet.WithMaxDecodedBatchBytes` | Value bytes decoded per batch for `DELTA_BYTE_ARRAY` and `DELTA_LENGTH_BYTE_ARRAY`. |
 
 - **Configuration.** Set a positive byte count or use `-1` to disable that limit. The reader rejects `0` and values below `-1`. Keep limits enabled for untrusted files.
 - **Page headers.** If decompressed output exceeds the size declared in the header, the reader rejects the page as invalid. This check also applies when the configured limit is disabled.
 - **Streaming decompression.** Gzip, Brotli, and framed LZ4 normally read one byte past the effective limit to detect excess output. With an unlimited effective size or an effective size of `math.MaxInt64`, they read directly to EOF. At `math.MaxInt64`, adding one would overflow.
 - **Page inspection.** Methods that read page bodies, such as `ReadDictionaryPageValues`, enforce the limits. For a `FIXED_LEN_BYTE_ARRAY` dictionary with zero entries, inspection requires an empty uncompressed body. `GetAllPageHeaders` and `GetFirstDataPageHeader` skip plaintext bodies and check only encrypted page lengths.
-- **Column chunks with no pages.** The reader uses the footer row count to synthesize null rows. Disabling `reader.WithMaxPageSize` keeps the default cap on those rows.
+- **Column chunks with no pages.** The reader uses the footer row count to synthesize null rows. Disabling `parquet.WithMaxPageSize` keeps the default cap on those rows.
 - **Footer and page indexes.** The reader rejects a footer, column index, or offset index whose length runs past the end of the file, before reading it. No option disables this check. The reader skips it only when the source cannot report the file size, such as an S3 object whose HEAD response has no `Content-Length`.
 
 Data pages are decoded incrementally in batches of at most 1,024 values. Encoded runs remain compressed between reads, so a small page declaring a large value count does not allocate a whole page of decoded levels or values. This also applies to pages processed during skips and preserves support for large, highly compressible pages. Requested rows, including all elements of a repeated row, still require memory proportional to the returned data. Batching does not bound total reader memory: encoded page and decompression buffers remain page-sized. BYTE_STREAM_SPLIT currently copies and retains the entire encoded section for byte-lane access (non-null value count × physical type width), after validating its size against the bytes present.
@@ -212,7 +212,7 @@ Encryption-related options are covered in [Encryption](#encryption).
 
 A reader schema may select a subset of columns; see [Reading a Subset of Columns](#reading-a-subset-of-columns).
 
-A row group's column chunks follow the file schema's leaves in order, as the format requires, so the reader takes each column's chunk from its leaf's position rather than from the chunk's stored `path_in_schema`, like `InternalFooter`. A row group whose chunk count differs from the file's leaf count fails the read. `ReadColumnIndex` also checks page bounds against the leaf at the chunk's position, for every column. Up to v3.14.0, row reads, column reads, and bloom filter lookups matched chunks by stored path, so a corrupt path failed with `Column not found` and two swapped paths read each other's data; `ReadColumnIndex` checked bounds against the column the stored path named, skipping columns outside a projected reader schema.
+A row group's column chunks follow the file schema's leaves in order, as the format requires, so the reader takes each column's chunk from its leaf's position rather than from the chunk's stored `path_in_schema`, like `InternalFooter`. A row group whose chunk count differs from the file's leaf count fails the read. `ReadColumnIndex` also checks page bounds against the leaf at the chunk's position, for every column.
 
 Reader footers expose schema and column paths as stored in the Parquet file. Use `InternalFooter()` on a `Reader` or `ColumnReader` when a tool needs a copy with internal Go schema names:
 
@@ -229,7 +229,7 @@ writer, err := parquet.NewWriter[Student](ctx, fw,
 
 Typed, JSON and CSV writers own their schemas. The writer copies caller-supplied schemas at construction. Each call to `Schema()` or `Footer()` returns an independent snapshot. A footer snapshot includes all row groups written so far, so reuse it when inspecting several fields.
 
-Supply the schema with `WithSchema` or call `SetSchemaFromJSON` on a typed writer before the first accepted row. Use `WithCreatedBy` for the application identifier. Readers can retrieve it with `reader.Footer().GetCreatedBy()`.
+Supply the schema with `WithSchema` or call `SetSchemaFromJSON` on a typed writer before the first accepted row. Use `WithCreatedBy` for the application identifier. Readers can retrieve it with `pr.Footer().GetCreatedBy()`.
 
 Use `SetKeyValueMetadata(entries)` for the whole file and `SetColumnKeyValueMetadata(rowGroupIndex, columnIndex, entries)` for one column chunk. Both indexes are zero-based. The column index counts leaf columns in schema order. The row group must already be flushed, either automatically or by calling `Flush`. Set metadata before closing the writer.
 
@@ -276,7 +276,7 @@ type Student struct {
 }
 ```
 
-Fields without a `parquet` tag are not written. A type that contains itself through tagged fields makes the writer or reader constructor return an error naming the type, since its schema would never end. Through v3.16.0 the constructor hung. The error comes when the schema would expand the type again:
+Fields without a `parquet` tag are not written. A type that contains itself through tagged fields makes the writer or reader constructor return an error naming the type, since its schema would never end. The error comes when the schema would expand the type again:
 
 - a struct reached again through a pointer, LIST, MAP or another struct;
 - a VARIANT struct with tagged fields, which become its columns;
@@ -296,7 +296,7 @@ jsonSchema := `{
 }`
 ```
 
-A `Writer[any]` created without a schema takes one from `SetSchemaFromJSON` before its first row. A schema the writer rejects, such as a BOOLEAN column with dictionary encoding, leaves its current schema in place, and the schema cannot change once rows are written. `WithColumnEncrypted` paths are resolved against each new schema, which must contain them. Through v3.16.0 a rejected schema was installed anyway, and a later change produced a footer that did not match the rows.
+A `Writer[any]` created without a schema takes one from `SetSchemaFromJSON` before its first row. A schema the writer rejects, such as a BOOLEAN column with dictionary encoding, leaves its current schema in place, and the schema cannot change once rows are written. `WithColumnEncrypted` paths are resolved against each new schema, which must contain them.
 
 On a `Reader[any]`, `SetSchemaFromJSON` makes later rows an anonymous struct type inferred from the new schema, even when that schema matches every field of a named struct. To keep receiving a named type, read with `Reader[T]` for that struct; its rows stay `T` across schema replacements.
 
@@ -356,10 +356,10 @@ Reading an integer into an integer field returns an error if the value falls out
 When reading into typed fields:
 
 - A `FLOAT` or `DOUBLE` read into an integer field is truncated toward zero, as a Go conversion does: `1.9` reads as 1, `-1.9` as -1, and `-0.5` as 0 even into an unsigned field.
-- The read call returns an error only when the truncated value is outside the field's range, as `256.0` is for a `uint8`, and for NaN or either infinity. Through v3.15.0 these read without an error as a platform-dependent value; v3.16.0 also rejected every fractional value.
-- A `DOUBLE` read into a `float32` field is rounded to its precision. The read call returns an error only when a finite value rounds to an infinity, as `1e300` does, which through v3.16.0 read as an infinity. A value slightly above the largest `float32` that rounds down to it reads without an error. NaN and infinities read as themselves.
+- The read call returns an error only when the truncated value is outside the field's range, as `256.0` is for a `uint8`, and for NaN or either infinity.
+- A `DOUBLE` read into a `float32` field is rounded to its precision. The read call returns an error only when a finite value rounds to an infinity, as `1e300` does. A value slightly above the largest `float32` that rounds down to it reads without an error. NaN and infinities read as themselves.
 - An integer read into a `float32` or `float64` field is rounded to its precision without an error.
-- Reading an `INT32` or `INT64` column into a string field makes the read call return an error. Earlier releases treated the integer as a Unicode code point. To get `"A"` from 65, read the integer and use `string(rune(n))`. For `"65"`, format the integer as decimal.
+- Reading an `INT32` or `INT64` column into a string field makes the read call return an error. To get `"A"` from 65, read the integer and use `string(rune(n))`. For `"65"`, format the integer as decimal.
 
 ### Logical Types
 
@@ -463,7 +463,7 @@ Struct tags, CSV metadata, and JSON schemas reject an explicit `length=0` for FL
 
 Readers preserve whether an optional group containing a VARIANT is present. An absent group has a nil group pointer. A present group has a non-nil group pointer even when its VARIANT field is absent.
 
-| Optional VARIANT field | Read into `*any` | Read into `*types.Variant` |
+| Optional VARIANT field | Read into `*any` | Read into `*parquet.Variant` |
 | --- | --- | --- |
 | Absent | Nil pointer | Nil pointer |
 | Present, encodes null | Pointer to a nil interface | Pointer to the encoded null |
@@ -478,35 +478,29 @@ Each VARIANT, whether a field, a LIST element or a MAP value, reads into one of 
 | Go type | Holds |
 | --- | --- |
 | `any` or `*any` | The decoded value: an array as `[]any`, an object as `map[string]any` |
-| `types.Variant` or `*types.Variant` | The encoded metadata and value bytes |
+| `parquet.Variant` or `*parquet.Variant` | The encoded metadata and value bytes |
 
 A directly REPEATED VARIANT reads into a slice of one of them, such as `[]any`. Reading returns an error for:
 
 - a slice in place of one VARIANT, such as the elements of a `[][]any` LIST of VARIANTs;
 - a REPEATED VARIANT read into anything but a slice;
-- an interface the decoded value does not implement, such as `error`. Through v3.16.0 the read panicked.
+- an interface the decoded value does not implement, such as `error`.
 
 Every column of a reader reads through the one `io.ReaderAt` it was given, so wide files need no file descriptor or stream per column. Swift readers bound their concurrent range requests; see [Swift stream limits](#swift-stream-limits).
 
-`types.ConvertValue` renders a column value for output, taking the schema element and the same options the write path does:
+`parquet.ConvertValue` renders a column value for output, taking the schema element and the same options the write path does:
 
 ```go
-rendered, err := types.ConvertValue(v, schemaElement)
+rendered, err := parquet.ConvertValue(v, schemaElement)
 ```
 
-A value the column cannot render is reported rather than replaced, each error wrapping `types.ErrUnrenderable`: BSON that does not parse or is empty, bytes the requested geospatial rendering cannot be produced from, and a `UUID`, `FLOAT16`, `INTERVAL` or `INT96` whose width is not the one the format fixes. Only the geospatial renderings that read the bytes can fail that way, `GeospatialModeGeoJSON` and `GeospatialModeHybrid`, since `GeospatialModeHex` and `GeospatialModeBase64` render any bytes; a value that is not bytes at all is reported whichever of them is selected. The WKB reading is 2D, so an ISO geometry carrying Z or M ordinates is among the bytes those two cannot read. An integer outside the range its annotation declares is reported in both modes: raw mode cannot write it back, and interpreted mode renders it by wrapping it into the annotation's width, so a `UINT_8` column holding 256 reads as 0. Both modes also report a `FIXED_LEN_BYTE_ARRAY` whose width is not the schema element's `type_length`, since no column of that width can hold it; interpreted mode returns the base64 or decimal it rendered alongside the error. Up to v3.13.0 only raw mode reported it, and the interpreted path rendered the value and said nothing. A column annotated as text is carried verbatim in both directions and measured in neither. A number-backed column given a value of the wrong Go type still passes it through, since only a corrupt reader produces one.
+A value the column cannot render is reported rather than replaced, each error wrapping `parquet.ErrUnrenderable`: BSON that does not parse or is empty, bytes the requested geospatial rendering cannot be produced from, and a `UUID`, `FLOAT16`, `INTERVAL` or `INT96` whose width is not the one the format fixes. Only the geospatial renderings that read the bytes can fail that way, `GeospatialModeGeoJSON` and `GeospatialModeHybrid`, since `GeospatialModeHex` and `GeospatialModeBase64` render any bytes; a value that is not bytes at all is reported whichever of them is selected. GeoJSON has no M ordinate, so an ISO geometry carrying one is among the bytes those two cannot read. An integer outside the range its annotation declares is reported in both modes: raw mode cannot write it back, and interpreted mode renders it by wrapping it into the annotation's width, so a `UINT_8` column holding 256 reads as 0. Both modes also report a `FIXED_LEN_BYTE_ARRAY` whose width is not the schema element's `type_length`, since no column of that width can hold it; interpreted mode returns the base64 or decimal it rendered alongside the error. A column annotated as text is carried verbatim in both directions and measured in neither. A number-backed column given a value of the wrong Go type still passes it through, since only a corrupt reader produces one.
 
-Text columns render as text. `STRING`, `ENUM` and `JSON`, under either spelling of the annotation, render a `string` whatever Go type the value reaches the converter in:
-
-| Value | Up to v3.8.3 | From v3.9.0 |
-| --- | --- | --- |
-| `"hello"` | `"hello"` | `"hello"` |
-| `[]byte("hello")` | the `[]byte`, which a JSON encoder writes as `"aGVsbG8="` | `"hello"` |
-| a named type defined from `[]byte` | as for `[]byte` above | `"hello"` |
+Text columns render as text. `STRING`, `ENUM` and `JSON`, under either spelling of the annotation, render a `string` whatever Go type the value reaches the converter in: `"hello"`, `[]byte("hello")`, and a named type defined from `[]byte` holding those bytes all render as `"hello"`.
 
 Raw and interpreted conversion both normalize byte slices for text annotations.
 
-A value whose Go type is defined from `int32` or `int64`, such as `type cents int32`, converts as the built-in integer would. This applies to `marshal.ConvertToJSONFriendly`, both modes of `types.ConvertValue`, and the exported converters such as `types.ConvertDecimalValue`.
+A value whose Go type is defined from `int32` or `int64`, such as `type cents int32`, converts as the built-in integer would. This applies to `parquet.ConvertToJSONFriendly`, both modes of `parquet.ConvertValue`, and the exported converters such as `parquet.ConvertDecimalValue`.
 
 | Column | Named value comes back as |
 | --- | --- |
@@ -515,37 +509,31 @@ A value whose Go type is defined from `int32` or `int64`, such as `type cents in
 
 Raw mode returns the value itself for every integer column, and reports one outside a narrow annotation's range.
 
-Up to v3.15.0 such a value always came back as itself. A `DECIMAL(9,2)` field of type `cents` holding 256 rendered as `256` rather than `2.56`, and the range check for narrow integer annotations skipped it. A converting column now renders by its annotation, so a marshaler on the type no longer applies there.
-
-`marshal.ConvertToJSONFriendly` and `types.ConvertValue` also take any other Go integer, named or not, and render it as the column's physical value would render:
+`parquet.ConvertToJSONFriendly` and `parquet.ConvertValue` also take any other Go integer, named or not, and render it as the column's physical value would render:
 
 - An `int16` holding 256 in a `DECIMAL(9,2)` column renders `2.56`, and an `int64` in an `INT32` `DATE` column renders the date.
-- A value the column cannot hold is reported with `types.ErrUnrenderable` in both modes, alongside the rendering of its truncation. An `int64` above 2³¹−1 in an `INT32` column is one. The range is the writer's, described under [Primitive Types](#primitive-types).
+- A value the column cannot hold is reported with `parquet.ErrUnrenderable` in both modes, alongside the rendering of its truncation. An `int64` above 2³¹−1 in an `INT32` column is one. The range is the writer's, described under [Primitive Types](#primitive-types).
 - Where the column passes the value through and stores the same number, it comes back as itself, as for `cents` above. Otherwise it comes back as the stored value, so a `uint32` above 2³¹−1 in a `UINT_32` column renders in raw mode as the negative `int32` the raw scan reads back.
-- The exported converters, such as `types.ConvertDecimalValue`, still take only `int32`, `int64` and types defined from them.
+- The exported converters, such as `parquet.ConvertDecimalValue`, still take only `int32`, `int64` and types defined from them.
 
-Up to v3.15.0 these values also came back as themselves, unconverted and unchecked.
+A call the column cannot answer is reported separately: `parquet.ErrInvalidSchemaElement` for a nil schema element, or one carrying no physical type where the rendering needs one (raw mode, which is a reading of that type and nothing else, and the `DECIMAL` converter, the one interpreted converter that reads it), and `parquet.ErrUnsupportedValueMode` for a mode outside the two defined ones. A caller can tell the three apart with `errors.Is` rather than by matching on strings.
 
-A call the column cannot answer is reported separately: `types.ErrInvalidSchemaElement` for a nil schema element, or one carrying no physical type where the rendering needs one (raw mode, which is a reading of that type and nothing else, and the `DECIMAL` converter, the one interpreted converter that reads it), and `types.ErrUnsupportedValueMode` for a mode outside the two defined ones. A caller can tell the three apart with `errors.Is` rather than by matching on strings.
+On error the returned value is a rendering rather than nil, so a caller that wants to carry on with one can: in interpreted mode a best-effort substitute, such as base64 for unparsable BSON or a `wkb_hex` map for unparsable WKB, and in raw mode the base64 of the bytes for a byte-backed column of the wrong width, the value itself otherwise. `ConvertValue` also honours `WithValueMode`, which is how a value is read back in the raw form it was written; see [Value Modes](#value-modes).
 
-On error the returned value is a rendering rather than nil, so a caller that wants to carry on with one can: the substitute `ConvertToJSONType` produces in interpreted mode, and in raw mode the base64 of the bytes for a byte-backed column of the wrong width, the value itself otherwise. `ConvertValue` also honours `WithValueMode`, which is how a value is read back in the raw form it was written; see [Value Modes](#value-modes).
+`parquet.ConvertVariantValue` follows the same two-result convention. Invalid metadata or value bytes return a map containing the base64 of both byte arrays alongside an error wrapping `parquet.ErrUnrenderable`. The value byte array must contain exactly one complete VARIANT value: bytes after it, bytes left inside an array element or object field span, and invalid container offsets are errors. Object values may still be stored in a different physical order from their field IDs, as the format permits. For compatibility, a zero-length value retains its historical nil result without validating metadata; the Parquet VARIANT encoding of null is the one byte `0x00`, not an empty value. `EncodeVariantObject` and `EncodeVariantArray` include the zero final offset required for empty containers, producing `02 00 00` and `03 00 00`. The decoder also accepts the two-byte forms `02 00` and `03 00` emitted by earlier parquet-go releases; this exception does not apply to other container headers.
 
-`types.ConvertVariantValue` follows the same two-result convention. Invalid metadata or value bytes return a map containing the base64 of both byte arrays alongside an error wrapping `types.ErrUnrenderable`. The value byte array must contain exactly one complete VARIANT value: bytes after it, bytes left inside an array element or object field span, and invalid container offsets are errors. Object values may still be stored in a different physical order from their field IDs, as the format permits. For compatibility, a zero-length value retains its historical nil result without validating metadata; the Parquet VARIANT encoding of null is the one byte `0x00`, not an empty value. `EncodeVariantObject` and `EncodeVariantArray` include the zero final offset required for empty containers, producing `02 00 00` and `03 00 00`. The decoder also accepts the two-byte forms `02 00` and `03 00` emitted by earlier parquet-go releases; this exception does not apply to other container headers.
+`parquet.AnyToVariant` and `parquet.EncodeGoValueAsVariantWithMetadata` encode map keys and exported struct fields in field-name order, including nested Go maps and structs. The decoder accepts object fields in any order.
 
-`types.AnyToVariant` and `types.EncodeGoValueAsVariantWithMetadata` encode map keys and exported struct fields in field-name order, including nested Go maps and structs. Through v3.13.2, writers used map iteration order or struct declaration order. The decoder still reads those files because it accepts fields in any order.
-
-When a `types.Variant` or `*types.Variant` supplies its own dictionary, the encoder uses it to resolve field IDs to names, then looks up those names in the enclosing dictionary.
+When a `parquet.Variant` or `*parquet.Variant` supplies its own dictionary, the encoder uses it to resolve field IDs to names, then looks up those names in the enclosing dictionary.
 
 - `AnyToVariant` builds a dictionary from all keys in the value. Embedded containers need metadata only if they contain object field IDs. Arrays of scalars and empty objects can omit it, even inside nested arrays.
 - `EncodeGoValueAsVariantWithMetadata` and `MergeVariantWithTypedValue` use the caller-supplied dictionary. An embedded value with absent or empty metadata inherits that dictionary.
 
-VARIANT local timestamps (`TimestampNTZMicro` and `TimestampNTZNano`) render with six and nine fractional digits respectively, independent of the host time zone. Through v3.13.2 their output depended on the host time zone and included a trailing `Z`. They now render without a suffix, for example `2023-07-01T00:00:00.123456`. UTC-adjusted VARIANT timestamps retain the `Z`.
+VARIANT local timestamps (`TimestampNTZMicro` and `TimestampNTZNano`) render with six and nine fractional digits respectively, independent of the host time zone. They render without a suffix, for example `2023-07-01T00:00:00.123456`. UTC-adjusted VARIANT timestamps retain the `Z`.
 
-Two header fields moved to the bit positions the VARIANT encoding gives them in v3.9.0. Metadata carries `offset_size_minus_one` in bits 6-7 of its header byte, where releases up to v3.8.3 wrote it in bits 5-6, so an unsorted dictionary needing two-byte offsets now has header `41` rather than `21`. Object headers carry `field_id_size_minus_one` in bits 2-3 and `field_offset_size_minus_one` in bits 0-1, where those releases wrote the two the other way round: one-byte field IDs with two-byte offsets, which every object holding more than 255 bytes of values uses, now has value metadata `06` rather than `12`. Objects using one width throughout, which is most of them, read the same either way.
+VARIANT metadata carries `offset_size_minus_one` in bits 6-7 of its header byte, and object headers carry `field_id_size_minus_one` in bits 2-3 and `field_offset_size_minus_one` in bits 0-1, as the encoding specifies. Files written by parquet-go v3.8.3 and earlier put the metadata field in bits 5-6 and swapped the two object fields. Objects using one width throughout, which is most of them, read the same either way.
 
-What those releases wrote is still read. No header bit tells the two layouts apart, and bit 5 of a metadata header is reserved and ignored here as the format requires, so they are told apart by where they end: metadata must end at the end of its dictionary, and an object at the end of the value handed to it, and a reading with the wrong widths stops somewhere else. The older widths are tried only once the conforming ones have failed that test. Metadata carrying bytes after its dictionary is reported for the same reason, as a value carrying bytes after it already was.
-
-`types.ConvertToJSONType` is deprecated in favour of it. That function returns a value for anything, substituting where it cannot render — base64 for unparsable BSON, a `wkb_hex` map for unparsable WKB, the raw bytes for a mis-sized `UUID` — and a caller cannot tell those from a value that really rendered. Its substitutions are unchanged apart from two fixes, each of which replaced an output no caller could have used: an `INT96` is checked for the exact twelve bytes the format fixes, so a longer value comes back as itself rather than as the timestamp its first twelve bytes spell, and one passed as `[]byte` renders rather than passing through; and a `DECIMAL` whose unscaled digits equal its scale keeps its leading zero, so a `DECIMAL(9,2)` holding 92 renders as `0.92` rather than as a `.92` that `json.Marshal` refuses. A third moved in v3.9.0, before this: a geometry carrying Z or M ordinates returns the `wkb_hex` substitute rather than coordinates its bytes do not hold, described under [GeoParquet](#geoparquet).
+Those files are still read. No header bit tells the two layouts apart, and bit 5 of a metadata header is reserved and ignored here as the format requires, so they are told apart by where they end: metadata must end at the end of its dictionary, and an object at the end of the value handed to it, and a reading with the wrong widths stops somewhere else. The older widths are tried only once the conforming ones have failed that test. Metadata carrying bytes after its dictionary is reported for the same reason, as a value carrying bytes after it already was.
 
 UTF-8 validation is opt-in. Pass `parquet.WithEnforceUTF8(true)` to a row or column reader, a writer, or a conversion helper to reject malformed text in `BYTE_ARRAY` columns annotated as `STRING`/`UTF8`, `JSON`, or `ENUM`. Errors wrap `parquet.ErrUnrenderable` and identify the first invalid byte. A rejected write leaves the row out of the file. A failed read consumes the requested batch. Readers use the file annotations even when a projection requests text as `[]byte`. They also validate dictionary entries, footer statistics and column index bounds. Binary columns preserve arbitrary bytes.
 
@@ -553,7 +541,7 @@ With enforcement enabled, `JSONWriter` deliberately validates the complete input
 
 ### Value Modes
 
-`JSONWriter` and `CSVWriter` take values as text, so every logical column has two readings: the canonical text of the logical type, and the physical value the column actually stores. Up to v3.8.3 the reading was guessed per value, by attempting a base64 decode and keeping the literal string when that failed. `parquet.WithValueMode` replaces the guess with a choice the caller makes:
+`JSONWriter` and `CSVWriter` take values as text, so every logical column has two readings: the canonical text of the logical type, and the physical value the column actually stores. `parquet.WithValueMode` chooses which one the writer reads:
 
 ```go
 jw, err := parquet.NewJSONWriter(ctx, jsonSchema, fw,
@@ -563,46 +551,44 @@ jw, err := parquet.NewJSONWriter(ctx, jsonSchema, fw,
 
 | Mode | Input grammar |
 | --- | --- |
-| `parquet.ValueModeInterpreted` (default) | The canonical text of the logical type: `550e8400-e29b-41d4-a716-446655440000` for `UUID`, `2023-12-25` for `DATE`, `2 mon 3 day 4.500 sec` for `INTERVAL`, Extended JSON for `BSON`. `DATE`, `TIMESTAMP`, `TIME`, `INT96` and `INTERVAL` also still accept the bare number their column stores, which predates the mode. For `INT96` that number is the whole 96-bit value, not a day: its low eight bytes are nanoseconds within the day and its high four the Julian day, so `12345` is 12,345 nanoseconds on Julian day 0. |
+| `parquet.ValueModeInterpreted` (default) | The canonical text of the logical type: `550e8400-e29b-41d4-a716-446655440000` for `UUID`, `2023-12-25` for `DATE`, `2 mon 3 day 4.500 sec` for `INTERVAL`, Extended JSON for `BSON`. `DATE`, `TIMESTAMP`, `TIME`, `INT96` and `INTERVAL` also accept the bare number their column stores. For `INT96` that number is the whole 96-bit value, not a day: its low eight bytes are nanoseconds within the day and its high four the Julian day, so `12345` is 12,345 nanoseconds on Julian day 0. |
 | `parquet.ValueModeRaw` | The physical value: base64 for every byte-backed column, the underlying number for `INT32` and `INT64` backed ones. |
 
 Values read back render in the same two ways. `ConvertValue` and `ConvertToJSONFriendly` both take the option, and `parquet.ConvertToJSONFriendly(rows, sh, parquet.WithValueMode(parquet.ValueModeRaw))` renders every leaf, including those inside lists, maps, and nested groups, as its physical value instead of its logical reading. Both report a mode outside these two as `ErrUnsupportedValueMode`.
 
 Three rules hold in both modes. A column annotated `UTF8`, `ENUM`, or `JSON` is text and is stored verbatim, whether the annotation is the converted type or the logical type, since there is nothing to interpret; an unannotated `BYTE_ARRAY` or `FIXED_LEN_BYTE_ARRAY` is base64, matching what the read path renders for it; and `INT96` keeps its own timestamp form in interpreted mode and is base64 in raw mode.
 
-`GEOMETRY` and `GEOGRAPHY` take the object their `GeospatialJSONMode` renders, described under [Geospatial Values](#geospatial-values). Up to v3.8.3 a value for one of those columns fell through to the byte-array guess, so `POINT (1 2)` was stored as the eleven characters of that string claiming to be WKB; WKT is still not a form any mode renders, so it is still refused, now with an error naming the form the column does take.
+`GEOMETRY` and `GEOGRAPHY` take the object their `GeospatialJSONMode` renders, described under [Geospatial Values](#geospatial-values). WKT is not a form any mode renders, so it is refused with an error naming the form the column does take.
 
 Numbers are checked against the column rather than cast through it, in both modes. A value takes the whole field, surrounding whitespace aside, and anything else is reported:
 
-| Column | Rule | Rejected up to v3.8.3 as |
+| Column | Rule | Rejected, for example |
 | --- | --- | --- |
-| `BOOLEAN`, `INT32`, `INT64`, `FLOAT`, `DOUBLE` | The physical type's range | `2023-12-25` into `INT32` stored the year `2023` |
-| `FLOAT16` | Go's 32-bit floating-point grammar, with surrounding whitespace allowed and the whole field consumed | `9.5abc` stored `9.5` |
-| `INT_8`…`INT_64`, `UINT_8`…`UINT_64` | The annotation's width and signedness | `256` into `UINT_8` stored `0`, `-1` stored `255`, `"123abc"` stored `123` |
-| `INTEGER` logical type | The annotation's width and signedness | already strict for text, but the number `1000` into `INTEGER(8)` stored `1000` |
-| `DATE`, `TIMESTAMP`, under either spelling | The physical type's range, for the bare day or tick count these also accept | `"19723abc"` stored day `19723`; a logical `TIMESTAMP` stored `"123abc"` as `123` |
+| `BOOLEAN`, `INT32`, `INT64`, `FLOAT`, `DOUBLE` | The physical type's range | `2023-12-25` into `INT32` |
+| `FLOAT16` | Go's 32-bit floating-point grammar, with surrounding whitespace allowed and the whole field consumed | `9.5abc` |
+| `INT_8`…`INT_64`, `UINT_8`…`UINT_64` | The annotation's width and signedness | `256` or `-1` into `UINT_8`, `"123abc"` |
+| `INTEGER` logical type | The annotation's width and signedness | the number `1000` into `INTEGER(8)` |
+| `DATE`, `TIMESTAMP`, under either spelling | The physical type's range, for the bare day or tick count these also accept | `"19723abc"` for a day, `"123abc"` for a logical `TIMESTAMP` |
 
-The rule holds however the value arrives. CSV and JSON writers use the same scanner for integer columns. Up to v3.8.3 the number form was cast through the column instead, so the same document could be stored differently depending on how it had been decoded.
+The rule holds however the value arrives. CSV and JSON writers use the same scanner for integer columns.
 
-`JSONWriter` takes the JSON form the column is written in, and from v3.9.0 reports the ones it is not. A column holding a number takes a JSON number: `{"n": "7"}` for an `INT64` is refused rather than parsed as text, as are the unsigned and signed integer annotations. `BOOLEAN` takes `true` or `false`, where `1` and `"true"` used to write `true` between them. `FLOAT` and `DOUBLE` additionally take the non-finite values in quotes, since JSON has no number for them: the reader emits `"NaN"`, `"Infinity"` and `"-Infinity"`, and any other spelling `strconv.ParseFloat` reads as non-finite, such as `"Inf"`, is taken as well. The annotations whose JSON form genuinely is a string are unaffected, because a string is what the reader produces for them and so what has to write back: `TIME`, `TIMESTAMP`, `INTERVAL`, `UUID`, `FLOAT16`, `DECIMAL`, the text and byte-backed columns, and `DATE` under its logical annotation. A column carrying only the legacy converted `DATE` reads back as its day count, a number, and takes either form. Errors name the column's physical type and the form supplied. Raw mode keeps its own grammar, described under [Value Modes](#value-modes).
+`JSONWriter` takes the JSON form the column is written in, and reports the ones it is not. A column holding a number takes a JSON number: `{"n": "7"}` for an `INT64` is refused rather than parsed as text, as are the unsigned and signed integer annotations. `BOOLEAN` takes `true` or `false`. `FLOAT` and `DOUBLE` additionally take the non-finite values in quotes, since JSON has no number for them: the reader emits `"NaN"`, `"Infinity"` and `"-Infinity"`, and any other spelling `strconv.ParseFloat` reads as non-finite, such as `"Inf"`, is taken as well. The annotations whose JSON form genuinely is a string are unaffected, because a string is what the reader produces for them and so what has to write back: `TIME`, `TIMESTAMP`, `INTERVAL`, `UUID`, `FLOAT16`, `DECIMAL`, the text and byte-backed columns, and `DATE` under its logical annotation. A column carrying only the legacy converted `DATE` reads back as its day count, a number, and takes either form. Errors name the column's physical type and the form supplied. Raw mode keeps its own grammar, described under [Value Modes](#value-modes).
 
-`JSONWriter` and `marshal.MarshalJSON` reject a row when two properties in one object resolve to the same schema field, including inside a struct MAP key. For a field named `x`, `{"x":1,"X":2}` is rejected. Through v3.13.2, either value could be written depending on Go map iteration order. Field matching uppercases an initial ASCII lowercase letter and preserves the case of later letters. For a field named `aB`, both `aB` and `AB` match. If the schema has no separate `ab` field, the marshaler ignores `ab` as an unknown property.
+`JSONWriter` rejects a row when two properties in one object resolve to the same schema field, including inside a struct MAP key. For a field named `x`, `{"x":1,"X":2}` is rejected. Field matching uppercases an initial ASCII lowercase letter and preserves the case of later letters. For a field named `aB`, both `aB` and `AB` match. If the schema has no separate `ab` field, the writer ignores `ab` as an unknown property.
 
-Both spellings of an integer annotation behave identically, which matters because a schema built from a tag carries both while a schema built from raw `parquet.SchemaElement` values may carry only the converted type. An annotation the physical type cannot hold, such as `INT_8` on an `INT64` column, is not applied at all: the column's own range decides, since that is what the read path renders. When a schema element carries a logical type, that alone decides, as it does on read: a converted `INT_8` under a logical `DATE` is not applied either.
+Both spellings of an integer annotation behave identically, which matters because a schema built from a tag carries both while a schema built from raw `format.SchemaElement` values may carry only the converted type. An annotation the physical type cannot hold, such as `INT_8` on an `INT64` column, is not applied at all: the column's own range decides, since that is what the read path renders. When a schema element carries a logical type, that alone decides, as it does on read: a converted `INT_8` under a logical `DATE` is not applied either.
 
 An 8- or 16-bit annotation is checked in raw mode as well, since every value it can hold fits the physical `INT32` and the two ranges therefore cannot disagree. `UINT_32` and `UINT_64` are the exception: raw mode carries the upper half of their range as a negative physical value, so the physical number is the whole story and there is nothing further to check.
 
-A column whose value travels as text taken at face value — base64 for a byte-backed column with nothing to interpret, the string itself for one annotated as text — requires an actual JSON string. A number or boolean is rejected rather than rendered to text and read as if it had been one: `true` is valid base64, so a JSON `true` used to be stored as the three bytes `b6 bb 9e`, and a number under `UseNumber` went the same way because `json.Number` is a string to Go. This is the change most likely to reach existing JSON data: `{"zip": 94110}` into a `UTF8` column now fails, where it used to be stored as `"94110"`. Quote such a value, or declare the column as the type it holds. `INT96` is not in that set: it reads its timestamp form and falls back to the bare 96-bit integer the column stores, so a number is a value it holds.
+A column whose value travels as text taken at face value — base64 for a byte-backed column with nothing to interpret, the string itself for one annotated as text — requires an actual JSON string. A number or boolean is rejected rather than rendered to text and read as if it had been one, even though `true` is valid base64 and a number under `UseNumber` is a `json.Number`, which is a string to Go. So `{"zip": 94110}` into a `UTF8` column fails. Quote such a value, or declare the column as the type it holds. `INT96` is not in that set: it reads its timestamp form and falls back to the bare 96-bit integer the column stores, so a number is a value it holds.
 
-The mode reaches the conversion helpers as `types.ValueOption`, which `parquet.StrToParquetTypeWithLogical` accepts as a trailing argument. `types.ValueConfig` and `types.ValueOption` are the former `types.JSONTypeConfig` and `types.JSONTypeOption`, which remain as deprecated aliases. `Writer[T]` over structs and maps is unaffected: its values are already typed, so there is no text to read either way.
+The mode reaches the conversion helpers as `parquet.ValueOption`, which `parquet.StrToParquetTypeWithLogical` accepts as a trailing argument. `Writer[T]` over structs and maps is unaffected: its values are already typed, so there is no text to read either way.
 
-`types.ConvertValue` takes the mode too, so a value reads back in the form it was written: raw rendering emits base64 for a byte-backed column and the underlying number otherwise, which is exactly what the raw write path takes.
-
-`types.ConvertToJSONType` renders the interpreted form whatever mode it is given, which is what it did before the mode existed; use `ConvertValue` for raw.
+`parquet.ConvertValue` takes the mode too, so a value reads back in the form it was written: raw rendering emits base64 for a byte-backed column and the underlying number otherwise, which is exactly what the raw write path takes.
 
 ### BSON Values
 
-A `BSON` column is a `BYTE_ARRAY` holding a BSON document, and its Go representation is a `[]byte` containing the raw document. Its interpreted form on both sides is [canonical MongoDB Extended JSON](https://www.mongodb.com/docs/manual/reference/mongodb-extended-json/): `types.ConvertValue` renders a document as Extended JSON text, and `JSONWriter`, `CSVWriter`, and the `types.StrToParquetType` helpers read that text back. Canonical rather than relaxed, because the `{"$numberInt": "1"}` wrappers are what distinguish an `int32` from an `int64` and an `ObjectID` from a string; relaxed and hand-written JSON such as `{"i": 1}` is accepted on input as well.
+A `BSON` column is a `BYTE_ARRAY` holding a BSON document, and its Go representation is a `[]byte` containing the raw document. Its interpreted form on both sides is [canonical MongoDB Extended JSON](https://www.mongodb.com/docs/manual/reference/mongodb-extended-json/): `parquet.ConvertValue` renders a document as Extended JSON text, and `JSONWriter`, `CSVWriter`, and the `parquet.StrToParquetType` helpers read that text back. Canonical rather than relaxed, because the `{"$numberInt": "1"}` wrappers are what distinguish an `int32` from an `int64` and an `ObjectID` from a string; relaxed and hand-written JSON such as `{"i": 1}` is accepted on input as well.
 
 The text is a JSON string in JSON output, not a nested object, so the document's own field order survives: a Go map would have reordered the fields and written back a different document. A JSON object for a `BSON` column is therefore an error rather than an alternative spelling. Text that is not exactly one JSON document fails the write with a `parse BSON` error, trailing text included.
 
@@ -617,15 +603,13 @@ Extended JSON is MongoDB's format and this library renders it as specified, incl
 | A malformed binary of the deprecated `0x02` subtype, missing the length prefix its payload carries | Gains that prefix on every pass through the rendering, rather than settling after one |
 | A document nested more than 200 levels deep | The driver's Extended JSON parser stops there, though its BSON decoder does not, so the text it renders will not parse again |
 
-Two of these fail louder than the rest, and a pipeline that reads a column and writes it back should expect it: where a wrapper-shaped document's value does not fit the type its key names — `{"$numberInt": "A"}`, or an `$oid` that is not hex — and where a document is nested past 200 levels, the rendering does not parse at all. Feeding such a rendering to a writer, or `marshal.ConvertToJSONFriendly` output straight into one, fails with a `parse BSON` error rather than storing a changed document.
+Two of these fail louder than the rest, and a pipeline that reads a column and writes it back should expect it: where a wrapper-shaped document's value does not fit the type its key names — `{"$numberInt": "A"}`, or an `$oid` that is not hex — and where a document is nested past 200 levels, the rendering does not parse at all. Feeding such a rendering to a writer, or `parquet.ConvertToJSONFriendly` output straight into one, fails with a `parse BSON` error rather than storing a changed document.
 
-The write path has the same shape: the Extended JSON parser accepts a raw byte in a key that the rendering then spells U+FFFD, so text written and text read back can disagree. So a read-modify-write of one of these documents through the interpreted path changes it, without an error. That is a property of Extended JSON rather than of this library, and raw mode is the way around it. Rendering costs about 1.25 to 1.4 times the `map[string]any` conversion it replaces, and raw mode roughly 30 to 40 times less than either; `BenchmarkBSON` measures all three.
-
-Releases up to v3.8.3 rendered a document as a `map[string]any`, which cannot express `ObjectID`, `Decimal128`, dates, binary subtypes or integer widths, and only `JSONWriter` could write a valid document at all — it base64-decoded the string it was given through the byte-array guess, while `CSVWriter` stored the characters verbatim, so a `BSON` column written from CSV never held BSON and the reader base64-encoded that ASCII a second time on the way out. That rendering had ambiguities of its own, which this one removes: an `ObjectID` was indistinguishable from a string holding its hex, an `int32` from an `int64`, and field order was lost to Go's map. Removing the byte-array guess earlier in v3.9.0 left interpreted writes refused outright until this form arrived. Raw mode is unchanged throughout: base64 of the document bytes in both directions.
+The write path has the same shape: the Extended JSON parser accepts a raw byte in a key that the rendering then spells U+FFFD, so text written and text read back can disagree. So a read-modify-write of one of these documents through the interpreted path changes it, without an error. That is a property of Extended JSON rather than of this library, and raw mode is the way around it. Rendering costs about 1.25 to 1.4 times a `map[string]any` conversion, and raw mode roughly 30 to 40 times less than either; `BenchmarkBSON` measures all three.
 
 ### Geospatial Values
 
-A `GEOMETRY` or `GEOGRAPHY` column is a `BYTE_ARRAY` holding WKB. Unlike every other logical type, its interpreted form is not one shape but four, chosen by `types.GeospatialJSONMode`, and the write path takes whichever one the same config renders. Symmetry is by mode rather than by shape: no sniffing, and nothing to guess.
+A `GEOMETRY` or `GEOGRAPHY` column is a `BYTE_ARRAY` holding WKB. Unlike every other logical type, its interpreted form is not one shape but four, chosen by `parquet.GeospatialJSONMode`, and the write path takes whichever one the same config renders. Symmetry is by mode rather than by shape: no sniffing, and nothing to guess.
 
 | Mode | Form, read and written | Round trips exactly |
 | --- | --- | --- |
@@ -636,12 +620,13 @@ A `GEOMETRY` or `GEOGRAPHY` column is a `BYTE_ARRAY` holding WKB. Unlike every o
 
 `JSONWriter` is handed the object itself, which is the one case where a primitive column takes a JSON object rather than a scalar. `CSVWriter` has no way to carry an object, so a geospatial cell is the JSON text of that same object.
 
-GeoJSON cannot always carry the bytes back, and every reason is a property of that form rather than of the column:
+GeoJSON mode cannot always carry the bytes back:
 
 | Limit | Consequence |
 | --- | --- |
-| `CoordPrecision` defaults to 6, so coordinates are rounded before they are rendered | `WithGeospatialCoordinatePrecision(-1)` turns rounding off and restores the exact round trip |
-| GeoJSON has no M ordinate, and Z is not read yet (#439) | a geometry carrying either is refused on read in GeoJSON and hybrid mode, so it never reaches the write path; hex and base64 carry it untouched in both directions |
+| `CoordPrecision` defaults to 6, so coordinates are rounded before they are rendered | `WithGeospatialCoordinatePrecision(-1)` turns rounding off, so coordinates round trip exactly |
+| The GeoJSON write path always encodes little-endian WKB | a big-endian value writes back as the same geometry in different bytes |
+| GeoJSON has no M ordinate | a geometry carrying one is refused on read in GeoJSON and hybrid mode, so it never reaches the write path; hex and base64 carry it untouched in both directions |
 | `GeospatialReprojector` transforms to CRS84 one way, with no inverse | a reprojected rendering cannot be written back to its original CRS |
 
 So a read-modify-write in GeoJSON mode can move a coordinate, quietly, at the default precision. The three WKB-carrying modes have no such gap, and raw mode — base64 of the WKB, unchanged in both directions — costs a third to a fifth of what the others do, `BenchmarkGeospatial` measuring all five.
@@ -656,7 +641,7 @@ The check is also the one way the reader can hand you a value it will not take b
 
 A `UUID` column is a `FIXED_LEN_BYTE_ARRAY(16)`. Pass the 16 raw bytes in a `[]byte` field when writing typed rows.
 
-Writers that take string input parse the value instead. `JSONWriter`, `CSVWriter`, and the `types.StrToParquetTypeWithLogical` helper accept these textual forms:
+Writers that take string input parse the value instead. `JSONWriter`, `CSVWriter`, and the `parquet.StrToParquetTypeWithLogical` helper accept these textual forms:
 
 | Form | Example |
 | --- | --- |
@@ -667,7 +652,7 @@ Writers that take string input parse the value instead. `JSONWriter`, `CSVWriter
 
 The writers pass the column's declared width to those helpers themselves; a direct caller has to pass `16`, as noted under [Fixed widths](#fixed-widths).
 
-Any other input fails the write with a `parse UUID` error, including a 38-byte string in some wrapper other than braces such as `[550e8400-e29b-41d4-a716-446655440000]`. Releases up to v3.8.2 silently wrote unparsable input as the raw bytes of the string itself, padding or truncating it to 16 bytes and corrupting the column value, and a `UUID` column declared with a width other than 16 truncated every value it stored. That fallback also let a 16-byte binary string through unchanged; convert such values to one of the forms above first, for example with `uuid.FromBytes([]byte(v))` and `String()`.
+Any other input fails the write with a `parse UUID` error, including a 38-byte string in some wrapper other than braces such as `[550e8400-e29b-41d4-a716-446655440000]`. A 16-byte binary string is not one of these forms; convert such a value first, for example with `uuid.FromBytes([]byte(v))` and `String()`.
 
 JSON output renders UUID columns as canonical dashed strings, so values read that way can be written back without conversion.
 
@@ -675,7 +660,7 @@ JSON output renders UUID columns as canonical dashed strings, so values read tha
 
 A `DECIMAL` column stores an unscaled integer and a fixed `scale`. Every conversion here carries that integer as a `big.Int`, so a `DECIMAL(38, 2)` stays exact end to end.
 
-`JSONWriter`, `CSVWriter`, and the `types.StrToParquetType` helpers parse decimal text at arbitrary precision. Plain (`123.45`) and exponent (`1.2345e2`) forms are both accepted. Digits below the column's scale are rounded half away from zero, the rule SQL engines use when casting to a narrower `DECIMAL`. Bad input fails the write rather than being stored as a different number:
+`JSONWriter`, `CSVWriter`, and the `parquet.StrToParquetType` helpers parse decimal text at arbitrary precision. Plain (`123.45`) and exponent (`1.2345e2`) forms are both accepted. Digits below the column's scale are rounded half away from zero, the rule SQL engines use when casting to a narrower `DECIMAL`. Bad input fails the write rather than being stored as a different number:
 
 | Input | Error |
 | --- | --- |
@@ -687,33 +672,30 @@ The precision check needs the `DECIMAL` logical type. Every schema built from a 
 
 JSON output is the exact decimal text, trailing zeros included, carried in a `json.Number`. `encoding/json` writes that as a bare number, so a `DECIMAL(38, 2)` reads back as `123456789012345678901234.56` and can be written back unchanged. Decoding into a Go `float64` still yields one, with the rounding that implies.
 
-Releases up to v3.8.3 routed DECIMAL through `float64`, silently rounding anything past about 16 digits. `9999999999999999.99` was stored as `1000000000000000000`, and the value above read back as `1.2345678901234569e+23`.
-
 ### TIME Values
 
 A `TIME` column holds elapsed time since midnight, so the only legal values are `[0, 24h)`: for `TIME_MILLIS` that is `0` through `86399999`, and `86400000` is already out of range.
 
-`JSONWriter`, `CSVWriter`, and the `types.StrToParquetType` helpers accept either a clock string (`23:59:59.999`, `12:34:56.789012345`, or `12:34:56` with no fraction) or a bare count of the column's unit since midnight. A value past the end of the day, or a negative one, fails the write with an `outside [0, 24h)` error, and input that is neither form, `12abc` included, fails with a `parse TIME_MILLIS` error rather than being stored as the digits it happens to start with. `Writer[T]` over structs and maps stores the integer as given, checking nothing, the same way it handles `UUID` and `DECIMAL`.
+`JSONWriter`, `CSVWriter`, and the `parquet.StrToParquetType` helpers accept either a clock string (`23:59:59.999`, `12:34:56.789012345`, or `12:34:56` with no fraction) or a bare count of the column's unit since midnight. A value past the end of the day, or a negative one, fails the write with an `outside [0, 24h)` error, and input that is neither form, `12abc` included, fails with a `parse TIME_MILLIS` error rather than being stored as the digits it happens to start with. `Writer[T]` over structs and maps stores the integer as given, checking nothing, the same way it handles `UUID` and `DECIMAL`.
 
 JSON writers accept numeric TIME values and reject fractional tick counts.
 
-JSON output renders a `TIME` as `HH:MM:SS` with the column's fractional width. An out-of-range value can now only come from another writer; the sign applies to the whole value and the hour field grows past 24, so `-1000` reads as `-00:00:01.000` and 25 hours as `25:00:00.000`, neither of which can be written back as a different value. Releases up to v3.8.3 signed each component separately, rendering `-1000` as `00:00:-1.000` and rewriting that string as `0`, and rewrote their own `25:00:00.000` as `25`.
+JSON output renders a `TIME` as `HH:MM:SS` with the column's fractional width. An out-of-range value can only come from another writer; the sign applies to the whole value and the hour field grows past 24, so `-1000` reads as `-00:00:01.000` and 25 hours as `25:00:00.000`, neither of which can be written back as a different value.
 
 ### TIMESTAMP Values
 
 A `TIMESTAMP` column stores a count of milliseconds, microseconds, or nanoseconds since the Unix epoch, and `JSONWriter`, `CSVWriter`, and `parquet.StrToParquetTypeWithLogical` accept either an RFC 3339 timestamp or that bare count. Bare counts must occupy the whole field, so `"123abc"` fails for both logical and legacy converted annotations.
 
-Local timestamps (`isAdjustedToUTC=false`) preserve the input's wall-clock fields. For a local millisecond column, `2023-07-01T00:00:00-07:00`, `2023-07-01T00:00:00Z`, and `2023-07-01T00:00:00` all render as `2023-07-01T00:00:00.000`. Through v3.13.2 the CSV and JSON writers first converted offset-bearing input to UTC, so they stored `07:00` in the local column for that `-07:00` example. They now store `00:00`. For a UTC-adjusted column, the same offset-bearing input renders as `2023-07-01T07:00:00.000Z`, and input without an offset is taken as UTC; through v3.16.0 it was rejected.
+Local timestamps (`isAdjustedToUTC=false`) preserve the input's wall-clock fields. For a local millisecond column, `2023-07-01T00:00:00-07:00`, `2023-07-01T00:00:00Z`, and `2023-07-01T00:00:00` all render as `2023-07-01T00:00:00.000`. For a UTC-adjusted column, the same offset-bearing input renders as `2023-07-01T07:00:00.000Z`, and input without an offset is taken as UTC.
 
 Legacy converted timestamp and time types stand for UTC-adjusted values, as the Parquet specification defines them:
 
 - A field tagged `convertedtype=TIMESTAMP_MILLIS`, `TIMESTAMP_MICROS`, `TIME_MILLIS`, or `TIME_MICROS` is written with a UTC-adjusted logical type. Add `isadjustedtoutc=false` for a local one.
 - A local millisecond or microsecond timestamp or time still carries the legacy converted type alongside its local logical type, as the specification requires for older readers. Its logical type decides how it is read. Nanosecond units have no converted type.
-- Through v3.16.0 these tags were written with a local logical type, so readers such as PyArrow read those columns as local. Files already written keep their annotations.
 
-`parquet.TIMESTAMP_MILLISToTime`, `parquet.TIMESTAMP_MICROSToTime`, and `parquet.TIMESTAMP_NANOSToTime` return local timestamp fields in `time.UTC`. Through v3.13.2 they added the count to the epoch in `time.Local` and returned a time in that location. Daylight-saving changes could shift the displayed hour, and JSON output included a trailing `Z`. Callers using `.Unix()` on the returned time can now get a different instant. To interpret those fields in a particular location, construct a `time.Date` with the returned calendar and clock fields and the intended location.
+`parquet.TIMESTAMP_MILLISToTime`, `parquet.TIMESTAMP_MICROSToTime`, and `parquet.TIMESTAMP_NANOSToTime` return local timestamp fields in `time.UTC`. To interpret those fields in a particular location, construct a `time.Date` with the returned calendar and clock fields and the intended location.
 
-Millisecond and microsecond conversions use the column's own unit. Through v3.8.3 the string write path scaled both from nanoseconds, so dates such as `2300-01-01T00:00:00Z` wrapped. It also truncated negative fractions toward zero, storing `1969-12-31T23:59:59.9995Z` as zero milliseconds instead of `-1`. Through v3.13.2 the exported time conversion helpers still scaled through nanoseconds, as did the `ToISO8601` helpers used by `marshal.ConvertToJSONFriendly`. They now read `253402300799999` milliseconds as `9999-12-31T23:59:59.999Z`. For `TIMESTAMP_NANOS` columns, the string writers reject dates outside the nanosecond range (roughly 1678 through 2262).
+Millisecond and microsecond conversions use the column's own unit rather than scaling through nanoseconds, so `253402300799999` milliseconds reads as `9999-12-31T23:59:59.999Z`, and `1969-12-31T23:59:59.9995Z` is stored as `-1` millisecond. For `TIMESTAMP_NANOS` columns, the string writers reject dates outside the nanosecond range (roughly 1678 through 2262).
 
 `parquet.TimeToTIMESTAMP_MILLIS`, `parquet.TimeToTIMESTAMP_MICROS`, and `parquet.TimeToTIMESTAMP_NANOS` return `(int64, error)`. If the count in the requested unit overflows, the helper returns zero and an error matching `errors.Is(err, strconv.ErrRange)`. Milliseconds and microseconds round down to the start of the tick, including before the epoch. The [all types example](example/all_types/all_types.go) shows how to handle conversion errors for all three units.
 
@@ -725,11 +707,9 @@ A `TIMESTAMP` annotation that names no unit, including one whose unit field is s
 
 ### INT96 Values
 
-An `INT96` column stores a nanosecond within the day followed by a Julian day, spanning 4713 BC to year 5874898. Both halves are carried whole: JSON output renders the value as an ISO 8601 timestamp with all nine fractional digits, and `JSONWriter`, `CSVWriter`, and `types.ParseINT96String` read that form back, including years that are negative or wider than four digits. A year has at least four digits after an optional minus sign, so `0999`, `-0123`, and `10000` are accepted while `999` and `-123` are not.
+An `INT96` column stores a nanosecond within the day followed by a Julian day, spanning 4713 BC to year 5874898. Both halves are carried whole: JSON output renders the value as an ISO 8601 timestamp with all nine fractional digits, and `JSONWriter`, `CSVWriter`, and `parquet.ParseINT96String` read that form back, including years that are negative or wider than four digits. A year has at least four digits after an optional minus sign, so `0999`, `-0123`, and `10000` are accepted while `999` and `-123` are not.
 
-A timestamp the column cannot hold fails the write rather than being stored as a different one: a day past either end of the range gives an `outside the range an INT96 can hold` error, and a day that does not exist in the year supplied, such as `10001-02-29`, gives an `out of range for February` error. Input that is neither a timestamp nor a bare integer fails with a `parse INT96 timestamp` error; up to v3.8.3 it fell through to the integer form, so a rejected timestamp was stored as whatever digits it started with, and `5874898-06-04T00:00:00Z` became the number 5874898. The legacy bare-integer form accepts either sign and writes the whole value little-endian, but its magnitude must fit in 96 bits; larger positive or negative values are rejected rather than silently losing their high bits.
-
-Releases up to v3.8.3 converted through a nanosecond offset from the Unix epoch, which only covers 1678 through 2262. A day outside that window wrapped onto an unrelated date, so Julian day 0 read as `1717-12-28T19:20:10.805067776Z` and writing that string back stored a different value again; sub-microsecond digits were dropped in both directions, so an `INT96` from another writer lost its last three digits on any read-modify-write.
+A timestamp the column cannot hold fails the write rather than being stored as a different one: a day past either end of the range gives an `outside the range an INT96 can hold` error, and a day that does not exist in the year supplied, such as `10001-02-29`, gives an `out of range for February` error. Input that is neither a timestamp nor a bare integer fails with a `parse INT96 timestamp` error. The legacy bare-integer form accepts either sign and writes the whole value little-endian, but its magnitude must fit in 96 bits; larger positive or negative values are rejected rather than silently losing their high bits.
 
 ### Repetition Types
 
@@ -739,7 +719,7 @@ Releases up to v3.8.3 converted through a nanosecond offset from the Unix epoch,
 | `OPTIONAL` | `V1 *int32` with tag `parquet:"name=v1, type=INT32"` | Use a pointer for optional fields |
 | `REPEATED` | `V1 []int32` with tag `parquet:"name=v1, type=INT32, repetitiontype=REPEATED"` | Use a slice with `repetitiontype=REPEATED` |
 
-An `OPTIONAL` field must be a pointer, including `[]byte`, LIST, MAP, and struct fields; that is the only way the writer can tell a present value from a null. The one exception is a `VARIANT` column, which may also be an interface such as `any`. From v3.9.2 a writer created from a Go struct rejects any other `OPTIONAL` field; up to v3.9.1 it accepted them and wrote every value as null. A writer created from a JSON schema, a `*schema.SchemaHandler`, or a `[]*parquet.SchemaElement` has no Go type to check, so structs written through it must follow the same rule themselves. Readers still accept non-pointer `OPTIONAL` fields and read a null as the zero value.
+An `OPTIONAL` field must be a pointer, including `[]byte`, LIST, MAP, and struct fields; that is the only way the writer can tell a present value from a null. The one exception is a `VARIANT` column, which may also be an interface such as `any`. A writer created from a Go struct rejects any other `OPTIONAL` field. A writer created from a JSON schema, a `*parquet.SchemaHandler`, or a `[]*format.SchemaElement` has no Go type to check, so structs written through it must follow the same rule themselves. Readers still accept non-pointer `OPTIONAL` fields and read a null as the zero value.
 
 LIST and REPEATED are different in the Parquet format. Prefer LIST for list data. Standard and non-standard LIST/MAP layouts are both supported.
 
@@ -749,17 +729,7 @@ The reader recognizes LIST and MAP groups by their annotation and structure.
 
 - For example, a group with logical type `LIST` and converted type `MAP` is read as a LIST.
 - A three-level LIST can use any names for its repeated group and element. For example, Athena writes `bag` and `array_element` instead of `list` and `element`. Such a file reads into a Go slice declared with `type=LIST`. Without a schema, it infers as a slice.
-- Some repeated groups are the list element itself, not a wrapper, whatever they are named. This applies when the group's only field is itself repeated, or when the group is named `array` or `<list>_tuple`. This is the Parquet spec's legacy rule, and a typed read never skips such a group as a wrapper. The same goes for a repeated field directly under the LIST, whether a leaf or a group of several fields. Without a schema these infer as a struct holding the repeated field, and `marshal.ConvertToJSONFriendly` renders them as a list of that element, so `[{"element":[1,2]},{"element":[3]}]` for a `list` group around a repeated `element`.
-
-Up to v3.9.2, the reader behaved differently:
-
-| File | Up to v3.9.2 | Now |
-| --- | --- | --- |
-| LIST with names other than `list` and `element` | Typed read failed with `Column not found`; inferred as nested structs of the wrappers | Reads and infers as a slice |
-| LIST or MAP with only the logical type set | Inferred as nested structs | Infers as a slice or map |
-| Repeated group named `list` whose only field is a repeated `element` | Inferred as a nested list | The `list` group is the element, so it renders as a list of `{"element": [...]}` objects |
-
-Up to v3.9.3, `marshal.ConvertToJSONFriendly` rendered a LIST whose repeated field is the element as an object keyed by that field's name, such as `{"element":[1,2]}`, unless the field was named `array`. v3.9.3 also rendered a `list` group around a repeated `element` this way, as `{"list":[...]}`.
+- Some repeated groups are the list element itself, not a wrapper, whatever they are named. This applies when the group's only field is itself repeated, or when the group is named `array` or `<list>_tuple`. This is the Parquet spec's legacy rule, and a typed read never skips such a group as a wrapper. The same goes for a repeated field directly under the LIST, whether a leaf or a group of several fields. Without a schema these infer as a struct holding the repeated field, and `parquet.ConvertToJSONFriendly` renders them as a list of that element, so `[{"element":[1,2]},{"element":[3]}]` for a `list` group around a repeated `element`.
 
 ## Encoding Support
 
@@ -777,26 +747,26 @@ Up to v3.9.3, `marshal.ConvertToJSONFriendly` rendered a LIST whose repeated fie
 Encoding notes:
 
 - For maximum compatibility, use `PLAIN` and `PLAIN_DICTIONARY`.
-- Dictionary indices use the minimum bit width required by the completed row-group dictionary. Encoded dictionary value bytes are capped at 1 MiB by default, after which the writer uses `PLAIN` encoding for subsequent pages; tune the cap with `writer.WithMaxDictionarySize`.
-- `writer.WithDataPageVersion(2)` applies to both dictionary-encoded and plain data pages.
-- The writer still limits `DELTA_BINARY_PACKED` and `DELTA_LENGTH_BYTE_ARRAY` to data page v2, though the spec allows them on v1. `DELTA_BYTE_ARRAY` works with either version; up to v3.12.0 it was rejected on v1 pages for `BYTE_ARRAY` columns too.
+- Dictionary indices use the minimum bit width required by the completed row-group dictionary. Encoded dictionary value bytes are capped at 1 MiB by default, after which the writer uses `PLAIN` encoding for subsequent pages; tune the cap with `parquet.WithMaxDictionarySize`.
+- `parquet.WithDataPageVersion(2)` applies to both dictionary-encoded and plain data pages.
+- The writer still limits `DELTA_BINARY_PACKED` and `DELTA_LENGTH_BYTE_ARRAY` to data page v2, though the spec allows them on v1. `DELTA_BYTE_ARRAY` works with either version.
 - The writer rejects `PLAIN_DICTIONARY` and `RLE_DICTIONARY` on `BOOLEAN` columns, since Apache Arrow and other readers cannot decode a BOOLEAN dictionary. Readers still accept the encoding in struct tags and JSON schemas, so files that already use one remain readable.
-- Readers cap the decoded `DELTA_BYTE_ARRAY` and `DELTA_LENGTH_BYTE_ARRAY` values they return per batch of 1,024 values at 256 MB by default, and fail the read with a `batch budget` error beyond it; change the cap with `reader.WithMaxDecodedBatchBytes`. Only `DELTA_BYTE_ARRAY` can exceed its page, since prefix reuse lets a small page expand to many times its size; `DELTA_LENGTH_BYTE_ARRAY` stores every value's bytes, so the decoded page size limit already bounds it. Skipped values do not count toward the cap, and neither does a value that repeats the previous one or a prefix at least half its length, since it shares that value's bytes instead of copying them; shorter prefixes are copied so they never keep a much larger value alive. It bounds decoded output, not peak memory: the page buffer and the decoder's working copy of the previous value are held alongside the returned values.
-- A dictionary-encoded data page whose index falls outside its dictionary fails the read or skip with a `dictionary index ... out of range` error, and one whose column chunk has no dictionary page fails with `dictionary-encoded page has no dictionary`. Up to v3.9.2 such indices were kept and read back as values of the column type, so a corrupt page produced made-up data.
-- Use `omitstats=true` in a field tag to skip statistics for large array fields. From v3.9.0 the column chunk then carries no `Statistics` at all, no `SizeStatistics`, and no column index — including a column whose pages are all null, whose index used to survive because all-null bounds are valid and would have published level histograms for it — and the writer skips the walk over every `BYTE_ARRAY` value that `unencoded_byte_array_data_bytes` needs, which is the cost the tag is reached for. Up to v3.8.3 it suppressed only `Statistics`, which was still written as an empty struct, while `SizeStatistics` was measured and published in full. Row counts and level histograms are still computed, since the offset index counts rows and null-page detection reads the definition-level histogram whether statistics are written or not.
+- Readers cap the decoded `DELTA_BYTE_ARRAY` and `DELTA_LENGTH_BYTE_ARRAY` values they return per batch of 1,024 values at 256 MB by default, and fail the read with a `batch budget` error beyond it; change the cap with `parquet.WithMaxDecodedBatchBytes`. Only `DELTA_BYTE_ARRAY` can exceed its page, since prefix reuse lets a small page expand to many times its size; `DELTA_LENGTH_BYTE_ARRAY` stores every value's bytes, so the decoded page size limit already bounds it. Skipped values do not count toward the cap, and neither does a value that repeats the previous one or a prefix at least half its length, since it shares that value's bytes instead of copying them; shorter prefixes are copied so they never keep a much larger value alive. It bounds decoded output, not peak memory: the page buffer and the decoder's working copy of the previous value are held alongside the returned values.
+- A dictionary-encoded data page whose index falls outside its dictionary fails the read or skip with a `dictionary index ... out of range` error, and one whose column chunk has no dictionary page fails with `dictionary-encoded page has no dictionary`.
+- Use `omitstats=true` in a field tag to skip statistics for large array fields. The column chunk then carries no `Statistics`, no `SizeStatistics`, and no column index, even when all its pages are null, and the writer skips the walk over every `BYTE_ARRAY` value that `unencoded_byte_array_data_bytes` needs, which is the cost the tag is reached for. Row counts and level histograms are still computed, since the offset index counts rows and null-page detection reads the definition-level histogram whether statistics are written or not.
 - Whenever min/max statistics are available, the current `min_value`/`max_value` fields are written. The deprecated `min`/`max` fields (PARQUET-251) are limited to signed sort orders; for unsigned-ordered columns (e.g. `BYTE_ARRAY`/UTF8 and unsigned integer logical types) they are omitted so legacy readers do not misinterpret them.
-- `SizeStatistics.unencoded_byte_array_data_bytes` counts the bytes of each `BYTE_ARRAY` value present at the column's maximum definition level, excluding the four-byte length prefixes and counting a repeated value once per occurrence, on dictionary-encoded and plain pages alike. Up to v3.8.3 a dictionary-encoded column reported zero instead of its true total, which a reader sizing a decompression buffer from it would believe.
-- `OffsetIndex.unencoded_byte_array_data_bytes` carries that same measurement per page, from v3.9.0, so a reader pruning at page level sizes a buffer for the page it is about to read. The list covers every page of a chunk or is absent: an all-null page counts zero and keeps its slot, while a column of another type, or one tagged `omitstats`, carries no list at all.
-- For a fully dictionary-encoded column chunk, `distinct_count` gives the exact number of distinct non-null values in that column for that row group alone. The writer omits the statistic for columns tagged `omitstats=true` and for chunks that fall back to `PLAIN` because adding a dictionary entry would exceed the limit set by `writer.WithMaxDictionarySize`. It also omits the count for `BYTE_ARRAY` decimals (one number can have several byte widths), `FLOAT16` (two zero encodings), and `GEOMETRY`/`GEOGRAPHY` (two WKB byte orders). Fixed-width decimals retain the count.
-- `FLOAT` and `DOUBLE` dictionaries preserve both signs of zero. Through v3.15.0, if a chunk's dictionary encountered both signs, it stored only the first sign, so affected rows in existing files read back with that sign. The two signs compare equal and contribute one value to `distinct_count`.
+- `SizeStatistics.unencoded_byte_array_data_bytes` counts the bytes of each `BYTE_ARRAY` value present at the column's maximum definition level, excluding the four-byte length prefixes and counting a repeated value once per occurrence, on dictionary-encoded and plain pages alike.
+- `OffsetIndex.unencoded_byte_array_data_bytes` carries that same measurement per page, so a reader pruning at page level sizes a buffer for the page it is about to read. The list covers every page of a chunk or is absent: an all-null page counts zero and keeps its slot, while a column of another type, or one tagged `omitstats`, carries no list at all.
+- For a fully dictionary-encoded column chunk, `distinct_count` gives the exact number of distinct non-null values in that column for that row group alone. The writer omits the statistic for columns tagged `omitstats=true` and for chunks that fall back to `PLAIN` because adding a dictionary entry would exceed the limit set by `parquet.WithMaxDictionarySize`. It also omits the count for `BYTE_ARRAY` decimals (one number can have several byte widths), `FLOAT16` (two zero encodings), and `GEOMETRY`/`GEOGRAPHY` (two WKB byte orders). Fixed-width decimals retain the count.
+- `FLOAT` and `DOUBLE` dictionaries preserve both signs of zero. The two signs compare equal and contribute one value to `distinct_count`.
 - `FLOAT` and `DOUBLE` NaNs with identical bits share a dictionary entry. Different NaN bit patterns retain separate entries. The writer omits `distinct_count` when a chunk contains a NaN because NaN never compares equal to itself.
-- A column whose annotation has no defined sort order carries no `min`/`max` statistics: the `INTERVAL` converted type, whose ordering the specification leaves undefined, and `GEOMETRY`/`GEOGRAPHY`, for which `GeospatialStatistics` carries the bounds instead. Up to v3.8.3 a dictionary-encoded column of either kind wrote them anyway, from the raw bytes. A chunk with no min/max carries no `ColumnIndex` at all, since the index requires bounds, so its per-page null counts and level histograms go with them.
-- For `FLOAT`, `DOUBLE`, and `FLOAT16`, the writer stores a zero minimum as `-0.0` and a zero maximum as `+0.0` in page statistics, column indexes, and chunk statistics, even when the column contains only one sign of zero. Both signs compare equal under Parquet's type-defined order, so the bounds remain marked exact. Through v3.13.2 a zero bound could retain the sign of the input.
+- A column whose annotation has no defined sort order carries no `min`/`max` statistics: the `INTERVAL` converted type, whose ordering the specification leaves undefined, and `GEOMETRY`/`GEOGRAPHY`, for which `GeospatialStatistics` carries the bounds instead. A chunk with no min/max carries no `ColumnIndex` at all, since the index requires bounds, so its per-page null counts and level histograms go with them.
+- For `FLOAT`, `DOUBLE`, and `FLOAT16`, the writer stores a zero minimum as `-0.0` and a zero maximum as `+0.0` in page statistics, column indexes, and chunk statistics, even when the column contains only one sign of zero. Both signs compare equal under Parquet's type-defined order, so the bounds remain marked exact.
 - Column indexes advertise `ASCENDING` or `DESCENDING` boundary order when both page-level minimum and maximum bounds are monotonic under the column's Parquet sort order. Null-only pages are ignored when determining the order; non-monotonic bound sequences are marked `UNORDERED`. NaN never appears as a bound, so it cannot make a sequence non-monotonic.
 
 ### Binary statistics bound truncation
 
-Binary footer statistics and column-index bounds are not truncated by default, preserving the writer's historical behavior. Enable truncation and set its target byte length with `writer.WithBinaryMinMaxTruncateLength`.
+Binary footer statistics and column-index bounds are not truncated by default. Enable truncation and set its target byte length with `parquet.WithBinaryMinMaxTruncateLength`.
 
 The maximum length applies only to these column types:
 
@@ -823,11 +793,11 @@ With `WithEnforceUTF8(true)`, both `DecodeStatisticsMinMax` and `ReadColumnIndex
 Compression notes:
 
 - Writers default to `SNAPPY`.
-- Set a file-level codec with `writer.WithCompressionCodec`.
+- Set a file-level codec with `parquet.WithCompressionCodec`.
 - Set a per-column codec with a struct tag such as `parquet:"name=col, compression=GZIP"`.
-- Set codec-level compression levels with `writer.WithCompressionLevel(codec, level)`. To override that level for one column, use a tag such as `compression=GZIP:9` in a Go struct, JSON schema, or CSV metadata.
-- `LZ4` is deprecated and ambiguous: files in the wild carry either the Hadoop block framing that parquet-mr writes or the framed LZ4 format. Reads accept both, detected from the payload. Writes emit the Hadoop block framing, so a file written with `LZ4` is readable by parquet-mr and Arrow. Releases up to v3.7.4 wrote the framed format under this codec, and those files still read. Use `LZ4_RAW`, which uses raw LZ4 blocks and is the preferred LZ4 variant in the Parquet specification.
-- Readers enforce a decoded page size limit, defaulting to 256 MB, set with `reader.WithMaxDecompressedSize`.
+- Set codec-level compression levels with `parquet.WithCompressionLevel(codec, level)`. To override that level for one column, use a tag such as `compression=GZIP:9` in a Go struct, JSON schema, or CSV metadata.
+- `LZ4` is deprecated and ambiguous: files in the wild carry either the Hadoop block framing that parquet-mr writes or the framed LZ4 format. Reads accept both, detected from the payload. Writes emit the Hadoop block framing, so a file written with `LZ4` is readable by parquet-mr and Arrow. Use `LZ4_RAW`, which uses raw LZ4 blocks and is the preferred LZ4 variant in the Parquet specification.
+- Readers enforce a decoded page size limit, defaulting to 256 MB, set with `parquet.WithMaxDecompressedSize`.
 
 ## Readers and Writers
 
@@ -848,7 +818,7 @@ Reader types:
 
 `Reader[T]` and `Writer[T]` take a struct, a pointer to a struct, or `any` as `T`; their constructors reject any other type. A struct `T` supplies the schema through its tags unless `WithSchema` replaces it with a JSON schema string, a `*SchemaHandler`, a `[]*format.SchemaElement`, or a pointer to another tagged struct. `Writer[any]` takes its schema from `WithSchema` or a later `SetSchemaFromJSON` and writes any row that schema can marshal: a struct, a pointer to one, or a `map[string]any` keyed by the schema's Go field names (`inname`), not its column names. `Reader[any]` without `WithSchema` returns rows of a struct type inferred from the file; `ConvertToJSONFriendly` turns them into `map[string]any` values. `map[string]any` is not a valid `T`: write maps through `Writer[any]` and read them through `ConvertToJSONFriendly`.
 
-When a reader infers its schema or a writer takes `[]*parquet.SchemaElement`, each sibling column gets a distinct Go field name. If multiple file names map to the same Go name, a unique exact spelling keeps it. Otherwise, the first sibling in schema order keeps it. The others get the first available numeric suffix starting at `_1`. For example, `foo` and `Foo` become `Foo_1` and `Foo`, while `a-b` and `a45b` in that order become `A45b` and `A45b_1`.
+When a reader infers its schema or a writer takes `[]*format.SchemaElement`, each sibling column gets a distinct Go field name. If multiple file names map to the same Go name, a unique exact spelling keeps it. Otherwise, the first sibling in schema order keeps it. The others get the first available numeric suffix starting at `_1`. For example, `foo` and `Foo` become `Foo_1` and `Foo`, while `a-b` and `a45b` in that order become `A45b` and `A45b_1`.
 
 If siblings have identical file names, use the zero-based leaf positions with `ReadColumnByIndex` and `SkipRowsByIndex`. Each position has its own cursor. If the repeated file name is also a Go field name, every occurrence gets a suffix. For example, two `Foo` columns become `Foo_1` and `Foo_2` when those names are available. An inferred reader keeps both fields, and its `InternalFooter` uses the same distinct Go names. An ambiguous file path returns `ErrSchemaMismatch` for column reads and skips, Bloom filter lookups, column keys, and typed projections that select it. A projection can still read other columns.
 
@@ -944,9 +914,9 @@ Typed, CSV, and JSON writers accept a row before attempting an automatic flush. 
 
 Errors from checks before conversion, such as a context already canceled on entry, occur before the writer accepts the row.
 
-`Reader.SkipRows` jumps ahead using the file's own positional metadata: it skips whole row groups by their declared row counts and, when a column offset index is present, seeks straight to the target data page instead of decoding every page along the way. Both are taken on trust, the same way the reader already trusts row group row counts everywhere else, so a corrupted file could in theory point a skip at the wrong row. That is really a broken file rather than a reader bug, and parquet-go just does its best with what the file declares: if an offset index is missing or structurally unusable it quietly falls back to a plain sequential skip, which reads the real page boundaries.
+`Reader.SkipRows` jumps ahead using the file's own positional metadata: it skips whole row groups by their declared row counts and, when a column offset index is present, seeks straight to the target data page instead of decoding every page along the way. Both are taken on trust, the same way the reader already trusts row group row counts everywhere else, so a corrupted file could in theory point a skip at the wrong row. That is really a broken file rather than a reader bug, and the reader does its best with what the file declares: if an offset index is missing or structurally unusable it quietly falls back to a plain sequential skip, which reads the real page boundaries.
 
-A file whose schema has no columns, such as one PyArrow writes for `pa.table({})`, keeps its rows only in the footer's `num_rows`. `Reader` reads and skips that many empty rows, as Arrow does; up to v3.9.1 such a file failed to open. The writers produce the same shape from a struct with no fields or a JSON schema with no `Fields`: each row written counts toward `num_rows` and its row group; up to v3.9.1 those writes failed. Such rows take no bytes in the file, so `WithRowGroupSize` splits them by their estimated in-memory size instead.
+A file whose schema has no columns, such as one PyArrow writes for `pa.table({})`, keeps its rows only in the footer's `num_rows`. `Reader` reads and skips that many empty rows, as Arrow does. The writers produce the same shape from a struct with no fields or a JSON schema with no `Fields`: each row written counts toward `num_rows` and its row group. Such rows take no bytes in the file, so `WithRowGroupSize` splits them by their estimated in-memory size instead.
 
 ### Reading a Subset of Columns
 
@@ -957,7 +927,7 @@ type studentScores struct {
     Scores map[string]int32 `parquet:"name=scores, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
 }
 
-pr, err := parquet.NewReader[studentScores](ctx, fr)
+pr, err := parquet.NewReader[studentScores](ctx, fr, size)
 if err != nil {
     log.Fatal(err) // names the column that does not match the file
 }
@@ -977,7 +947,7 @@ Each selected field reads the file column whose path matches the names in its Pa
 
 Readers take any `io.ReaderAt` together with the file's size in bytes, and writers take any `io.Writer`. An `*os.File`, a `*bytes.Reader` or `*bytes.Buffer`, and a `mime/multipart.File` work directly, and `OpenFile`, `OpenColumnFile`, `CreateFile`, `CreateCSVFile`, and `CreateJSONFile` open local files for you. The caller owns any handle it passes to a constructor and closes it after closing the reader or writer.
 
-A handle may also implement `parquet.ReaderAtContext`, `parquet.WriterContext`, or `parquet.CloserContext`, and readers and writers then pass their context to it so a remote backend can cancel in-flight requests. Each storage adapter under `source/` provides a `NewReader` that returns an `io.ReaderAt` with a `Size` method, and a `NewWriter` that returns an `io.Writer`, both implementing those interfaces:
+A handle may also implement `parquet.ReaderAtContext`, `parquet.WriterContext`, or `parquet.CloserContext`, and readers and writers then pass their context to it so a remote backend can cancel in-flight requests. Each storage adapter under `source/` provides a `NewReader` that returns an `io.ReaderAt` with a `Size` method, and every adapter except HTTP also provides a `NewWriter` that returns an `io.Writer`. Both implement those interfaces:
 
 - [HTTP](source/README.md#http) (`source/http`, read-only)
 - S3 (`source/s3`, AWS SDK v2). `WithReadClient` accepts any client implementing the SDK’s `HeadObject` and `GetObject` methods.
@@ -1027,11 +997,11 @@ CRC is computed for data pages, dictionary pages, and dictionary-encoded data pa
 
 Write a bloom filter for a column with the `bloomfilter=true` struct tag, optionally sized with `bloomfiltersize` (bytes, rounded up to a power of two). Every row group of that column gets a filter of the configured size. When a schema is built programmatically rather than from struct tags, `parquet.Tag.SetBloomFilter(enabled, numBytes)` configures the same thing and `parquet.Tag.BloomFilterConfig()` reports it back. The same pair sits on `Tag.Key` and `Tag.Value`, covering the key and value columns of a map or list the way the `keybloomfilter` and `valuebloomfilter` tags do.
 
-Reads are per row group. `BloomFilterCheck(ctx, columnPath, rowGroupIndex, value)`, on a `Reader` or `ColumnReader`, probes membership and returns true when the column has no filter, so it answers "might contain" rather than "has a filter". A byte-backed column takes the value as a `string` or a `[]byte`; up to v3.13.0 a `[]byte` for an `INT96` column panicked. A value whose width a `FIXED_LEN_BYTE_ARRAY` or `INT96` column cannot hold is an error, whether or not the column has a filter; the width is the file's, which a destination struct declaring another one does not change. Up to v3.13.0 it was hashed like any other value, and a column without a filter answered true. `BloomFilterSize(ctx, columnPath, rowGroupIndex)` returns the bitset size in bytes for that row group's filter, or 0 when the column chunk has no filter; it reads the filter header only, never the bitset, which matters because a bitset may be up to 128MB.
+Reads are per row group. `BloomFilterCheck(ctx, columnPath, rowGroupIndex, value)`, on a `Reader` or `ColumnReader`, probes membership and returns true when the column has no filter, so it answers "might contain" rather than "has a filter". A byte-backed column takes the value as a `string` or a `[]byte`. A value whose width a `FIXED_LEN_BYTE_ARRAY` or `INT96` column cannot hold is an error, whether or not the column has a filter; the width is the file's, which a destination struct declaring another one does not change. `BloomFilterSize(ctx, columnPath, rowGroupIndex)` returns the bitset size in bytes for that row group's filter, or 0 when the column chunk has no filter; it reads the filter header only, never the bitset, which matters because a bitset may be up to 128MB.
 
 Presence and on-disk size are also readable straight from the footer, without touching the file body: `ColumnMetaData.IsSetBloomFilterOffset` reports presence, and `ColumnMetaData.GetBloomFilterLength`, when the writer sets the optional field, gives the stored length of the Thrift header plus the bitset. Prefer these for whole-file inventories.
 
-Bloom filter state is never reported through the schema, because a filter belongs to a column chunk in one row group rather than to the column. Opening a file therefore reads no bloom filter data at all. Earlier v3 releases exposed `BloomFilter` and `BloomFilterSize` on `SchemaHandler.Infos`, populated from row group 0 alone: replace reads of those fields with `ColumnMetaData.IsSetBloomFilterOffset` for presence and `BloomFilterSize` for size, and replace writes with `parquet.Tag.SetBloomFilter`.
+Bloom filter state is never reported through the schema, because a filter belongs to a column chunk in one row group rather than to the column. Opening a file therefore reads no bloom filter data at all.
 
 ### Encryption
 
@@ -1220,17 +1190,17 @@ Spec references:
 
 ### Non-finite Floating Point JSON Representation
 
-`NaN` and infinite `FLOAT`, `DOUBLE`, and `FLOAT16` values have no JSON number form, so `marshal.ConvertToJSONFriendly` and `types.ConvertToJSONType` render them as the quoted strings `"NaN"`, `"Infinity"`, and `"-Infinity"`, in struct fields, list elements, map values, and legacy `REPEATED` columns alike. `JSONWriter` accepts those strings on input, along with `Inf`, `+Inf`, and `-Inf`, case-insensitive. Finite values are unchanged. See [example/json_nan](example/json_nan) for a round trip.
+`NaN` and infinite `FLOAT`, `DOUBLE`, and `FLOAT16` values have no JSON number form, so `parquet.ConvertToJSONFriendly` renders them as the quoted strings `"NaN"`, `"Infinity"`, and `"-Infinity"`, in struct fields, list elements, map values, and legacy `REPEATED` columns alike. `JSONWriter` accepts those strings on input, along with `Inf`, `+Inf`, and `-Inf`, case-insensitive. Finite values are unchanged. See [example/json_nan](example/json_nan) for a round trip.
 
 Quoted strings are used rather than the bare `NaN` and `Infinity` literals that Python and DuckDB emit, because those are not valid JSON and Go's `encoding/json` refuses to produce them; a quoted string is ordinary JSON that every parser accepts.
 
 The infinity spelling is `"Infinity"` rather than Go's native `"+Inf"` because the output has to survive being read somewhere else. Both round trip through this library, and `"NaN"` is recovered as a float everywhere, but `"+Inf"` and `"-Inf"` are not consistently accepted across ecosystems. Go, Python, and DuckDB parse them as infinities, while Java's `Double.parseDouble` and Jackson reject them and JavaScript's `Number()` silently returns `NaN`, turning an infinity into a different value with no error; Spark's JSON reader is documented as handling quoted non-numeric tokens inconsistently (SPARK-38060). `"Infinity"` and `"-Infinity"` are recovered correctly by all of them. This differs from Apache Arrow's Go implementation, which emits `"+Inf"`.
 
-`marshal.ConvertToJSONFriendly` reports any value its column cannot render, wrapping `types.ErrUnrenderable`, rather than returning a substitute. That covers every case listed under [Reading Values](#reading-values): BSON that does not parse or is empty, bytes a geospatial rendering cannot be produced from, a `UUID`, `FLOAT16`, `INTERVAL` or `INT96` whose width is not the one the format fixes, an integer outside the range its annotation declares, a value that is not bytes where bytes are required, and malformed VARIANT metadata or value bytes. Up to v3.8.3 the non-VARIANT cases came back as substitutes indistinguishable from values that rendered; malformed VARIANT data also returned its base64 map with a nil error until the same rule was applied to it. The conversion stops at the first and returns no output, so one such value is reported for the whole batch rather than hidden in it. Direct callers of `types.ConvertValue` or `types.ConvertVariantValue` still receive the substitute alongside the error if they explicitly want to carry on with it; the deprecated `types.ConvertToJSONType` remains best-effort for a single non-VARIANT value.
+`parquet.ConvertToJSONFriendly` reports any value its column cannot render, wrapping `parquet.ErrUnrenderable`, rather than returning a substitute. That covers every case listed under [Reading Values](#reading-values): BSON that does not parse or is empty, bytes a geospatial rendering cannot be produced from, a `UUID`, `FLOAT16`, `INTERVAL` or `INT96` whose width is not the one the format fixes, an integer outside the range its annotation declares, a value that is not bytes where bytes are required, and malformed VARIANT metadata or value bytes. The conversion stops at the first and returns no output, so one such value is reported for the whole batch rather than hidden in it. Direct callers of `parquet.ConvertValue` or `parquet.ConvertVariantValue` still receive the substitute alongside the error if they explicitly want to carry on with it.
 
-For a MAP with a struct key, `marshal.ConvertToJSONFriendly` uses the compact JSON object as the property name. A point with fields `x=1` and `y=2` has the key string `{"x":1,"y":2}`. Up to v3.13.1 the same key rendered as `map[x:1 y:2]`. `parquet-tools cat` uses `marshal.FormatJSONMapKey` to produce the same property names in raw mode. `JSONWriter` decodes that property name using the MAP key schema and preserves literal property names for string keys. It rejects a MAP whose property names write the same key, such as `{"x":1,"y":2}` and `{"y":2,"x":1}`, because a reader would keep only one of the entries. Keys are compared by the Parquet values they write, so `1` and `1.0` match for a DOUBLE key or field, and positive and negative floating-point zero count as the same value anywhere in a key, as do any two NaN values. A MAP inside a key writes its entries in a fixed order, so two such MAPs match however their entries are listed. Numeric MAP keys use JSON number syntax, with `NaN`, `Infinity`, and `-Infinity` also accepted for FLOAT and DOUBLE.
+For a MAP with a struct key, `parquet.ConvertToJSONFriendly` uses the compact JSON object as the property name. A point with fields `x=1` and `y=2` has the key string `{"x":1,"y":2}`. `parquet-tools cat` uses `parquet.FormatJSONMapKey` to produce the same property names in raw mode. `JSONWriter` decodes that property name using the MAP key schema and preserves literal property names for string keys. It rejects a MAP whose property names write the same key, such as `{"x":1,"y":2}` and `{"y":2,"x":1}`, because a reader would keep only one of the entries. Keys are compared by the Parquet values they write, so `1` and `1.0` match for a DOUBLE key or field, and positive and negative floating-point zero count as the same value anywhere in a key, as do any two NaN values. A MAP inside a key writes its entries in a fixed order, so two such MAPs match however their entries are listed. Numeric MAP keys use JSON number syntax, with `NaN`, `Infinity`, and `-Infinity` also accepted for FLOAT and DOUBLE.
 
-Logical type conversion in `marshal.ConvertToJSONFriendly` follows the column's own schema path, so it covers legacy `REPEATED` columns, which repeat a value in place rather than wrapping it in a three-level `LIST` group. Those columns get the same treatment as `LIST` elements: `DATE`, `TIMESTAMP`, `DECIMAL`, and non-finite floats all render in their JSON form.
+Logical type conversion in `parquet.ConvertToJSONFriendly` follows the column's own schema path, so it covers legacy `REPEATED` columns, which repeat a value in place rather than wrapping it in a three-level `LIST` group. Those columns get the same treatment as `LIST` elements: `DATE`, `TIMESTAMP`, `DECIMAL`, and non-finite floats all render in their JSON form.
 
 ### Non-finite Floating Point Statistics
 
@@ -1238,7 +1208,7 @@ The Parquet specification treats the two kinds of non-finite value differently i
 
 ### GeoParquet
 
-parquet-go supports Apache Parquet geospatial logical types and configurable JSON output through `marshal.ConvertToJSONFriendly`.
+This library supports Apache Parquet geospatial logical types and configurable JSON output through `parquet.ConvertToJSONFriendly`.
 
 Overview:
 
@@ -1248,7 +1218,7 @@ Overview:
 - CRS defaults to `OGC:CRS84` when not provided.
 - GEOGRAPHY algorithms include `SPHERICAL`, `VINCENTY`, `THOMAS`, `ANDOYER`, and `KARNEY`.
 
-Z and M ordinates: from v3.9.0 the readers take the dimension the type code declares, rather than assuming 2D.
+Z and M ordinates: the readers take the dimension the type code declares, rather than assuming 2D.
 
 | Value | GeoJSON and hybrid | Bounding box and size walk |
 | --- | --- | --- |
@@ -1256,36 +1226,33 @@ Z and M ordinates: from v3.9.0 the readers take the dimension the type code decl
 | Z | coordinates with elevation, `[1, 2, 99]` | measured |
 | M, ZM | `wkb_hex` substitute | measured |
 
-RFC 7946 gives a position a third element for elevation and no place for a measure, so a Z geometry has a faithful GeoJSON form and M and ZM do not; rendering them as a position would drop the measure and read as an ordinary point. They are still measured, since the `GeospatialStatistics` bounding box is x and y at every dimension, and a `GeometryCollection` holding a Z or M member is read like any other. One dimension covers a geometry and every part of it, so a `Multi*` or `GeometryCollection` whose member declares another is refused by every reader here, as it already was by the write path. The GeoJSON write path takes the third ordinate back, so a Z geometry rendered as GeoJSON writes to the bytes it came from; a position of any other length, or one that disagrees with the rest of its geometry, is reported. One Z value keeps the `wkb_hex` substitute all the same: one carrying no position at all, such as an empty `LINESTRING Z`, whose GeoJSON is indistinguishable from an empty 2D geometry and would write back as one. Up to v3.8.3 the extra ordinates were read as though the value were 2D, so a `LINESTRING Z` over (1,2,99) (3,4,98) (5,6,97) came back as `[[1,2],[99,3],[4,98]]`. Two malformed shapes stay refused by the header check: a byte order byte other than 0 or 1, and a dimension above ZM, which is what an EWKB flag word such as PostGIS's `0x20000001` sets. The hex, base64 and raw modes carry any bytes and are unaffected.
+RFC 7946 gives a position a third element for elevation and no place for a measure, so a Z geometry has a faithful GeoJSON form and M and ZM do not; rendering them as a position would drop the measure and read as an ordinary point. They are still measured, since the `GeospatialStatistics` bounding box is x and y at every dimension, and a `GeometryCollection` holding a Z or M member is read like any other. One dimension covers a geometry and every part of it, so a `Multi*` or `GeometryCollection` whose member declares another is refused by every reader here, as it already was by the write path. The GeoJSON write path takes the third ordinate back, so a Z geometry rendered as GeoJSON writes back with its elevation, though not always as the same bytes: coordinates are rounded to `CoordPrecision` (6 decimal places by default), and the encoder always writes little-endian WKB; a position of any other length, or one that disagrees with the rest of its geometry, is reported. One Z value keeps the `wkb_hex` substitute all the same: one carrying no position at all, such as an empty `LINESTRING Z`, whose GeoJSON is indistinguishable from an empty 2D geometry and would write back as one. Two malformed shapes stay refused by the header check: a byte order byte other than 0 or 1, and a dimension above ZM, which is what an EWKB flag word such as PostGIS's `0x20000001` sets. The hex, base64 and raw modes carry any bytes and are unaffected.
 
-Geometry types with no reader here: the standardized WKB/SQL-MM type-code space extends through `Triangle` (17), and this library reads the seven basic geometries, `Point` through `GeometryCollection`. A value carrying another recognized code, such as `CircularString`, `PolyhedralSurface` or `TIN`, is treated like a Z or M geometry: it renders as the `wkb_hex` substitute and contributes no bounding box, while its declared type is retained, so a column chunk holding one still reports it in `geospatial_types`. Such a code is valid, but `geospatial_types` is borrowed from GeoParquet's `geometry_types`, which covers only the seven basic geometries, so a reader may have no branch for it. The write path preserves these bytes unchanged, including when the unsupported type occurs inside nested `GeometryCollection` members. It validates structure up to the unsupported body, then skips the remaining body and trailing-byte checks because their boundaries cannot be measured, so these geometries still round trip through the hex and base64 modes.
+Geometry types with no reader here: the standardized WKB/SQL-MM type-code space extends through `Triangle` (17), and this library reads the seven basic geometries, `Point` through `GeometryCollection`. A value carrying another recognized code, such as `CircularString`, `PolyhedralSurface` or `TIN`, renders as the `wkb_hex` substitute and contributes no bounding box, while its declared type is retained, so a column chunk holding one still reports it in `geospatial_types`. Such a code is valid, but `geospatial_types` is borrowed from GeoParquet's `geometry_types`, which covers only the seven basic geometries, so a reader may have no branch for it. The write path preserves these bytes unchanged, including when the unsupported type occurs inside nested `GeometryCollection` members. It validates structure up to the unsupported body, then skips the remaining body and trailing-byte checks because their boundaries cannot be measured, so these geometries still round trip through the hex and base64 modes.
 
-Mixed byte orders: each member of a `MultiPoint`, `MultiLineString` or `MultiPolygon` carries its own byte order byte, which up to v3.8.3 was read but then ignored, the member's type being read with the outer geometry's byte order instead. A legal value mixing the two therefore failed to parse. From v3.9.0 it reads correctly, so such a value renders as GeoJSON and contributes to the bounding box rather than withdrawing it.
+Mixed byte orders: each member of a `MultiPoint`, `MultiLineString` or `MultiPolygon` carries its own byte order byte, and the reader honours it, so a legal value mixing the two renders as GeoJSON and contributes to the bounding box.
 
-Member headers: one structure walk measures a value for every reader here, so a member's own header is checked wherever a `GeometryCollection` is rendered as GeoJSON or added to a bounding box. Up to v3.8.3 the walk that stepped over a collection's members took a `MultiPoint` member to be the 21 bytes a 2D `Point` takes and skipped the header of a `MultiLineString` or `MultiPolygon` member unread, so a member of another type moved the walk to the wrong place and the members after it were read from there. From v3.9.0 such a value is refused, along with a member carrying a byte order byte other than 0 or 1. Only malformed values reach this: the format requires a `MultiPoint` to hold Points.
+Member headers: one structure walk measures a value for every reader here, so a member's own header is checked wherever a `GeometryCollection` is rendered as GeoJSON or added to a bounding box. A member whose type does not belong in its container, such as a `LineString` inside a `MultiPoint`, is refused, as is a member carrying a byte order byte other than 0 or 1. Only malformed values reach this: the format requires a `MultiPoint` to hold Points.
 
-Nesting depth: every walk over a `GeometryCollection` recurses once per level, and a level costs nine bytes, so a crafted value could ask for as many stack frames as its length allows. From v3.9.0 all four walks — the GeoJSON rendering, the bounding box, the structure measure the write path validates with, and the GeoJSON-to-WKB encoder — refuse a value nesting collections more than 32 deep. Data does not nest anywhere near that far.
+Nesting depth: every walk over a `GeometryCollection` recurses once per level, and a level costs nine bytes, so a crafted value could ask for as many stack frames as its length allows. All four walks — the GeoJSON rendering, the bounding box, the structure measure the write path validates with, and the GeoJSON-to-WKB encoder — refuse a value nesting collections more than 32 deep. Data does not nest anywhere near that far.
 
-`types.BoundingBoxCalculator` follows the same rule as the statistics below: from v3.9.0 `GetBounds` reports no bounds once a value has been added whose coordinates could not be read, where it used to return the bounds of the values it did read. The new `BoundsUnknown` tells that apart from having been given nothing to measure.
+`parquet.BoundingBoxCalculator` follows the same rule as the statistics below: `GetBounds` reports no bounds once a value has been added whose coordinates could not be read, and `BoundsUnknown` tells that apart from having been given nothing to measure.
 
-Column chunk statistics: the writer reads each value's WKB to build the `GeospatialStatistics` bounding box and geometry type list, on dictionary-encoded and plain pages alike, so a column's statistics do not depend on its encoding. This library's reader is 2D, so a value it cannot read leaves both halves incomplete, and an incomplete statistic is worse than none: a bounding box smaller than the data makes a reader pushing a spatial filter down to it skip rows that match, and a short type list tells a reader the chunk holds only the types it could read.
+Column chunk statistics: the writer reads each value's WKB to build the `GeospatialStatistics` bounding box and geometry type list, on dictionary-encoded and plain pages alike, so a column's statistics do not depend on its encoding. A value the reader cannot read leaves both halves incomplete, and an incomplete statistic is worse than none: a bounding box smaller than the data makes a reader pushing a spatial filter down to it skip rows that match, and a short type list tells a reader the chunk holds only the types it could read.
 
-What each unreadable value costs the chunk, from v3.9.0:
+What each unreadable value costs the chunk:
 
 | Value | Bounding box | Type list |
 | --- | --- | --- |
-| An ISO geometry carrying Z or M ordinates | withheld | kept, from its header |
 | A truncated body whose header reads, such as a short point | withheld | kept, from its header |
 | Bytes with no readable WKB header | withheld | withheld |
 | An empty value | withheld | withheld |
 | A value that is not bytes at all | withheld | withheld |
 | A null, or a page holding no geometries | unaffected | unaffected |
 
-The type list is written in ascending order, so it is identical on every run. Up to v3.8.3 it followed Go's map iteration order, which made a column holding more than one geometry type produce byte-different files from identical input.
+The type list is written in ascending order, so it is identical on every run.
 
 An empty value is not an absent one: parquet spells absence with a null, which is skipped, while WKB has no zero-byte form, so an empty value is one the column holds that neither half can read.
-
-Up to v3.8.3 a Z or M value was read as 2D, so the box was built from coordinates the value does not hold, and a value that could not be read was skipped, so the box covered the rest of the chunk as though it were all of it.
 
 JSON output modes:
 
@@ -1298,24 +1265,27 @@ JSON output modes:
 
 Defaults are GeoJSON for `GEOGRAPHY` and hex for `GEOMETRY`.
 
-Use `JSONWriter.Write` to write decoded values after marshaling them as JSON. The root package no longer exports `JSONTypeToParquetType` or `JSONTypeToParquetTypeWithLogical`.
+Use `JSONWriter.Write` to write decoded values after marshaling them as JSON.
 
 ```go
-cfg := types.NewGeospatialConfig(
-    types.WithGeographyJSONMode(types.GeospatialModeGeoJSON),
-    types.WithGeometryJSONMode(types.GeospatialModeHex),
-    types.WithGeospatialHybridRawBase64(true),
-    types.WithGeospatialGeoJSONAsFeature(false),
-    types.WithGeospatialCoordinatePrecision(6),
-    types.WithGeospatialReprojector(func(crs string, gj map[string]any) (map[string]any, bool) {
+cfg := parquet.NewGeospatialConfig(
+    parquet.WithGeographyJSONMode(parquet.GeospatialModeGeoJSON),
+    parquet.WithGeometryJSONMode(parquet.GeospatialModeHex),
+    parquet.WithGeospatialHybridRawBase64(true),
+    parquet.WithGeospatialGeoJSONAsFeature(false),
+    parquet.WithGeospatialCoordinatePrecision(6),
+    parquet.WithGeospatialReprojector(func(crs string, gj map[string]any) (map[string]any, bool) {
         return nil, false
     }),
 )
 
-result := types.ConvertGeographyLogicalValue(wkbBytes, geogType, cfg)
+result, err := parquet.ConvertGeographyLogicalValue(wkbBytes, geogType, cfg)
+if err != nil {
+    return err
+}
 ```
 
-The built-in converter reads and writes the seven basic geometries — `Point`, `LineString`, `Polygon`, `MultiPoint`, `MultiLineString`, `MultiPolygon` and `GeometryCollection`, the last nesting to any depth — in their 2D form. A geometry carrying Z or M ordinates, or a type outside those seven, is not converted: it falls back to raw WKB, with CRS or algorithm metadata where applicable, as does any value whose WKB does not parse. The hex and base64 modes never parse at all, so they carry every one of those untouched. See [Geospatial Values](#geospatial-values) for the write side.
+The built-in converter reads and writes the seven basic geometries — `Point`, `LineString`, `Polygon`, `MultiPoint`, `MultiLineString`, `MultiPolygon` and `GeometryCollection`, the last nesting up to 32 levels deep — in 2D and with a Z ordinate. A geometry carrying an M ordinate, or a type outside those seven, is not converted: it falls back to raw WKB, with CRS or algorithm metadata where applicable, as does any value whose WKB does not parse. The hex and base64 modes never parse at all, so they carry every one of those untouched. See [Geospatial Values](#geospatial-values) for the write side.
 
 ### Concurrency
 
@@ -1364,18 +1334,12 @@ Constructors, row and column reads, page and index inspection, Bloom filter quer
 
 ## Examples
 
-Build examples with the `example` build tag.
+Examples live in their own module, `example/`, which requires the latest released root and adapter modules. Run `make example` to build them all against the current checkout, or build one from the `example/` directory with the `example` build tag:
 
 ```bash
-go build -tags example ./example/local_flat
-go build -tags example ./example/local_nested
-go build -tags example ./example/json_write
-go build -tags example ./example/csv_write
-go build -tags example ./example/new_logical
-go build -tags example ./example/geospatial
-go build -tags example ./example/bloom_filter
-go build -tags example ./example/encrypt_write
-go build -tags example ./example/all_types
+cd example
+go build -tags example ./local_flat
+go build -tags example ./all_types
 ```
 
 | Example | Description |
@@ -1390,6 +1354,7 @@ go build -tags example ./example/all_types
 | [csv_write](example/csv_write) | CSV writer |
 | [csv_to_parquet](example/csv_to_parquet) | CSV file to Parquet |
 | [column_read](example/column_read) | Read raw column data |
+| [compression_level](example/compression_level) | Per-column codecs and compression levels |
 | [type](example/type) | Type examples |
 | [type_alias](example/type_alias) | Type alias examples |
 | [named_types](example/named_types) | Every column type written, read and rendered through types defined from built-ins |
@@ -1401,6 +1366,7 @@ go build -tags example ./example/all_types
 | [encrypt_write](example/encrypt_write) | Write and read back encrypted Parquet files |
 | [encrypt_read](example/encrypt_read) | Read encrypted Parquet file |
 | [encrypt_read_aad](example/encrypt_read_aad) | Read encrypted Parquet file with external AAD prefix |
+| [encrypt_read_no_key](example/encrypt_read_no_key) | Read the plaintext columns of an encrypted file without keys |
 | [encrypt_read_plaintext_footer](example/encrypt_read_plaintext_footer) | Read encrypted Parquet file with plaintext footer |
 | [encrypt_read_uniform](example/encrypt_read_uniform) | Read uniformly encrypted Parquet file |
 | [datapagev2](example/datapagev2) | Data Page V2 |
