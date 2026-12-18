@@ -41,12 +41,12 @@ func WithPageSize(size int64) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.pageSize = size })
 }
 
-// WithRowGroupSize sets the row group size in bytes. Default is 128MB.
+// WithRowGroupSize ends a row group once its encoded, compressed pages reach size bytes, checked after each batch of rows. Default is 128MB.
 func WithRowGroupSize(size int64) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.rowGroupSize = size })
 }
 
-// WithFlushThreshold converts buffered rows to pages and ends the row group once their estimated bytes reach size; it sets when the writer flushes, not how much memory it uses.
+// WithFlushThreshold encodes buffered rows once their estimated bytes reach size and ends a row group once its encoded pages do, each only where that is sooner than without it; it sets when the writer flushes, not how much memory it uses.
 func WithFlushThreshold(size int64) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		pw.flushThreshold = size

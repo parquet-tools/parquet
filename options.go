@@ -312,7 +312,7 @@ func WithMaxReadSpan(size int64) ReaderOption {
 	})
 }
 
-// WithReadMemoryLimit bounds the prefetched bytes a reader caches across row groups; default 64 MiB, -1 for unlimited.
+// WithReadMemoryLimit bounds the column-chunk bytes, merged gaps included, that one reader holds prefetched; default 64 MiB, -1 for unlimited.
 func WithReadMemoryLimit(size int64) ReaderOption {
 	return readerOptFunc(func(cfg *readerConfig) {
 		cfg.internalOpts = append(cfg.internalOpts, ireader.WithReadMemoryLimit(size))
@@ -431,14 +431,14 @@ func WithPlaintextFooter(enabled bool) WriterOption {
 	})
 }
 
-// WithRowGroupSize sets the target uncompressed row group size in bytes.
+// WithRowGroupSize ends a row group once its encoded, compressed pages reach size bytes, checked after each batch of rows.
 func WithRowGroupSize(size int64) WriterOption {
 	return writerOptFunc(func(cfg *writerConfig) {
 		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithRowGroupSize(size))
 	})
 }
 
-// WithFlushThreshold ends row groups early once the estimated bytes of buffered rows and encoded pages reach size; it is a flush threshold, not a memory cap.
+// WithFlushThreshold encodes buffered rows once their estimated bytes reach size and ends a row group once its encoded pages do, each only where that is sooner than without it; it is a flush threshold, not a memory cap.
 func WithFlushThreshold(size int64) WriterOption {
 	return writerOptFunc(func(cfg *writerConfig) {
 		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithFlushThreshold(size))

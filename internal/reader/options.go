@@ -133,7 +133,7 @@ func WithMaxReadSpan(size int64) ReaderOption {
 	})
 }
 
-// WithReadMemoryLimit bounds cached prefetch bytes held across row groups; default 64 MiB, -1 for unlimited.
+// WithReadMemoryLimit bounds the column-chunk bytes, merged gaps included, that one reader holds prefetched; default 64 MiB, -1 for unlimited.
 func WithReadMemoryLimit(size int64) ReaderOption {
 	return readerOptionFunc(func(pr *ParquetReader) {
 		pr.readMemoryLimit = size
