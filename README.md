@@ -40,7 +40,6 @@ Use `int32` for row-group, column and schema indexes, batch size, compression le
 - [Compression Support](#compression-support)
 - [Readers and Writers](#readers-and-writers)
   - [Reading a Subset of Columns](#reading-a-subset-of-columns)
-  - [Partial Reads](#partial-reads)
 - [File Sources](#file-sources)
   - [Swift Stream Limits](#swift-stream-limits)
 - [Advanced Features](#advanced-features)
@@ -462,7 +461,7 @@ Struct tags, CSV metadata, and JSON schemas reject an explicit `length=0` for FL
 
 ### Reading Values
 
-Full and partial reads preserve whether an optional group containing a VARIANT is present. An absent group has a nil group pointer. A present group has a non-nil group pointer even when its VARIANT field is absent.
+Readers preserve whether an optional group containing a VARIANT is present. An absent group has a nil group pointer. A present group has a non-nil group pointer even when its VARIANT field is absent.
 
 | Optional VARIANT field | Read into `*any` | Read into `*types.Variant` |
 | --- | --- | --- |
@@ -970,34 +969,9 @@ if err != nil && !errors.Is(err, io.EOF) {
 rows = rows[:n]
 ```
 
-Each selected column must exist in the file. Its physical type, fixed byte-array length (for `FIXED_LEN_BYTE_ARRAY`), and repetition type (`REQUIRED`, `OPTIONAL`, or `REPEATED`) at each level of its path must match. Reader initialization names the column when any of these checks fails. A file without row groups has no data to misread, so readers skip these checks for it and read no rows. v3.15.0 and v3.16.0 checked such a file too, and refused to open it.
+Each selected column must exist in the file. Its physical type, fixed byte-array length (for `FIXED_LEN_BYTE_ARRAY`), and repetition type (`REQUIRED`, `OPTIONAL`, or `REPEATED`) at each level of its path must match. Reader initialization names the column when any of these checks fails. A file without row groups has no data to misread, so readers skip these checks for it and read no rows.
 
-Each selected field reads the file column whose path matches the names in its Parquet tags. A tag that omits `name` uses the Go field name. For example, a field named `Value` tagged `name=amount` requires a column named `amount`. With `parquet.WithCaseInsensitive(true)`, a path that differs only in case also matches, as long as the match is unique. A column that fits several fields that way is read by none of them. When several columns fit one field that way, or as LISTs whose wrappers have other names, reader initialization fails and names those columns. Up to v3.14.0 the Go names were tried first, so a field could read the column tagged for another one, and a case-insensitive tie was broken by map order.
-
-The examples [read_partial](example/read_partial) and [read_partial2](example/read_partial2) use a struct; [read_partial_without_schema_predefined](example/read_partial_without_schema_predefined) uses a JSON schema.
-
-### Partial Reads
-
-Partial reads are deprecated and will be removed in v4; read a subset of columns as [above](#reading-a-subset-of-columns) instead. That covers several columns in one read, fields below a repeated field, and JSON conversion without `WithPrefixPath`.
-
-A partial read returns one entry per file row and represents an absent optional field as nil when the destination type permits it.
-
-The selected field cannot sit below a repeated field, such as `l.list.element.x` in a LIST of groups, because one entry per row cannot hold that field's values. Such a read returns an error before it allocates results or consumes any rows. Read the repeated field (`l.list`) or one of its ancestors (`l`) instead.
-
-`ReadPartialByNumber` infers the result type from the selected field. When reading a required INT32 inside an optional group, both an absent group and a present zero yield `int32(0)`. To distinguish them, pass a sized `[]*int32` to `ReadPartialWithContext`. The corresponding entries will be nil and a pointer to zero.
-
-### Converting Partial Reads to JSON
-
-`WithPrefixPath` is deprecated along with partial reads. Rows from a reader opened with a subset of columns convert without it.
-
-A partial read needs to say where its data sits. `ReadPartial` and `ReadPartialByNumber` return objects rooted at the prefix they were given, while the reader's schema handler still describes the whole file, so every field resolves under the file root, where none of them exist. A path that resolves to nothing means "leave the value alone", which other callers rely on, so nothing is reported and no logical type is applied: a `DATE` comes back as its day count, and a `NaN` as the bare float that `json.Marshal` then refuses. From v3.9.0 pass the same prefix to the conversion:
-
-```go
-rows, err := pr.ReadPartialByNumber(1, prefixPath)
-friendly, err := marshal.ConvertToJSONFriendly(rows, pr.SchemaHandler, marshal.WithPrefixPath(prefixPath))
-```
-
-`WithPrefixPath` takes the path in either spelling `ReadPartial` accepts, internal or external names, and a prefix naming nothing in the schema is reported rather than silently converting nothing. It works wherever a partial read can be rooted: a group, a single column, or a `LIST` or `MAP` whose values carry a logical type. The data may be the rows a read returned or a single one of them, which only a `LIST` root leaves ambiguous, since both readings are slices: entries that are themselves slices are rows, and anything else is that list's own values. A full read needs no option.
+Each selected field reads the file column whose path matches the names in its Parquet tags. A tag that omits `name` uses the Go field name. For example, a field named `Value` tagged `name=amount` requires a column named `amount`. With `parquet.WithCaseInsensitive(true)`, a path that differs only in case also matches, as long as the match is unique. A column that fits several fields that way is read by none of them. When several columns fit one field that way, or as LISTs whose wrappers have other names, reader initialization fails and names those columns.
 
 ## File Sources
 
@@ -1408,10 +1382,7 @@ go build -tags example ./example/all_types
 | --- | --- |
 | [local_flat](example/local_flat) | Write/read flat parquet file |
 | [local_nested](example/local_nested) | Write/read nested structures |
-| [read_partial](example/read_partial) | Read a subset of columns with a smaller struct |
-| [read_partial2](example/read_partial2) | Read a MAP column with a smaller struct |
 | [read_without_schema_predefined](example/read_without_schema_predefined) | Read without predefined schema |
-| [read_partial_without_schema_predefined](example/read_partial_without_schema_predefined) | Read a subset of columns with a JSON schema |
 | [json_schema](example/json_schema) | Define schema with JSON |
 | [json_write](example/json_write) | Convert JSON to Parquet |
 | [convert_to_json](example/convert_to_json) | Convert Parquet to JSON |
