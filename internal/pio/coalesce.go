@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"sort"
 	"sync"
@@ -212,7 +213,7 @@ func PlanSpans(ranges []ByteRange, fileSize, gap, maxSpan int64) []ByteRange {
 	return merged
 }
 
-// PrefetchGroup coalesces and fetches ranges for group within MemoryLimit; pieces that do not fit are read on demand.
+// PrefetchGroup coalesces and fetches ranges for group within MemoryLimit; bytes past the budget are read on demand.
 func (c *CoalescedReader) PrefetchGroup(ctx context.Context, group int64, ranges []ByteRange) error {
 	if err := contextError(ctx); err != nil {
 		return err
@@ -248,7 +249,7 @@ func (c *CoalescedReader) PrefetchGroup(ctx context.Context, group int64, ranges
 	return nil
 }
 
-// reserveSpans reserves budget for the uncached parts of planned in pieces of at most MaxReadSpan, so it never builds more pieces than the budget can hold.
+// reserveSpans reserves budget for the uncached parts of planned in pieces of at most MaxReadSpan, in offset order, until the budget is full.
 func (c *CoalescedReader) reserveSpans(planned []ByteRange) []ByteRange {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -258,18 +259,23 @@ func (c *CoalescedReader) reserveSpans(planned []ByteRange) []ByteRange {
 		end := span.Offset + span.Length
 		// Advancing by each piece's length stays within end, so the offset cannot overflow.
 		for off := span.Offset; off < end; {
-			n := min(c.opts.MaxReadSpan, end-off)
-			piece := ByteRange{Offset: off, Length: n}
-			off += n
-			if c.isCoveredLocked(piece.Offset, piece.Offset+piece.Length) {
+			// Reserve only bytes not cached: jump over cached ones and stop where the next cached ones begin.
+			data, start, next := c.cachedAtLocked(off)
+			if data != nil {
+				off = min(start+int64(len(data)), end)
 				continue
 			}
-			// Stop this span at the budget; a later, shorter span may still fit.
-			if c.opts.MemoryLimit > 0 && c.usedBytes+n > c.opts.MemoryLimit {
-				break
+			n := min(c.opts.MaxReadSpan, end-off, next-off)
+			// Cut the piece that crosses the budget so a span larger than the budget still caches its front, which is read first.
+			if c.opts.MemoryLimit > 0 {
+				n = min(n, c.opts.MemoryLimit-c.usedBytes)
+				if n <= 0 {
+					return toFetch
+				}
 			}
 			c.usedBytes += n
-			toFetch = append(toFetch, piece)
+			toFetch = append(toFetch, ByteRange{Offset: off, Length: n})
+			off += n
 		}
 	}
 	return toFetch
@@ -397,56 +403,43 @@ func (c *CoalescedReader) ReadAtContext(ctx context.Context, p []byte, off int64
 	return ReadAt(ctx, c.base, p, off)
 }
 
+// readCached serves a read whose bytes are all cached, across adjacent spans and the tail; on a miss p may hold some copied bytes.
 func (c *CoalescedReader) readCached(p []byte, off int64) (int, error, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	if c.tailBuf != nil && off >= c.tailStart {
-		return copyFromSpan(p, off, c.tailStart, c.tailBuf, c.size)
+	end := c.size
+	if int64(len(p)) < c.size-off {
+		end = off + int64(len(p))
 	}
-	if len(c.spans) == 0 {
-		return 0, nil, false
-	}
-	idx := sort.Search(len(c.spans), func(i int) bool {
-		return c.spans[i].offset > off
-	}) - 1
-	for i := idx; i >= 0; i-- {
-		s := c.spans[i]
-		if s.end() <= off {
-			break
+	for pos := off; pos < end; {
+		data, start, _ := c.cachedAtLocked(pos)
+		if data == nil {
+			return 0, nil, false
 		}
-		if n, err, ok := copyFromSpan(p, off, s.offset, s.data, c.size); ok {
-			return n, err, true
-		}
+		pos += int64(copy(p[pos-off:end-off], data[pos-start:]))
 	}
-	return 0, nil, false
-}
-
-func copyFromSpan(p []byte, off, spanStart int64, data []byte, fileSize int64) (int, error, bool) {
-	spanEnd := spanStart + int64(len(data))
-	if off < spanStart || off >= spanEnd {
-		return 0, nil, false
-	}
-	reqEnd := off + int64(len(p))
-	if reqEnd <= spanEnd {
-		n := copy(p, data[off-spanStart:])
-		return n, nil, true
-	}
-	if spanEnd == fileSize {
-		n := copy(p, data[off-spanStart:])
+	if n := int(end - off); n < len(p) {
 		return n, io.EOF, true
 	}
-	return 0, nil, false
+	return len(p), nil, true
 }
 
-func (c *CoalescedReader) isCoveredLocked(start, end int64) bool {
-	if c.tailBuf != nil && start >= c.tailStart && end <= c.size {
-		return true
-	}
-	for _, s := range c.spans {
-		if s.offset <= start && end <= s.end() {
-			return true
+// cachedAtLocked returns the cached bytes holding off and where they start; when off is not cached, it returns where the next cached bytes begin (math.MaxInt64 if none do).
+func (c *CoalescedReader) cachedAtLocked(off int64) (data []byte, start, next int64) {
+	next = math.MaxInt64
+	if c.tailBuf != nil {
+		if off >= c.tailStart {
+			return c.tailBuf, c.tailStart, 0
 		}
+		next = c.tailStart
 	}
-	return false
+	i := sort.Search(len(c.spans), func(i int) bool { return c.spans[i].offset > off })
+	if i > 0 && off < c.spans[i-1].end() {
+		return c.spans[i-1].data, c.spans[i-1].offset, 0
+	}
+	if i < len(c.spans) {
+		next = min(next, c.spans[i].offset)
+	}
+	return nil, 0, next
 }

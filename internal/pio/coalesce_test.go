@@ -225,7 +225,7 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 	data := makePattern(64 * 1024)
 	base := newCountingReaderAt(data)
 
-	// Tiny memory limit skips caching oversized spans without failing.
+	// A tiny memory limit caches what fits and leaves the rest uncached without failing.
 	cr, err := NewCoalescedReader(base, int64(len(data)), CoalesceOptions{
 		TailPrefetchSize: -1,
 		CoalesceGap:      1024,
@@ -238,11 +238,11 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 	require.Equal(t, int64(0), base.calls.Load())
 
 	require.NoError(t, cr.PrefetchGroup(context.Background(), 1, []ByteRange{
-		{Offset: 0, Length: 8 * 1024},     // exceeds 4 KiB budget -> skipped
-		{Offset: 16 * 1024, Length: 1024}, // fits -> cached
+		{Offset: 0, Length: 8 * 1024},     // exceeds the 4 KiB budget -> first 4 KiB cached
+		{Offset: 16 * 1024, Length: 1024}, // budget already full -> not cached
 	}))
 	require.Equal(t, int64(1), base.calls.Load())
-	require.Equal(t, int64(1024), cr.UsedBytes())
+	require.Equal(t, int64(4*1024), cr.UsedBytes())
 
 	// ReadAt edge cases.
 	_, err = cr.ReadAtContext(context.Background(), make([]byte, 4), -1)
@@ -323,8 +323,6 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 	}, 100, 0, 100))
 	require.NoError(t, defCR.PrefetchGroup(context.Background(), 12, nil))
 	require.NoError(t, defCR.PrefetchGroup(context.Background(), 12, []ByteRange{{Offset: 0, Length: 50}}))
-	_, _, ok := copyFromSpan(make([]byte, 4), 0, 10, []byte("abcd"), 100)
-	require.False(t, ok)
 }
 
 func TestCoalescedReaderSplitsLargeChunk(t *testing.T) {
@@ -336,8 +334,8 @@ func TestCoalescedReaderSplitsLargeChunk(t *testing.T) {
 	}{
 		// 20,000 bytes in spans of at most 4,096 take five reads.
 		"fits-budget": {memoryLimit: 64 * 1024, wantCalls: 5, wantUsed: 20000},
-		// A chunk larger than the budget is still prefetched up to the budget.
-		"exceeds-budget": {memoryLimit: 10000, wantCalls: 2, wantUsed: 8192},
+		// A chunk larger than the budget is prefetched until the budget is full, the last piece cut short.
+		"exceeds-budget": {memoryLimit: 10000, wantCalls: 3, wantUsed: 10000},
 	}
 
 	for name, tc := range testCases {
@@ -360,6 +358,13 @@ func TestCoalescedReaderSplitsLargeChunk(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 100, n)
 			require.Equal(t, data[1000:1100], got)
+			require.Equal(t, tc.wantCalls, base.calls.Load())
+
+			// So is a read inside the last span, even when the budget cut it short.
+			n, err = cr.ReadAtContext(context.Background(), got, 9000)
+			require.NoError(t, err)
+			require.Equal(t, 100, n)
+			require.Equal(t, data[9000:9100], got)
 			require.Equal(t, tc.wantCalls, base.calls.Load())
 		})
 	}
@@ -419,6 +424,7 @@ func TestCoalescedReaderPrefetchCanceledMidway(t *testing.T) {
 func TestReserveSpansSplitsWithinBudget(t *testing.T) {
 	testCases := map[string]struct {
 		size        int64
+		cached      []ByteRange
 		planned     []ByteRange
 		maxSpan     int64
 		memoryLimit int64
@@ -441,12 +447,57 @@ func TestReserveSpansSplitsWithinBudget(t *testing.T) {
 				{Offset: 56 << 10, Length: 8 << 10},
 			},
 		},
-		"later-span-still-fits": {
+		// The piece that crosses the budget is cut to what remains, and later spans get nothing.
+		"budget-filled-in-offset-order": {
 			size:        1000,
 			planned:     []ByteRange{{Offset: 0, Length: 300}, {Offset: 500, Length: 50}},
 			maxSpan:     100,
 			memoryLimit: 260,
-			want:        []ByteRange{{Offset: 0, Length: 100}, {Offset: 100, Length: 100}, {Offset: 500, Length: 50}},
+			want:        []ByteRange{{Offset: 0, Length: 100}, {Offset: 100, Length: 100}, {Offset: 200, Length: 60}},
+		},
+		// A span larger than both the budget and the read span still caches its first bytes.
+		"span-larger-than-budget": {
+			size:        16 << 20,
+			planned:     []ByteRange{{Offset: 0, Length: 16 << 20}},
+			maxSpan:     8 << 20,
+			memoryLimit: 1 << 10,
+			want:        []ByteRange{{Offset: 0, Length: 1 << 10}},
+		},
+		// Pieces already cached are skipped and cost no budget.
+		"covered-piece-skipped": {
+			size:        1000,
+			cached:      []ByteRange{{Offset: 0, Length: 100}},
+			planned:     []ByteRange{{Offset: 0, Length: 100}, {Offset: 200, Length: 100}},
+			maxSpan:     100,
+			memoryLimit: 160,
+			want:        []ByteRange{{Offset: 200, Length: 60}},
+		},
+		// A piece that starts in cached bytes is reserved from the first byte not cached.
+		"cached-prefix-skipped": {
+			size:        1000,
+			cached:      []ByteRange{{Offset: 0, Length: 100}},
+			planned:     []ByteRange{{Offset: 0, Length: 200}},
+			maxSpan:     1000,
+			memoryLimit: 160,
+			want:        []ByteRange{{Offset: 100, Length: 60}},
+		},
+		// A piece stops where cached bytes begin and resumes after them.
+		"cached-middle-skipped": {
+			size:        1000,
+			cached:      []ByteRange{{Offset: 100, Length: 50}},
+			planned:     []ByteRange{{Offset: 0, Length: 300}},
+			maxSpan:     1000,
+			memoryLimit: 1000,
+			want:        []ByteRange{{Offset: 0, Length: 100}, {Offset: 150, Length: 150}},
+		},
+		// A cached piece is skipped whole even when a single byte of budget is left.
+		"covered-piece-skipped-with-one-byte-left": {
+			size:        1 << 20,
+			cached:      []ByteRange{{Offset: 0, Length: 512 << 10}},
+			planned:     []ByteRange{{Offset: 0, Length: 1 << 20}},
+			maxSpan:     512 << 10,
+			memoryLimit: 512<<10 + 1,
+			want:        []ByteRange{{Offset: 512 << 10, Length: 1}},
 		},
 		"near-max-int64": {
 			size:        math.MaxInt64,
@@ -465,12 +516,56 @@ func TestReserveSpansSplitsWithinBudget(t *testing.T) {
 				MemoryLimit:      tc.memoryLimit,
 			})
 			require.NoError(t, err)
-			require.Equal(t, tc.want, cr.reserveSpans(tc.planned))
-			var reserved int64
-			for _, r := range tc.want {
-				reserved += r.Length
+			var used int64
+			for _, r := range tc.cached {
+				cr.spans = append(cr.spans, cachedSpan{offset: r.Offset, data: make([]byte, r.Length)})
+				used += r.Length
 			}
-			require.Equal(t, reserved, cr.UsedBytes())
+			cr.usedBytes = used
+			require.Equal(t, tc.want, cr.reserveSpans(tc.planned))
+			for _, r := range tc.want {
+				used += r.Length
+			}
+			require.Equal(t, used, cr.UsedBytes())
+		})
+	}
+}
+
+func TestCoalescedReaderReadsAcrossCachedRuns(t *testing.T) {
+	data := makePattern(1000)
+	base := newCountingReaderAt(data)
+	cr, err := NewCoalescedReader(base, int64(len(data)), CoalesceOptions{TailPrefetchSize: 100, MaxReadSpan: 50})
+	require.NoError(t, err)
+	require.NoError(t, cr.PrefetchTail(context.Background()))
+	// Cached: pieces [100,150) and [150,200), pieces [800,850) and [850,900) that stop at the tail, and the tail [900,1000).
+	require.NoError(t, cr.PrefetchGroup(context.Background(), 1, []ByteRange{{Offset: 100, Length: 100}, {Offset: 800, Length: 200}}))
+	require.Equal(t, int64(200), cr.UsedBytes())
+
+	testCases := map[string]struct {
+		off       int64
+		length    int
+		wantN     int
+		wantEOF   bool
+		wantCalls int64
+	}{
+		"across-pieces":        {off: 140, length: 20, wantN: 20},
+		"across-tail-boundary": {off: 880, length: 40, wantN: 40},
+		"through-tail-to-eof":  {off: 830, length: 200, wantN: 170, wantEOF: true},
+		"across-gap":           {off: 190, length: 20, wantN: 20, wantCalls: 1},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			before := base.calls.Load()
+			got := make([]byte, tc.length)
+			n, err := cr.ReadAtContext(context.Background(), got, tc.off)
+			if tc.wantEOF {
+				require.ErrorIs(t, err, io.EOF)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantN, n)
+			require.Equal(t, data[tc.off:tc.off+int64(n)], got[:n])
+			require.Equal(t, tc.wantCalls, base.calls.Load()-before)
 		})
 	}
 }
