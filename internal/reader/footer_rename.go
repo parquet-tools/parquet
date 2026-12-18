@@ -88,12 +88,21 @@ func internalSchemaNames(sh, fileSH *schema.SchemaHandler, caseInsensitive bool)
 	if err != nil {
 		return nil, nil, err
 	}
-	resolve := footerPathResolver(sh, fileSH, caseInsensitive)
 	names := make([]string, len(elements))
+	if sh == fileSH {
+		for i, info := range sh.Infos {
+			names[i] = info.InName
+		}
+		paths := make([][]string, len(sh.ValueColumns))
+		for i, path := range sh.ValueColumns {
+			paths[i] = common.StrToPath(path)[1:]
+		}
+		return names, paths, nil
+	}
+	resolve := footerPathResolver(sh, fileSH, caseInsensitive)
 	matched := make([]bool, len(elements))
 	exPaths := make([][]string, len(elements))
 	for i := 1; i < len(elements); i++ {
-		// Built from own names, as file siblings foo and Foo share one internal path in fileSH.
 		exPaths[i] = append(slices.Clone(exPaths[parents[i]]), elements[i].Name)
 		if elements[i].GetNumChildren() > 0 {
 			continue

@@ -1417,10 +1417,11 @@ func TestReaderInferredSiblingNames(t *testing.T) {
 	}
 }
 
-func TestReaderProjectsPastDuplicateNames(t *testing.T) {
+func duplicateNameFile(t *testing.T) []byte {
+	t.Helper()
 	type record struct {
-		First  int32 `parquet:"name=first, type=INT32"`
-		Second int32 `parquet:"name=second, type=INT32"`
+		First  int32 `parquet:"name=first, type=INT32, bloomfilter=true"`
+		Second int32 `parquet:"name=second, type=INT32, bloomfilter=true"`
 		Bar    int32 `parquet:"name=Bar, type=INT32"`
 	}
 	ctx := t.Context()
@@ -1428,14 +1429,20 @@ func TestReaderProjectsPastDuplicateNames(t *testing.T) {
 	pw, err := writer.NewParquetWriter(ctx, &buf, new(record))
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, record{1, 2, 3}))
+	require.NoError(t, pw.Write(ctx, record{4, 5, 6}))
 	require.NoError(t, pw.WriteStop(ctx))
-	data := rewriteFooter(t, buf.Bytes(), func(f *format.FileMetaData) {
+	return rewriteFooter(t, buf.Bytes(), func(f *format.FileMetaData) {
+		f.Schema[0].Name = "Root"
 		for i := range 2 {
 			f.Schema[i+1].Name = "Foo"
 			f.RowGroups[0].Columns[i].MetaData.PathInSchema = []string{"Foo"}
 		}
 	})
+}
 
+func TestReaderProjectsPastDuplicateNames(t *testing.T) {
+	ctx := t.Context()
+	data := duplicateNameFile(t)
 	type projection struct {
 		Bar int32 `parquet:"name=Bar, type=INT32"`
 	}
@@ -1674,4 +1681,107 @@ func TestReadUnsupportedAnnotation(t *testing.T) {
 	}
 	_, err = NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(textRow))
 	require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+}
+
+func TestDuplicateLeafNames(t *testing.T) {
+	ctx := t.Context()
+	data := duplicateNameFile(t)
+	size := int64(len(data))
+	path := common.PathToStr([]string{"Root", "Foo"})
+	t.Run("columns", func(t *testing.T) {
+		cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), size)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
+		require.NoError(t, cr.SkipRowsByIndex(ctx, 1, 1))
+		for _, tt := range []struct {
+			index int64
+			want  int32
+		}{{0, 1}, {1, 5}, {0, 4}} {
+			values, _, _, err := cr.ReadColumnByIndex(ctx, tt.index, 1)
+			require.NoError(t, err)
+			require.Equal(t, []any{tt.want}, values)
+		}
+		require.NoError(t, cr.Reset(ctx))
+		values, _, _, err := cr.ReadColumnByIndex(ctx, 1, 1)
+		require.NoError(t, err)
+		require.Equal(t, []any{int32(2)}, values)
+	})
+	t.Run("paths", func(t *testing.T) {
+		cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), size)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
+		_, err = cr.SchemaHandler.ConvertToInPathStr(path)
+		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+		_, _, _, err = cr.ReadColumnByPath(ctx, path, 1)
+		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+		require.ErrorIs(t, cr.SkipRowsByPath(ctx, path, 1), perr.ErrSchemaMismatch)
+		_, err = cr.BloomFilterCheck(ctx, "Foo", 0, int32(2))
+		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+		_, err = cr.BloomFilterSize(ctx, "Foo", 0)
+		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+	})
+	t.Run("keys", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			fold bool
+		}{{"Foo", false}, {path, false}, {"Foo", true}, {"FOO", true}, {strings.ToUpper(path), true}} {
+			t.Run(fmt.Sprintf("%q/fold=%t", tc.name, tc.fold), func(t *testing.T) {
+				_, err := NewParquetColumnReader(ctx, bytes.NewReader(data), size, WithCaseInsensitive(tc.fold), WithColumnKey(tc.name, make([]byte, 16)))
+				require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+				require.ErrorContains(t, err, "WithColumnKey: ambiguous column path "+strings.Join(common.StrToPath(tc.name), "."))
+			})
+		}
+	})
+	t.Run("inferred", func(t *testing.T) {
+		pr, err := NewParquetReader(ctx, bytes.NewReader(data), size, nil, WithReadUTF8(true))
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, pr.ReadStop(ctx)) })
+		rows, err := pr.ReadByNumber(ctx, 1)
+		require.NoError(t, err)
+		row := reflect.ValueOf(rows[0])
+		footer, err := pr.InternalFooter()
+		require.NoError(t, err)
+		for i, name := range []string{"Foo_1", "Foo_2", "Bar"} {
+			require.Equal(t, int64(i+1), row.FieldByName(name).Int())
+			require.Equal(t, name, footer.Schema[i+1].Name)
+			require.Equal(t, []string{name}, footer.RowGroups[0].Columns[i].MetaData.PathInSchema)
+			require.Equal(t, i, pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[i]].leafOrdinal)
+		}
+	})
+	t.Run("projection", func(t *testing.T) {
+		_, err := NewParquetReader(ctx, bytes.NewReader(data), size, new(footerSelectedRecord))
+		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+		require.ErrorContains(t, err, "matches several")
+	})
+}
+
+func TestDuplicateRootSpelling(t *testing.T) {
+	ctx := t.Context()
+	for _, root := range []string{"Root", "schema"} {
+		t.Run(root, func(t *testing.T) {
+			data := rewriteFooter(t, duplicateNameFile(t), func(f *format.FileMetaData) { f.Schema[0].Name = root })
+			cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), int64(len(data)))
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
+			_, _, _, err = cr.ReadColumnByPath(ctx, common.PathToStr([]string{root, "Foo"}), 1)
+			require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+			_, err = cr.BloomFilterSize(ctx, "Foo", 0)
+			require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+			for i, name := range []string{"Foo_1", "Foo_2"} {
+				t.Run(name, func(t *testing.T) {
+					size, err := cr.BloomFilterSize(ctx, name, 0)
+					require.NoError(t, err)
+					require.Positive(t, size)
+					found, err := cr.BloomFilterCheck(ctx, name, 0, int32(i+1))
+					require.NoError(t, err)
+					require.True(t, found)
+					path := common.PathToStr([]string{cr.SchemaHandler.GetRootInName(), name})
+					require.NoError(t, cr.SkipRowsByPath(ctx, path, 1))
+					values, _, _, err := cr.ReadColumnByPath(ctx, path, 1)
+					require.NoError(t, err)
+					require.Equal(t, []any{int32(i + 4)}, values)
+				})
+			}
+		})
+	}
 }

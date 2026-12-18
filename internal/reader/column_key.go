@@ -6,12 +6,13 @@ import (
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // lookupColumnKey returns the configured key for a metadata PathInSchema.
 func (pr *ParquetReader) lookupColumnKey(path []string) ([]byte, bool) {
 	fullPath := pr.fullExternalColumnPath(path)
-	if key, ok := pr.lookupColumnKeyPath(fullPath); ok {
+	if key, _, ok := pr.lookupColumnKeyPath(fullPath); ok {
 		return key, true
 	}
 	if !pr.columnKeysFullPath {
@@ -19,7 +20,7 @@ func (pr *ParquetReader) lookupColumnKey(path []string) ([]byte, bool) {
 		if rootlessPath == fullPath {
 			return nil, false
 		}
-		if key, ok := pr.lookupColumnKeyPath(rootlessPath); ok {
+		if key, _, ok := pr.lookupColumnKeyPath(rootlessPath); ok {
 			return key, true
 		}
 	}
@@ -36,7 +37,7 @@ func (pr *ParquetReader) validateColumnKeyPaths() error {
 		return nil
 	}
 	rootExName := pr.SchemaHandler.GetRootExName()
-	valid := pr.leafColumnFullExternalPaths()
+	valid := leafColumnFullExternalPaths(pr.SchemaHandler)
 	normalized := make(map[string][]byte, len(pr.columnKeys))
 	for path, key := range pr.columnKeys {
 		parts := common.StrToPath(path)
@@ -67,20 +68,21 @@ func (pr *ParquetReader) validateColumnKeyPaths() error {
 	return nil
 }
 
-func (pr *ParquetReader) lookupColumnKeyPath(path string) ([]byte, bool) {
+// lookupColumnKeyPath returns the key and the caller's spelling of its path.
+func (pr *ParquetReader) lookupColumnKeyPath(path string) ([]byte, string, bool) {
 	if key, ok := pr.columnKeys[path]; ok {
-		return key, true
+		return key, path, true
 	}
 	if !pr.caseInsensitive {
-		return nil, false
+		return nil, "", false
 	}
 	foldedPath := strings.ToLower(path)
 	for configuredPath, key := range pr.columnKeys {
 		if strings.ToLower(configuredPath) == foldedPath {
-			return key, true
+			return key, configuredPath, true
 		}
 	}
-	return nil, false
+	return nil, "", false
 }
 
 func (pr *ParquetReader) matchLeafColumnFullExternalPath(valid map[string]struct{}, path string) (string, bool, bool) {
@@ -115,12 +117,8 @@ func (pr *ParquetReader) fullExternalColumnPath(path []string) string {
 }
 
 // leafColumnFullExternalPaths returns full external paths for leaf columns.
-func (pr *ParquetReader) leafColumnFullExternalPaths() map[string]struct{} {
+func leafColumnFullExternalPaths(sh *schema.SchemaHandler) map[string]struct{} {
 	paths := make(map[string]struct{})
-	sh := pr.SchemaHandler
-	if sh == nil {
-		return paths
-	}
 	for _, inPath := range sh.ValueColumns {
 		if exPath, ok := sh.InPathToExPath[inPath]; ok {
 			paths[exPath] = struct{}{}

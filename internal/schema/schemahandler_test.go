@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -645,5 +646,26 @@ func TestCheckedNames(t *testing.T) {
 			_, err = tc.lookup(idx)
 			require.Error(t, err)
 		}
+	}
+}
+
+func TestRepeatedExternalPath(t *testing.T) {
+	sh, err := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+		{Name: "root", NumChildren: common.ToPtr(int32(3))},
+		{Name: "x", Type: common.ToPtr(format.Type_INT32)},
+		{Name: "x", Type: common.ToPtr(format.Type_INT32)},
+		{Name: "x", Type: common.ToPtr(format.Type_INT32)},
+	})
+	require.NoError(t, err)
+	path := common.PathToStr([]string{"root", "x"})
+	require.Equal(t, []string{path}, slices.Collect(sh.AmbiguousPaths()))
+	require.NotContains(t, sh.ExPathToInPath, path)
+	_, err = sh.ConvertToInPathStr(path)
+	require.ErrorContains(t, err, "ambiguous column path")
+	for _, in := range sh.ValueColumns {
+		require.Equal(t, path, sh.InPathToExPath[in])
+		got, err := sh.ConvertToInPathStr(in)
+		require.NoError(t, err)
+		require.Equal(t, in, got)
 	}
 }

@@ -3,6 +3,7 @@ package reader
 import (
 	"fmt"
 	"iter"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -97,14 +98,24 @@ func (m *columnSchemaMapping) matchFileLeaves(requested *schema.SchemaHandler, f
 		match pathMatch
 	}
 	file := fileSchema()
+	// UTF-8 validation needs the original leaf annotations even for inferred rows.
+	m.leafPaths = make([][]*format.SchemaElement, 0, len(file.ValueColumns))
+	for _, elements := range schemaLeafPaths(file.SchemaElements) {
+		m.leafPaths = append(m.leafPaths, slices.Clone(elements))
+	}
+	// Standalone buffers rebuild the file handler, so compare their path maps.
+	if file == requested || (m.internalFirst && maps.Equal(file.InPathToExPath, requested.InPathToExPath)) {
+		// Each inferred internal path is unique even when file names repeat.
+		m.fileLeaves = make(map[string]int, len(file.ValueColumns))
+		for i, path := range file.ValueColumns {
+			m.fileLeaves[path] = i
+		}
+		return
+	}
 	resolver := newColumnResolver(requested, fileSchema, caseInsensitive, m.internalFirst)
 	best := make(map[string]candidate, len(file.ValueColumns))
 	m.tiedLeaves = make(map[string][]int)
-	m.leafPaths = make([][]*format.SchemaElement, 0, len(file.ValueColumns))
-	// The file's own names keep apart siblings such as foo and Foo, which share one internal path.
-	for i, elements := range schemaLeafPaths(file.SchemaElements) {
-		elements = slices.Clone(elements)
-		m.leafPaths = append(m.leafPaths, elements)
+	for i, elements := range m.leafPaths {
 		readerPath, match := resolver.resolve(elementNames(elements))
 		if match == matchNone {
 			continue

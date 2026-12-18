@@ -2,12 +2,14 @@ package reader
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 )
 
@@ -64,17 +66,22 @@ func (pr *ParquetReader) BloomFilterSize(ctx context.Context, columnPath string,
 	return size, nil
 }
 
-// locateColumnChunk resolves a rootless external column path to its chunk in one row group.
+// locateColumnChunk resolves a rootless column path to its chunk in one row group.
 func (pr *ParquetReader) locateColumnChunk(columnPath string, rowGroupIndex int) (*format.RowGroup, *format.ColumnChunk, int, error) {
 	if rowGroupIndex < 0 || rowGroupIndex >= len(pr.Footer.RowGroups) {
 		return nil, nil, 0, fmt.Errorf("row group index %d out of range [0, %d)", rowGroupIndex, len(pr.Footer.RowGroups))
 	}
 	rg := pr.Footer.RowGroups[rowGroupIndex]
 
-	// Prepend the schema root to the rootless external column path and resolve it
-	// to the internal path used in the footer.
+	// Prefer the file spelling. Generated names use the internal root.
 	rootPath := common.PathToStr([]string{pr.SchemaHandler.GetRootExName(), columnPath})
 	inPath, err := pr.SchemaHandler.ConvertToInPathStr(rootPath)
+	if errors.Is(err, perr.ErrSchemaMismatch) {
+		return nil, nil, 0, err
+	}
+	if err != nil && pr.SchemaHandler == pr.fileSchemaHandler() {
+		inPath, err = pr.SchemaHandler.ConvertToInPathStr(common.PathToStr([]string{pr.SchemaHandler.GetRootInName(), columnPath}))
+	}
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("column %s not found in row group %d", columnpath.Format(common.StrToPath(columnPath)), rowGroupIndex)
 	}

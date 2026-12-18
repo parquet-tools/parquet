@@ -949,3 +949,17 @@ func TestMissingColumnChunk(t *testing.T) {
 		})
 	}
 }
+
+func TestStandaloneDuplicateLeaves(t *testing.T) {
+	data := duplicateNameFile(t)
+	pr, err := NewParquetColumnReader(t.Context(), bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
+	for i, path := range pr.SchemaHandler.ValueColumns {
+		cb, err := NewColumnBuffer(bytes.NewReader(data), int64(len(data)), pr.Footer, pr.SchemaHandler, path, nil)
+		require.NoError(t, err)
+		table, _, err := cb.ReadRows(1)
+		require.NoError(t, err)
+		require.Equal(t, []any{int32(i + 1)}, table.Values)
+	}
+}
