@@ -185,7 +185,7 @@ func (cbt *ColumnBufferType) seekToIndexedPage(target indexedSkipTarget, loadDic
 			return err
 		}
 	}
-	transport, err := cbt.newIndexedTransport(target.offset, target.chunkEnd-target.offset)
+	transport, err := cbt.newIndexedTransport(target.offset, target.chunkEnd-target.offset, true)
 	if err != nil {
 		return err
 	}
@@ -211,7 +211,7 @@ func (cbt *ColumnBufferType) readIndexedDictionary() (*layout.Page, error) {
 	if dictionaryOffset < 0 || dictionaryOffset >= dataOffset {
 		return nil, fmt.Errorf("invalid dictionary page offset %d for data page offset %d", dictionaryOffset, dataOffset)
 	}
-	transport, err := cbt.newIndexedTransport(dictionaryOffset, dataOffset-dictionaryOffset)
+	transport, err := cbt.newIndexedTransport(dictionaryOffset, dataOffset-dictionaryOffset, false)
 	if err != nil {
 		return nil, fmt.Errorf("prepare dictionary page: %w", err)
 	}
@@ -238,14 +238,14 @@ func (cbt *ColumnBufferType) readIndexedDictionary() (*layout.Page, error) {
 	return page, nil
 }
 
-func (cbt *ColumnBufferType) newIndexedTransport(offset, remaining int64) (*thrift.TBufferedTransport, error) {
+func (cbt *ColumnBufferType) newIndexedTransport(offset, remaining int64, endsChunk bool) (*thrift.TBufferedTransport, error) {
 	if err := cbt.context().Err(); err != nil {
 		return nil, err
 	}
 	if offset < 0 {
 		return nil, fmt.Errorf("negative offset %d", offset)
 	}
-	stream := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, offset: offset, remaining: remaining})
+	stream := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, offset: offset, remaining: remaining, endsChunk: endsChunk})
 	return thrift.NewTBufferedTransport(stream, 4096), nil
 }
 

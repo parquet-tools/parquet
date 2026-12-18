@@ -1,6 +1,7 @@
 package pio
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -46,16 +47,20 @@ type CoalesceOptions struct {
 }
 
 type cachedSpan struct {
-	group  int64
 	offset int64
 	data   []byte
+	refs   int // held ranges that overlap the span
 }
 
 func (s cachedSpan) end() int64 {
 	return s.offset + int64(len(s.data))
 }
 
-// CoalescedReader caches a tail prefetch and coalesced row-group ranges over an io.ReaderAt.
+func (s cachedSpan) overlaps(r ByteRange) bool {
+	return s.offset < r.Offset+r.Length && r.Offset < s.end()
+}
+
+// CoalescedReader caches a tail prefetch and coalesced ranges over an io.ReaderAt.
 type CoalescedReader struct {
 	base io.ReaderAt
 	size int64
@@ -65,6 +70,7 @@ type CoalescedReader struct {
 	tailStart int64
 	tailBuf   []byte
 	spans     []cachedSpan
+	held      map[ByteRange]int
 	usedBytes int64
 }
 
@@ -213,39 +219,46 @@ func PlanSpans(ranges []ByteRange, fileSize, gap, maxSpan int64) []ByteRange {
 	return merged
 }
 
-// PrefetchGroup coalesces and fetches ranges for group within MemoryLimit; bytes past the budget are read on demand.
-func (c *CoalescedReader) PrefetchGroup(ctx context.Context, group int64, ranges []ByteRange) error {
+// Prefetch coalesces and fetches ranges within MemoryLimit and holds each range cached until Release; bytes past the budget are read on demand.
+func (c *CoalescedReader) Prefetch(ctx context.Context, ranges []ByteRange) error {
 	if err := contextError(ctx); err != nil {
 		return err
 	}
 	planned := PlanSpans(ranges, c.size, c.opts.CoalesceGap, c.opts.MaxReadSpan)
-	if len(planned) == 0 {
-		return nil
-	}
-
 	toFetch := c.reserveSpans(planned)
-	if len(toFetch) == 0 {
-		return nil
-	}
-
-	fetched, err := c.fetchSpans(ctx, group, toFetch)
+	fetched, err := c.fetchSpans(ctx, toFetch)
 	if err != nil {
 		c.releaseReserved(toFetch)
 		return err
 	}
 
 	c.mu.Lock()
-	c.spans = append(c.spans, fetched...)
+	defer c.mu.Unlock()
+	for _, r := range ranges {
+		if r.Length <= 0 {
+			continue
+		}
+		if c.held == nil {
+			c.held = make(map[ByteRange]int)
+		}
+		c.held[r]++
+		for i := range c.spans {
+			if c.spans[i].overlaps(r) {
+				c.spans[i].refs++
+			}
+		}
+	}
+	for _, s := range fetched {
+		for r, n := range c.held {
+			if s.overlaps(r) {
+				s.refs += n
+			}
+		}
+		c.spans = append(c.spans, s)
+	}
 	slices.SortFunc(c.spans, func(a, b cachedSpan) int {
-		if a.offset < b.offset {
-			return -1
-		}
-		if a.offset > b.offset {
-			return 1
-		}
-		return 0
+		return cmp.Compare(a.offset, b.offset)
 	})
-	c.mu.Unlock()
 	return nil
 }
 
@@ -291,7 +304,7 @@ func (c *CoalescedReader) releaseReserved(spans []ByteRange) {
 	c.mu.Unlock()
 }
 
-func (c *CoalescedReader) fetchSpans(ctx context.Context, group int64, ranges []ByteRange) ([]cachedSpan, error) {
+func (c *CoalescedReader) fetchSpans(ctx context.Context, ranges []ByteRange) ([]cachedSpan, error) {
 	results := make([]cachedSpan, len(ranges))
 	workers := min(c.opts.Parallelism, len(ranges))
 	if workers <= 1 {
@@ -300,7 +313,7 @@ func (c *CoalescedReader) fetchSpans(ctx context.Context, group int64, ranges []
 			if _, err := ReadFullAt(ctx, c.base, buf, r.Offset); err != nil {
 				return nil, err
 			}
-			results[i] = cachedSpan{group: group, offset: r.Offset, data: buf}
+			results[i] = cachedSpan{offset: r.Offset, data: buf}
 		}
 		return results, nil
 	}
@@ -336,7 +349,7 @@ func (c *CoalescedReader) fetchSpans(ctx context.Context, group int64, ranges []
 					})
 					return
 				}
-				results[idx] = cachedSpan{group: group, offset: r.Offset, data: buf}
+				results[idx] = cachedSpan{offset: r.Offset, data: buf}
 			}
 		}()
 	}
@@ -351,18 +364,30 @@ func (c *CoalescedReader) fetchSpans(ctx context.Context, group int64, ranges []
 	return results, nil
 }
 
-// ReleaseGroup drops all cached spans tagged with group.
-func (c *CoalescedReader) ReleaseGroup(group int64) {
+// Release ends one hold that Prefetch placed on r and drops the cached spans no held range overlaps.
+func (c *CoalescedReader) Release(r ByteRange) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	n := c.held[r]
+	if n == 0 {
+		return
+	}
+	if n == 1 {
+		delete(c.held, r)
+	} else {
+		c.held[r] = n - 1
+	}
 	kept := c.spans[:0]
 	for _, s := range c.spans {
-		if s.group == group {
-			c.usedBytes = max(0, c.usedBytes-int64(len(s.data)))
+		if s.overlaps(r) {
+			s.refs--
+		}
+		if s.refs > 0 {
+			kept = append(kept, s)
 			continue
 		}
-		kept = append(kept, s)
+		c.usedBytes = max(0, c.usedBytes-int64(len(s.data)))
 	}
 	clear(c.spans[len(kept):])
 	c.spans = kept
@@ -375,6 +400,7 @@ func (c *CoalescedReader) ReleaseAll() {
 	c.tailBuf = nil
 	c.tailStart = 0
 	c.spans = nil
+	c.held = nil
 	c.usedBytes = 0
 }
 

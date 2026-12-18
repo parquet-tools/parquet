@@ -189,7 +189,7 @@ Common reader options:
 - `parquet.WithMaxReadSpan`
 - `parquet.WithReadMemoryLimit`
 
-Readers read through `io.ReaderAt`, so they make few, large requests. Opening a file reads its last 64 KiB in one request (`WithTailPrefetchSize`), which usually covers the footer. Reading a row group fetches its column chunks in ranges, merging chunks separated by at most 64 KiB (`WithReadCoalesceGap`) into reads of at most 8 MiB (`WithMaxReadSpan`), and caches at most 64 MiB of those ranges across row groups (`WithReadMemoryLimit`). Pass -1 to `WithTailPrefetchSize` or `WithReadCoalesceGap` to turn that step off, which suits sources where every read is already cheap.
+Readers read through `io.ReaderAt`, so they make few, large requests. Opening a file reads its last 64 KiB in one request (`WithTailPrefetchSize`), which usually covers the footer. Reading a row group fetches the chunks of the columns being read in ranges, merging chunks separated by at most 64 KiB (`WithReadCoalesceGap`) into reads of at most 8 MiB (`WithMaxReadSpan`). It caches at most 64 MiB of those ranges (`WithReadMemoryLimit`) and drops each chunk once its column has read it, so a column reader fetches and holds only the columns it reads. Pass -1 to `WithTailPrefetchSize` or `WithReadCoalesceGap` to turn that step off, which suits sources where every read is already cheap.
 
 Each reader limit defaults to 256 MB. Parquet allows larger pages and values. If a read exceeds a configured limit, the error names the option you can raise.
 

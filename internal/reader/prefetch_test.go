@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync/atomic"
 	"testing"
@@ -11,12 +12,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
 
 type countedReaderAt struct {
 	*bytes.Reader
 	calls atomic.Int64
+	bytes atomic.Int64
 	errAt int64
 }
 
@@ -25,7 +28,176 @@ func (c *countedReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	if c.errAt >= 0 && off >= c.errAt {
 		return 0, errors.New("injected prefetch failure")
 	}
-	return c.Reader.ReadAt(p, off)
+	n, err := c.Reader.ReadAt(p, off)
+	c.bytes.Add(int64(n))
+	return n, err
+}
+
+// gatedReaderAt blocks each read while armed until gate closes, signaling entered first.
+type gatedReaderAt struct {
+	*bytes.Reader
+	armed   atomic.Bool
+	entered chan struct{}
+	gate    chan struct{}
+}
+
+func (g *gatedReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if g.armed.Load() {
+		g.entered <- struct{}{}
+		<-g.gate
+	}
+	return g.Reader.ReadAt(p, off)
+}
+
+// chunkRanges returns the byte range of every column chunk, indexed by row group and then leaf.
+func chunkRanges(t *testing.T, pr *ParquetReader) [][]pio.ByteRange {
+	t.Helper()
+	ranges := make([][]pio.ByteRange, len(pr.Footer.RowGroups))
+	for g, rg := range pr.Footer.RowGroups {
+		for _, chunk := range rg.Columns {
+			md := chunk.MetaData
+			start := md.GetDataPageOffset()
+			if md.IsSetDictionaryPageOffset() && md.GetDictionaryPageOffset() < start {
+				start = md.GetDictionaryPageOffset()
+			}
+			ranges[g] = append(ranges[g], pio.ByteRange{Offset: start, Length: md.GetTotalCompressedSize()})
+		}
+	}
+	return ranges
+}
+
+func TestPrefetchScope(t *testing.T) {
+	type row struct {
+		A int64  `parquet:"name=a, type=INT64"`
+		B int64  `parquet:"name=b, type=INT64"`
+		C string `parquet:"name=c, type=BYTE_ARRAY, convertedtype=UTF8"`
+		D int64  `parquet:"name=d, type=INT64"`
+	}
+	const rowGroups, rowsPerGroup = 3, 2000
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(row), writer.WithNP(1), writer.WithPageSize(1024))
+	require.NoError(t, err)
+	for g := range rowGroups {
+		for i := range rowsPerGroup {
+			n := int64(g*rowsPerGroup + i)
+			require.NoError(t, pw.Write(context.Background(), row{A: n, B: n * 7, C: fmt.Sprintf("value-%d", n), D: n * 13}))
+		}
+		require.NoError(t, pw.Flush(context.Background(), true))
+	}
+	require.NoError(t, pw.WriteStop(context.Background()))
+	data := buf.Bytes()
+	const numRows = rowGroups * rowsPerGroup
+
+	open := func(t *testing.T, opts ...ReaderOption) (*ParquetReader, *countedReaderAt, [][]pio.ByteRange) {
+		t.Helper()
+		cr := &countedReaderAt{Reader: bytes.NewReader(data), errAt: -1}
+		pr, err := NewParquetColumnReader(context.Background(), cr, cr.Size(), append([]ReaderOption{WithTailPrefetchSize(-1)}, opts...)...)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
+		ranges := chunkRanges(t, pr)
+		require.Len(t, ranges, rowGroups)
+		cr.calls.Store(0)
+		cr.bytes.Store(0)
+		return pr, cr, ranges
+	}
+
+	t.Run("one_column_fetches_only_its_chunks", func(t *testing.T) {
+		pr, cr, ranges := open(t)
+		values, _, _, err := pr.ReadColumnByIndex(context.Background(), 1, numRows)
+		require.NoError(t, err)
+		require.Len(t, values, numRows)
+
+		var want int64
+		for g := range ranges {
+			want += ranges[g][1].Length
+		}
+		require.Equal(t, int64(rowGroups), cr.calls.Load())
+		require.Equal(t, want, cr.bytes.Load())
+	})
+
+	t.Run("other_column_after_reset_fetches_only_its_chunks", func(t *testing.T) {
+		ctx := context.Background()
+		pr, cr, ranges := open(t)
+		_, _, _, err := pr.ReadColumnByIndex(ctx, 0, numRows)
+		require.NoError(t, err)
+		require.NoError(t, pr.Reset(ctx))
+		cr.calls.Store(0)
+		cr.bytes.Store(0)
+
+		values, _, _, err := pr.ReadColumnByIndex(ctx, 1, numRows)
+		require.NoError(t, err)
+		require.Len(t, values, numRows)
+		var want int64
+		for g := range ranges {
+			want += ranges[g][1].Length
+		}
+		require.Equal(t, int64(rowGroups), cr.calls.Load())
+		require.Equal(t, want, cr.bytes.Load())
+		require.Zero(t, pr.coalesced.UsedBytes())
+	})
+
+	t.Run("serial_row_read_fetches_each_row_group_once", func(t *testing.T) {
+		// With one worker, each column runs through every row group before the next column starts.
+		ctx := context.Background()
+		cr := &countedReaderAt{Reader: bytes.NewReader(data), errAt: -1}
+		pr, err := NewParquetReader(ctx, cr, cr.Size(), new(row), WithNP(1), WithTailPrefetchSize(-1))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+		cr.calls.Store(0)
+
+		rows := make([]row, numRows)
+		require.NoError(t, pr.Read(ctx, &rows))
+		require.Equal(t, int64(numRows-1), rows[numRows-1].A)
+		require.Equal(t, int64(rowGroups), cr.calls.Load())
+		require.Zero(t, pr.coalesced.UsedBytes())
+	})
+
+	t.Run("chunk_finished_during_its_prefetch_is_freed", func(t *testing.T) {
+		ctx := context.Background()
+		gr := &gatedReaderAt{Reader: bytes.NewReader(data), entered: make(chan struct{}, 1), gate: make(chan struct{})}
+		pr, err := NewParquetColumnReader(ctx, gr, gr.Size(), WithTailPrefetchSize(-1))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+		path := pr.SchemaHandler.ValueColumns[0]
+		cb, err := pr.newColumnBuffer(path)
+		require.NoError(t, err)
+		pr.ColumnBuffers[path] = cb
+
+		gr.armed.Store(true)
+		errc := make(chan error, 1)
+		go func() { errc <- pr.prefetchChunk(ctx, cb) }()
+		<-gr.entered
+		pr.finishChunk(cb, 0)
+		gr.armed.Store(false)
+		close(gr.gate)
+		require.NoError(t, <-errc)
+		require.Zero(t, pr.coalesced.UsedBytes())
+	})
+
+	t.Run("column_by_column_frees_each_chunk", func(t *testing.T) {
+		// The budget holds two chunks, far less than a row group of four.
+		_, _, ranges := open(t)
+		var largest int64
+		for g := range ranges {
+			for _, r := range ranges[g] {
+				largest = max(largest, r.Length)
+			}
+		}
+		pr, cr, ranges := open(t, WithReadMemoryLimit(2*largest))
+
+		var want int64
+		for leaf := range ranges[0] {
+			values, _, _, err := pr.ReadColumnByIndex(context.Background(), int64(leaf), numRows)
+			require.NoError(t, err)
+			require.Len(t, values, numRows)
+			require.Zero(t, pr.coalesced.UsedBytes(), "leaf %d", leaf)
+			for g := range ranges {
+				want += ranges[g][leaf].Length
+			}
+		}
+		require.Equal(t, int64(rowGroups*len(ranges[0])), cr.calls.Load())
+		require.Equal(t, want, cr.bytes.Load())
+	})
 }
 
 func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
@@ -103,11 +275,8 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 
 		// 1 tail + 2 coalesced row-group spans (instead of 12+ per-column/per-page reads).
 		require.LessOrEqual(t, cr.calls.Load(), int64(4))
-		// Row group 0 spans were released once row group 1 was read.
-		pr.prefetchMu.Lock()
-		_, hasRG0 := pr.prefetchedRG[0]
-		pr.prefetchMu.Unlock()
-		require.False(t, hasRG0)
+		// Every column read its chunks to the end, so nothing stays cached.
+		require.Zero(t, pr.coalesced.UsedBytes())
 	})
 
 	t.Run("prefetch_error_propagates", func(t *testing.T) {
@@ -142,37 +311,73 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 
-		// Out-of-bounds row group index and nil guards are no-ops.
-		require.NoError(t, pr.ensureRowGroupPrefetched(ctx, -1))
-		require.NoError(t, pr.ensureRowGroupPrefetched(ctx, 99))
-		pr.prefetchedRG = nil
-		require.NoError(t, pr.ensureRowGroupPrefetched(ctx, 0))
+		cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
+		rg := cb.RowGroupIndex - 1
+
+		// Row groups out of range are not prefetched.
+		for _, index := range []int64{0, 99} {
+			cb.RowGroupIndex = index
+			require.NoError(t, pr.prefetchChunk(ctx, cb))
+		}
+		cb.RowGroupIndex = rg + 1
 
 		// Waiting on an in-flight prefetch honors context cancellation.
-		blocked := &rgPrefetchState{done: make(chan struct{})}
+		blocked := &chunkPrefetch{done: make(chan struct{})}
 		pr.prefetchMu.Lock()
-		pr.prefetchedRG[1] = blocked
+		pr.prefetchedChunks[chunkKey{cb, rg}] = blocked
 		pr.prefetchMu.Unlock()
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
-		require.ErrorIs(t, pr.ensureRowGroupPrefetched(canceled, 1), context.Canceled)
+		require.ErrorIs(t, pr.prefetchChunk(canceled, cb), context.Canceled)
 		close(blocked.done)
-		require.NoError(t, pr.ensureRowGroupPrefetched(ctx, 1))
+		require.NoError(t, pr.prefetchChunk(ctx, cb))
 
-		// Guard branches in releaseCompletedRowGroups and rowGroupPrefetchRanges.
+		// While every column is read, a nil buffer and missing state are tolerated, and the prefetch holds every column's chunk.
+		pr.releaseAllPrefetchedChunks()
 		pr.ColumnBuffers["nil_guard"] = nil
-		pr.releaseCompletedRowGroups()
+		pr.prefetchedChunks = nil
+		pr.readingAllColumns = true
+		require.NoError(t, pr.prefetchChunk(ctx, cb))
 		delete(pr.ColumnBuffers, "nil_guard")
+		require.Len(t, pr.prefetchedChunks, len(pr.SchemaHandler.ValueColumns))
+		for _, st := range pr.prefetchedChunks {
+			require.True(t, st.held)
+		}
+		// Columns that already have their chunk are not prefetched again.
+		own := pr.prefetchedChunks[chunkKey{cb, rg}]
+		pr.finishLocked(own)
+		delete(pr.prefetchedChunks, chunkKey{cb, rg})
+		require.NoError(t, pr.prefetchChunk(ctx, cb))
+		pr.readingAllColumns = false
+		require.Len(t, pr.prefetchedChunks, len(pr.SchemaHandler.ValueColumns))
+		require.NotSame(t, own, pr.prefetchedChunks[chunkKey{cb, rg}])
+		pr.releaseAllPrefetchedChunks()
+		require.Empty(t, pr.prefetchedChunks)
 
+		// A chunk finished before any prefetch is recorded so no other column fetches it.
+		pr.prefetchedChunks = nil
+		pr.finishChunk(cb, rg)
+		require.NoError(t, pr.prefetchChunk(ctx, cb))
+		require.Len(t, pr.prefetchedChunks, 1)
+		require.False(t, pr.prefetchedChunks[chunkKey{cb, rg}].held)
+		pr.releaseAllPrefetchedChunks()
+
+		// A row group or chunk missing from the footer has no range to prefetch.
 		origRG := pr.Footer.RowGroups[0]
 		pr.Footer.RowGroups[0] = nil
-		require.Nil(t, pr.rowGroupPrefetchRanges(0))
+		_, ok := chunkRange(cb, 0)
+		require.False(t, ok)
 		pr.Footer.RowGroups[0] = origRG
+		origMeta := origRG.Columns[0].MetaData
+		origRG.Columns[0].MetaData = nil
+		_, ok = chunkRange(cb, 0)
+		require.False(t, ok)
+		origRG.Columns[0].MetaData = origMeta
 
-		// Direct releaseCompletedRowGroups on empty buffers.
+		// Readers without a coalesced cache skip prefetch bookkeeping.
 		empty := &ParquetReader{}
-		empty.releaseCompletedRowGroups()
-		empty.releaseAllPrefetchedGroups()
+		empty.finishChunk(cb, 0)
+		empty.releaseAllPrefetchedChunks()
 
 		// Zero-count skip/read and ColumnBufferType guard branches.
 		require.NoError(t, pr.SkipRowsByPath(ctx, pr.SchemaHandler.ValueColumns[0], 0))

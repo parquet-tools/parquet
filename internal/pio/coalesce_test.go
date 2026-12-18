@@ -136,7 +136,7 @@ func TestPlanSpans(t *testing.T) {
 	}
 }
 
-func TestCoalescedReaderTailAndGroups(t *testing.T) {
+func TestCoalescedReaderTailAndHeldRanges(t *testing.T) {
 	data := makePattern(256 * 1024)
 	base := newCountingReaderAt(data)
 
@@ -184,7 +184,7 @@ func TestCoalescedReaderTailAndGroups(t *testing.T) {
 		// Already covered by tail; should not trigger another fetch.
 		{Offset: int64(len(data)) - 1024, Length: 1024},
 	}
-	require.NoError(t, cr.PrefetchGroup(ctx, 0, ranges))
+	require.NoError(t, cr.Prefetch(ctx, ranges))
 	require.Equal(t, int64(3), base.calls.Load()) // 1 tail + 2 coalesced spans
 	require.Equal(t, int64(14000+8000), cr.UsedBytes())
 
@@ -213,8 +213,16 @@ func TestCoalescedReaderTailAndGroups(t *testing.T) {
 	require.Equal(t, data[50000:50128], uncached)
 	require.Equal(t, int64(4), base.calls.Load())
 
-	// ReleaseGroup reclaims group memory.
-	cr.ReleaseGroup(0)
+	// A coalesced span stays cached until every range it holds is released.
+	cr.Release(ranges[0])
+	cr.Release(ranges[1])
+	require.Equal(t, int64(14000+8000), cr.UsedBytes())
+	cr.Release(ranges[2])
+	require.Equal(t, int64(8000), cr.UsedBytes())
+	cr.Release(ranges[2]) // no longer held
+	cr.Release(ranges[4]) // served by the tail, so no span was cached for it
+	require.Equal(t, int64(8000), cr.UsedBytes())
+	cr.Release(ranges[3])
 	require.Equal(t, int64(0), cr.UsedBytes())
 
 	cr.ReleaseAll()
@@ -237,7 +245,7 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 	require.NoError(t, cr.PrefetchTail(context.Background()))
 	require.Equal(t, int64(0), base.calls.Load())
 
-	require.NoError(t, cr.PrefetchGroup(context.Background(), 1, []ByteRange{
+	require.NoError(t, cr.Prefetch(context.Background(), []ByteRange{
 		{Offset: 0, Length: 8 * 1024},     // exceeds the 4 KiB budget -> first 4 KiB cached
 		{Offset: 16 * 1024, Length: 1024}, // budget already full -> not cached
 	}))
@@ -266,7 +274,7 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 		Parallelism: 2,
 	})
 	require.NoError(t, err)
-	err = errCR.PrefetchGroup(context.Background(), 2, []ByteRange{
+	err = errCR.Prefetch(context.Background(), []ByteRange{
 		{Offset: 0, Length: 2048},
 		{Offset: 32 * 1024, Length: 2048},
 	})
@@ -276,17 +284,17 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	require.ErrorIs(t, errCR.PrefetchTail(canceled), context.Canceled)
-	require.ErrorIs(t, errCR.PrefetchGroup(canceled, 3, []ByteRange{{0, 10}}), context.Canceled)
+	require.ErrorIs(t, errCR.Prefetch(canceled, []ByteRange{{0, 10}}), context.Canceled)
 	_, err = errCR.ReadAtContext(canceled, make([]byte, 4), 0)
 	require.ErrorIs(t, err, context.Canceled)
 
-	// Default options, repeated prefetch of already-covered span, cross-span fallback, and selective ReleaseGroup.
+	// Default options, repeated prefetch of already-covered span, cross-span fallback, and selective Release.
 	defBase := newCountingReaderAt(data)
 	defCR, err := NewCoalescedReader(defBase, int64(len(data)), CoalesceOptions{})
 	require.NoError(t, err)
-	require.NoError(t, defCR.PrefetchGroup(context.Background(), 10, []ByteRange{{Offset: 0, Length: 100}}))
-	require.NoError(t, defCR.PrefetchGroup(context.Background(), 10, []ByteRange{{Offset: 10, Length: 50}})) // already covered
-	require.NoError(t, defCR.PrefetchGroup(context.Background(), 11, []ByteRange{{Offset: 50000, Length: 100}}))
+	require.NoError(t, defCR.Prefetch(context.Background(), []ByteRange{{Offset: 0, Length: 100}}))
+	require.NoError(t, defCR.Prefetch(context.Background(), []ByteRange{{Offset: 10, Length: 50}})) // already covered
+	require.NoError(t, defCR.Prefetch(context.Background(), []ByteRange{{Offset: 50000, Length: 100}}))
 	require.Equal(t, int64(2), defBase.calls.Load())
 
 	// Reading across the end of a non-EOF cached span falls back to base.
@@ -297,8 +305,10 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 	require.Equal(t, data[50:250], cross)
 	require.Equal(t, int64(3), defBase.calls.Load())
 
-	// Release only group 10; group 11 stays cached.
-	defCR.ReleaseGroup(10)
+	// The span at 0 is held by both of its ranges; the span at 50000 stays cached throughout.
+	defCR.Release(ByteRange{Offset: 0, Length: 100})
+	require.Equal(t, int64(200), defCR.UsedBytes())
+	defCR.Release(ByteRange{Offset: 10, Length: 50})
 	require.Equal(t, int64(100), defCR.UsedBytes())
 
 	// Single-worker error path and PrefetchTail error path.
@@ -310,7 +320,7 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 		Parallelism:      1,
 	})
 	require.NoError(t, err)
-	require.ErrorContains(t, singleErrCR.PrefetchGroup(context.Background(), 1, []ByteRange{{Offset: 0, Length: 128}}), "injected read error")
+	require.ErrorContains(t, singleErrCR.Prefetch(context.Background(), []ByteRange{{Offset: 0, Length: 128}}), "injected read error")
 	singleErrBase.errAt = int64(len(data)) - 1024
 	require.ErrorContains(t, singleErrCR.PrefetchTail(context.Background()), "injected read error")
 
@@ -321,8 +331,9 @@ func TestCoalescedReaderMemoryLimitAndErrors(t *testing.T) {
 		{Offset: 10, Length: 10},
 		{Offset: 10, Length: 10},
 	}, 100, 0, 100))
-	require.NoError(t, defCR.PrefetchGroup(context.Background(), 12, nil))
-	require.NoError(t, defCR.PrefetchGroup(context.Background(), 12, []ByteRange{{Offset: 0, Length: 50}}))
+	require.NoError(t, defCR.Prefetch(context.Background(), nil))
+	require.NoError(t, defCR.Prefetch(context.Background(), []ByteRange{{Offset: 5, Length: 0}}))
+	require.NoError(t, defCR.Prefetch(context.Background(), []ByteRange{{Offset: 0, Length: 50}}))
 }
 
 func TestCoalescedReaderSplitsLargeChunk(t *testing.T) {
@@ -348,7 +359,7 @@ func TestCoalescedReaderSplitsLargeChunk(t *testing.T) {
 				Parallelism:      2,
 			})
 			require.NoError(t, err)
-			require.NoError(t, cr.PrefetchGroup(context.Background(), 1, []ByteRange{{Offset: 0, Length: 20000}}))
+			require.NoError(t, cr.Prefetch(context.Background(), []ByteRange{{Offset: 0, Length: 20000}}))
 			require.Equal(t, tc.wantCalls, base.calls.Load())
 			require.Equal(t, tc.wantUsed, cr.UsedBytes())
 
@@ -409,7 +420,7 @@ func TestCoalescedReaderPrefetchCanceledMidway(t *testing.T) {
 		Parallelism:      2,
 	})
 	require.NoError(t, err)
-	err = cr.PrefetchGroup(ctx, 1, []ByteRange{{Offset: 0, Length: 10}, {Offset: 100, Length: 10}, {Offset: 200, Length: 10}})
+	err = cr.Prefetch(ctx, []ByteRange{{Offset: 0, Length: 10}, {Offset: 100, Length: 10}, {Offset: 200, Length: 10}})
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, cr.UsedBytes())
 
@@ -531,6 +542,54 @@ func TestReserveSpansSplitsWithinBudget(t *testing.T) {
 	}
 }
 
+func TestCoalescedReaderReleaseKeepsHeldBytes(t *testing.T) {
+	a, b, c := ByteRange{Offset: 0, Length: 100}, ByteRange{Offset: 50, Length: 100}, ByteRange{Offset: 500, Length: 100}
+	type step struct {
+		release bool
+		r       ByteRange
+		used    int64 // UsedBytes after the step
+	}
+	testCases := map[string]struct {
+		limit       int64
+		steps       []step
+		wantFetched int64
+	}{
+		// a is held but not cached while c fills the budget, so the span later fetched for b also holds a and outlives b.
+		"later-span-counts-earlier-hold": {limit: 100, steps: []step{
+			{r: c, used: 100},
+			{r: a, used: 100},
+			{release: true, r: c},
+			{r: b, used: 100},
+			{release: true, r: b, used: 100},
+			{release: true, r: a},
+		}, wantFetched: 200},
+		// b fetches only its bytes past a, which are dropped with b.
+		"overlap-fetches-only-new-bytes": {limit: 1000, steps: []step{
+			{r: a, used: 100}, {r: b, used: 150}, {release: true, r: b, used: 100}, {release: true, r: a},
+		}, wantFetched: 150},
+		"repeated-hold": {limit: 1000, steps: []step{
+			{r: a, used: 100}, {r: a, used: 100}, {release: true, r: a, used: 100}, {release: true, r: a},
+		}, wantFetched: 100},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			base := newCountingReaderAt(makePattern(1000))
+			cr, err := NewCoalescedReader(base, 1000, CoalesceOptions{TailPrefetchSize: -1, MemoryLimit: tc.limit})
+			require.NoError(t, err)
+			for i, st := range tc.steps {
+				if st.release {
+					cr.Release(st.r)
+				} else {
+					require.NoError(t, cr.Prefetch(context.Background(), []ByteRange{st.r}))
+				}
+				require.Equal(t, st.used, cr.UsedBytes(), "after step %d", i)
+			}
+			require.Equal(t, tc.wantFetched, base.bytes.Load())
+		})
+	}
+}
+
 func TestCoalescedReaderReadsAcrossCachedRuns(t *testing.T) {
 	data := makePattern(1000)
 	base := newCountingReaderAt(data)
@@ -538,7 +597,7 @@ func TestCoalescedReaderReadsAcrossCachedRuns(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cr.PrefetchTail(context.Background()))
 	// Cached: pieces [100,150) and [150,200), pieces [800,850) and [850,900) that stop at the tail, and the tail [900,1000).
-	require.NoError(t, cr.PrefetchGroup(context.Background(), 1, []ByteRange{{Offset: 100, Length: 100}, {Offset: 800, Length: 200}}))
+	require.NoError(t, cr.Prefetch(context.Background(), []ByteRange{{Offset: 100, Length: 100}, {Offset: 800, Length: 200}}))
 	require.Equal(t, int64(200), cr.UsedBytes())
 
 	testCases := map[string]struct {

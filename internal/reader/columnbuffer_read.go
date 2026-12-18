@@ -16,6 +16,7 @@ type columnBufferReader struct {
 	buffer    *ColumnBufferType
 	offset    int64
 	remaining int64
+	endsChunk bool // the read runs to the end of the column chunk
 }
 
 func (r *columnBufferReader) Read(p []byte) (int, error) {
@@ -28,6 +29,9 @@ func (r *columnBufferReader) Read(p []byte) (int, error) {
 	n, err := pio.ReadAt(r.buffer.context(), r.buffer.r, p, r.offset)
 	r.offset += int64(n)
 	r.remaining -= int64(n)
+	if r.remaining == 0 && r.endsChunk && r.buffer.Reader != nil {
+		r.buffer.Reader.finishChunk(r.buffer, r.buffer.RowGroupIndex-1)
+	}
 	if errors.Is(err, io.EOF) {
 		if n == len(p) {
 			return n, nil
@@ -158,7 +162,7 @@ func (cbt *ColumnBufferType) ReadPage() error {
 			return fmt.Errorf("require page decryptor: %w", err)
 		}
 		if !cbt.chunkReadStarted() && cbt.pendingPage == nil && !cbt.hasIndexedPageCursor() {
-			if err := cbt.Reader.ensureRowGroupPrefetched(cbt.context(), cbt.RowGroupIndex-1); err != nil {
+			if err := cbt.Reader.prefetchChunk(cbt.context(), cbt); err != nil {
 				return fmt.Errorf("prefetch row group %d: %w", cbt.RowGroupIndex-1, err)
 			}
 		}
