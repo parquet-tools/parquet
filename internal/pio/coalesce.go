@@ -386,6 +386,28 @@ func (c *CoalescedReader) readCached(p []byte, off int64) (int, error, bool) {
 	return len(p), nil, true
 }
 
+// CachedEnd reports where the contiguous cached bytes from off end, looking no further than limit.
+func (c *CoalescedReader) CachedEnd(off, limit int64) (int64, bool) {
+	if off < 0 || off >= c.size {
+		return 0, false
+	}
+	limit = min(limit, c.size)
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	pos := off
+	for pos < limit {
+		data, start, _ := c.cachedAtLocked(pos)
+		if data == nil {
+			break
+		}
+		pos = start + int64(len(data))
+	}
+	if pos == off {
+		return 0, false
+	}
+	return min(pos, limit), true
+}
+
 // cachedAtLocked returns the cached bytes holding off and where they start; when off is not cached, it returns where the next cached bytes begin (math.MaxInt64 if none do).
 func (c *CoalescedReader) cachedAtLocked(off int64) (data []byte, start, next int64) {
 	next = math.MaxInt64

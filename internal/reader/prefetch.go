@@ -2,20 +2,27 @@ package reader
 
 import (
 	"context"
+	"math"
+	"slices"
 
 	"github.com/parquet-tools/parquet/internal/pio"
 )
+
+// minWindow keeps a prefetch window worth a request when the read memory limit is spread over many columns.
+const minWindow = 64 << 10
 
 type chunkKey struct {
 	column   *ColumnBufferType
 	rowGroup int64
 }
 
-// chunkPrefetch tracks one column chunk's prefetch; held means the cache keeps rng for the column.
+// chunkPrefetch tracks one column chunk's prefetch; held means the cache keeps rng, the column's window into the chunk ending at end.
 type chunkPrefetch struct {
 	done     chan struct{}
 	err      error
 	rng      pio.ByteRange
+	end      int64
+	window   int64
 	held     bool
 	finished bool
 }
@@ -51,15 +58,15 @@ func (pr *ParquetReader) prefetchChunk(ctx context.Context, cbt *ColumnBufferTyp
 	// fetches only its own chunk.
 	done := make(chan struct{})
 	batch := make(map[chunkKey]*chunkPrefetch)
-	var ranges []pio.ByteRange
 	if pr.readingAllColumns {
 		for _, cb := range pr.ColumnBuffers {
 			if cb != nil && cb != cbt && cb.prefetchRowGroup <= rg {
-				pr.addChunkLocked(batch, &ranges, chunkKey{cb, rg}, done)
+				pr.addChunkLocked(batch, chunkKey{cb, rg}, done)
 			}
 		}
 	}
-	pr.addChunkLocked(batch, &ranges, chunkKey{cbt, rg}, done)
+	pr.addChunkLocked(batch, chunkKey{cbt, rg}, done)
+	ranges := pr.sizeWindows(batch)
 	pr.prefetchMu.Unlock()
 
 	err := pr.coalesced.Prefetch(ctx, ranges)
@@ -84,17 +91,105 @@ func (pr *ParquetReader) prefetchChunk(ctx context.Context, cbt *ColumnBufferTyp
 	return err
 }
 
-func (pr *ParquetReader) addChunkLocked(batch map[chunkKey]*chunkPrefetch, ranges *[]pio.ByteRange, key chunkKey, done chan struct{}) {
+func (pr *ParquetReader) addChunkLocked(batch map[chunkKey]*chunkPrefetch, key chunkKey, done chan struct{}) {
 	if _, ok := pr.prefetchedChunks[key]; ok {
 		return
 	}
 	st := &chunkPrefetch{done: done}
 	if r, ok := chunkRange(key.column, key.rowGroup); ok {
 		st.rng = r
-		*ranges = append(*ranges, r)
+		st.end = r.Offset + r.Length
 	}
 	pr.prefetchedChunks[key] = st
 	batch[key] = st
+}
+
+// sizeWindows cuts each chunk in batch to the front window it prefetches, so that the windows fit half the read memory limit and leave the other half to the next row group.
+func (pr *ParquetReader) sizeWindows(batch map[chunkKey]*chunkPrefetch) []pio.ByteRange {
+	lengths := make([]int64, 0, len(batch))
+	for _, st := range batch {
+		if st.rng.Length > 0 {
+			lengths = append(lengths, st.rng.Length)
+		}
+	}
+	budget := int64(-1)
+	if pr.readMemoryLimit > 0 {
+		budget = pr.readMemoryLimit / 2
+	}
+	window := windowSize(lengths, budget)
+	ranges := make([]pio.ByteRange, 0, len(lengths))
+	for _, st := range batch {
+		st.window = window
+		if st.rng.Length > 0 {
+			st.rng.Length = min(st.rng.Length, window)
+			ranges = append(ranges, st.rng)
+		}
+	}
+	return ranges
+}
+
+// windowSize returns the largest window that keeps chunks of the given lengths, each cut to it, within budget; a negative budget is unlimited.
+func windowSize(lengths []int64, budget int64) int64 {
+	if budget < 0 {
+		return math.MaxInt64
+	}
+	sorted := slices.Sorted(slices.Values(lengths))
+	for i, n := range sorted {
+		share := budget / int64(len(sorted)-i)
+		if n > share {
+			return max(share, minWindow)
+		}
+		budget -= n
+	}
+	return math.MaxInt64
+}
+
+// cachedEnd returns where the cached bytes from off end, up to limit, first moving cbt's window to off when off lies in cbt's chunk but outside the cache.
+func (pr *ParquetReader) cachedEnd(ctx context.Context, cbt *ColumnBufferType, off, limit int64) (int64, bool, error) {
+	if pr.coalesced == nil {
+		return 0, false, nil
+	}
+	if end, ok := pr.coalesced.CachedEnd(off, limit); ok {
+		return end, true, nil
+	}
+	pr.prefetchMu.Lock()
+	st, ok := pr.prefetchedChunks[chunkKey{cbt, cbt.RowGroupIndex - 1}]
+	if !ok || st.finished || !isClosed(st.done) || off >= st.end {
+		pr.prefetchMu.Unlock()
+		return 0, false, nil
+	}
+	if st.held {
+		pr.coalesced.Release(st.rng)
+		st.held = false
+	}
+	// A cache without room for a whole window would cut it to the few bytes left, a request for
+	// every few bytes read; the read goes to the file instead until other columns free room.
+	n := min(st.window, st.end-off)
+	if pr.readMemoryLimit > 0 && pr.readMemoryLimit-pr.coalesced.UsedBytes() < min(n, minWindow) {
+		pr.prefetchMu.Unlock()
+		return 0, false, nil
+	}
+	// Only cbt's own reads touch its chunk's state once the chunk's prefetch is done, so the
+	// state can be updated around the fetch rather than holding the lock through it.
+	st.rng = pio.ByteRange{Offset: off, Length: n}
+	pr.prefetchMu.Unlock()
+	if err := pr.coalesced.Prefetch(ctx, []pio.ByteRange{st.rng}); err != nil {
+		return 0, false, err
+	}
+	pr.prefetchMu.Lock()
+	st.held = true
+	pr.prefetchMu.Unlock()
+	end, ok := pr.coalesced.CachedEnd(off, limit)
+	return end, ok, nil
+}
+
+func isClosed(done chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
 }
 
 // chunkRange returns the bytes of cb's chunk in row group rg, from its dictionary page through its last data page.

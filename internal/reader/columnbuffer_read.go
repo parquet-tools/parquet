@@ -26,6 +26,16 @@ func (r *columnBufferReader) Read(p []byte) (int, error) {
 	if int64(len(p)) > r.remaining {
 		p = p[:r.remaining]
 	}
+	if r.buffer.Reader != nil {
+		end, ok, err := r.buffer.Reader.cachedEnd(r.buffer.context(), r.buffer, r.offset, r.offset+int64(len(p)))
+		if err != nil {
+			return 0, err
+		}
+		// Stopping at the end of the cached bytes lets the next read move the window instead of missing the cache.
+		if ok {
+			p = p[:end-r.offset]
+		}
+	}
 	n, err := pio.ReadAt(r.buffer.context(), r.buffer.r, p, r.offset)
 	r.offset += int64(n)
 	r.remaining -= int64(n)

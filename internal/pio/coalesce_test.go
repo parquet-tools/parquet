@@ -542,3 +542,43 @@ func TestCoalescedReaderReadsAcrossCachedRuns(t *testing.T) {
 		})
 	}
 }
+
+func TestCoalescedReaderCachedEnd(t *testing.T) {
+	data := makePattern(1000)
+	cr, err := NewCoalescedReader(newCountingReaderAt(data), int64(len(data)), CoalesceOptions{TailPrefetchSize: 100, MaxReadSpan: 50})
+	require.NoError(t, err)
+	_, ok := cr.CachedEnd(0, 1000)
+	require.False(t, ok)
+	require.NoError(t, cr.PrefetchTail(context.Background()))
+	// Cached: the pieces [100,150), [150,200) and [200,220), [800,850) and [850,900) up to the tail, and the tail [900,1000).
+	require.NoError(t, cr.Prefetch(context.Background(), []ByteRange{{Offset: 100, Length: 120}, {Offset: 800, Length: 200}}))
+
+	testCases := map[string]struct {
+		off     int64
+		limit   int64
+		wantEnd int64
+		wantOK  bool
+	}{
+		"before-first-span": {off: 50, limit: 1000},
+		// Adjacent pieces form one cached run.
+		"run-start":     {off: 100, limit: 1000, wantEnd: 220, wantOK: true},
+		"run-last-byte": {off: 219, limit: 1000, wantEnd: 220, wantOK: true},
+		"after-run":     {off: 220, limit: 1000},
+		"run-into-tail": {off: 820, limit: 2000, wantEnd: 1000, wantOK: true},
+		"tail":          {off: 950, limit: 1000, wantEnd: 1000, wantOK: true},
+		"past-end":      {off: 1000, limit: 2000},
+		"negative":      {off: -1, limit: 1000},
+		// The run is looked at only up to limit.
+		"limit-inside-piece":   {off: 100, limit: 120, wantEnd: 120, wantOK: true},
+		"limit-at-piece-end":   {off: 100, limit: 150, wantEnd: 150, wantOK: true},
+		"limit-in-later-piece": {off: 820, limit: 870, wantEnd: 870, wantOK: true},
+		"limit-at-off":         {off: 100, limit: 100},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			end, ok := cr.CachedEnd(tc.off, tc.limit)
+			require.Equal(t, tc.wantOK, ok)
+			require.Equal(t, tc.wantEnd, end)
+		})
+	}
+}
