@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -15,7 +16,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/writer"
-	phttp "github.com/parquet-tools/parquet/source/http"
 )
 
 func TestBloomFilterCheck(t *testing.T) {
@@ -513,12 +513,11 @@ func TestCheckFixedWidthInconsistentFooter(t *testing.T) {
 
 func TestBloomFilterInterop(t *testing.T) {
 	t.Run("read_bloom_from_parquet_mr", func(t *testing.T) {
-		bloomURL := "https://github.com/apache/parquet-testing/raw/refs/heads/master/data/data_index_bloom_encoding_stats.parquet"
-		httpReader, err := phttp.NewReader(context.Background(), bloomURL)
+		data, err := os.ReadFile("../../build/testdata/data_index_bloom_encoding_stats.parquet")
 		require.NoError(t, err)
-		defer func() { _ = httpReader.Close() }()
+		file := bytes.NewReader(data)
 
-		pr, err := NewParquetReader(context.Background(), httpReader, httpReader.Size(), nil, WithNP(1))
+		pr, err := NewParquetReader(context.Background(), file, file.Size(), nil, WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 
@@ -534,7 +533,7 @@ func TestBloomFilterInterop(t *testing.T) {
 			foundBloom = true
 			offset := cc.MetaData.GetBloomFilterOffset()
 
-			rs, err := pio.NewSectionReader(context.Background(), httpReader, 0, httpReader.Size())
+			rs, err := pio.NewSectionReader(context.Background(), file, 0, file.Size())
 			require.NoError(t, err)
 
 			filter, readErr := bloomfilter.ReadBloomFilter(context.Background(), rs, offset)
@@ -545,12 +544,11 @@ func TestBloomFilterInterop(t *testing.T) {
 	})
 
 	t.Run("bloom_filter_length_populated", func(t *testing.T) {
-		bloomWithLengthURL := "https://github.com/apache/parquet-testing/raw/refs/heads/master/data/data_index_bloom_encoding_with_length.parquet"
-		httpReader, err := phttp.NewReader(context.Background(), bloomWithLengthURL)
+		data, err := os.ReadFile("../../build/testdata/data_index_bloom_encoding_with_length.parquet")
 		require.NoError(t, err)
-		defer func() { _ = httpReader.Close() }()
+		file := bytes.NewReader(data)
 
-		pr, err := NewParquetReader(context.Background(), httpReader, httpReader.Size(), nil, WithNP(1))
+		pr, err := NewParquetReader(context.Background(), file, file.Size(), nil, WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 
@@ -567,7 +565,7 @@ func TestBloomFilterInterop(t *testing.T) {
 
 			// Also verify the bloom filter can be read using the offset
 			require.True(t, cc.MetaData.IsSetBloomFilterOffset())
-			rs, err := pio.NewSectionReader(context.Background(), httpReader, 0, httpReader.Size())
+			rs, err := pio.NewSectionReader(context.Background(), file, 0, file.Size())
 			require.NoError(t, err)
 
 			filter, readErr := bloomfilter.ReadBloomFilter(context.Background(), rs, cc.MetaData.GetBloomFilterOffset())

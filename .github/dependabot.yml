@@ -10,6 +10,7 @@ updates:
       - /source/gcs
       - /source/gocloud
       - /source/hdfs
+      - /source/http
       - /source/s3
       - /source/swift
     cooldown:

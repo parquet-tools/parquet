@@ -16,6 +16,8 @@ COLLECT_ARGS ?=
 TESTDATA_DIR     = $(BUILD_DIR)/testdata
 PARQUET_TESTING  = https://raw.githubusercontent.com/apache/parquet-testing/master/data
 TESTDATA_FILES   = $(TESTDATA_DIR)/datapage_v1-uncompressed-checksum.parquet \
+                   $(TESTDATA_DIR)/data_index_bloom_encoding_stats.parquet \
+                   $(TESTDATA_DIR)/data_index_bloom_encoding_with_length.parquet \
                    $(TESTDATA_DIR)/old_list_structure.parquet \
                    $(TESTDATA_DIR)/datapage_v1-corrupt-checksum.parquet \
                    $(TESTDATA_DIR)/encrypt_columns_and_footer.parquet.encrypted \
@@ -32,7 +34,7 @@ GOBIN       = $(shell go env GOPATH)/bin
 GOFLAGS     := -trimpath
 GOSOURCES   := $(shell find . -type f -name '*.go')
 LDFLAGS     := -w -s
-SUBMODULES  := source/azblob source/gcs source/gocloud source/hdfs source/s3 source/swift
+SUBMODULES  := source/azblob source/gcs source/gocloud source/hdfs source/http source/s3 source/swift
 ALL_MODULES := . $(SUBMODULES)
 
 .EXPORT_ALL_VARIABLES:

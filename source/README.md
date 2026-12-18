@@ -26,7 +26,7 @@ For S3 reads, pass an AWS SDK for Go v2 `*s3.Client` or a [custom client](s3/rea
 
 Available adapters:
 
-* `source/http` (HTTP/HTTPS range reader, part of the root module)
+* `source/http` (HTTP/HTTPS range reader, standalone sub-module)
 * `source/s3` (AWS SDK v2, standalone sub-module)
 * `source/gcs` (Google Cloud Storage, standalone sub-module)
 * `source/azblob` (Azure Blob Storage, standalone sub-module)

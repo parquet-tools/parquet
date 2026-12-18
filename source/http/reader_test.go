@@ -18,8 +18,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/parquet-tools/parquet"
 )
 
 func TestHttpReader_ReadContextCancellation(t *testing.T) {
@@ -41,7 +39,6 @@ func TestHttpReader_ReadContextCancellation(t *testing.T) {
 	defer func() { require.NoError(t, reader.Close()) }()
 
 	var _ io.ReaderAt = reader
-	var _ parquet.ReaderAtContext = reader
 	require.Equal(t, int64(2), reader.Size())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
