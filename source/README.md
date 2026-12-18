@@ -2,7 +2,7 @@
 
 Parquet readers accept any `io.ReaderAt` together with its size in bytes, and writers accept any `io.Writer`, so `*os.File`, `*bytes.Reader`, `*bytes.Buffer`, `io.SectionReader`, and `mime/multipart.File` work without wrapper packages.
 
-Remote and cloud storage adapters live under `source/` and return concrete `*Reader` (implementing `io.ReaderAt`, `parquet.ReaderAtContext`, `io.Closer`, `parquet.CloserContext`, and `Size() int64`) and `*Writer` (implementing `io.Writer`, `parquet.WriterContext`, `io.Closer`, and `parquet.CloserContext`) types. Readers and writers detect the optional context interfaces declared in the root `parquet` package:
+Remote and cloud storage adapters live under `source/` and return a concrete `*Reader` (implementing `io.ReaderAt`, `parquet.ReaderAtContext`, `io.Closer`, `parquet.CloserContext`, and `Size() int64`) and, except for HTTP, a concrete `*Writer` (implementing `io.Writer`, `parquet.WriterContext`, `io.Closer`, and `parquet.CloserContext`). Readers and writers detect the optional context interfaces declared in the root `parquet` package:
 
 ```go
 type ReaderAtContext interface {
@@ -20,13 +20,13 @@ type CloserContext interface {
 
 Reader cleanup runs even when the close context is canceled. S3 loads default AWS configuration with each constructor’s context. Supply a shared config or client to avoid repeated lookups. Canceling a blocked S3 or Azure `WriteContext` closes the pipe and cancels the SDK upload, including in-flight requests. The write waits for both cancellation steps before returning, so a subsequent `Close` cannot signal a successful end of input. The constructor context remains usable. Close the writer and create a new one to retry.
 
-Every adapter uses one `NewReader(ctx, ..., opts...)` and one `NewWriter(ctx, ..., opts...)` constructor with typed `With*` options. Callers own any handle they pass to `parquet.NewReader`, `parquet.NewColumnReader`, or a writer constructor; closing the Parquet reader or writer does not close it. On cloud adapters, clients passed via `WithClient` / `WithReadClient` / `WithWriteClient` remain owned by the caller, while default constructors own and close the client they create.
+Each adapter has one `NewReader(ctx, ...)` constructor and, except HTTP, one `NewWriter(ctx, ...)` constructor. Adapters that take settings accept typed `With*` options. Callers own any handle they pass to `parquet.NewReader`, `parquet.NewColumnReader`, or a writer constructor; closing the Parquet reader or writer does not close it. On cloud adapters, clients passed via `WithClient` / `WithReadClient` / `WithWriteClient` remain owned by the caller, while default constructors own and close the client they create.
 
-For S3 reads, pass an AWS SDK for Go v2 `*s3.Client` or a [custom client](s3/reader_test.go) with matching `HeadObject` and `GetObject` methods to `WithReadClient`. The reader rejects nil clients, including typed nil values. The interface is now private. If your code named `s3.ReadClient`, use your concrete client type or declare the two methods in a local interface.
+For S3 reads, pass an AWS SDK for Go v2 `*s3.Client` or a [custom client](s3/reader_test.go) with matching `HeadObject` and `GetObject` methods to `WithReadClient`. The reader rejects nil clients, including typed nil values. The client interface is unexported; to name it in your code, declare the two methods in a local interface.
 
 Available adapters:
 
-* `source/http` (HTTP/HTTPS range reader, standalone sub-module)
+* `source/http` (HTTP/HTTPS range reader, read-only, standalone sub-module)
 * `source/s3` (AWS SDK v2, standalone sub-module)
 * `source/gcs` (Google Cloud Storage, standalone sub-module)
 * `source/azblob` (Azure Blob Storage, standalone sub-module)
@@ -41,6 +41,8 @@ Available adapters:
 Readers issue independent range requests via `obj.NewRangeReader` and are safe for concurrent `ReadAt` / `ReadAtContext` calls. Writers buffer uploads through `obj.NewWriter`; the object appears when `Close` / `CloseContext` commits the upload, so upload errors such as a missing bucket surface at close. See [example/gcs](../example/gcs) for a round trip.
 
 ## HTTP
+
+`source/http` only reads. Plain HTTP has no standard upload a writer could stream to: servers differ between `PUT` and multipart `POST`, and many, such as S3 presigned URLs, need the `Content-Length` before the body, which a Parquet writer only knows at `Close`. To publish a file over HTTP, write it to a local file or a buffer and upload that with your server's protocol, or write to the object store directly with one of the other adapters.
 
 - Request errors omit the username, password, query string (including S3 signatures and session tokens), and fragment from the displayed URL. An unparseable URL appears as `<redacted>`.
 - Errors include the escaped object path. Logging the error exposes credentials embedded in that path, such as the bot token in [Telegram file download URLs](https://core.telegram.org/bots/api#getfile).
