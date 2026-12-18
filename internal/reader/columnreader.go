@@ -82,6 +82,8 @@ func (pr *ParquetReader) SkipRows(ctx context.Context, num int64) error {
 
 // visitColumns reports whether any column operation started and invalidates the cursor if one failed.
 func (pr *ParquetReader) visitColumns(visit func(string) error) (bool, error) {
+	pr.readingAllColumns = true
+	defer func() { pr.readingAllColumns = false }()
 	g, ctx := errgroup.WithContext(pr.context())
 	slots := make(chan struct{}, max(1, pr.np))
 	started := false
@@ -103,7 +105,6 @@ func (pr *ParquetReader) visitColumns(visit func(string) error) (bool, error) {
 	if err := g.Wait(); err != nil {
 		return started, pr.requireReset(err)
 	}
-	pr.releaseCompletedRowGroups()
 	return started, dispatchErr
 }
 

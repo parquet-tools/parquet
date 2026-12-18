@@ -59,6 +59,8 @@ type ColumnBufferType struct {
 	indexedDictionaryPending bool
 	// cursorInvalid marks a cursor that a failed column read or skip left at an unknown row.
 	cursorInvalid bool
+	// prefetchRowGroup is the row group Reader's prefetch sees the column in, guarded by Reader.prefetchMu.
+	prefetchRowGroup int64
 }
 
 // NewColumnBuffer opens the column at pathStr, built with schema.PathToStr, over r of byte length size.
@@ -178,6 +180,9 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 
 	cbt.RowGroupIndex++
 	cbt.chunkReadMetaData = nil
+	if cbt.Reader != nil {
+		cbt.Reader.moveChunk(cbt, cbt.RowGroupIndex-2, cbt.RowGroupIndex-1)
+	}
 
 	i, err := cbt.chunkIndex(cbt.RowGroupIndex - 1)
 	if err != nil {
@@ -220,7 +225,7 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 	if chunkSize < 0 {
 		return perr.Errorf(perr.ErrInvalidFile, "column chunk compressed size is negative: %d", chunkSize)
 	}
-	thriftTransport := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, offset: offset, remaining: chunkSize})
+	thriftTransport := thrift.NewStreamTransportR(&columnBufferReader{buffer: cbt, offset: offset, remaining: chunkSize, endsChunk: true})
 	thriftReader := thrift.NewTBufferedTransport(thriftTransport, 4096)
 	cbt.ThriftReader = thriftReader
 	cbt.ChunkReadValues = 0

@@ -62,9 +62,11 @@ type ParquetReader struct {
 	maxDecodedBatchBytes int64
 	compressor           *compress.Compressor // nil uses the default decompressed-size limit
 
-	// Row-group prefetch coordination.
-	prefetchMu   sync.Mutex
-	prefetchedRG map[int64]*rgPrefetchState
+	// Column chunk prefetch coordination.
+	prefetchMu       sync.Mutex
+	prefetchedChunks map[chunkKey]*chunkPrefetch
+	// readingAllColumns is set while visitColumns reads every column buffer, before its workers start and after they finish.
+	readingAllColumns bool
 
 	// Encryption options.
 	footerKey         []byte
@@ -191,7 +193,7 @@ func (pr *ParquetReader) initCoalescedReader() error {
 		return err
 	}
 	pr.coalesced = cr
-	pr.prefetchedRG = make(map[int64]*rgPrefetchState)
+	pr.prefetchedChunks = make(map[chunkKey]*chunkPrefetch)
 	return nil
 }
 
@@ -256,7 +258,7 @@ func (pr *ParquetReader) useSchema(ctx context.Context, sh *schema.SchemaHandler
 	}
 	replaced := pr.ColumnBuffers
 	pr.ColumnBuffers = buffers
-	pr.releaseAllPrefetchedGroups()
+	pr.releaseAllPrefetchedChunks()
 	pr.resetRequired, pr.rowResetRequired = false, false
 	pr.noColumnRowsRead = 0
 	pr.ObjType = objType
@@ -287,6 +289,7 @@ func (pr *ParquetReader) newColumnBuffer(pathStr string) (*ColumnBufferType, err
 		return nil, err
 	}
 	cb.Reader = pr
+	cb.prefetchRowGroup = cb.RowGroupIndex - 1
 	if err := pr.reconfigureOptionalDecryptorForBuffer(cb); err != nil {
 		closeColumnBuffer(cb)
 		return nil, fmt.Errorf("configure decryptor for %s: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
