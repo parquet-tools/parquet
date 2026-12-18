@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sync/atomic"
 	"testing"
 
@@ -134,6 +135,25 @@ func TestPrefetchScope(t *testing.T) {
 		require.Equal(t, int64(rowGroups), cr.calls.Load())
 		require.Equal(t, want, cr.bytes.Load())
 		require.Zero(t, pr.coalesced.UsedBytes())
+	})
+
+	t.Run("limit_below_min_window_reads_as_without_prefetch", func(t *testing.T) {
+		ctx := context.Background()
+		plain, plainReads, _ := open(t, WithReadCoalesceGap(-1))
+		_, _, _, err := plain.ReadColumnByIndex(ctx, 1, numRows)
+		require.NoError(t, err)
+
+		for name, limit := range map[string]int64{"one_byte": 1, "64_bytes": 64} {
+			t.Run(name, func(t *testing.T) {
+				pr, cr, _ := open(t, WithReadMemoryLimit(limit))
+				values, _, _, err := pr.ReadColumnByIndex(ctx, 1, numRows)
+				require.NoError(t, err)
+				require.Len(t, values, numRows)
+				// Each chunk's prefetch caches what fits the limit, and the rest is read as without prefetch.
+				require.LessOrEqual(t, cr.calls.Load(), plainReads.calls.Load()+rowGroups)
+				require.Zero(t, pr.coalesced.UsedBytes())
+			})
+		}
 	})
 
 	t.Run("serial_row_read_fetches_each_row_group_once", func(t *testing.T) {
@@ -406,4 +426,144 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 		err = (&ParquetReader{r: &countedReaderAt{Reader: bytes.NewReader(data), errAt: 0}, fileSize: int64(len(data))}).readPlainFooter(10)
 		require.ErrorContains(t, err, "read footer")
 	})
+}
+
+func TestPrefetchWindowsRowGroupLargerThanLimit(t *testing.T) {
+	type row struct {
+		A int64 `parquet:"name=a, type=INT64, encoding=PLAIN"`
+		B int64 `parquet:"name=b, type=INT64, encoding=PLAIN"`
+		C int64 `parquet:"name=c, type=INT64, encoding=PLAIN"`
+		D int64 `parquet:"name=d, type=INT64, encoding=PLAIN"`
+	}
+	// Four 512 KB chunks in one row group, read 4 KiB at a time when not prefetched.
+	const numRows, numColumns = 64 * 1024, 4
+	ctx := context.Background()
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(row), writer.WithNP(1), writer.WithPageSize(4096))
+	require.NoError(t, err)
+	var wantSum int64
+	for i := range numRows {
+		n := int64(i)
+		wantSum += n
+		require.NoError(t, pw.Write(ctx, row{A: n, B: n * 7, C: n * 13, D: n * 31}))
+	}
+	require.NoError(t, pw.WriteStop(ctx))
+	data := buf.Bytes()
+	probe, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(row))
+	require.NoError(t, err)
+	require.Len(t, probe.Footer.RowGroups, 1)
+	var groupSize int64
+	for _, chunk := range probe.Footer.RowGroups[0].Columns {
+		groupSize += chunk.MetaData.GetTotalCompressedSize()
+	}
+	require.NoError(t, probe.ReadStop(ctx))
+
+	readRows := func(t *testing.T, r io.ReaderAt, size int64, opts ...ReaderOption) (*ParquetReader, int64) {
+		pr, err := NewParquetReader(ctx, r, size, new(row), opts...)
+		require.NoError(t, err)
+		var sum int64
+		for read := 0; read < numRows; {
+			rows := make([]row, 4096)
+			require.NoError(t, pr.Read(ctx, &rows))
+			for _, r := range rows {
+				sum += r.A
+			}
+			read += len(rows)
+		}
+		return pr, sum
+	}
+	readColumns := func(t *testing.T, r io.ReaderAt, size int64, opts ...ReaderOption) (*ParquetReader, int64) {
+		pr, err := NewParquetColumnReader(ctx, r, size, opts...)
+		require.NoError(t, err)
+		var sum int64
+		for leaf := range int64(numColumns) {
+			values, _, _, err := pr.ReadColumnByIndex(ctx, leaf, numRows)
+			require.NoError(t, err)
+			require.Len(t, values, numRows)
+			if leaf == 0 {
+				for _, v := range values {
+					sum += v.(int64)
+				}
+			}
+		}
+		return pr, sum
+	}
+
+	testCases := map[string]struct {
+		read func(*testing.T, io.ReaderAt, int64, ...ReaderOption) (*ParquetReader, int64)
+		// The limit is the row group's size over limitDivisor; a row group's windows share half of it.
+		limitDivisor int64
+		maxCalls     int64
+	}{
+		// Four columns share a quarter of the group, so each chunk takes about four windows.
+		"reader": {read: readRows, limitDivisor: 2, maxCalls: 5 * numColumns},
+		// Only the column being read is active, so it gets the sixteenth of the group to itself.
+		"column_reader": {read: readColumns, limitDivisor: 8, maxCalls: 5 * numColumns},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			cr := &countedReaderAt{Reader: bytes.NewReader(data), errAt: -1}
+			pr, sum := tc.read(t, cr, cr.Size(), WithTailPrefetchSize(-1), WithReadMemoryLimit(groupSize/tc.limitDivisor))
+			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+			require.Equal(t, wantSum, sum)
+			// Opening reads the footer length and then the footer; every other read fetches a window.
+			require.LessOrEqual(t, cr.calls.Load()-2, tc.maxCalls)
+			require.Zero(t, pr.coalesced.UsedBytes())
+		})
+	}
+
+	t.Run("window_guards", func(t *testing.T) {
+		cr := &countedReaderAt{Reader: bytes.NewReader(data), errAt: -1}
+		pr, err := NewParquetColumnReader(ctx, cr, cr.Size(), WithTailPrefetchSize(-1), WithReadMemoryLimit(groupSize/8))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+		path := pr.SchemaHandler.ValueColumns[1]
+		cb, err := pr.newColumnBuffer(path)
+		require.NoError(t, err)
+		pr.ColumnBuffers[path] = cb
+		start := pr.Footer.RowGroups[0].Columns[1].MetaData.GetDataPageOffset()
+
+		// A reader without a cache has no window to move.
+		_, ok, err := (&ParquetReader{}).cachedEnd(ctx, cb, start, start+100)
+		require.NoError(t, err)
+		require.False(t, ok)
+
+		// A chunk whose prefetch is still in flight keeps its window.
+		pr.prefetchedChunks[chunkKey{cb, 0}] = &chunkPrefetch{done: make(chan struct{}), end: start + 100, window: 100}
+		_, ok, err = pr.cachedEnd(ctx, cb, start, start+100)
+		require.NoError(t, err)
+		require.False(t, ok)
+		require.Zero(t, cr.calls.Load()-2)
+		pr.releaseAllPrefetchedChunks()
+
+		// A failed window fetch fails the read that needed it.
+		values, _, _, err := pr.ReadColumnByIndex(ctx, 0, 1000)
+		require.NoError(t, err)
+		require.Len(t, values, 1000)
+		cr.errAt = 0
+		_, _, _, err = pr.ReadColumnByIndex(ctx, 0, numRows-1000)
+		require.ErrorContains(t, err, "injected prefetch failure")
+	})
+}
+
+func TestWindowSize(t *testing.T) {
+	testCases := map[string]struct {
+		lengths []int64
+		budget  int64
+		want    int64
+	}{
+		"unlimited":    {lengths: []int64{1 << 30}, budget: -1, want: math.MaxInt64},
+		"all-fit":      {lengths: []int64{100 << 10, 200 << 10}, budget: 300 << 10, want: math.MaxInt64},
+		"equal-shares": {lengths: []int64{1 << 20, 1 << 20, 1 << 20, 1 << 20}, budget: 1 << 20, want: 256 << 10},
+		// The small chunk fits whole and leaves the rest of the budget to the large ones.
+		"small-chunk-whole": {lengths: []int64{4 << 20, 100 << 10, 4 << 20}, budget: 1124 << 10, want: 512 << 10},
+		"floor":             {lengths: []int64{1 << 20, 1 << 20}, budget: 1 << 10, want: minWindow},
+		"no-chunks":         {budget: 1 << 20, want: math.MaxInt64},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.want, windowSize(tc.lengths, tc.budget))
+		})
+	}
 }
