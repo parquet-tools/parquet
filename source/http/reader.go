@@ -13,7 +13,7 @@ import (
 var (
 	_ io.ReaderAt = (*Reader)(nil)
 	_ io.Closer   = (*Reader)(nil)
-	// parquet.ReaderAtContext, spelled out because the root package imports the reader that this package's tests feed.
+	// parquet.ReaderAtContext, spelled out until this module can require a root release without this package.
 	_ interface {
 		ReadAtContext(ctx context.Context, p []byte, off int64) (int, error)
 	} = (*Reader)(nil)

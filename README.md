@@ -67,7 +67,7 @@ parquet-go builds with the latest Go toolchain and is guaranteed to stay compati
 
 ## Package Layout
 
-The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `Writer[T]`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live under `source/` (with cloud adapters in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,s3,swift}`).
+The core API lives in a single root package, `github.com/parquet-tools/parquet`, exposing `Reader[T]`, `ColumnReader`, `Writer[T]`, `CSVWriter`, `JSONWriter`, functional options, schema helpers, and logical type helpers. Generated Apache Parquet Thrift definitions live in `github.com/parquet-tools/parquet/format`, and storage adapters live in separate Go sub-modules under `source/{azblob,gcs,gocloud,hdfs,http,s3,swift}`. `source/http` used to ship in the root module; its import path is unchanged, so add it with `go get github.com/parquet-tools/parquet/source/http` after upgrading the root module.
 
 ## Quick Start
 
@@ -1005,7 +1005,7 @@ Readers take any `io.ReaderAt` together with the file's size in bytes, and write
 
 A handle may also implement `parquet.ReaderAtContext`, `parquet.WriterContext`, or `parquet.CloserContext`, and readers and writers then pass their context to it so a remote backend can cancel in-flight requests. Each storage adapter under `source/` provides a `NewReader` that returns an `io.ReaderAt` with a `Size` method, and a `NewWriter` that returns an `io.Writer`, both implementing those interfaces:
 
-- [HTTP](source/README.md#http) (`source/http`, read-only, in the root module)
+- [HTTP](source/README.md#http) (`source/http`, read-only)
 - S3 (`source/s3`, AWS SDK v2). `WithReadClient` accepts any client implementing the SDK’s `HeadObject` and `GetObject` methods.
 - [Google Cloud Storage](source/README.md#google-cloud-storage) (`source/gcs`)
 - Azure Blob Storage (`source/azblob`)
