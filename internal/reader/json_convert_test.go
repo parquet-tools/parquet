@@ -1275,9 +1275,7 @@ func TestConvertToJSONFriendlyBinaryByteSlices(t *testing.T) {
 	}
 }
 
-// TestConvertToJSONFriendlyPartialRead pins that a partial read converts its logical values
-// once told which prefix its objects are rooted at, and passes them through without it.
-func TestConvertToJSONFriendlyPartialRead(t *testing.T) {
+func TestConvertToJSONFriendlySchemaRoot(t *testing.T) {
 	jsonSchema := `{
 		"Tag": "name=parquet-go-root",
 		"Fields": [
@@ -1290,7 +1288,6 @@ func TestConvertToJSONFriendlyPartialRead(t *testing.T) {
 	sh, err := schema.NewSchemaHandlerFromJSON(jsonSchema)
 	require.NoError(t, err)
 
-	// The shape ReadPartialByNumber returns for the "nested" subtree.
 	type nested struct {
 		Day   int32
 		Score float64
@@ -1313,7 +1310,7 @@ func TestConvertToJSONFriendlyPartialRead(t *testing.T) {
 		require.Equal(t, []any{int32(19000)}, got)
 	})
 
-	t.Run("a full read is unaffected", func(t *testing.T) {
+	t.Run("a matching root resolves logical types", func(t *testing.T) {
 		type root struct {
 			Nested nested
 		}
