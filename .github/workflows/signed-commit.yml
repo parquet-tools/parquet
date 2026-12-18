@@ -1,8 +1,8 @@
 name: Check signed commits in PR
-# pull_request_target only: the pull_request token cannot comment on fork PRs,
-# and running both triggers doubles the runs. Safe here because the job never
-# checks out or executes PR-authored code.
-on: pull_request_target
+# pull_request, not pull_request_target: GitHub blocks pull_request_target on
+# public repositories by default. Fork PRs get a read-only token, so they get
+# the failing check without the signing-instructions comment.
+on: pull_request
 
 jobs:
   check-signed-commits:
@@ -12,9 +12,9 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      # Advisory only, and knowingly left that way: the action reads a single
-      # API page, so PRs past 30 commits may not get the signing-instructions
-      # comment. Not worth working around -- enforcement is the ruleset's
-      # required_signatures rule, which rejects unsigned commits server-side.
+      # The ruleset's required_signatures rule rejects unsigned commits, but a
+      # bypass merge skips it, so this failing check is the remaining signal.
+      # The action reads a single API page, so PRs past 30 commits are not
+      # fully checked.
       - name: Check signed commits in PR
         uses: 1Password/check-signed-commits-action@v1
