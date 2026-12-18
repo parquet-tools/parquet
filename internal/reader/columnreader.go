@@ -118,13 +118,17 @@ func (pr *ParquetReader) SkipRowsByPath(ctx context.Context, pathStr string, num
 	}
 
 	pathStr, err := pr.SchemaHandler.ConvertToInPathStr(pathStr)
-	if num <= 0 || len(pathStr) <= 0 || err != nil {
-		if err != nil {
-			return fmt.Errorf("convert path: %w", err)
-		}
-		return nil
+	if err != nil {
+		return fmt.Errorf("convert path: %w", err)
 	}
 
+	return pr.skipColumn(pathStr, num)
+}
+
+func (pr *ParquetReader) skipColumn(pathStr string, num int64) error {
+	if num <= 0 || pathStr == "" {
+		return nil
+	}
 	if _, ok := pr.SchemaHandler.MapIndex[pathStr]; !ok {
 		return fmt.Errorf("path %s not found", columnDisplayName(pr.SchemaHandler, pathStr))
 	}
@@ -135,6 +139,7 @@ func (pr *ParquetReader) SkipRowsByPath(ctx context.Context, pathStr string, num
 
 	cb, ok := pr.ColumnBuffers[pathStr]
 	if !ok {
+		var err error
 		cb, err = pr.newColumnBuffer(pathStr)
 		if err != nil {
 			return fmt.Errorf("init column buffer for %v: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
@@ -164,7 +169,7 @@ func (pr *ParquetReader) SkipRowsByIndex(ctx context.Context, index, num int64) 
 		return fmt.Errorf("index %d out of range [0, %d)", index, len(pr.SchemaHandler.ValueColumns))
 	}
 	pathStr := pr.SchemaHandler.ValueColumns[index]
-	if err := pr.SkipRowsByPath(ctx, pathStr, num); err != nil {
+	if err := pr.skipColumn(pathStr, num); err != nil {
 		return fmt.Errorf("skip rows by path %s: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
 	}
 	return nil
@@ -177,13 +182,17 @@ func (pr *ParquetReader) ReadColumnByPath(ctx context.Context, pathStr string, n
 	}
 
 	pathStr, err = pr.SchemaHandler.ConvertToInPathStr(pathStr)
-	if num <= 0 || len(pathStr) <= 0 || err != nil {
-		if err != nil {
-			return []any{}, []int32{}, []int32{}, fmt.Errorf("convert path: %w", err)
-		}
-		return []any{}, []int32{}, []int32{}, nil
+	if err != nil {
+		return []any{}, []int32{}, []int32{}, fmt.Errorf("convert path: %w", err)
 	}
 
+	return pr.readColumn(pathStr, num)
+}
+
+func (pr *ParquetReader) readColumn(pathStr string, num int64) (values []any, rls, dls []int32, err error) {
+	if num <= 0 || pathStr == "" {
+		return []any{}, []int32{}, []int32{}, nil
+	}
 	idx, ok := pr.SchemaHandler.MapIndex[pathStr]
 	if !ok {
 		return []any{}, []int32{}, []int32{}, fmt.Errorf("path %s not found", columnDisplayName(pr.SchemaHandler, pathStr))
@@ -221,7 +230,7 @@ func (pr *ParquetReader) ReadColumnByIndex(ctx context.Context, index, num int64
 		return nil, nil, nil, fmt.Errorf("index %v out of range [0, %v)", index, len(pr.SchemaHandler.ValueColumns))
 	}
 	pathStr := pr.SchemaHandler.ValueColumns[index]
-	values, rls, dls, err := pr.ReadColumnByPath(ctx, pathStr, num)
+	values, rls, dls, err := pr.readColumn(pathStr, num)
 	if err != nil {
 		return values, rls, dls, fmt.Errorf("read column by index %v: %w", index, err)
 	}

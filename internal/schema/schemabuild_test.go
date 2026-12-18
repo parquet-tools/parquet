@@ -913,6 +913,7 @@ func TestInferredSiblingNames(t *testing.T) {
 		columns []string
 		want    []string
 	}{
+		{"repeated exact", []string{"Foo", "Foo", "Foo", "Foo_1"}, []string{"Foo_2", "Foo_3", "Foo_4", "Foo_1"}},
 		{"case", []string{"foo", "Foo"}, []string{"Foo_1", "Foo"}},
 		{"reversed", []string{"Foo", "foo"}, []string{"Foo", "Foo_1"}},
 		{"reserved suffix", []string{"foo", "Foo", "foo_1"}, []string{"Foo_2", "Foo", "Foo_1"}},

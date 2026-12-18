@@ -10,6 +10,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
 
@@ -409,4 +410,67 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 		require.ErrorContains(t, probe(t, data, nestedFull), "decryption key required for column a.b")
 		require.Equal(t, []any{nestedV0, nestedV1}, readWithKey(t, data, nestedRootless, nestedFull))
 	})
+}
+
+func TestDuplicateKeyWithRootNamedGroup(t *testing.T) {
+	type group struct {
+		Foo int32 `parquet:"name=Foo,type=INT32"`
+	}
+	type record struct {
+		First  int32 `parquet:"name=first,type=INT32"`
+		Second int32 `parquet:"name=second,type=INT32"`
+		Nested group `parquet:"name=Root"`
+	}
+	ctx := t.Context()
+	footerKey := []byte("0123456789abcdef")
+	nestedKey := []byte("abcdef0123456789")
+	otherKey := []byte("fedcba9876543210")
+	path := common.PathToStr([]string{"Root", "Foo"})
+	var buf bytes.Buffer
+	w, err := writer.NewParquetWriter(ctx, &buf, new(record),
+		writer.WithFooterKey(footerKey),
+		writer.WithColumnEncrypted("first", writer.ColumnKey(otherKey)),
+		writer.WithColumnEncrypted("second", writer.ColumnKey(otherKey)),
+		writer.WithColumnEncrypted(path, writer.ColumnKey(nestedKey)))
+	require.NoError(t, err)
+	require.NoError(t, w.Write(ctx, record{1, 2, group{3}}))
+	require.NoError(t, w.WriteStop(ctx))
+
+	for _, tc := range []struct {
+		name, group string
+		fold        bool
+	}{
+		{"exact", "Root", false},
+		{"folded", "root", true},
+		{"case sensitive", "root", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := rewriteEncryptedFooter(t, buf.Bytes(), footerKey, func(f *format.FileMetaData) {
+				f.Schema[0].Name = "Root"
+				f.Schema[1].Name = "Foo"
+				f.Schema[2].Name = "Foo"
+				f.Schema[3].Name = tc.group
+				for i, parts := range [][]string{{"Foo"}, {"Foo"}, {tc.group, "Foo"}} {
+					chunk := f.RowGroups[0].Columns[i]
+					chunk.MetaData.PathInSchema = parts
+					chunk.CryptoMetadata.ENCRYPTION_WITH_COLUMN_KEY.PathInSchema = parts
+				}
+			})
+			cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), int64(len(data)), WithFooterKey(footerKey), WithCaseInsensitive(tc.fold), WithColumnKey(path, nestedKey))
+			if !tc.fold && tc.group != "Root" {
+				require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+				require.ErrorContains(t, err, "WithColumnKey: ambiguous column path Root.Foo")
+				return
+			}
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
+			for i := range int64(2) {
+				_, _, _, err := cr.ReadColumnByIndex(ctx, i, 1)
+				require.ErrorIs(t, err, ErrColumnKeyRequired)
+			}
+			values, _, _, err := cr.ReadColumnByIndex(ctx, 2, 1)
+			require.NoError(t, err)
+			require.Equal(t, []any{int32(3)}, values)
+		})
+	}
 }

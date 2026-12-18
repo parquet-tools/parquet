@@ -2,11 +2,14 @@ package schema
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 /*
@@ -54,7 +57,8 @@ type SchemaHandler struct {
 	InPathToExPath map[string]string
 	ExPathToInPath map[string]string
 
-	ValueColumns []string
+	ValueColumns   []string
+	ambiguousPaths map[string]bool
 
 	// Cached data for performance
 	mapKeyFields []bool
@@ -246,7 +250,13 @@ func (sh *SchemaHandler) GetExName(index int32) (string, error) {
 	return info.ExName, nil
 }
 
+// AmbiguousPaths yields external paths shared by distinct schema elements.
+func (sh *SchemaHandler) AmbiguousPaths() iter.Seq[string] {
+	return maps.Keys(sh.ambiguousPaths)
+}
+
 func (sh *SchemaHandler) CreateInExMap() {
+	sh.ambiguousPaths = nil
 	// use DFS get path of schema
 	sh.ExPathToInPath, sh.InPathToExPath = map[string]string{}, map[string]string{}
 	schemas := sh.SchemaElements
@@ -263,15 +273,22 @@ func (sh *SchemaHandler) CreateInExMap() {
 			item := [2]int32{pos, schemas[pos].GetNumChildren()}
 			stack = append(stack, item)
 			pos++
-		} else { // leaf node
+		} else { // Visit each element once, after its children.
 			inPath, exPath := make([]string, 0), make([]string, 0)
 			for i := range len(stack) {
 				inPath = append(inPath, sh.Infos[stack[i][0]].InName)
 				exPath = append(exPath, sh.Infos[stack[i][0]].ExName)
-
-				inPathStr, exPathStr := common.PathToStr(inPath), common.PathToStr(exPath)
+			}
+			inPathStr, exPathStr := common.PathToStr(inPath), common.PathToStr(exPath)
+			sh.InPathToExPath[inPathStr] = exPathStr
+			if _, exists := sh.ExPathToInPath[exPathStr]; exists {
+				if sh.ambiguousPaths == nil {
+					sh.ambiguousPaths = make(map[string]bool)
+				}
+				sh.ambiguousPaths[exPathStr] = true
+				delete(sh.ExPathToInPath, exPathStr)
+			} else if !sh.ambiguousPaths[exPathStr] {
 				sh.ExPathToInPath[exPathStr] = inPathStr
-				sh.InPathToExPath[inPathStr] = exPathStr
 			}
 			stack = stack[:len(stack)-1]
 		}
@@ -286,6 +303,9 @@ func (sh *SchemaHandler) CreateInExMap() {
 // single path component and remain addressable. Use common.PathToStr to build a
 // path from its components.
 func (sh *SchemaHandler) ConvertToInPathStr(pathStr string) (string, error) {
+	if sh.ambiguousPaths[pathStr] {
+		return "", perr.Errorf(perr.ErrSchemaMismatch, "ambiguous column path %s matches several file columns", columnpath.Format(common.StrToPath(pathStr)))
+	}
 	if _, ok := sh.InPathToExPath[pathStr]; ok {
 		return pathStr, nil
 	}

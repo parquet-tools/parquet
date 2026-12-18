@@ -276,8 +276,17 @@ func (sh *SchemaHandler) disambiguateSiblingNames(siblings []int32) {
 	owners := make(map[string]int32, len(siblings))
 	for _, idx := range siblings {
 		info := sh.Infos[idx]
-		if _, exists := owners[info.InName]; !exists || info.InName == info.ExName {
+		owner, exists := owners[info.InName]
+		switch {
+		case !exists:
 			owners[info.InName] = idx
+		case info.InName == info.ExName && owner >= 0:
+			// Reserve a repeated file spelling so every matching field gets a suffix.
+			if sh.Infos[owner].ExName == info.ExName {
+				owners[info.InName] = -1
+			} else {
+				owners[info.InName] = idx
+			}
 		}
 	}
 	if len(owners) == len(siblings) {
