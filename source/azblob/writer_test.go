@@ -141,10 +141,14 @@ func TestCancelBlockedWrite(t *testing.T) {
 	require.ErrorIs(t, uploadCtx.Err(), context.Canceled)
 }
 
-type stalledTransport struct{ started chan struct{} }
+type stalledTransport struct {
+	started chan struct{}
+	once    sync.Once
+}
 
 func (s *stalledTransport) Do(req *http.Request) (*http.Response, error) {
-	close(s.started)
+	// After the stalled block is canceled the SDK may still send a block it already read.
+	s.once.Do(func() { close(s.started) })
 	<-req.Context().Done()
 	return nil, req.Context().Err()
 }
@@ -153,9 +157,9 @@ func TestCancelStalledUpload(t *testing.T) {
 	parent, cleanup := context.WithCancel(t.Context())
 	defer cleanup()
 	started := make(chan struct{})
-	// Stall the only block upload so the SDK cannot read the entire payload.
+	// Stall the first block upload so the SDK cannot read the entire payload.
 	t.Setenv("AZURE_STORAGE_USE_LEGACY_DEFAULT_CONCURRENCY", "true")
-	opts := blockblob.ClientOptions{ClientOptions: policy.ClientOptions{Transport: &stalledTransport{started}, Retry: policy.RetryOptions{MaxRetries: -1}}}
+	opts := blockblob.ClientOptions{ClientOptions: policy.ClientOptions{Transport: &stalledTransport{started: started}, Retry: policy.RetryOptions{MaxRetries: -1}}}
 	w, err := NewWriter(parent, "https://example.invalid/container/blob", WithClientOptions(opts))
 	data := make([]byte, 3<<20)
 	require.NoError(t, err)
