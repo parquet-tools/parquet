@@ -61,6 +61,26 @@ func TestParseDateString(t *testing.T) {
 			expected: -1,
 		},
 		{
+			name:     "after_duration_range",
+			input:    "2500-01-01",
+			expected: 193579,
+		},
+		{
+			name:     "before_duration_range",
+			input:    "1600-01-01",
+			expected: -135140,
+		},
+		{
+			name:     "first_parseable_year",
+			input:    "0000-01-01",
+			expected: -719528,
+		},
+		{
+			name:     "last_parseable_year",
+			input:    "9999-12-31",
+			expected: 2932896,
+		},
+		{
 			name:   "invalid_format",
 			input:  "01/15/2024",
 			errMsg: "cannot parse",
@@ -81,6 +101,7 @@ func TestParseDateString(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 				require.Equal(t, tt.expected, result)
+				require.Equal(t, tt.input, ConvertDateLogicalValue(result))
 			}
 		})
 	}

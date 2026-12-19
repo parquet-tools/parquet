@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -252,15 +253,26 @@ func TestStrToINT96(t *testing.T) {
 		"negative_integer": {
 			"-1", "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff", "",
 		},
-		"largest_96_bit_integer": {
-			"79228162514264337593543950335",
-			string(StrIntToBinary("79228162514264337593543950335", "LittleEndian", int96ByteLength, true)), "",
+		"signed_96_bit_max": {
+			"39614081257132168796771975167", strings.Repeat("\xff", 11) + "\x7f", "",
+		},
+		"signed_96_bit_min": {
+			"-39614081257132168796771975168", strings.Repeat("\x00", 11) + "\x80", "",
+		},
+		"above_signed_max": {
+			"39614081257132168796771975168", "", "outside the signed 96-bit range",
+		},
+		"unsigned_96_bit_max": {
+			"79228162514264337593543950335", "", "outside the signed 96-bit range",
+		},
+		"below_signed_min": {
+			"-39614081257132168796771975169", "", "outside the signed 96-bit range",
 		},
 		"integer_too_wide": {
-			"79228162514264337593543950336", "", "exceeds 12 bytes",
+			"79228162514264337593543950336", "", "outside the signed 96-bit range",
 		},
 		"negative_integer_too_wide": {
-			"-79228162514264337593543950336", "", "exceeds 12 bytes",
+			"-79228162514264337593543950336", "", "outside the signed 96-bit range",
 		},
 		"day_past_the_range": {
 			"5874898-06-04T00:00:00.000000000Z", "", "is outside the range an INT96 can hold",

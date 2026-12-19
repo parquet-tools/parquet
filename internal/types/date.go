@@ -11,9 +11,8 @@ func ParseDateString(s string) (int32, error) {
 	if err != nil {
 		return 0, fmt.Errorf("parse date %q: %w", s, err)
 	}
-	epochDate := time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)
-	days := int32(t.Sub(epochDate).Hours() / 24)
-	return days, nil
+	// Unix seconds avoid time.Duration, which saturates outside 1677-2262; midnight UTC divides exactly.
+	return int32(t.Unix() / secondsPerDay), nil
 }
 
 // ConvertDateLogicalValue handles DATE LogicalType conversion to date format "2006-01-02".
