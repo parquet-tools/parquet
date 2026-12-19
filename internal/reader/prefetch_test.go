@@ -547,6 +547,65 @@ func TestPrefetchWindowsRowGroupLargerThanLimit(t *testing.T) {
 	})
 }
 
+func TestPrefetchWindowsPagesLargerThanWindow(t *testing.T) {
+	type row struct {
+		A int64 `parquet:"name=a, type=INT64, encoding=PLAIN"`
+		B int64 `parquet:"name=b, type=INT64, encoding=PLAIN"`
+		C int64 `parquet:"name=c, type=INT64, encoding=PLAIN"`
+		D int64 `parquet:"name=d, type=INT64, encoding=PLAIN"`
+	}
+	// Each chunk is one page of about 256 KB. Under a 256 KiB limit, Read gives each of the four columns
+	// a 64 KiB window and a ColumnReader reading one column gives it 128 KiB; both are smaller than a page.
+	const numRows, numColumns, limit = 64 * 1024, 4, 256 << 10
+	ctx := context.Background()
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(row), writer.WithNP(1), writer.WithPageSize(1<<20))
+	require.NoError(t, err)
+	for i := range numRows {
+		n := int64(i)
+		require.NoError(t, pw.Write(ctx, row{A: n, B: n * 7, C: n * 13, D: n * 31}))
+	}
+	require.NoError(t, pw.WriteStop(ctx))
+	data := buf.Bytes()
+
+	readRows := func(t *testing.T, r io.ReaderAt, opts ...ReaderOption) *ParquetReader {
+		pr, err := NewParquetReader(ctx, r, int64(len(data)), new(row), opts...)
+		require.NoError(t, err)
+		rows := make([]row, numRows)
+		require.NoError(t, pr.Read(ctx, &rows))
+		require.Equal(t, int64(numRows-1)*31, rows[numRows-1].D)
+		return pr
+	}
+	readColumns := func(t *testing.T, r io.ReaderAt, opts ...ReaderOption) *ParquetReader {
+		pr, err := NewParquetColumnReader(ctx, r, int64(len(data)), opts...)
+		require.NoError(t, err)
+		for leaf := range int64(numColumns) {
+			values, _, _, err := pr.ReadColumnByIndex(ctx, leaf, numRows)
+			require.NoError(t, err)
+			require.Len(t, values, numRows)
+		}
+		return pr
+	}
+
+	testCases := map[string]func(*testing.T, io.ReaderAt, ...ReaderOption) *ParquetReader{
+		"reader":        readRows,
+		"column_reader": readColumns,
+	}
+	for name, read := range testCases {
+		t.Run(name, func(t *testing.T) {
+			plain := &countedReaderAt{Reader: bytes.NewReader(data), errAt: -1}
+			require.NoError(t, read(t, plain, WithTailPrefetchSize(-1), WithReadCoalesceGap(-1)).ReadStop(ctx))
+
+			cr := &countedReaderAt{Reader: bytes.NewReader(data), errAt: -1}
+			pr := read(t, cr, WithTailPrefetchSize(-1), WithReadMemoryLimit(limit))
+			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+			// A page read longer than the window takes one request, as without prefetch, not one per window.
+			require.LessOrEqual(t, cr.calls.Load(), plain.calls.Load())
+			require.Zero(t, pr.coalesced.UsedBytes())
+		})
+	}
+}
+
 func TestWindowSize(t *testing.T) {
 	testCases := map[string]struct {
 		lengths []int64
