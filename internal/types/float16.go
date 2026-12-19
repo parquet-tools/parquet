@@ -2,73 +2,193 @@ package types
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
-// ParseFloat16String parses a float string and returns 2-byte IEEE 754 half-precision binary
+// ParseFloat16String parses a float string and returns 2-byte IEEE 754 half-precision binary.
 func ParseFloat16String(s string) ([]byte, error) {
-	f64, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
-	if err != nil {
+	s = strings.TrimSpace(s)
+	// Parsing to float64 rather than float32 keeps a second rounding from moving text onto a tie.
+	f, err := strconv.ParseFloat(s, 64)
+	if errors.Is(err, strconv.ErrSyntax) {
 		return nil, fmt.Errorf("invalid float16 value %q: %w", s, err)
 	}
-	return Float32ToFloat16(float32(f64)), nil
+	// Underscores strconv accepted only separate digits, so the shortened text drops them.
+	text, sticky := shortDecimal(strings.ReplaceAll(s, "_", ""))
+	if text != s {
+		f, err = strconv.ParseFloat(text, 64)
+	}
+	if err != nil && (!errors.Is(err, strconv.ErrRange) || !math.IsInf(f, 0)) {
+		return nil, fmt.Errorf("invalid float16 value %q: %w", s, err)
+	}
+	h, tie := float16FromFloat64(f, 0)
+	if tie {
+		beyond := textBeyond(text, f)
+		if beyond == 0 && sticky {
+			beyond = 1
+		}
+		h, _ = float16FromFloat64(f, beyond)
+	}
+	return float16Bytes(h), nil
 }
 
-func Float32ToFloat16(f32 float32) []byte {
-	// Convert float32 to float16 (IEEE 754 half-precision)
-	bits := math.Float32bits(f32)
+// shortDecimalDigits keeps more digits than any binary16 midpoint has, so the shortened text rounds alike.
+const shortDecimalDigits = 40
 
-	// Extract components from float32
-	sign := (bits >> 31) & 1
-	exp := int((bits >> 23) & 0xFF)
-	frac := bits & 0x7FFFFF
-
-	var f16 uint16
-
-	switch exp {
-	case 0xFF:
-		// Inf or NaN
-		if frac != 0 {
-			// NaN
-			f16 = uint16((sign << 15) | 0x7C00 | (frac >> 13))
-		} else {
-			// Inf
-			f16 = uint16((sign << 15) | 0x7C00)
-		}
-	case 0:
-		// Zero or subnormal
-		f16 = uint16(sign << 15)
-	default:
-		// Normalized number
-		newExp := exp - 127 + 15 // Rebias from float32 to float16
-
-		if newExp >= 31 {
-			// Overflow to infinity
-			f16 = uint16((sign << 15) | 0x7C00)
-		} else if newExp <= 0 {
-			// Underflow to zero or subnormal
-			if newExp < -10 {
-				f16 = uint16(sign << 15)
-			} else {
-				// Subnormal
-				frac = (frac | 0x800000) >> uint(1-newExp)
-				f16 = uint16((sign << 15) | (frac >> 13))
-			}
-		} else {
-			// Normal number
-			f16 = uint16((sign << 15) | (uint32(newExp) << 10) | (frac >> 13))
-		}
+// shortDecimal cuts a decimal's significand to shortDecimalDigits, since strconv misplaces the point past
+// 800 digits; sticky reports a dropped nonzero digit. Other text is returned unchanged.
+func shortDecimal(s string) (short string, sticky bool) {
+	i, sign := 0, ""
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		sign, i = s[:1], 1
 	}
+	var kept []byte
+	// The value is 0.kept × 10^point, counting dropped digits in point.
+	point, mantissaDigits, sawDot := int64(0), 0, false
+	for ; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '.' && !sawDot:
+			sawDot = true
+			continue
+		case c < '0' || c > '9':
+		case c == '0' && len(kept) == 0:
+			mantissaDigits++
+			if sawDot {
+				point--
+			}
+			continue
+		default:
+			mantissaDigits++
+			if !sawDot {
+				point++
+			}
+			if len(kept) < shortDecimalDigits {
+				kept = append(kept, c)
+			} else if c != '0' {
+				sticky = true
+			}
+			continue
+		}
+		break
+	}
+	if mantissaDigits <= shortDecimalDigits {
+		return s, false
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		exp, ok := parseExponent(s[i+1:])
+		if !ok {
+			return s, false
+		}
+		point += exp
+	} else if i != len(s) {
+		return s, false
+	}
+	if len(kept) == 0 {
+		return sign + "0", false
+	}
+	return sign + "0." + string(kept) + "e" + strconv.FormatInt(point, 10), sticky
+}
 
-	// Return as little-endian 2-byte slice (Parquet uses little-endian for FLOAT16)
-	result := make([]byte, 2)
-	binary.LittleEndian.PutUint16(result, f16)
-	return result
+// parseExponent reads a signed decimal exponent, capping its size well past any float64.
+func parseExponent(s string) (int64, bool) {
+	neg := false
+	if s != "" && (s[0] == '+' || s[0] == '-') {
+		neg, s = s[0] == '-', s[1:]
+	}
+	if s == "" {
+		return 0, false
+	}
+	var exp int64
+	for _, c := range []byte(s) {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		exp = min(exp*10+int64(c-'0'), 1<<40)
+	}
+	if neg {
+		exp = -exp
+	}
+	return exp, true
+}
+
+// Float32ToFloat16 rounds f32 to the nearest binary16, ties to even, keeping NaNs as NaNs.
+func Float32ToFloat16(f32 float32) []byte {
+	b := math.Float32bits(f32)
+	if b&0x7f800000 == 0x7f800000 && b&0x7fffff != 0 {
+		// Read the payload from the bits, since converting to float64 may quiet the NaN.
+		return float16Bytes(float16NaN(uint16(b>>16)&0x8000, uint16(b&0x7fffff>>13)))
+	}
+	h, _ := float16FromFloat64(float64(f32), 0)
+	return float16Bytes(h)
+}
+
+// float16FromFloat64 rounds f to binary16 bits, ties to even unless beyond says the value f
+// stands for lies farther from (+1) or nearer to (-1) zero; tie reports an exact tie.
+func float16FromFloat64(f float64, beyond int) (h uint16, tie bool) {
+	b := math.Float64bits(f)
+	sign := uint16(b>>48) & 0x8000
+	exp := int(b>>52) & 0x7ff
+	frac := b & (1<<52 - 1)
+	if exp == 0x7ff {
+		if frac == 0 {
+			return sign | 0x7c00, false
+		}
+		return float16NaN(sign, uint16(frac>>42)), false
+	}
+	mant := frac
+	if exp != 0 {
+		mant |= 1 << 52
+	}
+	// e is the binary16 biased exponent; below 1 the value is a multiple of 2^-24.
+	e := exp - 1023 + 15
+	if e >= 31 {
+		return sign | 0x7c00, false
+	}
+	shift, base := uint(42), uint32(0)
+	if e > 1 {
+		base = uint32(e-1) << 10
+	} else if e < 1 {
+		shift = uint(43 - e)
+	}
+	var q, rem, half uint64
+	if shift < 64 {
+		q, rem, half = mant>>shift, mant&(1<<shift-1), 1<<(shift-1)
+	} else {
+		rem, half = mant, math.MaxUint64
+	}
+	// Bits grow with magnitude, so adding one carries into the exponent and reaches 0x7c00 on overflow.
+	bits := base + uint32(q)
+	tie = rem == half
+	if rem > half || (tie && (beyond > 0 || (beyond == 0 && bits&1 == 1))) {
+		bits++
+	}
+	return sign | uint16(min(bits, 0x7c00)), tie
+}
+
+// float16NaN builds a NaN from the top payload bits, keeping one set so it stays a NaN, as NumPy does.
+func float16NaN(sign, payload uint16) uint16 {
+	return sign | 0x7c00 | max(payload, 1)
+}
+
+// textBeyond reports whether the exact value of s lies farther from (+1) or nearer to (-1) zero than f.
+func textBeyond(s string, f float64) int {
+	exact, ok := new(big.Rat).SetString(s)
+	if !ok {
+		return 0
+	}
+	return exact.Abs(exact).Cmp(new(big.Rat).SetFloat64(math.Abs(f)))
+}
+
+func float16Bytes(h uint16) []byte {
+	return binary.LittleEndian.AppendUint16(make([]byte, 0, 2), h)
 }
 
 // ConvertFloat16LogicalValue converts FIXED[2] IEEE 754 half-precision to float32.
