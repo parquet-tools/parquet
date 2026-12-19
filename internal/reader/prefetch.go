@@ -162,10 +162,10 @@ func (pr *ParquetReader) cachedEnd(ctx context.Context, cbt *ColumnBufferType, o
 		pr.coalesced.Release(st.rng)
 		st.held = false
 	}
-	// A cache without room for a whole window would cut it to the few bytes left, a request for
-	// every few bytes read; the read goes to the file instead until other columns free room.
+	// Read from the file in one request when the read is longer than a window, which would take a
+	// request per window, or the cache lacks room for a window, which would cut it to a few bytes.
 	n := min(st.window, st.end-off)
-	if pr.readMemoryLimit > 0 && pr.readMemoryLimit-pr.coalesced.UsedBytes() < min(n, minWindow) {
+	if limit-off > n || pr.readMemoryLimit > 0 && pr.readMemoryLimit-pr.coalesced.UsedBytes() < min(n, minWindow) {
 		pr.prefetchMu.Unlock()
 		return 0, false, nil
 	}
