@@ -87,9 +87,10 @@ func (t *Table) Pop(numRows int64) *Table {
 	// Validate endIndex is within bounds
 	endIndex = min(i, ln)
 
-	res.RepetitionLevels = t.RepetitionLevels[:endIndex]
-	res.DefinitionLevels = t.DefinitionLevels[:endIndex]
-	res.Values = t.Values[:endIndex]
+	// Cap each slice so appending to a popped table cannot overwrite the rows t still holds.
+	res.RepetitionLevels = t.RepetitionLevels[:endIndex:endIndex]
+	res.DefinitionLevels = t.DefinitionLevels[:endIndex:endIndex]
+	res.Values = t.Values[:endIndex:endIndex]
 
 	t.RepetitionLevels = t.RepetitionLevels[endIndex:]
 	t.DefinitionLevels = t.DefinitionLevels[endIndex:]

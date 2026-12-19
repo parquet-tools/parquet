@@ -11,6 +11,7 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
+	"github.com/parquet-tools/parquet/internal/writer"
 )
 
 // Mock io.ReaderAt for testing
@@ -883,4 +884,54 @@ func TestCancelledSkipBeforeDispatchCanRetry(t *testing.T) {
 	rows := make([]cancellationRow, 1)
 	require.NoError(t, cr.Read(ctx, &rows))
 	require.Equal(t, []cancellationRow{{2, 2, 2}}, rows)
+}
+
+func TestReadColumnResultsDoNotAliasLaterRows(t *testing.T) {
+	type row struct {
+		V *int32  `parquet:"name=v, type=INT32, repetitiontype=OPTIONAL"`
+		R []int32 `parquet:"name=r, type=INT32, repetitiontype=REPEATED"`
+	}
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(row), writer.WithNP(1))
+	require.NoError(t, err)
+	for i := range int32(5) {
+		require.NoError(t, pw.Write(context.Background(), row{V: common.ToPtr(i + 1), R: []int32{i + 1, i + 11}}))
+	}
+	require.NoError(t, pw.WriteStop(context.Background()))
+
+	data := buf.Bytes()
+	pr, err := NewParquetColumnReader(context.Background(), bytes.NewReader(data), int64(len(data)), WithNP(1))
+	require.NoError(t, err)
+	defer func() { _ = pr.ReadStop(context.Background()) }()
+
+	testCases := map[string]struct {
+		index            int64
+		wantValues       []any
+		wantRLs, wantDLs []int32
+		nextValues       []any
+		nextRLs, nextDLs []int32
+	}{
+		"optional": {0, []any{int32(1)}, []int32{0}, []int32{1}, []any{int32(2)}, []int32{0}, []int32{1}},
+		"repeated": {1, []any{int32(1), int32(11)}, []int32{0, 1}, []int32{1, 1}, []any{int32(2), int32(12)}, []int32{0, 1}, []int32{1, 1}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			values, rls, dls, err := pr.ReadColumnByIndex(context.Background(), tc.index, 1)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantValues, values)
+			require.Equal(t, tc.wantRLs, rls)
+			require.Equal(t, tc.wantDLs, dls)
+
+			// Appending to a result must not change the rows still buffered.
+			_ = append(values, int32(99))
+			_ = append(rls, 7)
+			_ = append(dls, 0)
+
+			values, rls, dls, err = pr.ReadColumnByIndex(context.Background(), tc.index, 1)
+			require.NoError(t, err)
+			require.Equal(t, tc.nextValues, values)
+			require.Equal(t, tc.nextRLs, rls)
+			require.Equal(t, tc.nextDLs, dls)
+		})
+	}
 }
