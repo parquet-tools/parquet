@@ -58,6 +58,12 @@ func TestStrToParquetType(t *testing.T) {
 			parquetType:    format.TypePtr(format.Type_DOUBLE),
 		},
 		{
+			name:           "float64-long-significand",
+			inputStr:       float64TieText,
+			expectedGoData: float64(1),
+			parquetType:    format.TypePtr(format.Type_DOUBLE),
+		},
+		{
 			name:           "byte-array-base64",
 			inputStr:       "SGVsbG8gV29ybGQ=", // "Hello World" in base64
 			expectedGoData: string("Hello World"),

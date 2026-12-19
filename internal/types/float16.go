@@ -16,107 +16,15 @@ import (
 func ParseFloat16String(s string) ([]byte, error) {
 	s = strings.TrimSpace(s)
 	// Parsing to float64 rather than float32 keeps a second rounding from moving text onto a tie.
-	f, err := strconv.ParseFloat(s, 64)
-	if errors.Is(err, strconv.ErrSyntax) {
-		return nil, fmt.Errorf("invalid float16 value %q: %w", s, err)
-	}
-	// Underscores strconv accepted only separate digits, so the shortened text drops them.
-	text, sticky := shortDecimal(strings.ReplaceAll(s, "_", ""))
-	if text != s {
-		f, err = strconv.ParseFloat(text, 64)
-	}
+	f, text, err := parseFloatText(s, 64)
 	if err != nil && (!errors.Is(err, strconv.ErrRange) || !math.IsInf(f, 0)) {
 		return nil, fmt.Errorf("invalid float16 value %q: %w", s, err)
 	}
 	h, tie := float16FromFloat64(f, 0)
 	if tie {
-		beyond := textBeyond(text, f)
-		if beyond == 0 && sticky {
-			beyond = 1
-		}
-		h, _ = float16FromFloat64(f, beyond)
+		h, _ = float16FromFloat64(f, textBeyond(text, f))
 	}
 	return float16Bytes(h), nil
-}
-
-// shortDecimalDigits keeps more digits than any binary16 midpoint has, so the shortened text rounds alike.
-const shortDecimalDigits = 40
-
-// shortDecimal cuts a decimal's significand to shortDecimalDigits, since strconv misplaces the point past
-// 800 digits; sticky reports a dropped nonzero digit. Other text is returned unchanged.
-func shortDecimal(s string) (short string, sticky bool) {
-	i, sign := 0, ""
-	if i < len(s) && (s[i] == '+' || s[i] == '-') {
-		sign, i = s[:1], 1
-	}
-	var kept []byte
-	// The value is 0.kept × 10^point, counting dropped digits in point.
-	point, mantissaDigits, sawDot := int64(0), 0, false
-	for ; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c == '.' && !sawDot:
-			sawDot = true
-			continue
-		case c < '0' || c > '9':
-		case c == '0' && len(kept) == 0:
-			mantissaDigits++
-			if sawDot {
-				point--
-			}
-			continue
-		default:
-			mantissaDigits++
-			if !sawDot {
-				point++
-			}
-			if len(kept) < shortDecimalDigits {
-				kept = append(kept, c)
-			} else if c != '0' {
-				sticky = true
-			}
-			continue
-		}
-		break
-	}
-	if mantissaDigits <= shortDecimalDigits {
-		return s, false
-	}
-	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
-		exp, ok := parseExponent(s[i+1:])
-		if !ok {
-			return s, false
-		}
-		point += exp
-	} else if i != len(s) {
-		return s, false
-	}
-	if len(kept) == 0 {
-		return sign + "0", false
-	}
-	return sign + "0." + string(kept) + "e" + strconv.FormatInt(point, 10), sticky
-}
-
-// parseExponent reads a signed decimal exponent, capping its size well past any float64.
-func parseExponent(s string) (int64, bool) {
-	neg := false
-	if s != "" && (s[0] == '+' || s[0] == '-') {
-		neg, s = s[0] == '-', s[1:]
-	}
-	if s == "" {
-		return 0, false
-	}
-	var exp int64
-	for _, c := range []byte(s) {
-		if c < '0' || c > '9' {
-			return 0, false
-		}
-		exp = min(exp*10+int64(c-'0'), 1<<40)
-	}
-	if neg {
-		exp = -exp
-	}
-	return exp, true
 }
 
 // Float32ToFloat16 rounds f32 to the nearest binary16, ties to even, keeping NaNs as NaNs.

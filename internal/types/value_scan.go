@@ -93,10 +93,10 @@ func scalarStrToParquetType(s string, pT format.Type) (any, error) {
 		v, err := strconv.ParseInt(text, 10, 64)
 		return v, wrapScanErr("INT64", s, err)
 	case format.Type_FLOAT:
-		v, err := strconv.ParseFloat(text, 32)
+		v, _, err := parseFloatText(text, 32)
 		return float32(v), wrapScanErr("FLOAT", s, err)
 	case format.Type_DOUBLE:
-		v, err := strconv.ParseFloat(text, 64)
+		v, _, err := parseFloatText(text, 64)
 		return v, wrapScanErr("DOUBLE", s, err)
 	default:
 		return nil, nil

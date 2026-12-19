@@ -620,6 +620,8 @@ func TestJSONScalarColumnMismatches(t *testing.T) {
 		{name: "int64 number", literal: `7`, pT: format.Type_INT64, want: int64(7)},
 		{name: "int64 string", literal: `"7"`, pT: format.Type_INT64, errMsg: "INT64 column takes a JSON number, got string"},
 		{name: "double number", literal: `1.5`, pT: format.Type_DOUBLE, want: 1.5},
+		{name: "double long number", literal: float64TieText, pT: format.Type_DOUBLE, want: float64(1)},
+		{name: "float long number", literal: "1000000059604644775390625" + strings.Repeat("0", 790) + "e-814", pT: format.Type_FLOAT, want: float32(1)},
 		{name: "double string", literal: `"1.5"`, pT: format.Type_DOUBLE, errMsg: "DOUBLE column takes a JSON number, got string"},
 		{name: "double NaN", literal: `"NaN"`, pT: format.Type_DOUBLE, want: math.NaN()},
 		{name: "double Infinity", literal: `"-Infinity"`, pT: format.Type_DOUBLE, want: math.Inf(-1)},
