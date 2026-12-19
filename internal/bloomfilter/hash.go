@@ -9,9 +9,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/encoding"
 )
 
-// HashValue encodes a value using Parquet plain encoding and hashes it with xxHash.
-// For BYTE_ARRAY, the 4-byte length prefix is stripped before hashing (raw bytes only),
-// matching the behavior of parquet-java and parquet-cpp.
+// HashValue hashes a value's plain encoding with xxHash, without a BYTE_ARRAY's length prefix,
+// as parquet-java and parquet-cpp do.
 func HashValue(value any, pT format.Type) (uint64, error) {
 	encoded, err := encoding.WritePlain([]any{value}, pT)
 	if err != nil {

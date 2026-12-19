@@ -78,9 +78,8 @@ func DecryptGCM(key, aad, module []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
-// VerifyGCMTag verifies a Parquet plaintext-footer signature. The signature
-// stores only the GCM nonce and tag, while the footer plaintext remains
-// serialized in the file.
+// VerifyGCMTag verifies a plaintext footer's signature, the GCM nonce and tag stored after the
+// footer it covers.
 func VerifyGCMTag(key, aad, nonce, plaintext, tag []byte) error {
 	if len(nonce) != gcmNonceSize {
 		return perr.Errorf(perr.ErrDecryption, "invalid AES-GCM nonce size %d", len(nonce))
@@ -92,9 +91,8 @@ func VerifyGCMTag(key, aad, nonce, plaintext, tag []byte) error {
 	if err != nil {
 		return fmt.Errorf("init AES-GCM cipher: %w", err)
 	}
-	// gcm.Seal re-encrypts the plaintext to derive the tag for comparison.
-	// Go's cipher.AEAD interface has no tag-only (GHASH-only) path, so the
-	// ciphertext allocation is unavoidable with the standard library.
+	// Re-encrypt to derive the tag: cipher.AEAD has no tag-only path, so the
+	// ciphertext allocation is unavoidable.
 	sealed := gcm.Seal(nil, nonce, plaintext, aad)
 	gotTag := sealed[len(sealed)-gcmTagSize:]
 	if subtle.ConstantTimeCompare(gotTag, tag) != 1 {
@@ -123,9 +121,8 @@ func DecryptCTR(key, module []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
-// newAESBlock creates an AES cipher block. Go's crypto/aes uses AES-NI
-// hardware instructions on supported platforms, which provide constant-time
-// execution and protection against cache-timing side-channel attacks.
+// newAESBlock creates an AES cipher block; crypto/aes uses AES-NI where available, which runs in
+// constant time.
 func newAESBlock(key []byte) (cipher.Block, error) {
 	switch len(key) {
 	case 16, 24, 32:

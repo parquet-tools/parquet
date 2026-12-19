@@ -9,9 +9,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
-// TestPopulateStatistics_EncodeErrors exercises the wrapped error paths for
-// max- and min-value encoding when the value type does not match the parquet
-// type (WritePlain returns a type-assertion error).
+// TestPopulateStatistics_EncodeErrors covers the min and max encoding errors for a value whose Go
+// type does not match the column.
 func TestPopulateStatistics_EncodeErrors(t *testing.T) {
 	schema := &format.SchemaElement{Type: common.ToPtr(format.Type_INT32)}
 
@@ -32,11 +31,8 @@ func TestPopulateStatistics_EncodeErrors(t *testing.T) {
 	})
 }
 
-// TestAggregatePageMetrics_EncodingsSorted verifies that the aggregated
-// Encodings slice is deterministically sorted. The encodings are collected via
-// a map, whose iteration order Go randomizes, so without an explicit sort the
-// order would vary between runs and produce byte-different files for identical
-// input. Repeating the aggregation exercises the randomized iteration.
+// TestAggregatePageMetrics_EncodingsSorted checks that Encodings, gathered through a map, comes out
+// sorted every time, so identical input writes identical files.
 func TestAggregatePageMetrics_EncodingsSorted(t *testing.T) {
 	makePages := func() []*Page {
 		dictPage := NewDictPage()
@@ -355,10 +351,8 @@ func TestAggregateSizeStatistics(t *testing.T) {
 	}
 }
 
-// TestAggregateGeospatialStatisticsUnknownBounds covers a chunk holding a page whose bounds
-// could not be read. Combining the pages that were read would publish a box smaller than
-// the chunk's data, and a reader pushing a spatial filter down to it would skip rows that
-// match, so the chunk reports no box; the geometry types come from WKB headers and survive.
+// TestAggregateGeospatialStatisticsUnknownBounds checks that a page with unreadable bounds drops
+// the chunk's box, which would skip matching rows, but keeps its types.
 func TestAggregateGeospatialStatisticsUnknownBounds(t *testing.T) {
 	measured := &Page{
 		GeospatialBBox:  &format.BoundingBox{Xmin: 0, Xmax: 10, Ymin: 0, Ymax: 10},
@@ -371,9 +365,8 @@ func TestAggregateGeospatialStatisticsUnknownBounds(t *testing.T) {
 	require.Nil(t, bbox)
 	require.Equal(t, []int32{1, 1001}, geoTypes)
 
-	// A page whose geometry types could not be read withholds the list as well: one
-	// built from the rest would say the chunk holds only those types. The format spells
-	// that as an empty list rather than a missing one.
+	// A page with unreadable types withholds the chunk's list too, which the format
+	// spells as an empty list.
 	unknownTypes := &Page{
 		GeospatialBBox:          &format.BoundingBox{Xmin: 0, Xmax: 1, Ymin: 0, Ymax: 1},
 		GeospatialBoundsUnknown: true,
@@ -392,10 +385,8 @@ func TestAggregateGeospatialStatisticsUnknownBounds(t *testing.T) {
 	require.Equal(t, []int32{1}, geoTypes)
 }
 
-// TestAggregateSizeStatisticsWithholdsPartialByteArrayTotal pins that a chunk reports the
-// byte-array total only when every page contributed one. Summing the pages that could be
-// measured publishes an understated number that reads as exact, which is the failure the
-// per-page count already refuses.
+// TestAggregateSizeStatisticsWithholdsPartialByteArrayTotal pins that a chunk reports a byte-array
+// total only when every page has one, rather than an understated sum.
 func TestAggregateSizeStatisticsWithholdsPartialByteArrayTotal(t *testing.T) {
 	page := func(bytes *int64) *Page {
 		p := NewDataPage()

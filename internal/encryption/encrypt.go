@@ -35,9 +35,8 @@ func SignGCM(key, aad, plaintext []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("GCM nonce: %w", err)
 	}
-	// gcm.Seal encrypts the full plaintext; only the appended tag is kept.
-	// Go's cipher.AEAD interface has no tag-only (GHASH-only) path, so the
-	// ciphertext allocation is unavoidable with the standard library.
+	// Keep only the tag: cipher.AEAD has no tag-only path, so the ciphertext
+	// allocation is unavoidable.
 	sealed := gcm.Seal(nil, nonce, plaintext, aad)
 	sig := make([]byte, 0, gcmNonceSize+gcmTagSize)
 	sig = append(sig, nonce...)
@@ -45,9 +44,8 @@ func SignGCM(key, aad, plaintext []byte) ([]byte, error) {
 	return sig, nil
 }
 
-// EncryptCTR encrypts a Parquet AES-CTR page module body as nonce and
-// ciphertext. Per the Parquet AES-GCM-CTR spec, the AES IV is the 12-byte
-// random nonce followed by a 4-byte big-endian counter initialized to 1.
+// EncryptCTR encrypts an AES-CTR page body as nonce and ciphertext, with the spec's IV: the 12-byte
+// random nonce and a 4-byte big-endian counter starting at 1.
 func EncryptCTR(key, plaintext []byte) ([]byte, error) {
 	block, err := newAESBlock(key)
 	if err != nil {

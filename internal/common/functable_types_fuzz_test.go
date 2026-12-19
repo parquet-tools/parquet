@@ -8,9 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// requireFloatBounds asserts the Parquet rule for floating point min/max: bounds never hold NaN,
-// are values that were actually seen, and cover every non-NaN value; a page whose values are all
-// NaN, or that has no values at all, carries no bounds.
+// requireFloatBounds asserts that float bounds are seen, non-NaN values covering every other, and
+// that pages with no values or only NaN have none.
 func requireFloatBounds(t *testing.T, values []float64, minVal, maxVal *float64) {
 	t.Helper()
 

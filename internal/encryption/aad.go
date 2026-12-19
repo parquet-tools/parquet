@@ -1,8 +1,5 @@
-// Package encryption provides stateless AES-GCM and AES-CTR primitives for
-// Parquet modular encryption, including module encoding/decoding, AAD
-// construction, and the Parquet-specified module type constants. Callers are
-// responsible for key selection, ordinal tracking, and wiring these primitives
-// into the read and write paths.
+// Package encryption provides the stateless AES-GCM and AES-CTR modules, AADs and module types of
+// Parquet modular encryption; callers choose keys and track ordinals.
 package encryption
 
 import "encoding/binary"

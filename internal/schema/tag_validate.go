@@ -251,11 +251,8 @@ func ValidateSchemaElement(schema *format.SchemaElement) error {
 		return nil
 	}
 
-	// Checked after the annotations so that a UUID, FLOAT16, or INTERVAL column
-	// reports the width its annotation fixes rather than this generic message. The
-	// width is what a FIXED_LEN_BYTE_ARRAY column is decoded and encoded with, so a
-	// zero-width declaration is unusable in either direction: values written to it
-	// come back empty, and reading a file through it decodes every value as empty.
+	// After the annotations, so UUID, FLOAT16 and INTERVAL report their own widths:
+	// a zero-width column writes and reads every value as empty.
 	if *schema.Type == format.Type_FIXED_LEN_BYTE_ARRAY && schema.GetTypeLength() <= 0 {
 		return fmt.Errorf("field [%s]: FIXED_LEN_BYTE_ARRAY requires a positive length, got %d", schema.Name, schema.GetTypeLength())
 	}

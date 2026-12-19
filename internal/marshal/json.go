@@ -219,9 +219,8 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 		return newStack, nil
 	}
 
-	// The value's shape picks the handler, but only among the shapes the column can hold.
-	// Dispatching on the Go kind alone dropped an object into a primitive column without
-	// a word, and spread an array across a column that takes one value.
+	// The value's shape picks the handler among those the column can hold, so an object
+	// cannot vanish into a primitive column.
 	switch node.Val.Type().Kind() {
 	case reflect.Map:
 		// An object fills a group's fields or a MAP's entries. A LIST's children are its

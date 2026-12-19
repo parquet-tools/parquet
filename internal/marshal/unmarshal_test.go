@@ -269,10 +269,6 @@ func TestUnmarshal_ReflectionSafety_TypeConversion(t *testing.T) {
 	})
 
 	t.Run("test_reflection_safety_improvements", func(t *testing.T) {
-		// The key improvement in the new code is that it adds extensive error handling
-		// and safety checks to prevent panics in reflection operations.
-		// This test verifies that the basic functionality still works correctly.
-
 		src := []ConversionTestStruct{
 			{IntField: 123, StringField: "hello"},
 			{IntField: 456, StringField: "world"},
@@ -529,9 +525,7 @@ func TestOldStyleList(t *testing.T) {
 }
 
 func TestUnmarshal_ErrorHandling_TypeConversion(t *testing.T) {
-	// This test simulates a case where type conversion might fail.
-	// We want to ensure that Unmarshal handles this gracefully by returning an error,
-	// instead of panicking.
+	// Unmarshal must return an error, not panic, for a value it cannot convert.
 
 	type DestStruct struct {
 		Field int64 `parquet:"name=field, type=INT64"`
@@ -541,9 +535,7 @@ func TestUnmarshal_ErrorHandling_TypeConversion(t *testing.T) {
 	sh, err := schema.NewSchemaHandlerFromStruct(new(DestStruct))
 	require.NoError(t, err)
 
-	// Create a table map that mimics a valid parquet structure
-	// but provides a value that cannot be converted to the destination type
-	// in a way that might trigger a panic if not checked.
+	// A valid table whose value cannot convert to the destination type.
 	type IncompatibleType struct {
 		Something string
 	}

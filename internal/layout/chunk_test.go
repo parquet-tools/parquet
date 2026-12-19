@@ -1012,9 +1012,8 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 					require.Nil(t, chunk.ChunkHeader.MetaData.Statistics.MaxValue)
 					require.Nil(t, chunk.ChunkHeader.MetaData.Statistics.MinValue)
 				}
-				// These columns are UNSIGNED (BYTE_ARRAY) or UNKNOWN-ordered
-				// (GEOMETRY/GEOGRAPHY/INTERVAL), so the deprecated signed Min/Max
-				// are never written (PARQUET-251).
+				// These columns sort unsigned or in no defined order, so the deprecated
+				// signed Min/Max are never written (PARQUET-251).
 				require.Nil(t, chunk.ChunkHeader.MetaData.Statistics.Max)
 				require.Nil(t, chunk.ChunkHeader.MetaData.Statistics.Min)
 
@@ -1096,9 +1095,8 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 					require.Nil(t, chunk.ChunkHeader.MetaData.Statistics.MaxValue)
 					require.Nil(t, chunk.ChunkHeader.MetaData.Statistics.MinValue)
 				}
-				// These columns are UNSIGNED (BYTE_ARRAY) or UNKNOWN-ordered
-				// (GEOMETRY/GEOGRAPHY/INTERVAL), so the deprecated signed Min/Max
-				// are never written (PARQUET-251).
+				// These columns sort unsigned or in no defined order, so the deprecated
+				// signed Min/Max are never written (PARQUET-251).
 				require.Nil(t, chunk.ChunkHeader.MetaData.Statistics.Max)
 				require.Nil(t, chunk.ChunkHeader.MetaData.Statistics.Min)
 

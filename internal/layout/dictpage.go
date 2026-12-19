@@ -108,14 +108,8 @@ func scanDictPageValues(table *Table, dictRec *DictRecType, startIdx int, pageSi
 	}
 
 	for r.endIdx < totalLn {
-		// A data page may only end on a row boundary — a repetition-level-0
-		// entry. A repeated column contributes a run of values per row (until
-		// the next rep-0 entry); splitting that run across pages would leave a
-		// page starting mid-row, which the offset index cannot address (its
-		// first_row_index must name a row start and increase strictly). Once
-		// the size budget is met, keep scanning to the next rep-0 entry before
-		// ending the page. Flat columns have a rep-0 entry at every value, so
-		// this never extends a page.
+		// The offset index needs pages to start rows, so past the budget a page runs on to the next
+		// repetition level 0, which in a flat column is the next value.
 		if r.endIdx > startIdx && r.size >= int64(pageSize) && table.RepetitionLevels[r.endIdx] == 0 {
 			break
 		}

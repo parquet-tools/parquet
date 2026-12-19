@@ -789,9 +789,8 @@ func TestHttpReader_ReadOneByteAtStart(t *testing.T) {
 }
 
 func TestHttpReader_ReadPastDeclaredLength(t *testing.T) {
-	// An HTTP/2 server can send more DATA than its Content-Length. Go's
-	// transport reports that only on a read after the declared bytes, and an
-	// HTTP/1 test server cannot send it at all, so a fake transport stands in.
+	// A fake transport sends DATA past Content-Length, as HTTP/2 can; Go reports it
+	// only on a later read, and an HTTP/1 test server cannot send it.
 	tests := []struct {
 		name   string
 		body   io.Reader

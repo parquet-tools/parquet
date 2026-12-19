@@ -660,10 +660,8 @@ func TestReadDeltaByteArrayWithEmptyPrefixLengths(t *testing.T) {
 	require.Empty(t, res)
 }
 
-// TestReadRLE_RunClampedToMax guards the allocation amplification fuzzing found:
-// an RLE run header encodes its length in a few bytes, so a corrupt header can
-// claim a run far larger than the page could hold. The run is clamped to
-// maxCount, as other Parquet readers do, rather than rejected or expanded.
+// TestReadRLE_RunClampedToMax checks that an RLE run longer than the page, which fuzzing found, is
+// clamped to maxCount as other readers do.
 func TestReadRLE_RunClampedToMax(t *testing.T) {
 	testCases := map[string]struct {
 		count    uint64
@@ -695,9 +693,8 @@ func TestReadRLEBitPackedHybrid_RunClampedToMax(t *testing.T) {
 	require.Len(t, res, 16)
 }
 
-// TestReadRLEBitPackedHybrid_StopsAtMaxCount verifies decoding halts once the
-// caller's expected value count is reached rather than consuming the whole
-// buffer, bounding output for malformed multi-run buffers.
+// TestReadRLEBitPackedHybrid_StopsAtMaxCount checks that decoding stops at the expected count
+// rather than reading every run in a malformed buffer.
 func TestReadRLEBitPackedHybrid_StopsAtMaxCount(t *testing.T) {
 	// Two RLE runs of 4 values each; ask for only 4.
 	run := append(WriteUnsignedVarInt(uint64(4)<<1), 0x01)

@@ -7,9 +7,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
-// applyFixedTypeLength fills in the width the spec fixes for UUID, FLOAT16, and INTERVAL
-// when the tag left length out, rather than rejecting a column whose size the caller
-// cannot choose. An explicit length, including an explicit 0, is left for validation.
+// applyFixedTypeLength fills in the width the spec fixes for UUID, FLOAT16 and INTERVAL when the tag
+// has no length; validation checks an explicit one, even 0.
 func applyFixedTypeLength(schema *format.SchemaElement, info *Tag) {
 	if info.lengthSet || info.Length != 0 {
 		return
@@ -57,9 +56,8 @@ func (b builder) element(info *Tag) (*format.SchemaElement, error) {
 	// Validate encoding compatibility with type per Parquet spec
 	switch info.Encoding {
 	case format.Encoding_RLE:
-		// RLE: BOOLEAN only for data pages (per Parquet spec)
-		// For INT32/INT64, RLE is only valid for repetition/definition levels (handled internally)
-		// Using RLE for INT data pages is non-compliant and crashes readers like DuckDB
+		// The spec allows RLE data pages only for BOOLEAN; RLE integer data pages
+		// crash readers such as DuckDB.
 		if *schema.Type != format.Type_BOOLEAN {
 			return nil, fmt.Errorf("field [%s]: RLE encoding is only supported for BOOLEAN, not %v", info.InName, *schema.Type)
 		}

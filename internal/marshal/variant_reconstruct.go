@@ -11,9 +11,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
-// variantReconstructor handles the reconstruction of shredded VARIANT columns.
-// It collects related tables (metadata, value, typed_value) and reconstructs full
-// Variant values row by row.
+// variantReconstructor rebuilds shredded VARIANT columns row by row from their metadata, value and
+// typed_value tables.
 type variantReconstructor struct {
 	children         map[string]map[string][]*layout.Table
 	elementLevel     int32                     // repetition level separating occurrences of the enclosing VARIANT

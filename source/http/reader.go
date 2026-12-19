@@ -269,10 +269,8 @@ func readRange(body io.Reader, b []byte, served int64) error {
 		return err
 	}
 
-	// One more byte shows whether the body ends with the range. A declared
-	// Content-Length does not make this redundant: the transport reports a
-	// short body, or HTTP/2 data past it, only on a later read. A range longer
-	// than b is not read to its end, so only its first extra byte is checked.
+	// Read one more byte to see whether the body ends with the range, as the transport
+	// reports short bodies and excess HTTP/2 data only on a later read.
 	var next [1]byte
 	_, err := io.ReadFull(body, next[:])
 	switch {

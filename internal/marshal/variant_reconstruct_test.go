@@ -452,10 +452,8 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 }
 
 func TestVariantReconstructor_Recursive(t *testing.T) {
-	// Root.Var (VARIANT) shredded into:
-	// Root.Var.Metadata
-	// Root.Var.Typed_value.a.Metadata
-	// Root.Var.Typed_value.a.Value
+	// Root.Var is a VARIANT shredded into Metadata and Typed_value.a, itself
+	// shredded into Metadata and Value.
 
 	// metadata: dict={0=>a}
 	metadata := types.EncodeVariantMetadata([]string{"A"})

@@ -377,10 +377,8 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			expectedError: "OPTIONAL repetition type",
 		},
 		{
-			// reflect.SliceOf(nil) panics when a LIST's Element node resolves to nil
-			// (because that Element is a struct group with an empty-named child).
-			// GetType must return a usable type without panicking, consistent with
-			// how MAP already wraps its key/value types with typeOrAny.
+			// An Element group with an empty-named child resolves to nil, which
+			// reflect.SliceOf panics on; it must fall back to any, as MAP does.
 			name: "list_element_with_empty_named_child_no_panic",
 			setupHandler: func() *SchemaHandler {
 				reqRep := format.FieldRepetitionType_REQUIRED
@@ -466,10 +464,8 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			expectedError: "corrupt or unsupported schema",
 		},
 		{
-			// reflect.StructOf panics if any StructField.Name is empty. A malformed
-			// Parquet file can carry a schema element with an empty name, which
-			// StringToVariableName converts to "". GetType must return an error
-			// instead of propagating the panic.
+			// An empty element name becomes an empty field name, which reflect.StructOf
+			// panics on; GetType must return an error.
 			name: "empty_child_field_name_returns_error_not_panic",
 			setupHandler: func() *SchemaHandler {
 				int32Type := format.Type_INT32
@@ -539,13 +535,6 @@ func TestSchemaHandler_GetType(t *testing.T) {
 		})
 	}
 }
-
-// Before the fix in schema/gettype.go, this scenario would panic inside
-// reflect.StructOf because a child field had a nil reflect.Type (leaf with
-// missing/unknown physical type). Now it should return an error instead of
-// panicking or silently accepting corrupt schema.
-// merged scenario: malformed leaf type should not panic GetTypes and should
-// fall back to interface{} for the leaf reflect type
 
 // standardNamedList returns root > v (LIST) > repeated list > element with the given repetition.
 func standardNamedList(elementRepetition format.FieldRepetitionType) []*format.SchemaElement {

@@ -6,14 +6,8 @@ import (
 	"fmt"
 )
 
-// maxAllowedCount represents the largest count value allowed for slice allocation.
-// This matches the int32 limit defined in the Parquet thrift specification for
-// num_values in DataPageHeader, DataPageHeaderV2, and DictionaryPageHeader.
-// Using int32 max instead of int max provides:
-// - Spec compliance with Parquet format (num_values is defined as i32)
-// - Protection against malicious files with corrupted metadata
-// - Compatibility with 32-bit systems
-// - Defense against zip-bomb and DoS attacks (CVE-2021-41561)
+// maxAllowedCount caps slice allocations at the spec's i32 num_values, which also holds on 32-bit
+// builds and defends against corrupt counts such as CVE-2021-41561.
 const maxAllowedCount = uint64(2147483647) // 2^31 - 1 (max int32)
 
 // validateCount checks if a count value is reasonable for slice allocation
@@ -83,17 +77,13 @@ func ReadRLE(bytesReader *bytes.Reader, header, bitWidth, maxCount uint64) ([]an
 	return res, err
 }
 
-// ReadBitPacked reads bit-packed values using LSB-first bit order.
-// The header encodes the count: cnt = (header >> 1) * 8
-// Returns []any containing int64 values.
+// ReadBitPacked reads LSB-first bit-packed int64 values, (header >> 1) * 8 of them.
 func ReadBitPacked(bytesReader *bytes.Reader, header, bitWidth uint64) ([]any, error) {
 	cnt := (header >> 1) * 8
 	return ReadBitPackedCount(bytesReader, cnt, bitWidth)
 }
 
-// ReadBitPackedCount reads cnt bit-packed values directly using LSB-first bit order.
-// Used when count is known in advance (e.g., deprecated BIT_PACKED encoding).
-// Returns []any containing int64 values.
+// ReadBitPackedCount reads cnt LSB-first bit-packed int64 values, as for the deprecated BIT_PACKED.
 func ReadBitPackedCount(bytesReader *bytes.Reader, cnt, bitWidth uint64) ([]any, error) {
 	if err := validateCount(cnt); err != nil {
 		return nil, fmt.Errorf("ReadBitPackedCount: %w", err)
@@ -109,11 +99,8 @@ func ReadBitPackedCount(bytesReader *bytes.Reader, cnt, bitWidth uint64) ([]any,
 		return res, nil
 	}
 
-	// Calculate how many bytes we need to read (round up). The packed data must
-	// be present in the reader (a short read zero-fills the tail), so reject
-	// counts that imply far more bytes than remain to avoid huge allocations
-	// from corrupted/malicious input. ReadPlainBOOLEAN over-reads by up to 8x,
-	// so allow that margin before rejecting.
+	// Reject counts needing far more bytes than remain, allowing the up to 8x that
+	// ReadPlainBOOLEAN over-reads, so corrupt input cannot force huge allocations.
 	byteCnt := (cnt*bitWidth + 7) / 8
 	if remaining := uint64(bytesReader.Len()); byteCnt > remaining*8+8 {
 		return nil, fmt.Errorf("ReadBitPackedCount: byte count %d exceeds remaining data size %d", byteCnt, remaining)
@@ -180,9 +167,8 @@ func ReadRLEBitPackedHybrid(bytesReader *bytes.Reader, bitWidth, length, maxCoun
 		length = uint64(lb[0].(int32))
 	}
 
-	// The RLE section must be fully present in the reader; a declared length
-	// larger than what remains is corrupt and would otherwise allocate a buffer
-	// sized by an untrusted field.
+	// A declared length past the remaining bytes is corrupt, and would size a buffer
+	// by an untrusted field.
 	if remaining := uint64(bytesReader.Len()); length > remaining {
 		return res, fmt.Errorf("ReadRLEBitPackedHybrid: declared length %d exceeds remaining data %d", length, remaining)
 	}

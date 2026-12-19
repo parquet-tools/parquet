@@ -27,9 +27,8 @@ var logicalIntToConvertedTypeMap = map[struct {
 	{64, false}: format.ConvertedType_UINT_64,
 }
 
-// convertedTypeFromLogicalType returns the corresponding ConvertedType for a LogicalType.
-// This is used for backward compatibility with older Parquet readers.
-// Note: newer logical types like VARIANT, GEOMETRY, UUID, FLOAT16 do not have corresponding ConvertedTypes.
+// convertedTypeFromLogicalType returns a logical type's ConvertedType for older readers; newer
+// types such as VARIANT, GEOMETRY, UUID and FLOAT16 have none.
 func convertedTypeFromLogicalType(lt *format.LogicalType) *format.ConvertedType {
 	if lt == nil {
 		return nil

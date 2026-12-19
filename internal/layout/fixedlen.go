@@ -41,9 +41,8 @@ func checkWidth(schema *format.SchemaElement, width int, val any) error {
 
 // checkFixedLenByteArrayWidth rejects one value that is not as wide as its column.
 func checkFixedLenByteArrayWidth(schema *format.SchemaElement, val any) error {
-	// Nothing downstream catches this: a wider value is truncated when the file is
-	// read back and a narrower one leaves the column chunk unreadable, in both cases
-	// without an error at write time.
+	// Nothing downstream catches a wrong width: wider values read back truncated, and
+	// narrower ones leave the chunk unreadable.
 	width, ok := fixedLenByteArrayWidth(schema)
 	if !ok {
 		return nil

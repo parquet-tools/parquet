@@ -11,9 +11,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// TestMarshalJSONGeospatialObject covers the one primitive column the node walker lets a
-// JSON object reach: every geospatial rendering is an object, so refusing it the way
-// other primitives do would leave the reader's own output unwritable.
+// TestMarshalJSONGeospatialObject covers the one primitive column that takes a JSON object, as
+// every geospatial rendering is one.
 func TestMarshalJSONGeospatialObject(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{
 		"Tag": "name=parquet_go_root",
@@ -1059,10 +1058,8 @@ func TestMarshalJSON_NodeBufReset(t *testing.T) {
 	}
 }
 
-// TestMarshalJSON_ShapeMustMatchColumn is the whole table of value shapes against column
-// kinds. Picking the handler from the shape alone lost data silently: an object dropped
-// into a primitive column, and filled none of a LIST's children, leaving a null list. A
-// repeated column still takes a bare value for one element, which loses nothing.
+// TestMarshalJSON_ShapeMustMatchColumn checks every value shape against every column kind; a
+// repeated column also takes a bare value as one element.
 func TestMarshalJSON_ShapeMustMatchColumn(t *testing.T) {
 	columns := []struct {
 		name    string

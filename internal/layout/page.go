@@ -13,9 +13,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// DefaultMaxPageSize is the default maximum size for page data (256 MB).
-// This helps prevent memory exhaustion from maliciously crafted files with
-// extremely large page sizes specified in headers.
+// DefaultMaxPageSize is the default page size limit, 256 MB, against files that declare huge pages
+// to exhaust memory.
 const DefaultMaxPageSize = 256 * 1024 * 1024
 
 // NoSizeLimit disables a page read size limit in PageReadOptions; it is unsafe for untrusted files.
@@ -98,10 +97,8 @@ type Page struct {
 	// Geospatial statistics for GEOMETRY/GEOGRAPHY columns
 	GeospatialBBox  *format.BoundingBox
 	GeospatialTypes []int32
-	// GeospatialBoundsUnknown marks a page holding a value whose coordinates could not be
-	// read, which is why it has no bounding box. A page with nothing to measure has none
-	// either, and the chunk has to tell the two apart: bounds around the pages it could
-	// read would leave out a value this one holds.
+	// GeospatialBoundsUnknown marks a page without a box because a value was unreadable, not
+	// empty, so the chunk withholds its box too.
 	GeospatialBoundsUnknown bool
 	// GeospatialTypesUnknown marks a page holding a value whose geometry type could not
 	// be read, so the types it does list are not all the types it holds.
@@ -112,27 +109,19 @@ type Page struct {
 	DefinitionLevelHistogram []int64
 	RepetitionLevelHistogram []int64
 
-	// NumRows is the number of rows (records, i.e. repetition-level-0 entries)
-	// contained in the page. It is the unit used for OffsetIndex
-	// first_row_index and differs from the leaf value count for repeated
-	// fields. Computed during page creation so it survives DataTable being
-	// nilled out later. Pages are built row-aligned, so this is always >= 1
-	// for a non-empty page and first_row_index values are strictly increasing.
+	// NumRows counts the page's rows for the offset index, kept past DataTable's release. Pages are
+	// row-aligned, so a non-empty page has at least one.
 	NumRows int64
 
-	// UnencodedByteArrayDataBytes tracks the total byte size of BYTE_ARRAY
-	// data values (excluding 4-byte length prefixes) for SizeStatistics.
-	// Set only for a BYTE_ARRAY column whose values were measured; nil for
-	// any other type, and for a page whose values did not reach the count,
-	// which withholds the chunk's total rather than understating it.
+	// UnencodedByteArrayDataBytes sums BYTE_ARRAY value sizes without prefixes for SizeStatistics; nil
+	// for other types and for unmeasured pages, which withholds the chunk's total.
 	UnencodedByteArrayDataBytes *int64
 
 	// dictionaryIndices are retained until row-group finalization.
 	dictionaryIndices []int32
 
-	// compressor is set during page reading so that subsequent operations
-	// (GetRLDLFromRawData, GetValueFromRawData) can decompress using
-	// the same per-instance compressor. Nil means use DefaultCompressor.
+	// compressor is the reader's compressor for later decompression of the page, or nil for
+	// DefaultCompressor.
 	compressor  *compress.Compressor
 	decoder     *pageDecoder
 	chunkValues int64
