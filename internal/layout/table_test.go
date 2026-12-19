@@ -207,6 +207,25 @@ func TestTable_Pop(t *testing.T) {
 	}
 }
 
+func TestTable_Pop_IsolatesCapacity(t *testing.T) {
+	table := &Table{
+		Values:           []any{int32(1), int32(2), int32(3)},
+		RepetitionLevels: []int32{0, 0, 0},
+		DefinitionLevels: []int32{1, 1, 1},
+	}
+	res := table.Pop(1)
+	require.Equal(t, len(res.Values), cap(res.Values))
+	require.Equal(t, len(res.RepetitionLevels), cap(res.RepetitionLevels))
+	require.Equal(t, len(res.DefinitionLevels), cap(res.DefinitionLevels))
+
+	_ = append(res.Values, int32(99))
+	_ = append(res.RepetitionLevels, 7)
+	_ = append(res.DefinitionLevels, 0)
+	require.Equal(t, []any{int32(2), int32(3)}, table.Values)
+	require.Equal(t, []int32{0, 0}, table.RepetitionLevels)
+	require.Equal(t, []int32{1, 1}, table.DefinitionLevels)
+}
+
 func TestTable_Pop_ArrayConsistency(t *testing.T) {
 	tests := []struct {
 		name     string
