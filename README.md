@@ -189,9 +189,21 @@ Common reader options:
 - `parquet.WithMaxReadSpan`
 - `parquet.WithReadMemoryLimit`
 
-Readers read through `io.ReaderAt`, so they make few, large requests. Opening a file reads its last 64 KiB in one request (`WithTailPrefetchSize`), which usually covers the footer. When a column starts a row group, the reader prefetches the column's chunk in ranges, merging chunks separated by at most 64 KiB (`WithReadCoalesceGap`) into reads of at most 8 MiB (`WithMaxReadSpan`); each prefetch runs up to `WithNP` of those reads at once. During `Read`, the first column to reach a row group prefetches the chunks of all the columns being read; a `ColumnReader` reading one column prefetches only that column's chunks. Skipping does not always prefetch, since it can pass whole row groups using the footer, seek with offset indexes, or step over pages without decoding them. Pass -1 to `WithTailPrefetchSize` or `WithReadCoalesceGap` to turn that step off, which suits sources where every read is already cheap.
+Readers read through `io.ReaderAt`, so they make few, large requests:
 
-`WithReadMemoryLimit` (default 64 MiB) bounds the prefetched bytes one reader holds: column chunks and the gaps merged between them. Each reader has its own limit, which its `WithNP` goroutines share. It does not count the 64 KiB tail, page indexes, bloom filters, or decoded pages and values, so a reader's memory use can exceed the limit. Merged ranges are dropped once every column whose chunk they overlap has read past them. When a row group's chunks do not fit in half the limit, each column prefetches a window of its chunk and moves the window forward as it reads, so a row group larger than the limit is still read in large requests. Windows aim to share half the limit but are at least 64 KiB, so with many columns they can take more of it, up to the whole limit; a window is smaller only at the end of a chunk or when less of the limit is free. A column that needs a new window while less than 64 KiB, or the rest of its chunk, is free reads straight from the source until other columns free some. A read longer than the window, such as one of a page larger than it, also goes straight to the source, in one request.
+- **Opening a file.** The reader reads the file's last 64 KiB in one request (`WithTailPrefetchSize`), which usually covers the footer.
+- **Reading a row group.** When a column starts a row group, the reader prefetches the column's chunk. It merges chunks separated by at most 64 KiB (`WithReadCoalesceGap`) into reads of at most 8 MiB (`WithMaxReadSpan`), and runs up to `WithNP` of those reads at once.
+- **Which chunks.** During `Read`, the first column to reach a row group prefetches the chunks of all the columns being read. A `ColumnReader` reading one column prefetches only that column's chunks.
+- **Skipping.** A skip does not always prefetch: it can pass whole row groups using the footer, seek with offset indexes, or step over pages without decoding them.
+
+Pass -1 to `WithTailPrefetchSize` to skip the read at open, or to `WithReadCoalesceGap` to turn prefetch off; both suit sources where every read is already cheap.
+
+`WithReadMemoryLimit` (default 64 MiB) bounds the prefetched bytes each reader holds:
+
+- **What it counts.** Column chunks and the gaps merged between them. The limit is per reader, and its `WithNP` goroutines share it. It does not count the 64 KiB tail, page indexes, bloom filters, or decoded pages and values, so a reader's memory use can exceed it.
+- **When bytes are freed.** Merged ranges are dropped once every column whose chunk they overlap has read past them.
+- **Large row groups.** When a row group's chunks do not fit in half the limit, each column prefetches a window of its chunk and moves it forward as it reads, so the row group is still read in large requests. Windows aim to share half the limit but are at least 64 KiB, so with many columns they can take up to the whole limit. A window is smaller only at the end of a chunk or when less of the limit is free.
+- **Reads that skip the window.** A read longer than the window, such as a page larger than it, goes straight to the source in one request. So does a read that needs a new window while less than 64 KiB, or the rest of its chunk, is free.
 
 Each reader limit defaults to 256 MB. Parquet allows larger pages and values. If a read exceeds a configured limit, the error names the option you can raise.
 

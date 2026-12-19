@@ -53,9 +53,8 @@ func (pr *ParquetReader) prefetchChunk(ctx context.Context, cbt *ColumnBufferTyp
 	if pr.prefetchedChunks == nil {
 		pr.prefetchedChunks = make(map[chunkKey]*chunkPrefetch)
 	}
-	// When every column reads the same rows, as in Read and SkipRows, each column not past this
-	// row group will read it too, so their chunks come in the same fetch; a single-column read
-	// fetches only its own chunk.
+	// When Read or SkipRows reads every column, the columns not past this row group read it too,
+	// so their chunks come in the same fetch; a single-column read fetches only its own chunk.
 	done := make(chan struct{})
 	batch := make(map[chunkKey]*chunkPrefetch)
 	if pr.readingAllColumns {
