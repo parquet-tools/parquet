@@ -276,9 +276,11 @@ func TestCSVWriterByteSliceValues(t *testing.T) {
 			require.NoError(t, pr.Read(context.Background(), &got))
 			require.Equal(t, want, got)
 			for _, col := range pr.Footer.RowGroups[0].Columns {
-				// INTERVAL has no defined sort order, so it carries no bounds.
-				if col.MetaData.PathInSchema[0] != "interval" {
-					require.NotNil(t, col.MetaData.Statistics.MinValue, col.MetaData.PathInSchema)
+				// TYPE_ORDER defines no order for INTERVAL or INT96, so neither carries bounds.
+				if name := col.MetaData.PathInSchema[0]; name == "interval" || name == "int96" {
+					require.Nil(t, col.MetaData.Statistics.MinValue, name)
+				} else {
+					require.NotNil(t, col.MetaData.Statistics.MinValue, name)
 				}
 			}
 		})

@@ -124,15 +124,17 @@ type pageStats struct {
 }
 
 // setPageStats sets the statistics fields on a page from what its builder measured.
-func setPageStats(page *Page, stats pageStats, omitStats bool, cT *format.ConvertedType, logT *format.LogicalType) {
+func setPageStats(page *Page, stats pageStats, omitStats bool, el *format.SchemaElement) {
 	if omitStats {
 		return
 	}
-	// Neither annotation has a sort order min/max could describe: the specification leaves
-	// INTERVAL's undefined, and a geometry's bounds are GeospatialStatistics' job.
+	logT := el.LogicalType
+	// None has an order TYPE_ORDER defines: readers ignore INT96 bounds under it, INTERVAL's is
+	// undefined, and a geometry's bounds are GeospatialStatistics' job.
 	isGeospatial := logT != nil && (logT.IsSetGEOMETRY() || logT.IsSetGEOGRAPHY())
-	isInterval := cT != nil && *cT == format.ConvertedType_INTERVAL
-	if !isGeospatial && !isInterval {
+	isInterval := el.ConvertedType != nil && *el.ConvertedType == format.ConvertedType_INTERVAL
+	isINT96 := el.Type != nil && *el.Type == format.Type_INT96
+	if !isGeospatial && !isInterval && !isINT96 {
 		page.MaxVal = signedZeroBound(stats.maxVal, logT, false)
 		page.MinVal = signedZeroBound(stats.minVal, logT, true)
 	}
@@ -205,7 +207,7 @@ func TableToDataPagesWithOption(table *Table, opt PageWriteOption) ([]*Page, int
 			minVal:      scan.minVal,
 			maxVal:      scan.maxVal,
 			nullCount:   scan.nullCount,
-		}, omitStats, cT, logT)
+		}, omitStats, table.Schema)
 
 		page.Schema = table.Schema
 		page.CompressType = opt.CompressType

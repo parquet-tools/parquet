@@ -1,6 +1,7 @@
 package writer
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -217,6 +218,81 @@ func TestDictionaryColumnIndexBoundaryOrder(t *testing.T) {
 		require.Greater(t, len(index.MinValues), 1)
 		require.Equal(t, format.BoundaryOrder_ASCENDING, index.BoundaryOrder)
 	})
+}
+
+// TestINT96ColumnHasNoBounds covers #776: INT96 bounds under TYPE_ORDER are ones readers must
+// ignore, so no page, chunk statistic or column index carries them.
+func TestINT96ColumnHasNoBounds(t *testing.T) {
+	type plainEntry struct {
+		V *[]byte `parquet:"name=v, type=INT96, repetitiontype=OPTIONAL"`
+	}
+	type dictEntry struct {
+		V *[]byte `parquet:"name=v, type=INT96, repetitiontype=OPTIONAL, encoding=PLAIN_DICTIONARY"`
+	}
+	encodings := map[string]struct {
+		schema any
+		row    func(v *[]byte) any
+	}{
+		"plain":      {new(plainEntry), func(v *[]byte) any { return plainEntry{V: v} }},
+		"dictionary": {new(dictEntry), func(v *[]byte) any { return dictEntry{V: v} }},
+	}
+	// Day 0 with nanos 0, then day 0 with all nanos bits set, which compared unsigned.
+	zero := make([]byte, 12)
+	allNanos := append(bytes.Repeat([]byte{0xff}, 8), 0, 0, 0, 0)
+	testCases := map[string]struct {
+		values    []*[]byte
+		nulls     int64
+		wantIndex bool
+	}{
+		// A page holding a value has no bounds to give, which drops the column index.
+		"with_values": {[]*[]byte{&zero, nil, &allNanos}, 1, false},
+		// All-null pages need no bounds, so the index stays with each page marked null.
+		"all_null": {[]*[]byte{nil, nil, nil}, 3, true},
+	}
+	for encName, enc := range encodings {
+		for name, tc := range testCases {
+			t.Run(encName+"/"+name, func(t *testing.T) {
+				pw, buf, err := createTestParquetWriter(enc.schema, WithNP(1))
+				require.NoError(t, err)
+				for _, v := range tc.values {
+					require.NoError(t, pw.Write(context.Background(), enc.row(v)))
+				}
+				require.NoError(t, pw.WriteStop(context.Background()))
+
+				pr, _, err := createTestParquetReader(buf.Bytes(), enc.schema, reader.WithNP(1))
+				require.NoError(t, err)
+				chunk := pr.Footer.RowGroups[0].Columns[0]
+				stats := chunk.MetaData.Statistics
+				require.NotNil(t, stats)
+				require.Equal(t, tc.nulls, stats.GetNullCount())
+				require.Nil(t, stats.MinValue)
+				require.Nil(t, stats.MaxValue)
+				require.Nil(t, stats.Min)
+				require.Nil(t, stats.Max)
+				require.NotNil(t, chunk.OffsetIndexOffset)
+				if tc.wantIndex {
+					require.NotNil(t, chunk.ColumnIndexOffset)
+					index, err := readColumnIndex(buf.Bytes(), *chunk.ColumnIndexOffset)
+					require.NoError(t, err)
+					require.NotEmpty(t, index.NullPages)
+					for i := range index.NullPages {
+						require.True(t, index.NullPages[i])
+						require.Empty(t, index.MinValues[i])
+						require.Empty(t, index.MaxValues[i])
+					}
+				} else {
+					require.Nil(t, chunk.ColumnIndexOffset, "a column index needs bounds")
+				}
+
+				header, _ := rawPageHeaderAt(t, buf.Bytes(), chunk.MetaData.DataPageOffset)
+				pageStats := header.GetDataPageHeader().GetStatistics()
+				require.NotNil(t, pageStats)
+				require.Equal(t, tc.nulls, pageStats.GetNullCount())
+				require.Nil(t, pageStats.MinValue)
+				require.Nil(t, pageStats.MaxValue)
+			})
+		}
+	}
 }
 
 // TestChunkOmitsStats pins that the tag is read from a data page. A dictionary chunk leads
