@@ -11,48 +11,45 @@ import (
 	"github.com/parquet-tools/parquet/internal/perr"
 )
 
+// ReadPageForSkip reads the next raw page during a skip; an empty chunk adds its nulls and returns no page.
 func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
 	if err := cbt.context().Err(); err != nil {
 		return nil, err
 	}
-	// Loop past empty chunks into the next row group, keeping in step with columns that
-	// have data there; only an empty last chunk ends the column.
-	for {
-		for cbt.ChunkHeader == nil || cbt.ChunkHeader.MetaData == nil || cbt.ChunkReadValues >= cbt.ChunkHeader.MetaData.NumValues {
-			// Current chunk is exhausted; advance to the next row group and retry.
-			if err := cbt.NextRowGroup(); err != nil {
-				if err == io.EOF {
-					return nil, errColumnExhausted
-				}
-				return nil, fmt.Errorf("move to next row group: %w", err)
+	for cbt.ChunkHeader == nil || cbt.ChunkHeader.MetaData == nil || cbt.ChunkReadValues >= cbt.ChunkHeader.MetaData.NumValues {
+		// Current chunk is exhausted; advance to the next row group and retry.
+		if err := cbt.NextRowGroup(); err != nil {
+			if err == io.EOF {
+				return nil, errColumnExhausted
 			}
+			return nil, fmt.Errorf("move to next row group: %w", err)
 		}
-
-		if cbt.Reader != nil {
-			if err := cbt.Reader.requirePageDecryptor(cbt); err != nil {
-				return nil, fmt.Errorf("require page decryptor: %w", err)
-			}
-		}
-
-		// As in ReadPage, an untouched chunk with no bytes is empty and a partly read one is truncated;
-		// its null rows keep the one-less count that consumeExistingRows expects.
-		if cbt.pendingPage == nil && cbt.emptyChunkAtCursor() {
-			if cbt.chunkReadStarted() {
-				return nil, perr.Errorf(perr.ErrInvalidFile, "truncated column chunk: %w", io.ErrUnexpectedEOF)
-			}
-			if err := cbt.appendNullChunk(); err != nil {
-				return nil, err
-			}
-			// Continue into the next row group if any; an empty last chunk reports completion
-			// directly, as NextRowGroup would normalize the one-less count.
-			if cbt.RowGroupIndex < int64(len(cbt.Footer.GetRowGroups())) {
-				continue
-			}
-			return nil, errColumnExhausted
-		}
-
-		return cbt.readRawPageForSkip()
 	}
+
+	if cbt.Reader != nil {
+		if err := cbt.Reader.requirePageDecryptor(cbt); err != nil {
+			return nil, fmt.Errorf("require page decryptor: %w", err)
+		}
+	}
+
+	// As in ReadPage, an untouched chunk with no bytes is empty and a partly read one is truncated;
+	// its null rows keep the one-less count that consumeExistingRows expects.
+	if cbt.pendingPage == nil && cbt.emptyChunkAtCursor() {
+		if cbt.chunkReadStarted() {
+			return nil, perr.Errorf(perr.ErrInvalidFile, "truncated column chunk: %w", io.ErrUnexpectedEOF)
+		}
+		if err := cbt.appendNullChunk(); err != nil {
+			return nil, err
+		}
+		// The skip spends these nulls before the next call opens the next row group; an empty last
+		// chunk ends the column directly, as NextRowGroup would normalize the one-less count.
+		if cbt.RowGroupIndex < int64(len(cbt.Footer.GetRowGroups())) {
+			return nil, nil
+		}
+		return nil, errColumnExhausted
+	}
+
+	return cbt.readRawPageForSkip()
 }
 
 // readRawPageForSkip reads and merges the chunk's next raw page during a skip, for decoding on
