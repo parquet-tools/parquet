@@ -15,9 +15,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
-// TestStrToParquetTypeWithLogical_RawMode pins the raw representation of each column
-// kind: byte-backed values arrive as base64, number-backed ones as the physical number,
-// and columns annotated as text stay verbatim.
+// TestStrToParquetTypeWithLogical_RawMode pins raw input per column kind: base64 for bytes,
+// the physical number for numbers, verbatim for text.
 func TestStrToParquetTypeWithLogical_RawMode(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString
 
@@ -229,9 +228,8 @@ func annotatedIntegerCases() []annotatedIntegerCase {
 	}
 }
 
-// TestAnnotatedIntegerStrictness covers the four ways a value reaches an annotated integer
-// column: as text or a Go number, under the logical or the converted spelling. All four
-// must agree, so one document reads alike whether or not the decoder used UseNumber.
+// TestAnnotatedIntegerStrictness checks that text and Go numbers, under logical or converted
+// annotations, agree, so a document reads alike with or without UseNumber.
 func TestAnnotatedIntegerStrictness(t *testing.T) {
 	for _, col := range annotatedIntegerCases() {
 		t.Run(col.name, func(t *testing.T) {
@@ -243,10 +241,8 @@ func TestAnnotatedIntegerStrictness(t *testing.T) {
 				} else {
 					lT = col.lT
 				}
-				// Both modes apply the annotation where they can. A narrow annotation
-				// rejects values its physical INT32 would hold, so raw mode checks it
-				// too; the 32- and 64-bit unsigned widths carry the upper half of their
-				// range as a negative physical value and are excluded by maxWidth.
+				// Both modes check narrow annotations; maxWidth excludes unsigned 32 and 64,
+				// whose upper half is stored as negatives.
 				for _, mode := range []ValueMode{ValueModeInterpreted, ValueModeRaw} {
 					assertAnnotatedInteger(t, col, cT, lT, mode, spelling)
 				}
@@ -269,9 +265,8 @@ var annotatedIntegerRejections = []struct {
 	{name: "non-finite", text: "NaN", num: math.NaN()},
 }
 
-// assertAnnotatedInteger checks one column, one spelling of its annotation and one mode:
-// every rejected value is reported in both forms, and a value the column holds reads the
-// same whichever form it arrived as.
+// assertAnnotatedInteger checks one column, annotation spelling and mode: rejections are reported
+// in both forms, and accepted values read the same in either.
 func assertAnnotatedInteger(t *testing.T, col annotatedIntegerCase, cT *format.ConvertedType, lT *format.LogicalType, mode ValueMode, spelling string) {
 	t.Helper()
 	opt := WithValueMode(mode)
@@ -329,9 +324,8 @@ func TestJSONNumberText(t *testing.T) {
 	})
 }
 
-// TestAnnotatedIntegerSignedness pins the boundary each annotation puts on its column:
-// an unsigned column refuses a negative value and takes the whole unsigned range, and a
-// signed one is the mirror image.
+// TestAnnotatedIntegerSignedness pins each annotation's bounds: unsigned refuses negatives and
+// takes its full range, and signed is the mirror image.
 func TestAnnotatedIntegerSignedness(t *testing.T) {
 	i32 := format.Type_INT32
 	uint8CT := format.ConvertedTypePtr(format.ConvertedType_UINT_8)
@@ -362,9 +356,8 @@ func TestAnnotatedIntegerSignedness(t *testing.T) {
 	}
 }
 
-// TestStrToParquetTypeWithLogicalRefusesWKT keeps #418's damaging case refused. WKT is
-// not a form any mode renders, so it is not a form the write path takes; up to v3.8.3 it
-// was stored as the eleven bytes of its own text, claiming to be WKB.
+// TestStrToParquetTypeWithLogicalRefusesWKT keeps #418's case refused: no mode renders WKT, so
+// none takes it, rather than storing its text as WKB.
 func TestStrToParquetTypeWithLogicalRefusesWKT(t *testing.T) {
 	pT := format.Type_BYTE_ARRAY
 	for name, lT := range map[string]*format.LogicalType{
@@ -379,9 +372,8 @@ func TestStrToParquetTypeWithLogicalRefusesWKT(t *testing.T) {
 	}
 }
 
-// TestStrToParquetType_NoBase64Sniffing pins criterion 4 of #421: an unannotated
-// byte-backed column reads its input as base64, and text that is not base64 is an
-// error rather than a silently stored byte string.
+// TestStrToParquetType_NoBase64Sniffing pins #421's criterion 4: an unannotated byte column
+// reads base64, and other text is an error.
 func TestStrToParquetType_NoBase64Sniffing(t *testing.T) {
 	byteArray := format.Type_BYTE_ARRAY
 	flba := format.Type_FIXED_LEN_BYTE_ARRAY
@@ -405,9 +397,8 @@ func TestStrToParquetType_NoBase64Sniffing(t *testing.T) {
 	})
 }
 
-// TestRawModeSchemaErrors covers the raw path's two refusals that are about the column
-// rather than the value: a schema with no physical type, and a text column handed
-// something other than text.
+// TestRawModeSchemaErrors covers raw refusals about the column: no physical type, and a text
+// column given something other than text.
 func TestRawModeSchemaErrors(t *testing.T) {
 	raw := WithValueMode(ValueModeRaw)
 
@@ -515,9 +506,8 @@ func BenchmarkAnnotatedIntegerValue(b *testing.B) {
 	})
 }
 
-// TestJSONStringColumnsRejectOtherShapes covers a column whose text is taken at face
-// value. A non-string used to be rendered to text and read as one, so JSON true was
-// stored as the three bytes "true" decodes to.
+// TestJSONStringColumnsRejectOtherShapes checks that a column taking text as is rejects
+// non-strings rather than decoding "true" as base64.
 func TestJSONStringColumnsRejectOtherShapes(t *testing.T) {
 	byteArray := format.Type_BYTE_ARRAY
 	utf8CT := format.ConvertedTypePtr(format.ConvertedType_UTF8)
@@ -542,12 +532,8 @@ func TestJSONStringColumnsRejectOtherShapes(t *testing.T) {
 		}
 	}
 
-	// INT96 is not in that set. Interpreted mode reads its timestamp form and falls back
-	// to the bare 96-bit integer the column stores, so a number is a value it holds; only
-	// raw mode carries it as base64. The CSV path always took that integer, and the two
-	// must agree. Note what the fallback means: the low eight bytes are nanoseconds
-	// within the day and the high four the Julian day, so 12345 is 12,345 nanoseconds on
-	// Julian day 0, not day 12,345.
+	// INT96 takes a number in interpreted mode, as CSV does: the bare 96-bit integer, so
+	// 12345 is 12,345 nanoseconds on Julian day 0. Only raw mode carries base64.
 	int96 := format.Type_INT96
 	fromNumber, err := JSONTypeToParquetTypeWithLogical(
 		reflect.ValueOf(json.Number("12345")), &int96, nil, nil, 0, 0,

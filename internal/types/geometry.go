@@ -13,9 +13,8 @@ func ConvertGeometryLogicalValue(val any, geom *format.GeometryType, cfg *Geospa
 	return rendered
 }
 
-// RenderGeometry renders a GEOMETRY, reporting bytes the requested rendering cannot
-// be produced from. Hex and base64 render any bytes; GeoJSON and hybrid need WKB this
-// parser understands, and fall back to a wkb_hex map when it is not.
+// RenderGeometry renders a GEOMETRY; hex and base64 take any bytes, while GeoJSON and hybrid
+// need readable WKB and otherwise report the bytes alongside a wkb_hex map.
 func RenderGeometry(val any, geom *format.GeometryType, cfg *GeospatialConfig) (any, error) {
 	if cfg == nil {
 		cfg = defaultGeospatialConfig

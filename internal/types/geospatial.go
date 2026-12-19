@@ -39,13 +39,11 @@ const (
 	WKBMultiLineString    uint32 = 5
 	WKBMultiPolygon       uint32 = 6
 	WKBGeometryCollection uint32 = 7
-	// wkbMaxGeometryType is Triangle, the top of the standardized WKB/SQL-MM code space.
-	// Codes above 7 have no reader here: their coordinates are declined, their declared
-	// type kept.
+	// wkbMaxGeometryType is Triangle, the top of the standard WKB/SQL-MM codes. Codes above 7
+	// keep their declared type, but their coordinates are not read.
 	wkbMaxGeometryType uint32 = 17
-	// maxGeometryDepth caps nested GeometryCollections. Every walk over one recurses per
-	// level, and a level costs nine bytes, so a column value carries as many frames as it
-	// likes without it. No data nests anywhere near this deep.
+	// maxGeometryDepth caps nested GeometryCollections, as walks recurse per level and a level
+	// costs only nine bytes. Real data nests nowhere near this deep.
 	maxGeometryDepth = 32
 )
 
@@ -65,9 +63,8 @@ type GeospatialConfig struct {
 	HybridUseBase64 bool
 	// GeoJSONAsFeature toggles whether GeoJSON mode emits Feature objects (default: true)
 	GeoJSONAsFeature bool
-	// CoordPrecision sets decimal places to round coordinates for GeoJSON output.
-	// Default is 6. Use -1 to disable rounding.
-	// See RFC 7946 §11.2: https://datatracker.ietf.org/doc/html/rfc7946#section-11.2
+	// CoordPrecision sets the decimal places of GeoJSON coordinates: 6 by default, -1 for no
+	// rounding. See RFC 7946 §11.2: https://datatracker.ietf.org/doc/html/rfc7946#section-11.2
 	CoordPrecision int32
 }
 
@@ -128,7 +125,6 @@ func WithGeospatialCoordinatePrecision(precision int32) GeospatialOption {
 // config is provided, avoiding per-call allocation in hot paths.
 var defaultGeospatialConfig = DefaultGeospatialConfig()
 
-// maxCoordPrecision is the upper bound for coordinate rounding precision.
-// Beyond 12 decimal places, float64 cannot represent the difference reliably,
-// and math.Pow(10, p) grows toward overflow for very large p.
+// maxCoordPrecision bounds coordinate rounding: past 12 places float64 cannot resolve the
+// difference, and math.Pow(10, p) heads toward overflow.
 const maxCoordPrecision = 12

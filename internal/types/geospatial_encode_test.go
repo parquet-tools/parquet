@@ -118,9 +118,8 @@ func TestGeoJSONToWKBRejects(t *testing.T) {
 	}
 }
 
-// TestGeoCoordAcceptsEveryNumberShape covers the numeric kinds a position can arrive as:
-// float64 from encoding/json, json.Number under UseNumber, and the plain Go numbers a
-// caller writing the map by hand would reach for.
+// TestGeoCoordAcceptsEveryNumberShape covers float64 from encoding/json, json.Number under
+// UseNumber, and the plain Go numbers of a hand-built map.
 func TestGeoCoordAcceptsEveryNumberShape(t *testing.T) {
 	for _, v := range []any{1.5, float32(1.5), json.Number("1.5")} {
 		f, ok := geoCoord(v)

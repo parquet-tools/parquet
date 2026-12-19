@@ -959,9 +959,8 @@ func TestGeometryCollectionToGeoJSONInvalidSubGeometryBranches(t *testing.T) {
 	})
 }
 
-// TestWkbToGeoJSON_OversizedCountNoOOM guards the OOM/panic fuzzing found when
-// a WKB element count is far larger than the buffer can hold. These are the
-// regression inputs from FuzzWkbToGeoJSON; each must now fail cleanly.
+// TestWkbToGeoJSON_OversizedCountNoOOM replays FuzzWkbToGeoJSON inputs whose element counts
+// far exceed the buffer; each must fail cleanly rather than exhaust memory or panic.
 func TestWkbToGeoJSON_OversizedCountNoOOM(t *testing.T) {
 	inputs := [][]byte{
 		[]byte("\x00\x00\x00\x00\x04\xca\x00\x00\x00\x00\x00\x00"),

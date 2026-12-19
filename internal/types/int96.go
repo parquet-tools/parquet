@@ -54,10 +54,8 @@ func ParseINT96String(s string) ([]byte, error) {
 	return TimeToINT96(t.UTC()), nil
 }
 
-// parseWideYearRFC3339 parses an RFC3339 timestamp whose year may be negative or wider than
-// four digits. The INT96 Julian day spans 4713 BC to year 5874898, so the read path renders
-// years time.Parse refuses to read back; without this the write path fell through to the
-// integer form and stored an unrelated value.
+// parseWideYearRFC3339 parses an RFC3339 timestamp whose year may be negative or past 9999,
+// which time.Parse refuses but an INT96 Julian day (4713 BC to 5874898) holds and renders.
 func parseWideYearRFC3339(s string) (time.Time, error) {
 	if len(s) == 0 {
 		return time.Parse(time.RFC3339Nano, s)
@@ -80,9 +78,8 @@ func parseWideYearRFC3339(s string) (time.Time, error) {
 		return time.Time{}, err
 	}
 
-	// Rebuilding in UTC and shifting by the parsed offset, rather than reusing the parsed
-	// location: time.Parse hands back time.Local whenever the offset matches it, and the
-	// zone's rules for the replacement year are not the ones the offset spelled out.
+	// Rebuild in UTC and shift by the parsed offset: time.Parse returns time.Local when the
+	// offset matches it, and that zone's rules for the new year may differ from the offset.
 	_, offset := t.Zone()
 	wall := time.Date(year, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
 	// February 29 is the one field the stand-in year cannot vet, and time.Date normalizes
@@ -107,9 +104,8 @@ func convertINT96Value(val any) (any, error) {
 	if len(b) != int96ByteLength {
 		return val, errUnrenderable("INT96", "is %d bytes, must be %d", len(b), int96ByteLength)
 	}
-	// That check is strictly stronger than INT96ToTime's, so its error cannot fire;
-	// TestINT96ToTimeAcceptsEveryTwelveByteValue pins it, since dropping a live error
-	// here would read as a silent -4713-11-24 rather than as a report.
+	// That check is stricter than INT96ToTime's, so this error cannot fire;
+	// TestINT96ToTimeAcceptsEveryTwelveByteValue pins that.
 	t, _ := DecodeINT96(b)
 	return t.Format("2006-01-02T15:04:05.000000000Z"), nil
 }

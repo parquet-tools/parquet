@@ -288,9 +288,8 @@ func TestTimestampUnsetUnit(t *testing.T) {
 	}
 }
 
-// TestTimestampRangeBeyondNanoseconds covers timestamps outside the nanosecond window,
-// roughly 1678 to 2262. Scaling every unit from UnixNano wrapped there, storing
-// "2300-01-01T00:00:00Z" in a MILLIS column as a count reading back as 1715.
+// TestTimestampRangeBeyondNanoseconds covers timestamps outside the nanosecond window of about
+// 1678 to 2262, where scaling from UnixNano would wrap.
 func TestTimestampRangeBeyondNanoseconds(t *testing.T) {
 	int64T := format.Type_INT64
 

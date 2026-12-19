@@ -5,42 +5,8 @@ import (
 	"math/big"
 )
 
-// Variant represents a Parquet VARIANT type.
-// According to the Parquet specification, VARIANT is a semi-structured data type
-// that must be stored as a GROUP with two required binary fields:
-//   - Metadata: contains the variant metadata (field dictionary, version info)
-//   - Value: contains the encoded variant value
-//
-// The binary encoding format is defined in the Parquet Variant specification.
-//
-// # Shredding
-//
-// The Parquet VARIANT spec supports "shredding" - decomposing semi-structured data
-// into typed columns for better compression and query performance. For example,
-// a variant containing {"name": "John", "age": 30} could be shredded into separate
-// typed columns for frequently-occurring fields.
-//
-// Current shredding support:
-//   - Writing: Always produces UNSHREDDED output (metadata + value only)
-//   - Reading: Shredded variant reading is implemented. The implementation
-//     reconstructs the full Variant value from metadata, value, and
-//     typed_value columns.
-//
-// # Canonicalization
-//
-// The Parquet Variant spec recommends canonical encoding for optimal interoperability:
-//   - Dictionary strings should be sorted (enables binary search)
-//   - Object fields should appear in field_id order
-//
-// This implementation:
-//   - On DECODE: Accepts both sorted and unsorted dictionaries (spec-compliant).
-//     Unsorted dictionaries may result in non-canonical Variant blobs where
-//     semantically equal values have different byte representations.
-//   - On ENCODE: Use EncodeVariantMetadataSorted for canonical output.
-//     Regular EncodeVariantMetadata preserves input order and auto-detects sorting.
-//
-// Note: Decode followed by re-encode does NOT guarantee canonical form preservation.
-// Dictionary order and object field order may differ from the original encoding.
+// Variant is an encoded Parquet VARIANT: the metadata and value binaries of its group.
+// Writers store it unshredded; readers also rebuild shredded values from typed_value.
 type Variant struct {
 	Metadata []byte
 	Value    []byte
@@ -91,10 +57,8 @@ type variantMetadata struct {
 	sorted     bool
 }
 
-// decodeVariantMetadata decodes the variant metadata binary format.
-// It accepts both sorted and unsorted dictionaries as per the spec.
-// The sorted flag is recorded but not enforced - unsorted dictionaries
-// are valid and will be processed correctly (linear lookup vs binary search).
+// decodeVariantMetadata decodes variant metadata. The spec allows unsorted dictionaries,
+// so the sorted flag is recorded but not enforced, picking binary or linear lookup.
 func decodeVariantMetadata(data []byte) (*variantMetadata, error) {
 	if len(data) == 0 {
 		return &variantMetadata{dictionary: []string{}}, nil
@@ -112,9 +76,8 @@ func decodeVariantMetadata(data []byte) (*variantMetadata, error) {
 	if err == nil {
 		return meta, nil
 	}
-	// Releases up to v3.8.3 wrote the width in bits 5-6. Where those bits imply a different
-	// width, the dictionary they wrote is read once the conforming widths have failed to fit,
-	// so nothing about a conforming value turns on the reserved bit.
+	// Releases up to v3.8.3 wrote the width in bits 5-6; where those imply another width, try it
+	// only once the conforming widths fail, so no conforming value depends on the reserved bit.
 	if legacy := int((header>>5)&0x03) + 1; legacy != int((header>>6)&0x03)+1 {
 		if legacyMeta, legacyErr := decodeVariantDictionary(data, legacy); legacyErr == nil {
 			return legacyMeta, nil

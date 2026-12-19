@@ -422,9 +422,8 @@ func TestParsePolygon_MaximumCoverage(t *testing.T) {
 	})
 }
 
-// TestCalculateWKBSize_MemberHeaders covers the member checks the size walk shares with the
-// other readers: a member whose type is not the one its container requires, a byte order byte
-// the format does not define, and a MultiPoint member that is not the fixed size a Point takes.
+// TestCalculateWKBSize_MemberHeaders covers the size walk's member checks: a member of the wrong
+// type, an undefined byte order byte, and a MultiPoint member that is not a Point's size.
 func TestCalculateWKBSize_MemberHeaders(t *testing.T) {
 	multi := func(gType uint32, members ...[]byte) []byte {
 		out := binary.LittleEndian.AppendUint32([]byte{1}, gType)

@@ -81,10 +81,8 @@ func integerLabel(it *format.IntType) string {
 	return "UINT_" + strconv.Itoa(int(it.GetBitWidth()))
 }
 
-// strToIntegerLogical scans an INTEGER logical value using the annotation's width and
-// signedness, inverting ConvertIntegerLogicalValue. Without it an unsigned column falls
-// through to the physical INT32/INT64 scan, which rejects every value above the signed
-// maximum: exactly the values the read path renders for the upper half of the range.
+// strToIntegerLogical scans an INTEGER logical value at the annotation's width and signedness,
+// inverting ConvertIntegerLogicalValue, so unsigned columns take values above the signed maximum.
 func strToIntegerLogical(s string, it *format.IntType, pT *format.Type) (any, bool, error) {
 	if pT == nil || (*pT != format.Type_INT32 && *pT != format.Type_INT64) {
 		return nil, false, nil
@@ -97,10 +95,8 @@ func strToIntegerLogical(s string, it *format.IntType, pT *format.Type) (any, bo
 	width := int(it.GetBitWidth())
 	switch width {
 	case 8, 16, 32:
-		// The format pins these widths to INT32. On any other column the annotation does
-		// not describe the range the column holds, and the read path renders the wider
-		// value as it stands, so the physical scan takes it back rather than this
-		// rejecting what the reader just emitted.
+		// The format pins these widths to INT32. On a wider column the annotation does not describe
+		// the stored range, so the physical scan takes back the wider value the reader renders.
 		if physWidth != 32 {
 			return nil, false, nil
 		}
@@ -196,17 +192,14 @@ func narrowIntegerType(cT *format.ConvertedType, lT *format.LogicalType) *format
 	return it
 }
 
-// isNarrowInteger reports whether the annotation pins the column to a range narrower than
-// the physical type it sits on. Only 8 and 16 are narrower than the INT32 they sit on;
-// 32- and 64-bit unsigned carry their upper half as a negative value. Undefined widths,
-// such as the 0 and 12 a hand-built schema can hold, are not checked against anything.
+// isNarrowInteger reports whether the annotation is 8 or 16 bits, narrower than its INT32.
+// Unsigned 32 and 64 store their upper half as negatives; undefined widths are not checked.
 func isNarrowInteger(it *format.IntType) bool {
 	return it != nil && (it.GetBitWidth() == 8 || it.GetBitWidth() == 16)
 }
 
-// errNarrowInteger reports a value outside the range a narrower annotation declares, in
-// either mode. The rendering it accompanies is the cast the column has always produced:
-// uint8(256) is 0, which is the substitution the deprecated path keeps.
+// errNarrowInteger reports a value outside a narrow annotation's range, in either mode.
+// The rendering it accompanies is the plain cast: uint8(256) renders as 0.
 func errNarrowInteger(val any, it *format.IntType) error {
 	if !isNarrowInteger(it) {
 		return nil
@@ -223,10 +216,8 @@ func RenderInteger(val any, pT *format.Type, it *format.IntType) (any, error) {
 	return ConvertIntegerLogicalValue(val, pT, it), errNarrowInteger(val, it)
 }
 
-// narrowIntegerReason reports why val does not fit the range its annotation declares, or
-// "" when it does. 256 is not a UINT_8 in either mode or either direction, since every
-// value one holds fits the physical INT32. The two paths name the annotation themselves:
-// a scan reports what it would not store, a rendering what the column could not produce.
+// narrowIntegerReason reports why val does not fit its annotation's range, or "" if it does.
+// Callers name the annotation: a scan reports what it won't store, a render what it can't produce.
 func narrowIntegerReason(val any, it *format.IntType) string {
 	v, ok := valueInt32(val)
 	if !ok {

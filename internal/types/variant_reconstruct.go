@@ -92,16 +92,8 @@ func collectStructKeys(g *cycle.Guard, val reflect.Value, keys map[string]struct
 	return nil
 }
 
-// MergeVariantWithTypedValue merges a partially decoded variant value with a typed value.
-// This is used during shredded variant reconstruction when both value and typed_value are present.
-//
-// Merge rules per the Parquet VARIANT spec:
-//   - If value is null and typedValue is null: return null variant
-//   - If value is non-null and typedValue is null: return value as-is (decode from blob)
-//   - If value is null and typedValue is non-null: encode typedValue as variant
-//   - If value is non-null and typedValue is non-null: merge (partially shredded object)
-//
-// The metadata is used for field ID lookup when encoding typed values to objects.
+// MergeVariantWithTypedValue merges a shredded variant's value and typed_value per the spec: a
+// null side yields the other, and two non-null sides merge as a partially shredded object.
 func MergeVariantWithTypedValue(value []byte, typedValue any, metadata []byte) ([]byte, error) {
 	valueIsNull := len(value) == 0
 	typedValueIsNull := typedValue == nil
@@ -121,9 +113,7 @@ func MergeVariantWithTypedValue(value []byte, typedValue any, metadata []byte) (
 		return EncodeGoValueAsVariantWithMetadata(typedValue, metadata)
 	}
 
-	// Case 4: Both present -> partially shredded object (merge)
-	// The value blob contains the base object, and typed_value contains shredded fields.
-	// For initial implementation, we decode the value, merge with typed_value, and re-encode.
+	// Both present: decode the base object from value, merge in typed_value's fields, re-encode.
 	meta, err := decodeVariantMetadata(metadata)
 	if err != nil {
 		return nil, fmt.Errorf("decode metadata for merge: %w", err)
@@ -154,15 +144,8 @@ func MergeVariantWithTypedValue(value []byte, typedValue any, metadata []byte) (
 	return EncodeGoValueAsVariantWithMetadata(typedValue, metadata)
 }
 
-// ReconstructVariant reconstructs a Variant from its potentially shredded components.
-// This is the main entry point for shredded variant reading.
-//
-// Parameters:
-//   - metadata: the variant metadata bytes (always required)
-//   - value: the variant value bytes (may be nil if fully shredded)
-//   - typedValue: the typed_value column value (may be nil if not shredded)
-//
-// Returns a Variant struct with properly merged data.
+// ReconstructVariant rebuilds a shredded Variant from its metadata, value and typed_value,
+// either of the last two possibly nil; it is the entry point for reading shredded variants.
 func ReconstructVariant(metadata, value []byte, typedValue any) (Variant, error) {
 	mergedValue, err := MergeVariantWithTypedValue(value, typedValue, metadata)
 	if err != nil {

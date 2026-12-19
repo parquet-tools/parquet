@@ -385,9 +385,8 @@ func TestBSONNestingTooDeep(t *testing.T) {
 	require.ErrorContains(t, err, "nesting too deep")
 }
 
-// TestJSONTypeToParquetTypeForwardsOptions pins that the JSON entry point hands its
-// options to the scanner it delegates to; it dropped them until v3.9.0. Counted rather
-// than observed, since every option this package defines is read before the delegation.
+// TestJSONTypeToParquetTypeForwardsOptions pins that the JSON entry point passes its options on.
+// It counts them, as every option here is read before the delegation and cannot be observed.
 func TestJSONTypeToParquetTypeForwardsOptions(t *testing.T) {
 	applied := 0
 	count := ValueOption(func(*ValueConfig) { applied++ })
@@ -401,9 +400,8 @@ func TestJSONTypeToParquetTypeForwardsOptions(t *testing.T) {
 	require.GreaterOrEqual(t, applied, 2, "applied here and again by the scanner it delegates to")
 }
 
-// TestStrToBSONAcceptsTextTheRenderingCannotCarry is the write path's half of the
-// format's limits: the parser takes a raw byte in a key that the reader renders as
-// U+FFFD, so text in and text out disagree and neither side reports it.
+// TestStrToBSONAcceptsTextTheRenderingCannotCarry pins a format limit: the parser takes a raw
+// byte in a key that the reader renders as U+FFFD, and neither side reports the difference.
 func TestStrToBSONAcceptsTextTheRenderingCannotCarry(t *testing.T) {
 	raw, err := strToBSON("{\"\xb1\":0}", byteArrayType)
 	require.NoError(t, err)

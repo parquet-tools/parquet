@@ -134,9 +134,7 @@ func TestDecodeVariantValue_Float(t *testing.T) {
 }
 
 func TestDecodeVariantValue_ShortString(t *testing.T) {
-	// Short string: basic_type=1, length in value_header
-	// "hello" has length 5
-	// value_metadata = 1 | (5 << 2) = 0x15
+	// A short string has basic_type 1 and its length in the header: 1 | (5 << 2) = 0x15.
 	data := []byte{0x15, 'h', 'e', 'l', 'l', 'o'}
 	meta := &variantMetadata{dictionary: []string{}}
 
@@ -169,10 +167,7 @@ func TestDecodeVariantValue_LongString(t *testing.T) {
 }
 
 func TestDecodeVariantValue_EmptyArray(t *testing.T) {
-	// Array: basic_type=3, element_offset_size=1 (offset_size_minus_one=0), is_large=0
-	// value_header = 0 | (0 << 2) = 0
-	// value_metadata = 3 | (0 << 2) = 0x03
-	// num_elements = 0
+	// An empty array: basic_type 3 with a zero header, then num_elements 0.
 	data := []byte{0x03, 0x00}
 	meta := &variantMetadata{dictionary: []string{}}
 
@@ -190,13 +185,7 @@ func TestDecodeVariantValue_EmptyArray(t *testing.T) {
 }
 
 func TestDecodeVariantValue_SimpleArray(t *testing.T) {
-	// Array of [true, false]
-	// Array header: element_offset_size=1, is_large=0
-	// value_header = 0 | (0 << 2) = 0
-	// value_metadata = 3 | (0 << 2) = 0x03
-	// num_elements = 2
-	// offsets = [0, 1, 2]
-	// values = [0x04 (true), 0x08 (false)]
+	// [true, false] as an array with one-byte offsets.
 	data := []byte{
 		0x03, // array, offset_size=1, is_large=0
 		0x02, // num_elements=2
@@ -228,10 +217,7 @@ func TestDecodeVariantValue_SimpleArray(t *testing.T) {
 }
 
 func TestDecodeVariantValue_EmptyObject(t *testing.T) {
-	// Object: basic_type=2, field_id_size=1, field_offset_size=1, is_large=0
-	// value_header = 0 | (0 << 2) | (0 << 4) = 0
-	// value_metadata = 2 | (0 << 2) = 0x02
-	// num_elements = 0
+	// An empty object: basic_type 2 with one-byte sizes, then num_elements 0.
 	data := []byte{0x02, 0x00}
 	meta := &variantMetadata{dictionary: []string{}}
 
@@ -249,10 +235,8 @@ func TestDecodeVariantValue_EmptyObject(t *testing.T) {
 }
 
 func TestDecodeVariantValue_SimpleObject(t *testing.T) {
-	// Object with {"name": "test", "age": 42}
-	// Metadata dictionary: ["age", "name"] (sorted)
-	// header = version | sorted_strings << 4 | offset_size_minus_one << 6, bit 5 reserved
-	// 0x11 = version=1, sorted=1, offset_size=1
+	// {"name": "test", "age": 42} with the sorted dictionary ["age", "name"]. The metadata header is
+	// version | sorted_strings << 4 | offset_size_minus_one << 6, with bit 5 reserved.
 	metaData := []byte{
 		0x11,          // header: version=1, sorted=1, offset_size=1
 		0x02,          // dict_size=2
@@ -267,15 +251,8 @@ func TestDecodeVariantValue_SimpleObject(t *testing.T) {
 		t.Fatalf("decode metadata: %v", err)
 	}
 
-	// object_header = is_large << 4 | field_id_size_minus_one << 2 | field_offset_size_minus_one
-	// field_id_size=1, field_offset_size=1, is_large=0, so object_header = 0
-	// value_metadata = 2 | (0 << 2) = 0x02
-	// num_elements = 2
-	// field_ids = [0 (age), 1 (name)]
-	// field_offsets = [0, 2, 8]
-	// values:
-	//   age: int8(42) = 0x0C, 0x2A
-	//   name: short string "test" = 0x11, 't', 'e', 's', 't'
+	// object_header = is_large << 4 | field_id_size_minus_one << 2 | field_offset_size_minus_one,
+	// zero here for one-byte sizes, so value_metadata is 2.
 	data := []byte{
 		0x02,       // object
 		0x02,       // num_elements=2
@@ -357,10 +334,8 @@ func TestConvertVariantValue_InvalidMetadata(t *testing.T) {
 }
 
 func TestDecodeVariantValue_Decimal4(t *testing.T) {
-	// Decimal4: basic_type=0, primitive_type=8
-	// value_metadata = 0 | (8 << 2) = 0x20
-	// Format: 1 byte scale + 4 bytes unscaled value (little-endian)
-	// Test: 12345 with scale 2 = 123.45
+	// Decimal4 (primitive 8): a scale byte, then the little-endian unscaled value.
+	// 12345 at scale 2 is 123.45.
 	data := make([]byte, 6)
 	data[0] = 0x20 // primitive_type=8 (decimal4)
 	data[1] = 0x02 // scale=2
@@ -413,9 +388,7 @@ func TestDecodeVariantValue_Decimal4_ZeroScale(t *testing.T) {
 }
 
 func TestDecodeVariantValue_Decimal8(t *testing.T) {
-	// Decimal8: basic_type=0, primitive_type=9
-	// value_metadata = 0 | (9 << 2) = 0x24
-	// Test: 123456789012 with scale 4 = 12345678.9012
+	// Decimal8 (primitive 9): 123456789012 at scale 4 is 12345678.9012.
 	data := make([]byte, 10)
 	data[0] = 0x24 // primitive_type=9 (decimal8)
 	data[1] = 0x04 // scale=4
@@ -432,9 +405,7 @@ func TestDecodeVariantValue_Decimal8(t *testing.T) {
 }
 
 func TestDecodeVariantValue_Decimal16(t *testing.T) {
-	// Decimal16: basic_type=0, primitive_type=10
-	// value_metadata = 0 | (10 << 2) = 0x28
-	// Test: 12345 with scale 3 = 12.345 (small value to verify format)
+	// Decimal16 (primitive 10): 12345 at scale 3 is 12.345.
 	data := make([]byte, 18)
 	data[0] = 0x28 // primitive_type=10 (decimal16)
 	data[1] = 0x03 // scale=3
@@ -738,9 +709,8 @@ func TestDecodeVariantValueAt_OutOfBounds(t *testing.T) {
 }
 
 func TestDecodeVariantValueAt_BudgetExhausted(t *testing.T) {
-	// The decode budget caps total operations to prevent the CPU exhaustion
-	// fuzzing found with arrays of same-offset references. Once exhausted, any
-	// further decode must error rather than recurse.
+	// The decode budget caps work against arrays of same-offset references, which
+	// fuzzing found; once spent, decoding must error rather than recurse.
 	budget := 0
 	_, _, err := variantDecoder{variantMetadata: &variantMetadata{}}.decodeVariantValueAt([]byte{0x00}, 0, &budget)
 	if err == nil {

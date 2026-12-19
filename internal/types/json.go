@@ -8,16 +8,8 @@ import (
 	"github.com/parquet-tools/parquet/format"
 )
 
-// ConvertValue renders a parquet value for output from the schema element's type
-// information, taking the same options as the write path.
-//
-// A value the column cannot render is reported rather than replaced, the error wrapping
-// ErrUnrenderable, ErrInvalidSchemaElement or ErrUnsupportedValueMode, and the value
-// returned with it is still a rendering, so a caller can carry on with what
-// ConvertToJSONType would have produced. A nil value renders as nil.
-//
-// Both modes report FIXED_LEN_BYTE_ARRAY values whose width differs from type_length.
-// Text-annotated columns carry the value verbatim and skip the width check.
+// ConvertValue renders a value by its schema element, with the write path's options. Its errors
+// wrap ErrUnrenderable, ErrInvalidSchemaElement or ErrUnsupportedValueMode beside a rendering.
 func ConvertValue(val any, se *format.SchemaElement, opts ...ValueOption) (any, error) {
 	cfg := resolveValueConfig(opts)
 	// Only a Go integer of another kind than the column's takes the longer way round.
@@ -54,9 +46,8 @@ func convertValue(val any, se *format.SchemaElement, cfg ValueConfig) (any, erro
 			return val, errNoPhysicalType(fmt.Sprintf("%v", val))
 		}
 		rendered, err := rawRenderValue(val, *pT, cT, lT, int(se.GetTypeLength()))
-		// A raw FLOAT or DOUBLE is the Go float itself, and NaN and the infinities have
-		// no JSON number form, so they are quoted here as the interpreted path quotes
-		// them. scalarStrToParquetType reads all three back.
+		// JSON has no number for a raw NaN or infinity, so quote them as the interpreted path
+		// does; scalarStrToParquetType reads all three back.
 		return nonFiniteFloatToJSONString(rendered), err
 	}
 
@@ -113,10 +104,8 @@ func nonFiniteFloatToJSONString(val any) any {
 	case math.IsNaN(f):
 		return "NaN"
 	case math.IsInf(f, 1):
-		// "Infinity" rather than Go's "+Inf": both round trip here, but "+Inf" is not
-		// consistently accepted across ecosystems. Java and Jackson reject it, and
-		// JavaScript's Number() silently yields NaN, turning an infinity into a
-		// different value without an error.
+		// "Infinity" rather than Go's "+Inf", which Java and Jackson reject and
+		// JavaScript's Number() silently turns into NaN.
 		return "Infinity"
 	case math.IsInf(f, -1):
 		return "-Infinity"

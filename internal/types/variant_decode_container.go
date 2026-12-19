@@ -33,9 +33,8 @@ func (d variantDecoder) decodeObjectValue(data []byte, offset int, valueHeader u
 
 	consumed, val, err := d.decodeObjectSized(data, offset, valueHeader, fieldIDSize, fieldOffsetSize, budget)
 	if err != nil && fieldIDSize != fieldOffsetSize {
-		// Releases up to v3.8.3 wrote the two widths in the opposite bit positions. Nothing
-		// in the header tells the layouts apart, so the older reading is only tried once the
-		// conforming one has failed, which the span check above makes it do promptly.
+		// Releases up to v3.8.3 swapped these widths' bit positions, which the header cannot show,
+		// so try that layout only once the conforming one fails, which the span check makes prompt.
 		if legacyConsumed, legacyVal, legacyErr := d.decodeObjectSized(data, offset, valueHeader, fieldOffsetSize, fieldIDSize, budget); legacyErr == nil {
 			return legacyConsumed, legacyVal, nil
 		}

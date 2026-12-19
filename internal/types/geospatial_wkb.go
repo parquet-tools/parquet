@@ -12,10 +12,8 @@ func WKBGeometryType(b []byte) (int32, bool) {
 
 // readWKBHeader reads the byte order and geometry type a WKB value opens with.
 func readWKBHeader(b []byte) (gType uint32, bigEndian, ok bool) {
-	// Refused here is any header the format does not define: a byte order other than 0 or 1,
-	// a base type outside the standardized code space, or a dimension beyond ZM. Bytes that
-	// are not WKB read as a type number all the same, so every reader checks this before
-	// trusting what follows.
+	// Refuse headers the format does not define, which any non-WKB bytes may form: a byte order
+	// other than 0 or 1, a base type outside the standard codes, or a dimension beyond ZM.
 	if len(b) < 5 {
 		return 0, false, false
 	}
@@ -53,9 +51,8 @@ func wkbMemberType(gType, base uint32) uint32 {
 
 // readSubGeomHeader reads a sub-geometry's own byte order and type from the buffer.
 func readSubGeomHeader(b []byte, off int, expectedType uint32) (bool, int, bool) {
-	// Each member of a Multi* or collection carries its own byte order byte, so the type
-	// after it is read with that byte order, not the outer geometry's. Reading it with the
-	// outer one turned a legal mixed-endianness value into a parse failure.
+	// Each Multi* or collection member has its own byte order byte, so read its type in that
+	// order, not the outer geometry's: mixed byte orders are legal.
 	if off >= len(b) {
 		return false, 0, false
 	}

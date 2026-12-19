@@ -72,9 +72,8 @@ func TestStrToParquetTypeNilPhysicalType(t *testing.T) {
 		})
 	}
 
-	// The wrapper has to check ahead of the logical types, which reach for the physical
-	// type at their own pace: DECIMAL dereferenced it, STRING and DATE returned a value
-	// no column could hold, and UUID and FLOAT16 complained about the length instead.
+	// The wrapper must check before the logical types, which otherwise panic, return
+	// impossible values or report the length instead.
 	for name, lT := range logicalTypes {
 		t.Run("StrToParquetTypeWithLogical/"+name, func(t *testing.T) {
 			for _, mode := range []ValueMode{ValueModeInterpreted, ValueModeRaw} {
@@ -103,11 +102,8 @@ func readSE(pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, le
 	return e
 }
 
-// TestConvertValueReportsWhatItCannotRender is the reason ConvertValue exists.
-// ConvertToJSONType returns a value for anything, so a column holding bytes it cannot
-// render came back as a substitute: malformed BSON as base64, unparseable WKB as a
-// wkb_hex map, a mis-sized UUID or FLOAT16 as the raw bytes. A caller could not tell
-// those from a value that really rendered.
+// TestConvertValueReportsWhatItCannotRender checks that substitutes, such as base64 for bad
+// BSON, come with an error, which ConvertToJSONType's results lack.
 func TestConvertValueReportsWhatItCannotRender(t *testing.T) {
 	ct := format.ConvertedTypePtr
 	tests := []struct {
@@ -217,10 +213,8 @@ func TestConvertValueRendersWhatItCan(t *testing.T) {
 	}
 }
 
-// TestConvertValueRawMode covers the read side of the value mode. Raw renders the physical
-// value the column stores, so that what the reader emits is what the writer takes back in
-// the same mode: base64 for a byte-backed column, the underlying number otherwise, and
-// text verbatim where the annotation says the column holds text.
+// TestConvertValueRawMode checks that raw renders what the raw writer takes: base64 for bytes,
+// the number otherwise, and text verbatim.
 func TestConvertValueRawMode(t *testing.T) {
 	ct := format.ConvertedTypePtr
 	raw := WithValueMode(ValueModeRaw)
@@ -282,9 +276,8 @@ func TestConvertValueRawMode(t *testing.T) {
 	}
 }
 
-// TestConvertValueRawModeErrors covers the two things raw rendering cannot do: a schema
-// with no physical type says nothing about what the column holds, and a byte-backed column
-// whose value is not bytes has none to encode.
+// TestConvertValueRawModeErrors covers a schema with no physical type and a byte column whose
+// value is not bytes.
 func TestConvertValueRawModeErrors(t *testing.T) {
 	raw := WithValueMode(ValueModeRaw)
 
@@ -298,10 +291,8 @@ func TestConvertValueRawModeErrors(t *testing.T) {
 	require.ErrorContains(t, err, "not bytes")
 }
 
-// TestConvertValueRawWidths covers the widths raw mode checks. A byte-backed column whose
-// width the format or the schema fixes is checked against it, as the interpreted path
-// checks UUID, FLOAT16 and INTERVAL; base64 of the wrong number of bytes would otherwise
-// read back as a value the column cannot hold.
+// TestConvertValueRawWidths checks that raw mode, like interpreted, reports a value whose width
+// differs from the one the format or schema fixes.
 func TestConvertValueRawWidths(t *testing.T) {
 	raw := WithValueMode(ValueModeRaw)
 	ct := format.ConvertedTypePtr
@@ -330,9 +321,8 @@ func TestConvertValueRawWidths(t *testing.T) {
 				got, err := ConvertValue(string(make([]byte, n)), tt.se, raw)
 				require.ErrorIs(t, err, ErrUnrenderable, "%d bytes", n)
 				require.ErrorContains(t, err, "must be", "%d bytes", n)
-				// The value that comes back with the error is the base64 the column
-				// reads as in this mode, not the bytes: a caller that logs and carries
-				// on has one shape for the column, and one json.Marshal can carry.
+				// The error comes with the mode's base64, not the bytes, so callers
+				// that carry on get one marshalable shape.
 				require.Equal(t, base64.StdEncoding.EncodeToString(make([]byte, n)), got, "%d bytes", n)
 			}
 		})
@@ -346,9 +336,8 @@ func TestConvertValueRawWidths(t *testing.T) {
 
 	decimalSE := readSE(format.Type_FIXED_LEN_BYTE_ARRAY, ct(format.ConvertedType_DECIMAL), nil, 8)
 	decimalSE.Precision = common.ToPtr(int32(18))
-	// A width the schema fixes but the annotation does not is reported in both modes, as no
-	// column of that width can hold the value. Interpreted mode still hands back what it
-	// rendered, base64 or a decimal, alongside the error.
+	// Both modes report a width only the schema fixes; interpreted mode still returns
+	// its base64 or decimal rendering with the error.
 	for _, tc := range []struct {
 		se   *format.SchemaElement
 		want any
@@ -369,10 +358,8 @@ func TestConvertValueRawWidths(t *testing.T) {
 		}
 	}
 
-	// A text annotation is the exception in both directions: raw carries the string
-	// verbatim rather than base64, and rawStrToParquetType takes it back the same way
-	// without measuring it, so there is no width here to disagree about. Interpreted mode
-	// renders text verbatim too, and measures it no more than raw mode does.
+	// Text annotations are the exception: both modes carry the string verbatim
+	// and neither measures it.
 	for _, textSE := range []*format.SchemaElement{
 		readSE(format.Type_FIXED_LEN_BYTE_ARRAY, ct(format.ConvertedType_UTF8), nil, 8),
 		readSE(format.Type_FIXED_LEN_BYTE_ARRAY, nil, &format.LogicalType{STRING: format.NewStringType()}, 8),
@@ -387,9 +374,8 @@ func TestConvertValueRawWidths(t *testing.T) {
 	}
 }
 
-// TestRawModeRoundTrip is the symmetry the mode exists for: what the read path renders in
-// raw mode is what the write path takes back, for every column kind, including the ones
-// with no interpreted write form at all.
+// TestRawModeRoundTrip checks that the raw write path takes back what raw reads render, for
+// every column kind, even those with no interpreted write form.
 func TestRawModeRoundTrip(t *testing.T) {
 	ct := format.ConvertedTypePtr
 	raw := WithValueMode(ValueModeRaw)
@@ -474,9 +460,8 @@ func TestConvertValueEmptyBSON(t *testing.T) {
 	require.Equal(t, "{}", got)
 }
 
-// TestConvertValueGeospatialNonBytes covers a geospatial column whose value is not bytes at
-// all. Hex and base64 render any bytes, but a value that has none cannot be rendered in any
-// mode, so every mode reports it rather than passing the value through.
+// TestConvertValueGeospatialNonBytes checks that every mode reports a geospatial value that is
+// not bytes rather than passing it through.
 func TestConvertValueGeospatialNonBytes(t *testing.T) {
 	modes := map[string]GeospatialJSONMode{
 		"hex": GeospatialModeHex, "base64": GeospatialModeBase64,
@@ -501,10 +486,8 @@ func TestConvertValueGeospatialNonBytes(t *testing.T) {
 	}
 }
 
-// TestConvertValueReturnsSubstituteWithError pins the contract the reader depends on: the
-// value returned alongside an error is the substitute ConvertToJSONType produces, not nil.
-// Go convention would let a maintainer treat it as meaningless and return nil, which would
-// quietly change what the reader hands back for every unrenderable value.
+// TestConvertValueReturnsSubstituteWithError pins that an error comes with ConvertToJSONType's
+// substitute, not nil, which the reader hands back for unrenderable values.
 func TestConvertValueReturnsSubstituteWithError(t *testing.T) {
 	ct := format.ConvertedTypePtr
 	cases := []struct {
@@ -529,9 +512,8 @@ func TestConvertValueReturnsSubstituteWithError(t *testing.T) {
 	}
 }
 
-// TestConvertValueNilSchemaElement covers a call with nothing to render against. Raw mode
-// makes the point plainest: without a schema element there is no way to know whether the
-// value stays text or becomes base64.
+// TestConvertValueNilSchemaElement covers a nil schema element, without which raw mode cannot
+// choose between text and base64.
 func TestConvertValueNilSchemaElement(t *testing.T) {
 	got, err := ConvertValue("hello", nil, WithValueMode(ValueModeRaw))
 	require.ErrorIs(t, err, ErrInvalidSchemaElement)
@@ -558,9 +540,7 @@ func TestConvertValueChecksModeBeforeValue(t *testing.T) {
 	}
 }
 
-// TestConvertValueINT96Width covers an INT96 that is not exactly 12 bytes. INT96ToTime only
-// rejects what is too short, so a longer value was rendering as the timestamp its first 12
-// bytes spell. Either byte form is accepted, as for every other byte-backed column.
+// TestFixedLenByteArrayWidthError checks byte values of either Go type against a declared FLBA width.
 func TestFixedLenByteArrayWidthError(t *testing.T) {
 	flba, ba := format.Type_FIXED_LEN_BYTE_ARRAY, format.Type_BYTE_ARRAY
 	type named []byte
@@ -594,6 +574,7 @@ func TestFixedLenByteArrayWidthError(t *testing.T) {
 	}
 }
 
+// TestConvertValueINT96Width checks that an INT96 not exactly 12 bytes long is reported.
 func TestConvertValueINT96Width(t *testing.T) {
 	se := readSE(format.Type_INT96, nil, nil, 0)
 
@@ -607,9 +588,8 @@ func TestConvertValueINT96Width(t *testing.T) {
 		}
 	}
 
-	// The width check changes two of the deprecated wrapper's outputs, both toward
-	// correctness: a longer value used to render as the timestamp its first twelve bytes
-	// spell, and a []byte used to pass straight through.
+	// The deprecated wrapper returns a long value as is rather than as a timestamp,
+	// and renders a 12-byte []byte as one.
 	//nolint:staticcheck // pinning the deprecated path's new output
 	require.Equal(t, string(make([]byte, 20)), convertForTest(string(make([]byte, 20)), se))
 	//nolint:staticcheck
@@ -622,11 +602,8 @@ func TestConvertValueINT96Width(t *testing.T) {
 	require.Equal(t, fromString, fromBytes)
 }
 
-// TestConvertValueNarrowInteger covers an annotation that narrows what the column can hold
-// below its physical type. The raw scan rejects a value outside it, so rendering one out
-// unreported would hand a caller a value raw mode cannot write back; interpreted mode
-// renders the cast the column has always produced, which loses the value, and reports it
-// for the same reason.
+// TestConvertValueNarrowInteger checks that both modes report a value outside a narrow
+// annotation, which raw mode could not write back and interpreted mode renders cast.
 func TestConvertValueNarrowInteger(t *testing.T) {
 	raw := WithValueMode(ValueModeRaw)
 	ct := format.ConvertedTypePtr
@@ -686,10 +663,8 @@ func TestConvertValueNarrowInteger(t *testing.T) {
 	}
 }
 
-// TestConvertValueNoPhysicalType covers a schema element carrying no physical type. Raw
-// rendering is a reading of that type and nothing else, so it reports one for any column;
-// interpreted rendering reads it in one place only, the DECIMAL converter, which takes it
-// by pointer and panicked rather than reporting anything.
+// TestConvertValueNoPhysicalType covers a schema element without a physical type, which raw mode
+// always reports and interpreted mode reports for DECIMAL.
 func TestConvertValueNoPhysicalType(t *testing.T) {
 	ct := format.ConvertedTypePtr
 
@@ -752,9 +727,8 @@ func TestConvertValueNoPhysicalType(t *testing.T) {
 	}
 }
 
-// TestConvertValueNoPhysicalTypeAcrossAnnotations sweeps the annotations a hand-built
-// schema element can carry without a physical type. The DECIMAL converter dereferences it;
-// the rest must render or report rather than panic.
+// TestConvertValueNoPhysicalTypeAcrossAnnotations checks that every annotation without a
+// physical type renders or reports rather than panicking.
 func TestConvertValueNoPhysicalTypeAcrossAnnotations(t *testing.T) {
 	ct := format.ConvertedTypePtr
 	elements := []*format.SchemaElement{
@@ -793,9 +767,8 @@ func TestConvertValueNoPhysicalTypeAcrossAnnotations(t *testing.T) {
 	}
 }
 
-// TestConvertValueRawTextBytes covers a text column whose value arrives as []byte rather
-// than string. Raw mode promises the rendering writes back as it was read, and []byte goes
-// through a JSON encoder as base64, which the raw write path would store as its own text.
+// TestConvertValueRawTextBytes checks that raw mode renders a []byte text value as a string,
+// which writes back, not as bytes a JSON encoder turns into base64.
 func TestConvertValueRawTextBytes(t *testing.T) {
 	for _, annotation := range []string{"UTF8", "ENUM", "JSON", "STRING"} {
 		t.Run(annotation, func(t *testing.T) {
@@ -830,10 +803,8 @@ func TestConvertValueRawTextBytes(t *testing.T) {
 	}
 }
 
-// TestConvertValueUnsignedUpperHalf pins the readings of a UINT_32 or UINT_64 value above
-// the signed maximum, which parquet stores as a negative physical value. Interpreted mode
-// renders the unsigned number; raw mode carries the physical one, since that is what writes
-// back. Neither is reported: the value is one the column holds.
+// TestConvertValueUnsignedUpperHalf pins unsigned values above the signed maximum: interpreted
+// mode renders the unsigned number and raw mode the negative physical one.
 func TestConvertValueUnsignedUpperHalf(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -867,11 +838,8 @@ func TestConvertValueUnsignedUpperHalf(t *testing.T) {
 	}
 }
 
-// TestConvertValueDecimalPrecisionUnchecked pins that DECIMAL precision, the maximum number
-// of digits the annotation declares, is not what "a value the column's annotation cannot
-// hold" covers: the checks are on the width a physical type or schema element fixes, which
-// precision is not. A DECIMAL(2,0) holding 123 renders its digits rather than being
-// reported. Changing that is a decision this test is here to make deliberate.
+// TestConvertValueDecimalPrecisionUnchecked pins that DECIMAL precision is not checked on read:
+// a DECIMAL(2,0) holding 123 renders without error.
 func TestConvertValueDecimalPrecisionUnchecked(t *testing.T) {
 	se := readSE(format.Type_INT32, nil, &format.LogicalType{
 		DECIMAL: &format.DecimalType{Precision: 2, Scale: 0},

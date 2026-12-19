@@ -17,12 +17,8 @@ func TestDecodeVariantMetadata_Empty(t *testing.T) {
 }
 
 func TestDecodeVariantMetadata_SingleEntry(t *testing.T) {
-	// Build metadata: version=1, sorted=0, offset_size=1 (offset_size_minus_one=0)
-	// header = version | sorted_strings << 4 | offset_size_minus_one << 6, bit 5 reserved
-	// 0x01 = version=1, sorted=0, offset_size=1
-	// dict_size: 1
-	// offsets: [0, 4]
-	// bytes: "test"
+	// The metadata header is version | sorted_strings << 4 | offset_size_minus_one << 6,
+	// with bit 5 reserved.
 	data := []byte{
 		0x01,               // header: version=1, sorted=0, offset_size=1
 		0x01,               // dict_size=1
@@ -44,9 +40,7 @@ func TestDecodeVariantMetadata_SingleEntry(t *testing.T) {
 }
 
 func TestDecodeVariantMetadata_MultipleEntries(t *testing.T) {
-	// header = version | sorted_strings << 4 | offset_size_minus_one << 6, bit 5 reserved
-	// version=1, sorted=1, offset_size=1 (offset_size_minus_one=0)
-	// 0x01 | 0x10 = 0x11
+	// Version 1 with sorted_strings (bit 4) is 0x11.
 	data := []byte{
 		0x11,          // header: version=1, sorted=1, offset_size=1
 		0x03,          // dict_size=3
@@ -108,9 +102,8 @@ func TestDecodeVariantMetadata_OffsetOutOfBounds(t *testing.T) {
 }
 
 func TestDecodeVariantMetadata_StartGreaterThanEnd(t *testing.T) {
-	// Guards the bounds check fuzzing found: a string whose start offset is
-	// greater than its end offset (0x01=version=1/offset_size=1, dict_size=1,
-	// offsets [5, 2]) must error instead of slicing out of range.
+	// Fuzzing found a string whose start offset passes its end, offsets [5, 2];
+	// it must error instead of slicing out of range.
 	data := []byte{0x01, 0x01, 0x05, 0x02}
 	_, err := decodeVariantMetadata(data)
 	if err == nil {

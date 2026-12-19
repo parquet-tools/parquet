@@ -130,17 +130,15 @@ func TestJSONTypeToParquetTypeWithLogical(t *testing.T) {
 		},
 		// Fallback to string-based conversion for complex types (map)
 		{
-			// A value with no byte-backed form reaches the string path as its %v
-			// rendering, which a BYTE_ARRAY column now reads as base64 and rejects
-			// rather than storing the text of \"map[key:val]\".
+			// A value with no byte form reaches the string path as its %v text, which
+			// a BYTE_ARRAY column reads as base64 and rejects.
 			name:        "map_fallback_to_string_based",
 			value:       map[string]any{"key": "val"},
 			pT:          format.TypePtr(format.Type_BYTE_ARRAY),
 			expectError: true,
 		},
-		// FLOAT16 logical type with string input must use ParseFloat16String, not the raw
-		// byte-array direct path (a naive direct conversion would keep the first two bytes
-		// of the string itself instead of the parsed IEEE 754 half-precision value).
+		// A FLOAT16 string must go through ParseFloat16String, not the direct byte path,
+		// which would keep the string's first two bytes.
 		{
 			name:     "float16_logical_string_input",
 			value:    "9.5",
