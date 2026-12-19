@@ -98,11 +98,11 @@ func decodeVariantDictionary(data []byte, offsetSize int) (*variantMetadata, err
 	dictSize := readLittleEndianUint(data[pos:pos+offsetSize], offsetSize)
 	pos += offsetSize
 
-	// Read offsets (dictSize + 1 offsets)
-	numOffsets := int(dictSize) + 1
-	if pos+numOffsets*offsetSize > len(data) {
+	// Read offsets (dictSize + 1 offsets), bounding the count before a 32-bit int could wrap it.
+	if dictSize+1 > uint64(len(data)-pos)/uint64(offsetSize) {
 		return nil, fmt.Errorf("variant metadata too short for offsets")
 	}
+	numOffsets := int(dictSize) + 1
 
 	offsets := make([]uint64, numOffsets)
 	for i := range numOffsets {
@@ -119,12 +119,11 @@ func decodeVariantDictionary(data []byte, offsetSize int) (*variantMetadata, err
 	// Read dictionary strings
 	dictionary := make([]string, dictSize)
 	for i := range int(dictSize) {
-		start := int(offsets[i])
-		end := int(offsets[i+1])
-		if start > end || pos+end > len(data) {
+		start, end := offsets[i], offsets[i+1]
+		if start > end || uint64(pos)+end > uint64(len(data)) {
 			return nil, fmt.Errorf("variant metadata string offset out of bounds")
 		}
-		dictionary[i] = string(data[pos+start : pos+end])
+		dictionary[i] = string(data[pos+int(start) : pos+int(end)])
 	}
 
 	return &variantMetadata{

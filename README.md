@@ -534,7 +534,15 @@ A call the column cannot answer is reported separately: `parquet.ErrInvalidSchem
 
 On error the returned value is a rendering rather than nil, so a caller that wants to carry on with one can: in interpreted mode a best-effort substitute, such as base64 for unparsable BSON or a `wkb_hex` map for unparsable WKB, and in raw mode the base64 of the bytes for a byte-backed column of the wrong width, the value itself otherwise. `ConvertValue` also honours `WithValueMode`, which is how a value is read back in the raw form it was written; see [Value Modes](#value-modes).
 
-`parquet.ConvertVariantValue` follows the same two-result convention. Invalid metadata or value bytes return a map containing the base64 of both byte arrays alongside an error wrapping `parquet.ErrUnrenderable`. The value byte array must contain exactly one complete VARIANT value: bytes after it, bytes left inside an array element or object field span, and invalid container offsets are errors. Object values may still be stored in a different physical order from their field IDs, as the format permits. For compatibility, a zero-length value retains its historical nil result without validating metadata; the Parquet VARIANT encoding of null is the one byte `0x00`, not an empty value. `EncodeVariantObject` and `EncodeVariantArray` include the zero final offset required for empty containers, producing `02 00 00` and `03 00 00`. The decoder also accepts the two-byte forms `02 00` and `03 00` emitted by earlier parquet-go releases; this exception does not apply to other container headers.
+`parquet.ConvertVariantValue` follows the same two-result convention. Invalid metadata or value bytes return a map containing the base64 of both byte arrays alongside an error wrapping `parquet.ErrUnrenderable`. Invalid value bytes include:
+
+- bytes after the value, or left over inside an array element or object field;
+- invalid container offsets;
+- objects and arrays nested more than 1000 levels deep. The format sets no limit; 1000 matches Spark's `parse_json`.
+
+Writers don't check nesting, except where the encoder decodes an embedded `parquet.Variant` to check or remap its field IDs. An object's values may be stored in a different order from its field IDs, as the format permits.
+
+A zero-length value decodes to nil without checking metadata, as it always has; the VARIANT null is the one byte `0x00`. `EncodeVariantObject` and `EncodeVariantArray` write empty containers as `02 00 00` and `03 00 00`. The decoder also accepts the two-byte forms `02 00` and `03 00` from earlier parquet-go releases, but no other short headers.
 
 `parquet.AnyToVariant` and `parquet.EncodeGoValueAsVariantWithMetadata` encode map keys and exported struct fields in field-name order, including nested Go maps and structs. The decoder accepts object fields in any order.
 

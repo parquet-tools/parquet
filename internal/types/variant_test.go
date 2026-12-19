@@ -1,6 +1,8 @@
 package types
 
 import (
+	"encoding/binary"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -118,6 +120,25 @@ func TestDecodeMetadata_TruncatedOffsets(t *testing.T) {
 	_, err := decodeVariantMetadata(data)
 	if err == nil {
 		t.Error("expected error for truncated offsets")
+	}
+}
+
+// TestDecodeVariantMetadata_SizesPastInt32 checks that a 4-byte dictionary size or string offset
+// past 2^31-1 fails instead of wrapping negative on 32-bit builds (hangxie/parquet-go#749).
+func TestDecodeVariantMetadata_SizesPastInt32(t *testing.T) {
+	u32 := func(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
+	for name, tc := range map[string]struct {
+		data []byte
+		want string
+	}{
+		"dictionary size of 2^32-1": {slices.Concat([]byte{0xc1}, u32(0xffffffff)), "too short for offsets"},
+		"dictionary size of 2^31-1": {slices.Concat([]byte{0xc1}, u32(0x7fffffff)), "too short for offsets"},
+		"string offset of 2^31":     {slices.Concat([]byte{0xc1}, u32(2), u32(0x80000000), u32(1), u32(1), []byte("a")), "string offset out of bounds"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := decodeVariantMetadata(tc.data)
+			require.ErrorContains(t, err, tc.want)
+		})
 	}
 }
 

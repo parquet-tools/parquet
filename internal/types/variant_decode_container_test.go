@@ -1,6 +1,7 @@
 package types
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -135,6 +136,94 @@ func TestDecodeContainer_CountPastInt32(t *testing.T) {
 			require.ErrorContains(t, err, "num_elements 4294967280 exceeds")
 		})
 	}
+}
+
+// TestDecodeContainer_WidthsPastInt32 checks that 4-byte field IDs and offsets past 2^31-1 fail as
+// they do on 64-bit builds instead of wrapping negative on 32-bit ones (hangxie/parquet-go#749).
+func TestDecodeContainer_WidthsPastInt32(t *testing.T) {
+	meta := &variantMetadata{dictionary: []string{"a", "b"}}
+	for name, tc := range map[string]struct {
+		data []byte
+		want string
+	}{
+		"object field ID":     {[]byte{0x32, 1, 0xff, 0xff, 0xff, 0xff, 0, 1, 0}, "field ID 4294967295 exceeds dictionary size 2"},
+		"object final offset": {[]byte{0x0e, 1, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0}, "object is 4294967306 bytes, value carries 12"},
+		"object inner offset": {[]byte{0x0e, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0x80, 2, 0, 0, 0, 0, 0}, "object value offsets overlap at 2147483648"},
+		"array final offset":  {[]byte{0x0f, 1, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0}, "array values exceed data"},
+		"array inner offset":  {[]byte{0x0f, 2, 0, 0, 0, 0, 0, 0, 0, 0x80, 2, 0, 0, 0, 0, 0}, "array element offsets overlap at 2147483648"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := decodeVariantValue(tc.data, meta)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+// nestedVariant wraps a null in depth one-element arrays, or one-field objects using field ID 0.
+func nestedVariant(depth int, object bool) []byte {
+	header, idBytes := byte(variantBasicTypeArray), 0
+	if object {
+		header, idBytes = variantBasicTypeObject, 1
+	}
+	sizes, widths := make([]int, depth+1), make([]int, depth+1)
+	sizes[0] = 1
+	for k := 1; k <= depth; k++ {
+		widths[k] = 1
+		for c := sizes[k-1]; c > 0xff; c >>= 8 {
+			widths[k]++
+		}
+		sizes[k] = 2 + idBytes + 2*widths[k] + sizes[k-1]
+	}
+	out := make([]byte, 0, sizes[depth])
+	for k := depth; k >= 1; k-- {
+		// Both headers keep the offset width in bits 2-3 of the byte; field IDs stay one byte.
+		w := widths[k]
+		out = append(out, header|byte(w-1)<<2, 1)
+		out = append(out, make([]byte, idBytes+w)...)
+		for i, c := 0, sizes[k-1]; i < w; i, c = i+1, c>>8 {
+			out = append(out, byte(c))
+		}
+	}
+	return append(out, 0)
+}
+
+// TestDecodeContainer_NestingDepth checks that nesting past the limit fails, where 900,000 objects
+// used to overflow the stack, which no recover can catch (hangxie/parquet-go#749).
+func TestDecodeContainer_NestingDepth(t *testing.T) {
+	meta := &variantMetadata{dictionary: []string{"a"}}
+	for _, object := range []bool{false, true} {
+		for _, depth := range []int{maxVariantDepth, maxVariantDepth + 1, 900_000} {
+			t.Run(fmt.Sprintf("object=%v/depth=%d", object, depth), func(t *testing.T) {
+				val, err := decodeVariantValue(nestedVariant(depth, object), meta)
+				if depth > maxVariantDepth {
+					// Bare, as a path would repeat the same level a thousand times.
+					require.EqualError(t, err, fmt.Sprintf("decode variant value: VARIANT nests deeper than %d levels", maxVariantDepth))
+					return
+				}
+				require.NoError(t, err)
+				for range depth {
+					if object {
+						val = val.(map[string]any)["a"]
+					} else {
+						val = val.([]any)[0]
+					}
+				}
+				require.Nil(t, val)
+			})
+		}
+	}
+}
+
+// TestDecodeContainer_ErrorPathIsLinear checks that an error under deep nesting names each level
+// once, cutting long field names, where rewrapping per level allocated gigabytes.
+func TestDecodeContainer_ErrorPathIsLinear(t *testing.T) {
+	key := strings.Repeat("k", 10_000)
+	data := nestedVariant(maxVariantDepth, true)
+	data[len(data)-1] = 0xfc // primitive type 63, which is undefined
+	_, err := decodeVariantValue(data, &variantMetadata{dictionary: []string{key}})
+	level := fmt.Sprintf("decode object field %q: ", key[:32])
+	require.ErrorContains(t, err, "decode variant value: "+strings.Repeat(level, maxVariantDepth)+"unknown")
+	require.Less(t, len(err.Error()), 60*maxVariantDepth)
 }
 
 // TestDecodeObjectValue_TruncatedFieldIDs covers the field-ID bounds check.
