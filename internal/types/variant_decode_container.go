@@ -59,9 +59,9 @@ func (d variantDecoder) decodeObjectSized(data []byte, offset int, valueHeader u
 	if numElements > (len(data)-pos)/fieldIDSize {
 		return 0, nil, fmt.Errorf("not enough data for object field IDs")
 	}
-	fieldIDs := make([]int, numElements)
+	fieldIDs := make([]uint64, numElements)
 	for i := range numElements {
-		fieldIDs[i] = int(readLittleEndianUint(data[pos:pos+fieldIDSize], fieldIDSize))
+		fieldIDs[i] = readLittleEndianUint(data[pos:pos+fieldIDSize], fieldIDSize)
 		pos += fieldIDSize
 	}
 
@@ -69,9 +69,10 @@ func (d variantDecoder) decodeObjectSized(data []byte, offset int, valueHeader u
 	if numElements+1 > (len(data)-pos)/fieldOffsetSize {
 		return 0, nil, fmt.Errorf("not enough data for object field offsets")
 	}
-	fieldOffsets := make([]int, numElements+1)
+	// Offsets stay uint64 until checked against the value, so a 32-bit int cannot wrap them.
+	fieldOffsets := make([]uint64, numElements+1)
 	for i := range numElements + 1 {
-		fieldOffsets[i] = int(readLittleEndianUint(data[pos:pos+fieldOffsetSize], fieldOffsetSize))
+		fieldOffsets[i] = readLittleEndianUint(data[pos:pos+fieldOffsetSize], fieldOffsetSize)
 		pos += fieldOffsetSize
 	}
 
@@ -80,8 +81,8 @@ func (d variantDecoder) decodeObjectSized(data []byte, offset int, valueHeader u
 	valuesLength := fieldOffsets[numElements]
 	// Every caller trims data to the end of this value, so an object that does not end where
 	// the data does has been read with the wrong widths, however well its parts parse.
-	if valuesStart+valuesLength != len(data) {
-		return 0, nil, fmt.Errorf("object is %d bytes, value carries %d", valuesStart+valuesLength-offset, len(data)-offset)
+	if uint64(valuesStart)+valuesLength != uint64(len(data)) {
+		return 0, nil, fmt.Errorf("object is %d bytes, value carries %d", uint64(valuesStart-offset)+valuesLength, len(data)-offset)
 	}
 	if numElements == 0 {
 		if valuesLength != 0 {
@@ -97,32 +98,35 @@ func (d variantDecoder) decodeObjectSized(data []byte, offset int, valueHeader u
 
 	result := make(map[string]any)
 	for i := range numElements {
+		// Compared as uint64 so a 4-byte ID cannot wrap negative as a 32-bit int.
 		fieldID := fieldIDs[i]
-		if fieldID >= len(d.dictionary) {
+		if fieldID >= uint64(len(d.dictionary)) {
 			return 0, nil, fmt.Errorf("field ID %d exceeds dictionary size %d", fieldID, len(d.dictionary))
 		}
 		fieldName := d.dictionary[fieldID]
 
 		start := fieldOffsets[i]
-		valueOffset := valuesStart + start
 		end := fieldOffsets[i+1]
 		if ends != nil {
 			end = ends[start]
 		}
-		valueEnd := valuesStart + end
+		// objectValueEnds kept both within the value, which fits in an int.
+		valueOffset := valuesStart + int(start)
+		valueEnd := valuesStart + int(end)
 		consumed, val, err := d.decodeVariantValueAt(data[:valueEnd], valueOffset, budget)
 		if err != nil {
-			return 0, nil, fmt.Errorf("decode object field %q: %w", fieldName, err)
+			// Field names are cut so a long one repeated at every level stays small.
+			return 0, nil, atVariantPath(err, fmt.Sprintf("decode object field %.32q", fieldName))
 		}
 		if consumed != valueEnd-valueOffset {
-			return 0, nil, fmt.Errorf("decode object field %q: consumed %d of %d bytes", fieldName, consumed, valueEnd-valueOffset)
+			return 0, nil, fmt.Errorf("decode object field %.32q: consumed %d of %d bytes", fieldName, consumed, valueEnd-valueOffset)
 		}
 		result[fieldName] = val
 	}
 	return len(data) - offset, result, nil
 }
 
-func objectValueEnds(offsets []int) (map[int]int, error) {
+func objectValueEnds(offsets []uint64) (map[uint64]uint64, error) {
 	starts := offsets[:len(offsets)-1]
 	final := offsets[len(offsets)-1]
 	if slices.IsSorted(starts) {
@@ -137,12 +141,12 @@ func objectValueEnds(offsets []int) (map[int]int, error) {
 		return nil, nil
 	}
 
-	physical := append([]int(nil), starts...)
+	physical := append([]uint64(nil), starts...)
 	slices.Sort(physical)
 	if physical[0] != 0 {
 		return nil, fmt.Errorf("object first value offset is %d, must be 0", physical[0])
 	}
-	ends := make(map[int]int, len(starts))
+	ends := make(map[uint64]uint64, len(starts))
 	for i, start := range physical {
 		end := final
 		if i+1 < len(physical) {
@@ -176,16 +180,17 @@ func (d variantDecoder) decodeArrayValue(data []byte, offset int, valueHeader ui
 	if numElements+1 > (len(data)-pos)/elementOffsetSize {
 		return 0, nil, fmt.Errorf("not enough data for array element offsets")
 	}
-	elementOffsets := make([]int, numElements+1)
+	// Offsets stay uint64 until checked against the value, so a 32-bit int cannot wrap them.
+	elementOffsets := make([]uint64, numElements+1)
 	for i := range numElements + 1 {
-		elementOffsets[i] = int(readLittleEndianUint(data[pos:pos+elementOffsetSize], elementOffsetSize))
+		elementOffsets[i] = readLittleEndianUint(data[pos:pos+elementOffsetSize], elementOffsetSize)
 		pos += elementOffsetSize
 	}
 
 	// Decode values
 	valuesStart := pos
 	valuesLength := elementOffsets[numElements]
-	if valuesLength > len(data)-valuesStart {
+	if valuesLength > uint64(len(data)-valuesStart) {
 		return 0, nil, fmt.Errorf("array values exceed data")
 	}
 	if elementOffsets[0] != 0 {
@@ -202,11 +207,12 @@ func (d variantDecoder) decodeArrayValue(data []byte, offset int, valueHeader ui
 
 	result := make([]any, numElements)
 	for i := range numElements {
-		valueOffset := valuesStart + elementOffsets[i]
-		valueEnd := valuesStart + elementOffsets[i+1]
+		// Ascending from zero to valuesLength, every offset fits in an int.
+		valueOffset := valuesStart + int(elementOffsets[i])
+		valueEnd := valuesStart + int(elementOffsets[i+1])
 		consumed, val, err := d.decodeVariantValueAt(data[:valueEnd], valueOffset, budget)
 		if err != nil {
-			return 0, nil, fmt.Errorf("decode array element %d: %w", i, err)
+			return 0, nil, atVariantPath(err, fmt.Sprintf("decode array element %d", i))
 		}
 		if consumed != valueEnd-valueOffset {
 			return 0, nil, fmt.Errorf("decode array element %d: consumed %d of %d bytes", i, consumed, valueEnd-valueOffset)
@@ -215,6 +221,6 @@ func (d variantDecoder) decodeArrayValue(data []byte, offset int, valueHeader ui
 	}
 
 	// Total consumed bytes
-	totalConsumed := valuesStart + valuesLength - offset
+	totalConsumed := valuesStart + int(valuesLength) - offset
 	return totalConsumed, result, nil
 }
