@@ -154,9 +154,8 @@ func binaryStatisticsTruncationMode(schema *format.SchemaElement) binaryTruncati
 	return binaryTruncationRaw
 }
 
-// TruncateBinaryStatistics shortens eligible binary min/max values while
-// preserving safe lower and upper bounds. Unsupported logical values and
-// bounds without a valid shortened representation are left intact.
+// TruncateBinaryStatistics shortens eligible binary min and max values to bounds that stay safe,
+// leaving the rest intact.
 func TruncateBinaryStatistics(stats *format.Statistics, schema *format.SchemaElement, length int) {
 	if stats == nil {
 		return

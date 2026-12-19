@@ -13,9 +13,8 @@ type Chunk struct {
 	ChunkHeader *format.ColumnChunk
 }
 
-// pagesToChunk is the internal implementation for converting pages to a chunk.
-// It handles both regular pages and pages with a dictionary page at the beginning.
-// The hasDictPage parameter indicates whether the first page is a dictionary page.
+// validatePagesAndGetMetadataIdx checks the page whose metadata the chunk takes, the first data
+// page, and returns its index and the first page whose statistics count.
 func validatePagesAndGetMetadataIdx(pages []*Page, hasDictPage bool) (int, int, error) {
 	metadataPageIdx := 0
 	statsStartIdx := 0

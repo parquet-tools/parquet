@@ -41,9 +41,8 @@ func TestDataPageCompressWithStatistics(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 
-	// Verify that statistics were set. BYTE_ARRAY has UNSIGNED sort order, so
-	// MinValue/MaxValue are populated but the deprecated (signed) Min/Max are
-	// omitted (PARQUET-251).
+	// BYTE_ARRAY sorts unsigned, so only MinValue/MaxValue are set, without the
+	// deprecated signed Min/Max (PARQUET-251).
 	require.NotNil(t, page.Header.DataPageHeader.Statistics)
 	require.NotNil(t, page.Header.DataPageHeader.Statistics.MaxValue)
 	require.NotNil(t, page.Header.DataPageHeader.Statistics.MinValue)
@@ -548,10 +547,8 @@ func TestTableToDataPages(t *testing.T) {
 }
 
 func TestTableToDataPagesRowAligned(t *testing.T) {
-	// Three rows of a repeated INT32 column, each row holding four values.
-	// A tiny page size would split a row mid-way if pages were sized purely by
-	// byte budget; row-aligned splitting must instead end every page on a row
-	// boundary (repetition level 0).
+	// Three rows of four values each: a tiny page size must still end every page
+	// on a row boundary.
 	const rowCount, valuesPerRow = 3, 4
 	values := make([]any, 0, rowCount*valuesPerRow)
 	defLevels := make([]int32, 0, rowCount*valuesPerRow)
@@ -1150,10 +1147,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
 		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
 
-		// A page carrying a value whose bounds cannot be read gets no bounding box: one
-		// built from the rest would not cover the page, and a reader pushing a spatial
-		// filter down to it would skip rows that match. Two bytes are no geometry type
-		// either, so the types go the same way and both are marked unknown.
+		// An unreadable value leaves no bounding box, which would skip matching rows;
+		// two bytes have no type either, so both halves are unknown.
 		require.Nil(t, bbox)
 		require.True(t, boundsUnknown)
 		require.True(t, stats.TypesUnknown)
@@ -1201,9 +1196,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 	})
 
 	t.Run("page_with_ewkb_header", func(t *testing.T) {
-		// PostGIS EWKB sets flag bits above the type code, so 0x20000001 is a Point
-		// carrying an SRID. The format's own type codes stop at 3007, and a code no
-		// reader recognises is worse in geospatial_types than no list at all.
+		// PostGIS EWKB's 0x20000001 is a Point with an SRID flag, past the format's codes,
+		// which stop at 3007, so it must stay out of geospatial_types.
 		point2D := []byte{0x1, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x24, 0x40, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x34, 0x40}
 		ewkb := binary.LittleEndian.AppendUint32([]byte{1}, 0x20000001)
 		ewkb = binary.LittleEndian.AppendUint32(ewkb, 4326)
@@ -1233,9 +1227,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 
 		require.Nil(t, bbox)
 		require.Nil(t, geoTypes)
-		// A geospatial column holding something that is not bytes holds a value with no
-		// coordinates to measure and no header to read, both of which the chunk has to
-		// treat as unknown.
+		// A value that is not bytes has no coordinates or header, so both halves are
+		// unknown.
 		require.True(t, boundsUnknown)
 		require.True(t, stats.TypesUnknown)
 	})
@@ -1686,9 +1679,8 @@ func TestDataPageV2Compress_ReturnsCompressedBuffers(t *testing.T) {
 }
 
 func TestDataPageV2Compress_SkipsCompressionWhenNoGain(t *testing.T) {
-	// When compression doesn't reduce size, the writer should store the data
-	// uncompressed and set is_compressed=false. This is standard practice in
-	// other Parquet implementations (e.g., PyArrow).
+	// Like PyArrow, data that compression does not shrink is stored uncompressed,
+	// with is_compressed=false.
 	table := &Table{
 		Schema: &format.SchemaElement{
 			Type: common.ToPtr(format.Type_INT32),
@@ -1873,9 +1865,8 @@ func TestCompressAndSerializePage_ErrorPaths(t *testing.T) {
 	})
 }
 
-// TestTableToDataPagesWithOption_ErrorPaths exercises the wrapped errors in
-// TableToDataPagesWithOption: the scanPageValues "page scan index" wrap
-// triggered by checkRequiredNil.
+// TestTableToDataPagesWithOption_ErrorPaths covers the "page scan index" error that checkRequiredNil
+// raises.
 func TestTableToDataPagesWithOption_ErrorPaths(t *testing.T) {
 	t.Run("scan_required_nil", func(t *testing.T) {
 		table := &Table{
@@ -1970,10 +1961,8 @@ func TestDataPageCompress_WithRepeatedValues(t *testing.T) {
 	require.NotEmpty(t, data)
 }
 
-// TestPageGeospatialStatisticsKeepsTypesWithNoReader covers a recognized WKB geometry type
-// this library has no reader for, such as Triangle. The two halves part company: the
-// type list carries what the header declares, and the bounds withdraw because no reader
-// here can place the coordinates.
+// TestPageGeospatialStatisticsKeepsTypesWithNoReader checks that a type with no reader, such as
+// Triangle, keeps its declared type but withdraws the bounds.
 func TestPageGeospatialStatisticsKeepsTypesWithNoReader(t *testing.T) {
 	// A Triangle (17) and a TIN (16), headers only: the coordinate readers never get past
 	// the type, so the body does not matter.
@@ -2016,9 +2005,8 @@ func TestPageGeospatialStatisticsEmptyValue(t *testing.T) {
 		// A null is absence, and the definition level carries it: the rest of the page
 		// still measures.
 		{"null alongside a point", []any{point, nil}, []int32{1, 0}, pointBBox, []int32{1}, false},
-		// An empty value is not absence. WKB has no zero-byte form, so the column holds
-		// something neither half can read, and a statistic over the rest would describe
-		// less than the page does.
+		// An empty value is not a null, and WKB has no zero-byte form, so neither
+		// half can be read.
 		{"empty string", []any{point, ""}, []int32{1, 1}, nil, nil, true},
 		{"empty bytes", []any{point, []byte{}}, []int32{1, 1}, nil, nil, true},
 		{"only an empty value", []any{""}, []int32{1}, nil, nil, true},

@@ -286,9 +286,8 @@ func TestAppendKeyValue(t *testing.T) {
 	}
 }
 
-// BenchmarkMarshalJSONMapKeys writes 100 rows of a 50-entry MAP per key kind; nestedN keys hold
-// MAPs N levels deep.
-// Compare two commits with: go test ./marshal -run '^$' -bench MarshalJSONMapKeys -count 5
+// BenchmarkMarshalJSONMapKeys writes 100 rows of a 50-entry MAP per key kind, nestedN keys holding
+// MAPs N deep. Compare commits with -run '^$' -bench MarshalJSONMapKeys -count 5.
 func BenchmarkMarshalJSONMapKeys(b *testing.B) {
 	for _, tc := range []struct {
 		name, key string

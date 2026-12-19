@@ -322,9 +322,8 @@ func TestSetPageStatistics_ByteArrayStripsLengthPrefix(t *testing.T) {
 	require.Equal(t, []byte("xyz"), stats.MaxValue)
 }
 
-// TestComputeLevelHistogramsOmitsUnmeasuredByteArray pins that a caller which hands over
-// values that do not line up with the page's levels publishes no statistic, rather than the
-// plausible zero that a nil slice used to produce.
+// TestComputeLevelHistogramsOmitsUnmeasuredByteArray pins that values not aligned with the page's
+// levels publish no byte-array statistic rather than zero.
 func TestComputeLevelHistogramsOmitsUnmeasuredByteArray(t *testing.T) {
 	newPage := func() *Page {
 		page := NewDataPage()
@@ -355,9 +354,8 @@ func TestComputeLevelHistogramsOmitsUnmeasuredByteArray(t *testing.T) {
 	}
 }
 
-// TestComputeLevelHistograms_OmitStats pins which of these the tag skips: the byte-array
-// walk, and not the row count or the level histograms, which the offset index and the
-// all-null page detection read whether statistics are written or not.
+// TestComputeLevelHistograms_OmitStats pins that omitstats skips only the byte-array walk, as the
+// offset index and null-page detection need the rest.
 func TestComputeLevelHistograms_OmitStats(t *testing.T) {
 	byteArrayType := format.Type_BYTE_ARRAY
 	newPage := func(omitStats bool) *Page {

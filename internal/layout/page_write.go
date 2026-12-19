@@ -37,9 +37,8 @@ func (h *headerInt32s) narrow(n int, field string) int32 {
 	return int32(n)
 }
 
-// serializePage applies optional CRC, serializes the page header via Thrift,
-// and assembles page.RawData from the serialized header and compressed data.
-// This is the shared post-compression pipeline for all page types.
+// serializePage sets any CRC, serializes the header and builds page.RawData from it and the
+// compressed data, for every page type.
 func serializePage(page *Page, opt PageWriteOption, compressedData ...[]byte) error {
 	if opt.WriteCRC {
 		crc := int32(common.ComputePageCRC(compressedData...))
@@ -85,14 +84,8 @@ func scanPageValues(table *Table, startIdx int, pageSize int32, omitStats bool, 
 	}
 
 	for r.endIdx < totalLn {
-		// A data page may only end on a row boundary — a repetition-level-0
-		// entry. A repeated column contributes a run of values per row (until
-		// the next rep-0 entry); splitting that run across pages would leave a
-		// page starting mid-row, which the offset index cannot address (its
-		// first_row_index must name a row start and increase strictly). Once
-		// the size budget is met, keep scanning to the next rep-0 entry before
-		// ending the page. Flat columns have a rep-0 entry at every value, so
-		// this never extends a page.
+		// The offset index needs pages to start rows, so past the budget a page runs on to the next
+		// repetition level 0, which in a flat column is the next value.
 		if r.endIdx > startIdx && r.size >= int64(pageSize) && table.RepetitionLevels[r.endIdx] == 0 {
 			break
 		}
@@ -232,16 +225,13 @@ func TableToDataPagesWithOption(table *Table, opt PageWriteOption) ([]*Page, int
 	return res, totSize, nil
 }
 
-// pageGeospatialStats is what a page can say about the geospatial values it holds.
-//
-// Either half can be unknown on its own: a Z or M geometry has a readable type and
-// coordinates this library cannot place, while bytes that are not WKB have neither.
+// pageGeospatialStats is a page's geospatial bounds and types, either of which can be unknown:
+// Z and M geometries have readable types only, and non-WKB bytes neither.
 type pageGeospatialStats struct {
 	BBox  *format.BoundingBox
 	Types []int32
-	// BoundsUnknown marks a value whose coordinates could not be read, and TypesUnknown
-	// one whose geometry type could not. Bounds around the rest would be smaller than the
-	// page, and a type list from the rest would say the page holds only those types.
+	// BoundsUnknown and TypesUnknown mark values whose coordinates or type could not be
+	// read, as statistics over the rest would describe less than the page.
 	BoundsUnknown bool
 	TypesUnknown  bool
 }
@@ -280,9 +270,8 @@ func computePageGeospatialStatistics(values []any, definitionLevels []int32, max
 			continue
 		}
 
-		// An empty value is not an absent one: parquet spells absence with a null, which the
-		// definition level above already skipped, and WKB has no zero-byte form. So this is
-		// a value the column holds that nothing here can measure.
+		// An empty value is not a null, which the definition level skipped, and WKB has no
+		// zero-byte form, so nothing here can measure it.
 		if len(wkbBytes) == 0 {
 			stats.BoundsUnknown = true
 			stats.TypesUnknown = true
@@ -318,9 +307,8 @@ func computePageGeospatialStatistics(values []any, definitionLevels []int32, max
 	return stats
 }
 
-// extractGeometryType reads the geometry type from a WKB header, reporting false for one
-// the format does not define. The readers that build the bounding box check the same
-// header, so the two halves of the statistic agree about what counts as WKB.
+// extractGeometryType reads the type from a WKB header, false if the format does not define it;
+// the bounding box readers check the same header, so both halves agree.
 func extractGeometryType(wkb []byte) (int32, bool) {
 	return types.WKBGeometryType(wkb)
 }

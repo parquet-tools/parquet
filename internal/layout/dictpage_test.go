@@ -294,9 +294,8 @@ func TestDictPageGeospatialStatisticsMatchPlain(t *testing.T) {
 	}
 }
 
-// TestDictPageGeospatialUnreadableWithdrawsBounds covers a dictionary page holding a value
-// the walk cannot read. The rule #437 set for plain pages applies here too: the box is
-// withdrawn rather than drawn around the values that were readable.
+// TestDictPageGeospatialUnreadableWithdrawsBounds checks that an unreadable value withdraws a
+// dictionary page's box, as #437 does for plain pages.
 func TestDictPageGeospatialUnreadableWithdrawsBounds(t *testing.T) {
 	values := []any{wkbPointAt(-170, -80), "not-wkb-at-all"}
 	opt := PageWriteOption{PageSize: 1024, CompressType: format.CompressionCodec_UNCOMPRESSED}
@@ -314,9 +313,8 @@ func TestDictPageGeospatialUnreadableWithdrawsBounds(t *testing.T) {
 
 // TestDictPageGeospatialAcrossDictionaryFallback covers the transition #438 describes.
 func TestDictPageGeospatialAcrossDictionaryFallback(t *testing.T) {
-	// The dictionary fills part way through, so the chunk holds dictionary pages followed by
-	// the plain pages that took over, and only the plain ones used to measure their values.
-	// A far-away first point, so a box built from the rest would visibly exclude it.
+	// The dictionary fills part way, so plain pages follow the dictionary ones; the far-away
+	// first point shows whether a box excludes it.
 	values := []any{wkbPointAt(-170, -80), wkbPointAt(10.5, 20.3), wkbPointAt(30, 40)}
 
 	// One encoded value is 25 bytes, so the limit admits the first and refuses the second,
@@ -338,9 +336,8 @@ func TestDictPageGeospatialAcrossDictionaryFallback(t *testing.T) {
 	require.Equal(t, 40.0, bbox.Ymax)
 }
 
-// TestDictPageIntervalHasNoMinMax covers the other annotation setPageStats withholds min/max
-// for. The specification leaves INTERVAL's sort order undefined, so neither encoding writes
-// bounds for it; the dictionary path used to write them from the raw bytes.
+// TestDictPageIntervalHasNoMinMax checks that dictionary pages, like plain ones, write no bounds
+// for INTERVAL, whose sort order is undefined.
 func TestDictPageIntervalHasNoMinMax(t *testing.T) {
 	interval := func(b ...byte) string {
 		v := make([]byte, 12)
@@ -484,9 +481,8 @@ func TestDictPageUnencodedByteArrayDataBytesAcrossFallback(t *testing.T) {
 	require.Equal(t, int64(12), sumPageByteArrayBytes(t, pages))
 }
 
-// TestDictPageUnencodedByteArrayDataBytesRepeated covers a repeated column, where a page
-// runs on past its size budget to the next row boundary, so page ranges come out uneven and
-// the slice handed to the histogram has to follow them.
+// TestDictPageUnencodedByteArrayDataBytesRepeated covers a repeated column, whose pages run to
+// row boundaries in uneven ranges that the histogram's slice must follow.
 func TestDictPageUnencodedByteArrayDataBytesRepeated(t *testing.T) {
 	// Two rows: ["a", "bc"] and ["cde"].
 	table := func() *Table {

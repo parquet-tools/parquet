@@ -87,9 +87,8 @@ func TableToDictDataPagesWithOption(dictRec *DictRecType, table *Table, opt Page
 		// Values in DataTable of a DictPage is nil for optimization.
 		// page.DataTable.Values = values
 
-		// A dict page leaves DataTable.Values nil, so the values it measured come from the
-		// table directly. Everything else is the plain page's rule, applied by one function
-		// so a column's statistics do not depend on its encoding.
+		// A dictionary page leaves DataTable.Values nil, so measure the table's values; one
+		// function applies the plain page's rules, so statistics ignore the encoding.
 		pageValues := table.Values[i:scan.endIdx]
 		setPageStats(page, pageStats{
 			values:      pageValues,

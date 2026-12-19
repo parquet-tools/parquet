@@ -73,11 +73,8 @@ func (page *Page) EncodingValues(valuesBuf []any) ([]byte, error) {
 	}
 }
 
-// computeLevelHistograms builds the row count, level histograms and byte-array size, which
-// survive DataTable being nilled out later and feed ColumnIndex and SizeStatistics.
-//
-// values must be index-aligned with page.DataTable.DefinitionLevels and the same length; a
-// dictionary page carries them outside DataTable, so it passes the table slice it scanned.
+// computeLevelHistograms keeps the row count, level histograms and byte-array size for the indexes
+// past DataTable's release; values must align with DataTable.DefinitionLevels.
 func (page *Page) computeLevelHistograms(values []any) {
 	if page.DataTable == nil {
 		return
@@ -130,9 +127,8 @@ func (page *Page) computeLevelHistograms(values []any) {
 	}
 }
 
-// setPageStatistics sets the min/max/null statistics on a Statistics object.
-// MinValue/MaxValue are always written; the deprecated Min/Max (PARQUET-251,
-// signed byte-wise) only for signed sort orders.
+// setPageStatistics sets min, max and null count, writing the deprecated Min/Max (PARQUET-251)
+// only for signed sort orders.
 func (page *Page) setPageStatistics(stats *format.Statistics) error {
 	signed := common.IsSignedSortOrder(page.Schema.Type, page.Schema.ConvertedType, page.Schema.LogicalType)
 	if page.MaxVal != nil {
@@ -170,9 +166,8 @@ func (page *Page) setPageStatistics(stats *format.Statistics) error {
 func (page *Page) dataPageCompress(compressType format.CompressionCodec, c *compress.Compressor) ([]byte, error) {
 	ln := len(page.DataTable.DefinitionLevels)
 
-	// valuesBuf == nil means "up to i, every item in DefinitionLevels was
-	// MaxDefinitionLevel and non-nil". This lets us avoid allocating the array for the
-	// (somewhat) common case of "all values present".
+	// valuesBuf stays nil while every value so far is present, saving an allocation
+	// in that common case.
 	var valuesBuf []any
 	for i := range ln {
 		if page.DataTable.Values[i] == nil {
@@ -322,9 +317,8 @@ func (page *Page) dataPageV2Compress(compressType format.CompressionCodec, c *co
 		return nil, nil, nil, fmt.Errorf("compress v2 page: %w", err)
 	}
 
-	// If compression didn't reduce size, store data uncompressed and set
-	// is_compressed=false. This is standard practice in Parquet writers
-	// (e.g., PyArrow) to avoid wasting space and CPU on decompression.
+	// Like PyArrow, store data that compression did not shrink uncompressed, with
+	// is_compressed=false.
 	isCompressed := len(dataEncodeBuf) < len(valuesRawBuf)
 	if !isCompressed {
 		dataEncodeBuf = valuesRawBuf

@@ -10,17 +10,12 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// TestVariantReconstructor_reconstructElementChildren covers the code path where
-// a LIST element contains non-variant struct children (not Metadata/Value/Typed_value),
-// which routes through reconstructElementChildren and collectChildValues.
+// TestVariantReconstructor_reconstructElementChildren covers LIST elements with struct children
+// other than a VARIANT's, which take reconstructElementChildren.
 func TestVariantReconstructor_reconstructElementChildren(t *testing.T) {
 	t.Run("list_of_struct_elements", func(t *testing.T) {
-		// Schema:  Root.Var (LIST)
-		//            List (REPEATED)
-		//              Element
-		//                A  int32
-		//                B  string
-		// Two values in row 0 (RepetitionLevel 0 and 1).
+		// Root.Var is a LIST whose Element holds A int32 and B string, with two
+		// values in row 0.
 
 		aPath := []string{common.ParGoRootInName, "Var", "List", "Element", "A"}
 		bPath := []string{common.ParGoRootInName, "Var", "List", "Element", "B"}

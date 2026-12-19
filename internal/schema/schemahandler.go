@@ -295,13 +295,8 @@ func (sh *SchemaHandler) CreateInExMap() {
 	}
 }
 
-// ConvertToInPathStr converts a column path to its internal (in-path) form.
-//
-// Path components must be separated by common.ParGoPathDelimiter; that is the
-// only accepted separator. A "." is treated as an ordinary character, so column
-// names that contain a dot (Parquet permits e.g. parquet:"name=a.b") are a
-// single path component and remain addressable. Use common.PathToStr to build a
-// path from its components.
+// ConvertToInPathStr converts a path joined by common.ParGoPathDelimiter, as common.PathToStr
+// builds it, to its internal form; "." is part of a name such as "a.b".
 func (sh *SchemaHandler) ConvertToInPathStr(pathStr string) (string, error) {
 	if sh.ambiguousPaths[pathStr] {
 		return "", perr.Errorf(perr.ErrSchemaMismatch, "ambiguous column path %s matches several file columns", columnpath.Format(common.StrToPath(pathStr)))

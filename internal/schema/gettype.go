@@ -19,22 +19,7 @@ type VariantSchemaInfo struct {
 	IsShredded     bool    // True if the variant has typed_value columns
 }
 
-// isValidVariantSchema checks if a schema element at idx represents a valid VARIANT type
-// per the Parquet spec. Supports both unshredded (2 children: metadata + value) and
-// shredded variants (2+ children: metadata + optional value + typed_value columns).
-//
-// Unshredded format:
-//
-//	GROUP Variant (VARIANT)
-//	├── metadata (BYTE_ARRAY, REQUIRED)
-//	└── value (BYTE_ARRAY, REQUIRED)
-//
-// Shredded format:
-//
-//	GROUP Variant (VARIANT)
-//	├── metadata (BYTE_ARRAY, REQUIRED)
-//	├── value (BYTE_ARRAY, OPTIONAL)        ← OPTIONAL when shredded
-//	└── typed_value (various types, OPTIONAL)
+// isVariantMetadataChild reports whether child is a VARIANT's REQUIRED BYTE_ARRAY metadata.
 func isVariantMetadataChild(child *format.SchemaElement) bool {
 	return child.Type != nil && *child.Type == format.Type_BYTE_ARRAY &&
 		child.RepetitionType != nil && *child.RepetitionType == format.FieldRepetitionType_REQUIRED
@@ -52,6 +37,8 @@ func isOptionalChild(child *format.SchemaElement) bool {
 	return child.RepetitionType != nil && *child.RepetitionType == format.FieldRepetitionType_OPTIONAL
 }
 
+// isValidVariantSchema reports whether the element at idx is a VARIANT group: REQUIRED binary
+// metadata, binary value, OPTIONAL when shredded, and an optional typed_value.
 func (sh *SchemaHandler) isValidVariantSchema(idx int32, children []int32) bool {
 	elem := sh.SchemaElements[idx]
 

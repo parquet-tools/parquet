@@ -12,10 +12,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/encryption"
 )
 
-// maxHeaderModuleBytes is the ceiling for an encrypted header module. Its plaintext is already
-// bounded by the Thrift decoder's message limit, and the module carries a GCM nonce and tag on
-// top, so no header that could be decoded is refused earlier however many extension fields it
-// carries. Bounds taken from the file only ever tighten this.
+// maxHeaderModuleBytes caps an encrypted header module at the Thrift message limit plus GCM's
+// nonce and tag, so no decodable header is refused; file bounds only tighten it.
 const maxHeaderModuleBytes = thrift.DEFAULT_MAX_MESSAGE_SIZE + encryption.GCMOverhead
 
 // ReadOptions configures encrypted bloom filter reads.
@@ -27,9 +25,8 @@ type ReadOptions struct {
 	RowGroupOrdinal int16
 	ColumnOrdinal   int16
 
-	// MaxHeaderModuleSize bounds the encrypted header module, normally the filter's stored
-	// length from ColumnMetaData. Zero falls back to maxHeaderModuleBytes. Metadata is part of
-	// the file, so it only ever tightens the bound.
+	// MaxHeaderModuleSize bounds the encrypted header module, normally by the filter's stored length;
+	// zero means maxHeaderModuleBytes, which file metadata can only tighten.
 	MaxHeaderModuleSize int64
 }
 
@@ -160,9 +157,8 @@ func readEncryptedHeaderAt(r io.ReadSeeker, offset int64, opt ReadOptions) (*for
 	return header, nil
 }
 
-// limitToAvailable tightens a module size limit to the bytes left in the file, so a length
-// prefix cannot authorize an allocation the file could never satisfy. Readers that cannot
-// report their length keep the caller's limit.
+// limitToAvailable caps a module size at the bytes left in the file, so a length prefix cannot
+// force a larger allocation; readers of unknown length keep the limit.
 func limitToAvailable(r io.ReadSeeker, limit int64) int64 {
 	cur, err := r.Seek(0, io.SeekCurrent)
 	if err != nil {

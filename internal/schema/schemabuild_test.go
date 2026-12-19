@@ -11,9 +11,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
-// TestNewSchemaHandlerFromSchemaList_MalformedChildren guards the index-out-of-range
-// panic fuzzing found: a schema whose declared NumChildren exceeds the number of
-// elements must not over-index the element slice during DFS traversal.
+// TestNewSchemaHandlerFromSchemaList_MalformedChildren checks that NumChildren past the element
+// count, which fuzzing found, does not over-index the walk.
 func TestNewSchemaHandlerFromSchemaList_MalformedChildren(t *testing.T) {
 	// Root claims 5 children but only one more element follows.
 	schemas := []*format.SchemaElement{
@@ -398,10 +397,7 @@ func TestNewSchemaHandlerFromStruct_VariantInfo(t *testing.T) {
 	sh, err := NewSchemaHandlerFromStruct(new(AllTypes))
 	require.NoError(t, err)
 
-	// Parquet_go_root (0)
-	//   Variant (1)
-	//     metadata (2)
-	//     value (3)
+	// Elements: Parquet_go_root (0), Variant (1), and its metadata (2) and value (3).
 
 	require.Equal(t, int32(2), sh.SchemaElements[1].GetNumChildren())
 	require.NotNil(t, sh.SchemaElements[1].LogicalType)

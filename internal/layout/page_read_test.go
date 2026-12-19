@@ -521,11 +521,8 @@ func TestReadPageRawData_NilOptsUsesDefaults(t *testing.T) {
 }
 
 func TestReadPageV2IsCompressedFalse(t *testing.T) {
-	// Regression test: DATA_PAGE_V2 with is_compressed=false should not
-	// attempt decompression, even when the column's codec is SNAPPY.
-	// Previously, ReadPage unconditionally decompressed V2 data pages,
-	// causing "corrupt input" errors for files written by other libraries
-	// (e.g., PyArrow) that set is_compressed=false.
+	// A DATA_PAGE_V2 with is_compressed=false, as PyArrow writes, must not be
+	// decompressed, even in a SNAPPY column.
 	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",

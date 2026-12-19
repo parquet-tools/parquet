@@ -41,9 +41,7 @@ func aggregatePageMetrics(pages []*Page, statsStartIdx int, funcTable common.Fun
 	for encoding := range encodingsMap {
 		encodings = append(encodings, encoding)
 	}
-	// Sort for deterministic output: map iteration order is randomized, which
-	// would otherwise make ColumnMetaData.Encodings order vary between runs and
-	// produce byte-different files for identical input.
+	// Map iteration order is random, so sort to write identical input identically.
 	slices.Sort(encodings)
 	return numValues, totalUncompressed, totalCompressed, minVal, maxVal, nullCount, encodings
 }
@@ -85,9 +83,8 @@ func populateStatistics(metaData *format.ColumnMetaData, schema *format.SchemaEl
 	return nil
 }
 
-// aggregateSizeStatistics combines per-page level histograms and byte array
-// sizes into a single SizeStatistics for the column chunk. Returns nil if
-// there is nothing to report (all levels are 0 and not a BYTE_ARRAY column).
+// aggregateSizeStatistics combines the pages' level histograms and byte-array sizes into the
+// chunk's SizeStatistics, or nil if there is nothing to report.
 func aggregateSizeStatistics(pages []*Page, statsStartIdx int) *format.SizeStatistics {
 	var defHist []int64
 	var repHist []int64
@@ -147,11 +144,8 @@ func aggregateSizeStatistics(pages []*Page, statsStartIdx int) *format.SizeStati
 	return ss
 }
 
-// aggregateGeospatialStatistics combines geospatial statistics from multiple pages. Either
-// half is withheld when a page could not read it: bounds around the pages that were read
-// would leave out a value the chunk holds, and a type list from them would say the chunk
-// holds only those types. The two are tracked apart, since a Z or M geometry carries a
-// readable type and coordinates this library cannot place.
+// aggregateGeospatialStatistics combines pages' bounds and types, withholding either if any page
+// could not read it; Z and M geometries have readable types but unread bounds.
 func aggregateGeospatialStatistics(pages []*Page) (*format.BoundingBox, []int32) {
 	if len(pages) == 0 {
 		return nil, nil

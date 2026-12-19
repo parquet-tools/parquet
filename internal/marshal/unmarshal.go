@@ -41,11 +41,8 @@ type unmarshalState struct {
 	prevSliceRecord   *SliceRecord
 }
 
-// valueIdentity keys a reflect.Value by its underlying storage, used by the
-// record maps in place of the reflect.Value itself, whose equality the Go spec
-// does not define for identity use. The typed *T pointer (not a bare uintptr)
-// keeps the storage GC-visible and distinguishes values by type as well as
-// address. Every value tracked here is addressable.
+// valueIdentity keys an addressable reflect.Value by a typed pointer to its storage, which, unlike
+// reflect.Value or uintptr, compares by identity and type and keeps it alive.
 func valueIdentity(v reflect.Value) any {
 	return v.Addr().Interface()
 }

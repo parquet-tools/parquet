@@ -50,9 +50,8 @@ func TestFloat16FuncTableTotalOrder(t *testing.T) {
 		})
 	}
 
-	// The total order above places NaN at both extremes, but the Parquet spec requires
-	// min/max statistics to be computed from non-NaN values only, so a NaN must not
-	// displace an existing bound in either direction.
+	// The total order puts NaN at both ends, but the spec keeps NaN out of bounds, so
+	// it must not displace a bound either way.
 	min, max, sz := ftab.MinMaxSize(le(0x8000), le(0x0000), le(0xFE00))
 	require.Equal(t, le(0x8000), min)
 	require.Equal(t, le(0x0000), max)

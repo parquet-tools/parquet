@@ -2,9 +2,8 @@ package common
 
 import "github.com/parquet-tools/parquet/format"
 
-// IsSignedSortOrder reports whether a column's sort order is SIGNED, gating the
-// deprecated signed Statistics.Min/Max fields (PARQUET-251). It follows the
-// parquet-mr/Arrow classification and FindFuncTable's type precedence.
+// IsSignedSortOrder reports whether a column sorts SIGNED, as parquet-mr and Arrow classify it,
+// which gates the deprecated Statistics.Min/Max (PARQUET-251).
 func IsSignedSortOrder(pT *format.Type, cT *format.ConvertedType, logT *format.LogicalType) bool {
 	if logT != nil {
 		switch {

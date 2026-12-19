@@ -65,9 +65,8 @@ func handleEmptyBinary(la, lb int, abs, bbs []byte, signed bool) (bool, bool) {
 		return false, true
 	}
 	if la == 0 {
-		// a is zero, b is non-zero
-		// for signed: zero < positive, zero > negative
-		// for unsigned: zero < any non-zero
+		// a is zero and b is not: zero sorts below everything unsigned, and between
+		// negatives and positives signed.
 		if signed {
 			return (bbs[0]>>7)&1 == 0, true // true if b is positive
 		}

@@ -73,9 +73,8 @@ func TestDecimalStringFuncTable_LessThan(t *testing.T) {
 }
 
 func TestIntervalFuncTable_NoSignBit(t *testing.T) {
-	// intervalFuncTable compares bytes unsigned from byte 11 down to 0,
-	// with no sign-bit special case (unlike int96FuncTable).
-	// A value with 0xff in byte 11 is GREATER than one with 0x00, regardless of sign.
+	// intervalFuncTable compares bytes 11 down to 0 unsigned, without int96FuncTable's
+	// sign bit, so 0xff in byte 11 is greater than 0x00.
 	table := intervalFuncTable{}
 
 	// Build two 12-byte strings differing only in byte 11.
@@ -88,9 +87,8 @@ func TestIntervalFuncTable_NoSignBit(t *testing.T) {
 	require.True(t, table.LessThan(base, withHighByte))
 }
 
-// TestFloatFuncTable_NaNExcludedFromBounds covers the Parquet spec rule that min/max
-// statistics must be computed from non-NaN values only: a NaN neither becomes a bound nor
-// displaces one, a NaN seeded accumulator is cleared, and infinities stay valid bounds.
+// TestFloatFuncTable_NaNExcludedFromBounds checks that NaN never becomes or displaces a bound, a
+// NaN seed is cleared, and infinities remain bounds.
 func TestFloatFuncTable_NaNExcludedFromBounds(t *testing.T) {
 	t.Run("float32", func(t *testing.T) {
 		table := float32FuncTable{}

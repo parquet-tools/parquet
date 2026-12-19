@@ -11,9 +11,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/perr"
 )
 
-// DefaultMaxDecompressedSize is the default maximum size for decompressed data (256 MB).
-// This helps prevent decompression bomb attacks where a small compressed payload
-// expands to exhaust available memory.
+// DefaultMaxDecompressedSize is the default decompressed size limit, 256 MB, against small payloads
+// that expand to exhaust memory.
 const DefaultMaxDecompressedSize = 256 * 1024 * 1024
 
 // NoSizeLimit disables the decompressed size limit; it is unsafe for untrusted input.
@@ -72,9 +71,8 @@ func WithMaxDecompressedSize(size int64) CompressorOption {
 	}
 }
 
-// WithCompressionLevel sets the compression level for a specific codec.
-// Not all codecs support compression levels. Returns an error during
-// NewCompressor if the codec does not support levels or the level is invalid.
+// WithCompressionLevel sets a codec's compression level; NewCompressor rejects codecs without
+// levels and invalid levels.
 func WithCompressionLevel(codec format.CompressionCodec, level int) CompressorOption {
 	return func(cfg *compressorConfig) error {
 		cfg.levels[codec] = &level

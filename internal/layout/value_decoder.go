@@ -144,9 +144,8 @@ func (d *valueDecoder) nextString() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Strings are immutable, so a value adding nothing to the last returned one
-	// reuses its bytes and allocates nothing to charge against the batch budget.
-	// A short prefix is copied instead, so it never pins more than twice its size.
+	// A value adding nothing to the last reuses its immutable string, costing no budget;
+	// a short prefix is copied so it never pins more than twice its size.
 	if d.shared && suffix == 0 && 2*len(d.previous) >= d.lastAlloc {
 		d.last = d.last[:len(d.previous)]
 		return d.last, nil

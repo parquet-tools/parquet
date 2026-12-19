@@ -50,9 +50,8 @@ func TestMarshalVariant(t *testing.T) {
 	require.Equal(t, 3, len(metadataTable.Values))
 	require.Equal(t, 3, len(valueTable.Values))
 
-	// HandleVariant serves this path as well as the JSON one, and it appends the encoded
-	// bytes to their tables directly, so the struct path states what those bytes are
-	// rather than only how many rows arrived.
+	// HandleVariant appends encoded bytes to the tables directly for this path and the
+	// JSON one, so check the bytes, not just the row count.
 	for i, want := range []types.Variant{
 		{Metadata: types.EncodeVariantMetadata([]string{"a"}), Value: types.EncodeVariantInt8(123)},
 		{Metadata: types.EncodeVariantMetadata([]string{"b"}), Value: types.EncodeVariantString("hello")},

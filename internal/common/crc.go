@@ -17,9 +17,8 @@ const (
 	CRCStrict
 )
 
-// ValidatePageCRC validates a page's CRC32 checksum against page data.
-// The CRC uses the IEEE polynomial (CRC-32/ISO 3309).
-// Multiple byte slices are hashed incrementally without concatenation.
+// ValidatePageCRC checks a page's IEEE CRC-32 over its data slices, hashed in turn without
+// concatenating them.
 func ValidatePageCRC(hasCRC bool, expectedCRC int32, mode CRCMode, pageData ...[]byte) error {
 	if mode == CRCIgnore {
 		return nil
@@ -44,9 +43,8 @@ func ValidatePageCRC(hasCRC bool, expectedCRC int32, mode CRCMode, pageData ...[
 	return nil
 }
 
-// ComputePageCRC computes CRC32 (IEEE polynomial) over page data.
-// Multiple byte slices are hashed incrementally without concatenation,
-// consistent with ValidatePageCRC.
+// ComputePageCRC computes the IEEE CRC-32 of page data slices, hashed in turn as ValidatePageCRC
+// does.
 func ComputePageCRC(pageData ...[]byte) uint32 {
 	h := crc32.NewIEEE()
 	for _, d := range pageData {
