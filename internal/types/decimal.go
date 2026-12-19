@@ -196,8 +196,7 @@ func strToDecimal(s string, pT *format.Type, precision, length, scale int) (any,
 	}
 }
 
-// fitsInTwosComplement reports whether v is representable in length bytes of big-endian
-// two's complement, the encoding StrIntToBinary produces for DECIMAL.
+// fitsInTwosComplement reports whether v is representable in length bytes of two's complement.
 func fitsInTwosComplement(v *big.Int, length int) bool {
 	max := new(big.Int).Lsh(big.NewInt(1), uint(length*8-1))
 	min := new(big.Int).Neg(max)

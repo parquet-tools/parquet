@@ -823,6 +823,36 @@ func TestRawModeWritePath(t *testing.T) {
 	}
 }
 
+func TestTextWritersDateAndINT96Range(t *testing.T) {
+	// Both writers convert text with the same functions; these values once saturated or wrapped.
+	testCases := map[string]struct {
+		tag  string
+		text string
+		want any
+	}{
+		"date-after-2262":  {"type=INT32, convertedtype=DATE", "2500-01-01", int32(193579)},
+		"date-before-1677": {"type=INT32, convertedtype=DATE", "1600-01-01", int32(-135140)},
+		"int96-above-max":  {"type=INT96", "39614081257132168796771975168", nil},
+		"int96-below-min":  {"type=INT96", "-39614081257132168796771975169", nil},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			tag := "name=" + csvJSONColumn + ", " + tc.tag
+			fromCSV, csvErr := writeCSVColumn(tag, []string{tc.text})
+			fromJSON, jsonErr := writeJSONColumn(tag, []any{tc.text})
+			if tc.want == nil {
+				require.ErrorContains(t, csvErr, "outside the signed 96-bit range")
+				require.ErrorContains(t, jsonErr, "outside the signed 96-bit range")
+				return
+			}
+			require.NoError(t, csvErr)
+			require.NoError(t, jsonErr)
+			require.Equal(t, []any{tc.want}, fromCSV)
+			require.Equal(t, []any{tc.want}, fromJSON)
+		})
+	}
+}
+
 // TestBSONInterpretedWritePath pins #417: both writers read a BSON column's text as
 // Extended JSON. Up to v3.8.3 CSVWriter stored the characters, doubly base64-encoding.
 func TestBSONInterpretedWritePath(t *testing.T) {

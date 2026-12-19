@@ -76,8 +76,8 @@ func strToINT96(s string) (string, error) {
 	if !ok {
 		return "", err
 	}
-	if num.BitLen() > int96ByteLength*8 {
-		return "", fmt.Errorf("INT96 %q exceeds %d bytes", s, int96ByteLength)
+	if !fitsInTwosComplement(num, int96ByteLength) {
+		return "", fmt.Errorf("INT96 %q is outside the signed 96-bit range", s)
 	}
 	return string(StrIntToBinary(s, "LittleEndian", int96ByteLength, true)), nil
 }
