@@ -53,6 +53,35 @@ func TestDeltaDecoderRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDeltaDecoderLegacySignExtendedZigZag(t *testing.T) {
+	// Earlier releases widened INT32 zigzag values through int32, sign-extending them to 10-byte varints.
+	legacy := func(v int32) []byte { return WriteUnsignedVarInt(uint64((v >> 31) ^ (v << 1))) }
+	stream := func(first, minDelta int32, n uint64) []byte {
+		res := append([]byte{128, 1, 4}, WriteUnsignedVarInt(n)...)
+		res = append(res, legacy(first)...)
+		res = append(res, legacy(minDelta)...)
+		return append(res, 0, 0, 0, 0)
+	}
+	testCases := map[string]struct {
+		data []byte
+		want []int32
+	}{
+		"first-value": {stream(1700000000, 60, 3), []int32{1700000000, 1700000060, 1700000120}},
+		"min-delta":   {stream(0, -(1<<30)-1, 2), []int32{0, -(1 << 30) - 1}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			d, err := NewDeltaDecoder(bytes.NewReader(tc.data), uint64(len(tc.want)), true)
+			require.NoError(t, err)
+			for _, want := range tc.want {
+				got, err := d.Next()
+				require.NoError(t, err)
+				require.Equal(t, int64(want), got)
+			}
+		})
+	}
+}
+
 func TestDeltaDecoderHugeZeroWidthMiniblock(t *testing.T) {
 	// One block and one miniblock representing over a billion identical values.
 	const count = uint64(1 << 30)

@@ -2,6 +2,7 @@ package encoding
 
 import (
 	"bytes"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -112,6 +113,84 @@ func TestWriteDelta(t *testing.T) {
 			require.Equal(t, string(data.expected), string(res))
 		}
 	})
+}
+
+func TestWriteDeltaSignedBoundaries(t *testing.T) {
+	int32Cases := map[string][]int32{
+		"epoch-seconds":       {1700000000, 1700000060, 1700000120},
+		"min":                 {math.MinInt32},
+		"max":                 {math.MaxInt32},
+		"zigzag-bit-31":       {1 << 30, -(1 << 30) - 1},
+		"wide-delta":          {0, -1, 2147483646},
+		"max-delta":           {0, math.MaxInt32, 0},
+		"wrapping-deltas":     {math.MinInt32, math.MaxInt32, math.MinInt32},
+		"wide-negative-delta": {math.MaxInt32, math.MinInt32, 0},
+	}
+	for name, vals := range int32Cases {
+		t.Run("int32/"+name, func(t *testing.T) {
+			src := make([]any, len(vals))
+			for i, v := range vals {
+				src[i] = v
+			}
+			data := WriteDeltaINT32(src)
+
+			got, err := ReadDeltaBinaryPackedINT32(bytes.NewReader(data), uint64(len(vals)))
+			require.NoError(t, err)
+			require.Equal(t, src, got)
+
+			d, err := NewDeltaDecoder(bytes.NewReader(data), uint64(len(vals)), true)
+			require.NoError(t, err)
+			for _, want := range vals {
+				v, err := d.Next()
+				require.NoError(t, err)
+				require.Equal(t, int64(want), v)
+			}
+		})
+	}
+
+	int64Cases := map[string][]int64{
+		"min":             {math.MinInt64},
+		"max":             {math.MaxInt64},
+		"zigzag-bit-63":   {1 << 62, -(1 << 62) - 1},
+		"max-delta":       {0, math.MaxInt64, 0},
+		"wrapping-deltas": {math.MinInt64, math.MaxInt64, math.MinInt64},
+	}
+	for name, vals := range int64Cases {
+		t.Run("int64/"+name, func(t *testing.T) {
+			src := make([]any, len(vals))
+			for i, v := range vals {
+				src[i] = v
+			}
+			data := WriteDeltaINT64(src)
+
+			got, err := ReadDeltaBinaryPackedINT64(bytes.NewReader(data), uint64(len(vals)))
+			require.NoError(t, err)
+			require.Equal(t, src, got)
+
+			d, err := NewDeltaDecoder(bytes.NewReader(data), uint64(len(vals)), false)
+			require.NoError(t, err)
+			for _, want := range vals {
+				v, err := d.Next()
+				require.NoError(t, err)
+				require.Equal(t, want, v)
+			}
+		})
+	}
+
+	// An INT32 zigzag value takes at most a 5-byte varint; other readers reject longer ones,
+	// while these decoders accept them, so only the bytes catch a regression.
+	varints := map[string]struct {
+		src  []any
+		want []byte
+	}{
+		"first-value": {[]any{int32(math.MinInt32)}, []byte{128, 1, 4, 1, 0xff, 0xff, 0xff, 0xff, 0x0f}},
+		"min-delta":   {[]any{int32(0), int32(math.MinInt32)}, []byte{128, 1, 4, 2, 0, 0xff, 0xff, 0xff, 0xff, 0x0f, 0, 0, 0, 0}},
+	}
+	for name, tc := range varints {
+		t.Run("int32-varint/"+name, func(t *testing.T) {
+			require.Equal(t, tc.want, WriteDeltaINT32(tc.src))
+		})
+	}
 }
 
 func TestWriteDeltaEmpty(t *testing.T) {

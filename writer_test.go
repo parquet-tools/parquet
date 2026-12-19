@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -165,6 +166,32 @@ func TestWriterRoundTrip(t *testing.T) {
 			require.Equal(t, want, readTestRows(t, out.Bytes()))
 		})
 	}
+}
+
+func TestWriterDeltaBinaryPackedRoundTrip(t *testing.T) {
+	type deltaRow struct {
+		I32 int32 `parquet:"name=i32, type=INT32, encoding=DELTA_BINARY_PACKED"`
+		I64 int64 `parquet:"name=i64, type=INT64, encoding=DELTA_BINARY_PACKED"`
+	}
+	want := []deltaRow{
+		{1700000000, 1700000000000},
+		{1700000060, math.MaxInt64},
+		{math.MaxInt32, 0},
+		{math.MinInt32, math.MinInt64},
+		{-1, math.MaxInt64},
+		{2147483646, -1},
+	}
+	var out bytes.Buffer
+	require.NoError(t, writeAll(context.Background(), &out, want, parquet.WithDataPageVersion(2)))
+
+	ctx := context.Background()
+	r, err := parquet.NewReader[deltaRow](ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	got := make([]deltaRow, len(want))
+	n, err := r.Read(ctx, got)
+	require.NoError(t, err)
+	require.Equal(t, want, got[:n])
 }
 
 func TestWriterWrite(t *testing.T) {

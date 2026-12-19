@@ -40,7 +40,8 @@ func WriteDeltaINT32(nums []any) []byte {
 	var numValuesInMiniBlock uint64 = 32
 
 	num := nums[0].(int32)
-	firstValue := uint64((num >> 31) ^ (num << 1))
+	// Widen through uint32 so a zigzag value with bit 31 set stays a 5-byte varint.
+	firstValue := uint64(uint32((num >> 31) ^ (num << 1)))
 
 	res = append(res, WriteUnsignedVarInt(blockSize)...)
 	res = append(res, WriteUnsignedVarInt(numMiniBlocksInBlock)...)
@@ -68,17 +69,17 @@ func WriteDeltaINT32(nums []any) []byte {
 		bitWidths := make([]byte, numMiniBlocksInBlock)
 
 		for j := range numMiniBlocksInBlock {
-			var maxValue int32 = 0
+			// The adjusted delta can reach 2^32-1, so its width is taken unsigned.
+			var maxValue uint32
 			for k := uint64(j) * numValuesInMiniBlock; k < uint64(j+1)*numValuesInMiniBlock; k++ {
-				blockBuf[k] = blockBuf[k].(int32) - minDelta
-				if blockBuf[k].(int32) > maxValue {
-					maxValue = blockBuf[k].(int32)
-				}
+				adjusted := blockBuf[k].(int32) - minDelta
+				blockBuf[k] = adjusted
+				maxValue = max(maxValue, uint32(adjusted))
 			}
-			bitWidths[j] = byte(bits.Len32(uint32(maxValue)))
+			bitWidths[j] = byte(bits.Len32(maxValue))
 		}
 
-		minDeltaZigZag := uint64((minDelta >> 31) ^ (minDelta << 1))
+		minDeltaZigZag := uint64(uint32((minDelta >> 31) ^ (minDelta << 1)))
 		res = append(res, WriteUnsignedVarInt(minDeltaZigZag)...)
 		res = append(res, bitWidths...)
 
@@ -136,14 +137,14 @@ func WriteDeltaINT64(nums []any) []byte {
 		bitWidths := make([]byte, numMiniBlocksInBlock)
 
 		for j := range numMiniBlocksInBlock {
-			var maxValue int64 = 0
+			// The adjusted delta can reach 2^64-1, so its width is taken unsigned.
+			var maxValue uint64
 			for k := uint64(j) * numValuesInMiniBlock; k < uint64(j+1)*numValuesInMiniBlock; k++ {
-				blockBuf[k] = blockBuf[k].(int64) - minDelta
-				if blockBuf[k].(int64) > maxValue {
-					maxValue = blockBuf[k].(int64)
-				}
+				adjusted := blockBuf[k].(int64) - minDelta
+				blockBuf[k] = adjusted
+				maxValue = max(maxValue, uint64(adjusted))
 			}
-			bitWidths[j] = byte(bits.Len64(uint64(maxValue)))
+			bitWidths[j] = byte(bits.Len64(maxValue))
 		}
 
 		minDeltaZigZag := uint64((minDelta >> 63) ^ (minDelta << 1))
