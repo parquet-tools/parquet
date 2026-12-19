@@ -46,15 +46,11 @@ type ColumnBufferType struct {
 	fileSchema        func() *schema.SchemaHandler // footer schema lookup
 	leafOrdinal       int                          // position of the file leaf read, and of its chunk in each row group
 
-	// dataTableNumRowsNormalized records that the increment converting DataTableNumRows
-	// from "one less than actual" to the real count has already been applied at
-	// completion, so it is never applied twice — neither by repeated NextRowGroup calls
-	// past the end (which would report phantom rows) nor across the shared skip-then-read
-	// use of a column buffer.
+	// dataTableNumRowsNormalized records that DataTableNumRows got its one-time increment to the
+	// real count, so calls past the end or a skip then read cannot add phantom rows.
 	dataTableNumRowsNormalized bool
-	// indexedPagesRemaining counts data pages left to read on a cursor positioned by
-	// the offset index; zero means no such cursor is active. Reaching zero marks the
-	// column chunk as fully consumed even though earlier pages were skipped unread.
+	// indexedPagesRemaining counts the pages left on an offset-index cursor, zero for none;
+	// reaching zero marks the chunk consumed despite skipped pages.
 	indexedPagesRemaining    int
 	indexedDictionaryPending bool
 	// cursorInvalid marks a cursor that a failed column read or skip left at an unknown row.
@@ -89,9 +85,8 @@ func newColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, sch
 	if err := opts.Validate(); err != nil {
 		return nil, err
 	}
-	// If the path exists in the schema handler map, validate its type to catch
-	// corrupt or unsupported schemas early. Otherwise, skip validation because
-	// some callers rely on locating columns by footer path only.
+	// Validate the type of a path in the schema map to catch bad schemas early; some
+	// callers locate columns by footer path only.
 	if schemaHandler.MapIndex != nil {
 		if _, exists := schemaHandler.MapIndex[pathStr]; exists {
 			if _, err := schemaHandler.GetType(pathStr); err != nil {
@@ -163,12 +158,8 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 	rowGroups := cbt.Footer.GetRowGroups()
 	ln := int64(len(rowGroups))
 	if cbt.RowGroupIndex >= ln {
-		// Normalize DataTableNumRows (kept one smaller than the real row count while
-		// reading) to the real count. Apply the increment only once and only while rows
-		// are actually buffered, but record that terminal exhaustion has been observed
-		// unconditionally — otherwise a drained buffer (DataTableNumRows < 0) would leave
-		// the flag unset, letting a later read increment a count ReadRows has since reset
-		// to 0 and report a phantom row (which can panic callers slicing values by it).
+		// Raise the one-less DataTableNumRows once while rows are buffered, but always set the flag,
+		// or a later read could raise a count ReadRows reset to 0 into a phantom row.
 		if ln > 0 {
 			if !cbt.dataTableNumRowsNormalized && cbt.DataTableNumRows >= 0 {
 				cbt.DataTableNumRows++

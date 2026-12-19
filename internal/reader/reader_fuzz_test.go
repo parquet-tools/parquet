@@ -18,9 +18,8 @@ type fuzzReaderRow struct {
 	Tags []string `parquet:"name=tags, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
 }
 
-// validReaderSeed builds a small, valid parquet file (with bloom filters and a
-// page index) to seed the fuzzer. Coverage-guided mutation of this seed reaches
-// the malformed-footer, column-buffer, page-read, bloom, and index error paths.
+// validReaderSeed builds a small valid file with bloom filters and a page index, whose mutations
+// reach the footer, page, bloom and index error paths.
 func validReaderSeed(tb testing.TB) []byte {
 	tb.Helper()
 	var buf bytes.Buffer
@@ -48,12 +47,8 @@ func validReaderSeed(tb testing.TB) []byte {
 	return buf.Bytes()
 }
 
-// FuzzParquetReader drives arbitrary byte streams through the reader's
-// file-reading entry points (footer parse, column buffers, page reads, bloom
-// filters, page index). The contract under test is that malformed input is
-// rejected with an error rather than panicking. A fixed schema object is used so
-// the fuzzer targets the file/footer/page readers rather than the separate
-// concern of building Go reflect types from an untrusted footer schema.
+// FuzzParquetReader checks that the reader's entry points reject malformed bytes without panicking;
+// a fixed schema object keeps the fuzzer on the file rather than on reflect types.
 func FuzzParquetReader(f *testing.F) {
 	f.Add([]byte(nil))
 	f.Add([]byte("PAR1"))

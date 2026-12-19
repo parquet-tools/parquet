@@ -15,10 +15,8 @@ func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
 	if err := cbt.context().Err(); err != nil {
 		return nil, err
 	}
-	// Loop so that an empty chunk (no page bytes) is synthesized and then skipped over
-	// to the next row group, rather than ending the whole column: only a truly terminal
-	// empty chunk (no further row groups) reports completion. This keeps a skip that
-	// spans an empty row group in sync with columns that do have data there.
+	// Loop past empty chunks into the next row group, keeping in step with columns that
+	// have data there; only an empty last chunk ends the column.
 	for {
 		for cbt.ChunkHeader == nil || cbt.ChunkHeader.MetaData == nil || cbt.ChunkReadValues >= cbt.ChunkHeader.MetaData.NumValues {
 			// Current chunk is exhausted; advance to the next row group and retry.
@@ -36,12 +34,8 @@ func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
 			}
 		}
 
-		// Mirror ReadPage: no page bytes at the cursor. Only an untouched chunk
-		// (ChunkReadValues == 0) is a recoverable empty chunk; if pages were already read
-		// but the declared value count is unmet, the chunk is truncated and must surface
-		// as an error. The synthesized rows stay in the "one less than actual" convention
-		// (DataTableNumRows is not normalized here), so consumeExistingRows and
-		// skipByReadingPages account for them consistently.
+		// As in ReadPage, an untouched chunk with no bytes is empty and a partly read one is truncated;
+		// its null rows keep the one-less count that consumeExistingRows expects.
 		if cbt.pendingPage == nil && cbt.emptyChunkAtCursor() {
 			if cbt.chunkReadStarted() {
 				return nil, perr.Errorf(perr.ErrInvalidFile, "truncated column chunk: %w", io.ErrUnexpectedEOF)
@@ -49,10 +43,8 @@ func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
 			if err := cbt.appendNullChunk(); err != nil {
 				return nil, err
 			}
-			// When another row group remains, continue into it so a skip spanning this
-			// empty row group stays in sync with columns that have data there. Only a
-			// terminal empty chunk reports completion, and directly — going through
-			// NextRowGroup would normalize the count out of the one-less convention.
+			// Continue into the next row group if any; an empty last chunk reports completion
+			// directly, as NextRowGroup would normalize the one-less count.
 			if cbt.RowGroupIndex < int64(len(cbt.Footer.GetRowGroups())) {
 				continue
 			}
@@ -63,9 +55,8 @@ func (cbt *ColumnBufferType) ReadPageForSkip() (*layout.Page, error) {
 	}
 }
 
-// readRawPageForSkip reads and merges the current chunk's next raw page during a skip,
-// returning the page so its values can be decoded on demand. A dictionary page is
-// cached and returned without advancing the row count.
+// readRawPageForSkip reads and merges the chunk's next raw page during a skip, for decoding on
+// demand; a dictionary page is cached without advancing the row count.
 func (cbt *ColumnBufferType) readRawPageForSkip() (*layout.Page, error) {
 	page := cbt.pendingPage
 	var err error
@@ -216,11 +207,8 @@ func (cbt *ColumnBufferType) skipByReadingPages(num int64) (int64, error) {
 
 		page, err = cbt.ReadPageForSkip()
 	}
-	// ReadPageForSkip signals a fully-consumed column (row groups exhausted, or a
-	// no-page-bytes chunk whose null rows are already synthesized) with
-	// errColumnExhausted. Treat that as normal completion and skip what is buffered;
-	// propagate anything else, including a truncated chunk, but report the rows already
-	// skipped and discarded so the caller sees the cursor's true advance.
+	// errColumnExhausted is normal completion, so skip what is buffered; other errors return
+	// with the rows already skipped, so the caller sees the true advance.
 	if err != nil && !errors.Is(err, errColumnExhausted) {
 		return skipped, fmt.Errorf("read page for skip: %w", err)
 	}
@@ -267,10 +255,8 @@ func (cbt *ColumnBufferType) skipByReadingPages(num int64) (int64, error) {
 	return skipped + num, nil
 }
 
-// SkipRows skips up to num rows and returns how many were skipped.
-// It propagates underlying read/decoding errors rather than hiding them.
-// This function is optimized to skip entire row groups when possible, making it
-// efficient for large skip distances.
+// SkipRows skips up to num rows, whole row groups where possible, and returns how many it
+// skipped along with any read or decode error.
 func (cbt *ColumnBufferType) SkipRows(num int64) (int64, error) {
 	if num <= 0 {
 		return 0, nil
@@ -293,9 +279,8 @@ func (cbt *ColumnBufferType) SkipRows(num int64) (int64, error) {
 		return 0, fmt.Errorf("skip row groups: %w", err)
 	}
 
-	// If the earlier phases already accounted for every requested row, stop here.
-	// Calling skipByReadingPages(0) would read the next page needlessly and could
-	// surface an error from data beyond the requested skip boundary.
+	// Stop if the earlier phases skipped everything: skipByReadingPages(0) would read
+	// the next page and could fail on data past the skip.
 	if num == 0 {
 		return originalNum, nil
 	}
@@ -306,10 +291,8 @@ func (cbt *ColumnBufferType) SkipRows(num int64) (int64, error) {
 		return originalNum - num + skipped, nil
 	}
 
-	// Finally, skip remaining rows by reading pages.
-	// Save remaining before the call: skipByReadingPages returns the count popped,
-	// not the remaining count. Total skipped = (consumed in phases 1+2) + popped here
-	// = (originalNum - remaining) + num = originalNum - remaining + num.
+	// Skip the rest by reading pages, which returns the count popped, not the count
+	// remaining, so keep the remainder for the total.
 	remaining := num
 	if num, err = cbt.skipByReadingPages(remaining); err != nil {
 		// skipByReadingPages returns the count it popped/discarded even on error, so the

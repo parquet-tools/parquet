@@ -9,9 +9,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/pio"
 )
 
-// ReaderOption configures a ParquetReader when passed to constructors such as
-// NewParquetReader or NewParquetColumnReader. ReaderOption values are opaque;
-// callers should not use them to mutate an already-created reader.
+// ReaderOption is an opaque option for reader constructors such as NewParquetReader, not for
+// changing a reader already created.
 type ReaderOption interface {
 	apply(*ParquetReader)
 }
@@ -80,11 +79,8 @@ func WithRequireEncryption(enabled bool) ReaderOption {
 	})
 }
 
-// WithColumnKey sets the key used to decrypt a column. The path is rootless and
-// matched against external Parquet names in PathInSchema. Path components must be
-// separated by common.ParGoPathDelimiter (build it with common.PathToStr); "." is
-// treated as an ordinary character in a name. WithCaseInsensitive accepts
-// case-only differences.
+// WithColumnKey sets a column's decryption key by rootless external path joined with
+// common.ParGoPathDelimiter, not "."; WithCaseInsensitive ignores case.
 func WithColumnKey(path string, key []byte) ReaderOption {
 	return readerOptionFunc(func(pr *ParquetReader) {
 		if pr.columnKeys == nil {

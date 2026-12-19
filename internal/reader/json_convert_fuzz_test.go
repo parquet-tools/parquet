@@ -13,9 +13,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// columnName keeps only the characters a column name contributes to a Go field name, so the
-// fuzzer explores how names relate to each other -- a root that prefixes a field, a field named
-// after a LIST group member -- instead of names the schema layer would reject outright.
+// columnName keeps the characters a Go field name takes, so the fuzzer explores how names relate,
+// such as a root prefixing a field, rather than names the schema rejects.
 func columnName(str string) string {
 	var name strings.Builder
 	for _, r := range str {
@@ -29,9 +28,8 @@ func columnName(str string) string {
 	return name.String()
 }
 
-// FuzzConvertToJSONFriendly checks that a DOUBLE column is converted no matter what the root and
-// the column are named or how the column repeats: NaN comes back quoted, and the whole result is
-// JSON encodable. Conversion is driven by schema path lookups, which names can perturb.
+// FuzzConvertToJSONFriendly checks that a DOUBLE column converts, NaN quoted and the result JSON
+// encodable, however the root and column are named or repeat.
 func FuzzConvertToJSONFriendly(f *testing.F) {
 	f.Add("root", "scores", uint8(0))
 	f.Add("A", "Amounts", uint8(0)) // root name is a prefix of the field name

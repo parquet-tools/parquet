@@ -66,9 +66,8 @@ func (pw *ParquetWriter) serializeBloomFilters() error {
 	if rowGroup.IsSetOrdinal() {
 		rowGroupOrdinal = rowGroup.GetOrdinal()
 	}
-	// Iterate rg.Columns so that columnOrdinal matches the reader's rg.Columns
-	// index. Walking SchemaElements would count dropped leaves and diverge from
-	// the reader when buildRowGroup skips a column (e.g. empty dict chunk).
+	// Walk rg.Columns so columnOrdinal matches the reader's index; SchemaElements
+	// would also count the leaves buildRowGroup skips.
 	for columnOrdinal, cc := range rowGroup.Columns {
 		path := common.PathToStr(cc.MetaData.GetPathInSchema())
 		bf, ok := pw.bloomFilters[path]
@@ -100,9 +99,8 @@ func (pw *ParquetWriter) serializeBloomFilters() error {
 	return pw.initBloomFilters()
 }
 
-// initBloomFilters creates bloom filters for columns that have bloomfilter=true in their tags.
-// It returns an error if any column specifies an explicit bloomfiltersize outside the valid
-// range [bloomfilter.MinBytes, bloomfilter.MaxBytes].
+// initBloomFilters creates bloom filters for columns tagged bloomfilter=true, rejecting a
+// bloomfiltersize outside [bloomfilter.MinBytes, bloomfilter.MaxBytes].
 func (pw *ParquetWriter) initBloomFilters() error {
 	if pw.SchemaHandler == nil {
 		return nil

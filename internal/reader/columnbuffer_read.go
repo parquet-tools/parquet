@@ -51,14 +51,8 @@ func (r *columnBufferReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// appendNullChunk synthesizes the current chunk's remaining declared values as all-null
-// top-level rows, appending to any rows already buffered from earlier row groups (so an
-// empty chunk after a populated one still contributes its declared nulls). The counts
-// are advanced exactly as a real page merge would (DataTableNumRows keeps the "one less
-// than actual" convention that NextRowGroup later normalizes), so callers must not also
-// adjust them. Synthetic allocation is bounded independently of file size, and a
-// column absent from the schema map (footer-only access) is rejected rather than
-// dereferencing a nil DataTable.
+// appendNullChunk appends an empty chunk's rows as nulls, advancing counts as a page merge would,
+// with bounded allocation; a column missing from the schema map is rejected.
 func (cbt *ColumnBufferType) appendNullChunk() error {
 	if cbt.SchemaHandler == nil {
 		return fmt.Errorf("read page: schema handler is nil")
@@ -68,11 +62,8 @@ func (cbt *ColumnBufferType) appendNullChunk() error {
 		return fmt.Errorf("read page: no schema element for column %s", columnDisplayName(cbt.SchemaHandler, cbt.PathStr))
 	}
 
-	// An empty chunk stands in for the current row group's top-level rows, all null.
-	// ColumnMetaData.NumValues counts leaf values, which for a repeated column can
-	// exceed the row count; synthesize one null per row (using the row group's NumRows)
-	// so no phantom rows are created, while still accounting the declared value count so
-	// the chunk reads as consumed.
+	// One null per row group row, as NumValues counts leaf values, which can exceed rows
+	// in a repeated column; the declared values still count as consumed.
 	numRows := cbt.currentRowGroupNumRows()
 	if numRows < 0 {
 		return fmt.Errorf("read page: column chunk row count is negative: %d", numRows)
@@ -82,9 +73,8 @@ func (cbt *ColumnBufferType) appendNullChunk() error {
 	if maxAllocation <= 0 {
 		maxAllocation = layout.DefaultMaxPageSize
 	}
-	// Each synthesized row grows one interface slice and two int32 slices. Bound the
-	// estimated allocation directly rather than assuming any relationship between
-	// compressed file bytes and row count.
+	// Each row grows one interface and two int32 slices; bound that directly, as
+	// row count need not relate to file size.
 	const syntheticNullRowBytes int64 = 24
 	if numRows > maxAllocation/syntheticNullRowBytes {
 		return fmt.Errorf("read page: synthetic null row count %d exceeds allocation limit %d",
@@ -106,9 +96,8 @@ func (cbt *ColumnBufferType) appendNullChunk() error {
 	return nil
 }
 
-// currentRowGroupNumRows returns the number of top-level rows in the row group whose
-// chunk is currently loaded. It falls back to the chunk's declared value count (correct
-// for flat columns) when the row group cannot be resolved.
+// currentRowGroupNumRows returns the loaded chunk's row group row count, or the chunk's value
+// count, right for flat columns, when the row group cannot be found.
 func (cbt *ColumnBufferType) currentRowGroupNumRows() int64 {
 	if cbt.Footer != nil {
 		rowGroups := cbt.Footer.GetRowGroups()
@@ -133,12 +122,8 @@ func pageError(err error) error {
 	return err
 }
 
-// emptyChunkAtCursor reports whether the page cursor holds no more bytes, i.e. it
-// sits at or past EOF. It peeks a single byte without consuming it, so a following
-// page read is unaffected. This distinguishes a chunk with no (further) page bytes,
-// which is normal completion, from an io.EOF that only surfaces after a page header
-// has been parsed (a truncated or corrupt page), which must not be silently turned
-// into fabricated null data or swallowed.
+// emptyChunkAtCursor peeks one byte to report whether the cursor is at EOF, a normal end, unlike
+// an EOF after a page header, which is truncation and must not become nulls.
 func (cbt *ColumnBufferType) emptyChunkAtCursor() bool {
 	if cbt.ThriftReader == nil {
 		return false
@@ -178,13 +163,8 @@ func (cbt *ColumnBufferType) ReadPage() error {
 		}
 	}
 
-	// No page bytes remain at the cursor. Only an untouched chunk (ChunkReadValues == 0,
-	// tracked per chunk since DataTable persists across row groups) is a recoverable
-	// empty chunk: synthesize its declared nulls and return without error so the next
-	// iteration advances via NextRowGroup, which normalizes the "one less than actual"
-	// count once. If pages were already read but the declared value count is not yet
-	// met, the chunk ran out of page data mid-stream — a truncation — and must surface
-	// as an error rather than be completed silently.
+	// With no page bytes left, an untouched chunk is empty and reads as nulls, leaving NextRowGroup
+	// to normalize the count; a chunk short of its value count is truncated and fails.
 	if cbt.pendingPage == nil && cbt.emptyChunkAtCursor() {
 		if cbt.chunkReadStarted() {
 			return perr.Errorf(perr.ErrInvalidFile, "read page: truncated column chunk: %w", io.ErrUnexpectedEOF)
@@ -231,9 +211,8 @@ func (cbt *ColumnBufferType) ReadPage() error {
 	return nil
 }
 
-// ReadRows reads up to num rows into a table. Reaching the end of the column's data
-// is normal completion and returns a nil error; any other failure (including an
-// io.EOF from a truncated page) is returned.
+// ReadRows reads up to num rows into a table. The column's end returns nil, and other failures,
+// such as io.EOF from a truncated page, are returned.
 func (cbt *ColumnBufferType) ReadRows(num int64) (*layout.Table, int64, error) {
 	if cbt.Footer.NumRows == 0 {
 		return &layout.Table{}, 0, nil
@@ -249,9 +228,8 @@ func (cbt *ColumnBufferType) ReadRows(num int64) (*layout.Table, int64, error) {
 	// is a real error that must be reported.
 	realErr := err != nil && !errors.Is(err, errColumnExhausted)
 
-	// A real error stops reading with rows still buffered under the one-less convention;
-	// normalize once, as terminal completion would, so every buffered row is exposed
-	// alongside the error instead of one being hidden.
+	// Normalize the one-less count once, as completion would, so every buffered row
+	// is returned with the error.
 	if realErr && !cbt.dataTableNumRowsNormalized && cbt.DataTableNumRows >= 0 {
 		cbt.DataTableNumRows++
 		cbt.dataTableNumRowsNormalized = true

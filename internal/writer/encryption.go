@@ -83,15 +83,8 @@ func newEncryptionState(ctx context.Context, config EncryptionConfig) (*encrypti
 	return state, nil
 }
 
-// resolveColumnEntry validates and resolves one ColumnKeys entry. The
-// supported states are:
-//
-//   - {Key: nil, KeyMetadata: nil}                       — footer-key sentinel
-//   - {Key: valid, KeyMetadata: nil}                     — literal column key
-//   - {Key: valid, KeyMetadata: md}                      — literal column key + stored metadata
-//   - {Key: nil, KeyMetadata: md} + KeyRetriever         — retrieve via metadata
-//
-// Other shapes are configuration errors.
+// resolveColumnEntry resolves a ColumnKeys entry: no key or metadata means the footer key, a key is
+// used with any metadata stored, and metadata alone goes to the retriever.
 func resolveColumnEntry(ctx context.Context, path string, entry EncryptionColumnKey, retriever KeyRetriever) (EncryptionColumnKey, error) {
 	// Render the path for messages with "." between components, matching the
 	// sibling validators (validateColumnKeyPaths / validateEncryptionColumnKeys).
@@ -207,9 +200,8 @@ func (pw *ParquetWriter) encryptPage(page *layout.Page, key []byte, rowGroupOrdi
 		return fmt.Errorf("encode body module: %w", err)
 	}
 
-	// Update CompressedPageSize to the encrypted body module size so that
-	// readers (e.g. Java) can advance their stream position past the body
-	// to reach the next page header.
+	// Readers such as Java's skip to the next page header by CompressedPageSize,
+	// so it must be the encrypted body's size.
 	if page.Header.CompressedPageSize, err = encoding.Int32Length(len(encodedBody), "encrypted page size"); err != nil {
 		return err
 	}

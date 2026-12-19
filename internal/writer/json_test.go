@@ -522,9 +522,8 @@ func TestJSONWriterIntervalRejectsMalformed(t *testing.T) {
 }
 
 func TestJSONWriterTimeRejectsOutOfRange(t *testing.T) {
-	// TIME is elapsed time since midnight, so only [0, 24h) is writable. These used to be
-	// stored as given and read back as strings such as "00:00:-1.000" and "25:00:00.000",
-	// which rewrote as 0 and 25.
+	// TIME is time since midnight, so only [0, 24h) is writable; these values would
+	// render as "00:00:-1.000" and "25:00:00.000".
 	jsonSchema := `{
 		"Tag": "name=parquet-go-root",
 		"Fields": [

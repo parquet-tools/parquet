@@ -558,9 +558,8 @@ func newDictionaryOnlyChunkBuffer(t *testing.T) *ColumnBufferType {
 	return cb
 }
 
-// buildThreeRowPage writes a single uncompressed data page holding rows 0,1,2 and
-// returns just that page's bytes plus the source reader (for its schema/metadata), so
-// tests can splice the page into synthetic footers.
+// buildThreeRowPage returns the bytes of one uncompressed page of rows 0 to 2 and its source
+// reader, for splicing into synthetic footers.
 func buildThreeRowPage(t *testing.T) ([]byte, *format.ColumnMetaData, *ParquetReader) {
 	t.Helper()
 	fw := &bytes.Buffer{}
@@ -609,9 +608,8 @@ func newTruncatedChunkBuffer(t *testing.T) *ColumnBufferType {
 	return cb
 }
 
-// TestNextRowGroup_NilColumnMetaData guards the nil-pointer panic fuzzing found:
-// a footer row group containing a column chunk with no MetaData must be skipped
-// rather than dereferenced.
+// TestNextRowGroup_NilColumnMetaData checks that a chunk with no MetaData, which fuzzing found,
+// is skipped rather than dereferenced.
 func TestNextRowGroup_NilColumnMetaData(t *testing.T) {
 	sh, shErr := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},

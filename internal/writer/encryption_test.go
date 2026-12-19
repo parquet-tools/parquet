@@ -279,9 +279,8 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, notFound)
 
-	// Without the name column key: the reader can open the file because
-	// the encrypted footer contains plaintext column metadata, but reading
-	// encrypted name-column modules still requires the name key.
+	// Without the name column's key the file opens, as the footer holds the column
+	// metadata, but reading the name column needs its key.
 	prMissingNameKey, err := reader.NewParquetReader(
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedWriterRecord),
@@ -361,19 +360,16 @@ func TestEncryptedFooterColumnMetadataLayout(t *testing.T) {
 				for colIdx, col := range rg.Columns {
 					require.NotNil(t, col.CryptoMetadata, "row group %d column %d missing crypto metadata", rgIdx, colIdx)
 					if col.CryptoMetadata.IsSetENCRYPTION_WITH_FOOTER_KEY() {
-						// Spec: footer-key columns keep ColumnMetaData in
-						// the original location; encrypted_column_metadata
-						// must not be set.
+						// The spec keeps a footer-key column's metadata in place,
+						// without encrypted_column_metadata.
 						require.NotNil(t, col.MetaData, "footer-key column %d MetaData was cleared", colIdx)
 						require.Nil(t, col.EncryptedColumnMetadata, "footer-key column %d should not use encrypted_column_metadata", colIdx)
 						continue
 					}
 					path := col.CryptoMetadata.GetENCRYPTION_WITH_COLUMN_KEY().GetPathInSchema()
 					require.True(t, columnKeyCols[path[len(path)-1]], "column %s should not use column-specific key", path)
-					// Column-key columns in encrypted footer: MetaData stays
-					// populated (it's inside the encrypted footer so there is
-					// no security concern), and encrypted_column_metadata is
-					// also set so column-key-only readers can access it.
+					// Under an encrypted footer a column-key column keeps MetaData
+					// and adds encrypted_column_metadata for column-key readers.
 					require.NotNil(t, col.MetaData, "column-key column %d MetaData must be kept in encrypted footer", colIdx)
 					require.NotEmpty(t, col.EncryptedColumnMetadata, "column-key column %d missing encrypted_column_metadata", colIdx)
 				}
@@ -647,10 +643,8 @@ func TestEncryptionHelpersNoopWithoutState(t *testing.T) {
 func TestWithColumnEncryptedRejectsGoFieldName(t *testing.T) {
 	t.Parallel()
 
-	// Encrypted record has Go field `Name` with parquet tag `name=name`.
-	// Only the external (Parquet file) name "name" is accepted; the Go
-	// field name "Name" must be rejected with a clear validation error so
-	// the writer mirrors reader.WithColumnKey's path-resolution rules.
+	// Like reader.WithColumnKey, only the external name "name" is accepted, so
+	// the Go field name "Name" must fail validation.
 	_, _, err := createTestParquetWriter(
 		new(encryptedWriterRecord),
 		WithFooterKey([]byte("0123456789abcdef")),

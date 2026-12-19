@@ -16,9 +16,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/reader"
 )
 
-// mixedRecord schema: id (plaintext), name (column-key), score (plaintext).
-// Bloom filter on name exercises the encrypted-bloom-filter path; the
-// other columns exercise the plaintext bloom-filter path.
+// mixedRecord has a column-key name with an encrypted bloom filter between two plaintext
+// columns with plain bloom filters.
 type mixedRecord struct {
 	ID    int64   `parquet:"name=id, type=INT64"`
 	Name  string  `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8, encoding=PLAIN_DICTIONARY, bloomfilter=true"`
@@ -128,9 +127,8 @@ func readPlaintextFooter(t *testing.T, data []byte) *format.FileMetaData {
 	return footer
 }
 
-// TestMixedEncryptedFooterRoundTrip writes a mixed file with one
-// column-key column and two plaintext columns, then reads it back with
-// both keys and asserts every row.
+// TestMixedEncryptedFooterRoundTrip writes one column-key column and two plaintext columns
+// and reads every row back with both keys.
 func TestMixedEncryptedFooterRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -164,9 +162,8 @@ func TestMixedEncryptedFooterRoundTrip(t *testing.T) {
 	}, rows)
 }
 
-// TestMixedEncryptedFooterMetadata verifies plaintext columns omit
-// CryptoMetadata and EncryptedColumnMetadata, while the column-key
-// column carries ENCRYPTION_WITH_COLUMN_KEY.
+// TestMixedEncryptedFooterMetadata checks that plaintext columns have no crypto metadata and
+// the column-key column has ENCRYPTION_WITH_COLUMN_KEY.
 func TestMixedEncryptedFooterMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -211,9 +208,8 @@ func TestMixedEncryptedFooterMetadata(t *testing.T) {
 	require.True(t, cols["name"].CryptoMetadata.IsSetENCRYPTION_WITH_COLUMN_KEY())
 }
 
-// TestMixedEncryptedFooterPartialRead verifies that reading without the
-// column key still allows access to plaintext columns via path-based
-// projection. Full-row reads that touch the encrypted column must error.
+// TestMixedEncryptedFooterPartialRead checks that, without the column key, plaintext columns
+// read by path and full rows fail.
 func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 	t.Parallel()
 
@@ -258,9 +254,8 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 	require.ErrorContains(t, err, "decryption key required for column")
 }
 
-// TestMixedAllColumnsPlaintextWithEncryptedFooter verifies that mixed
-// mode with a footer key and no ColumnKeys is spec-valid: the footer
-// encrypts itself but every column is plaintext.
+// TestMixedAllColumnsPlaintextWithEncryptedFooter checks that an encrypted footer with no
+// ColumnKeys, leaving every column plaintext, is valid.
 func TestMixedAllColumnsPlaintextWithEncryptedFooter(t *testing.T) {
 	t.Parallel()
 
@@ -304,10 +299,8 @@ func TestMixedAllColumnsPlaintextWithEncryptedFooter(t *testing.T) {
 	require.ErrorContains(t, err, "decryption key required for footer")
 }
 
-// TestMixedFooterKeyColumn verifies that
-// WithColumnEncrypted(path, ColumnFooterKey()) marks one column as
-// encrypted with the footer key while sibling unkeyed columns are
-// plaintext.
+// TestMixedFooterKeyColumn checks that WithColumnEncrypted(path, ColumnFooterKey()) encrypts one
+// column with the footer key and leaves its siblings plaintext.
 func TestMixedFooterKeyColumn(t *testing.T) {
 	t.Parallel()
 
@@ -385,9 +378,8 @@ func TestMixedPlaintextFooterRoundTrip(t *testing.T) {
 	}, rows)
 }
 
-// TestMixedPlaintextFooterMetadataStripping verifies that plaintext
-// columns keep their statistics, while encrypted columns under a
-// plaintext footer have statistics stripped from plaintext ColumnMetaData.
+// TestMixedPlaintextFooterMetadataStripping checks that under a plaintext footer only encrypted
+// columns lose their plaintext statistics.
 func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 	t.Parallel()
 
@@ -422,10 +414,8 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 	require.NotNil(t, cols["id"].MetaData.Statistics)
 	require.NotNil(t, cols["score"].MetaData.Statistics)
 
-	// The encrypted column-key column had its statistics stripped from
-	// the plaintext copy. The reader rehydrates them from
-	// EncryptedColumnMetadata when the column key is available, so we
-	// inspect the raw footer instead (parse a fresh copy).
+	// The reader restores stripped statistics from EncryptedColumnMetadata when
+	// it has the key, so parse the raw footer instead.
 	//nolint:staticcheck
 	prRaw, err := reader.NewParquetReader(
 		context.Background(), bytes.NewReader(data), int64(len(data)),
@@ -467,10 +457,8 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 	require.Nil(t, rawName.MetaData.GeospatialStatistics)
 }
 
-// TestMixedPlaintextPageRawVerification parses raw bytes at plaintext
-// columns' DataPageOffset and DictionaryPageOffset and validates the
-// encoded body lengths. It also checks that the encrypted sibling page
-// does not parse as a plaintext page header.
+// TestMixedPlaintextPageRawVerification parses plaintext columns' raw pages and checks their body
+// lengths, and that the encrypted sibling's page does not parse.
 func TestMixedPlaintextPageRawVerification(t *testing.T) {
 	t.Parallel()
 
@@ -542,16 +530,8 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 	require.Equal(t, []any{"red", "blue", "red", "green", "blue", "red"}, values)
 }
 
-// threeWayRecord covers the three encryption classifications in a single
-// row group:
-//   - PlainID: plaintext (no entry in ColumnKeys, mixed mode enabled).
-//   - FooterTag: footer-key column (entry is {}; CryptoMetadata =
-//     ENCRYPTION_WITH_FOOTER_KEY) - also dictionary-encoded with bloom
-//     filter to cover both module paths.
-//   - SecretName: column-key column (ENCRYPTION_WITH_COLUMN_KEY) with
-//     bloom filter to cover the encrypted bloom-filter path.
-//   - PlainScore: plaintext, also with bloom filter to cover the plain
-//     bloom-filter path explicitly.
+// threeWayRecord has plaintext, footer-key and column-key columns in one row group, with
+// dictionary encoding and bloom filters across them to cover every module path.
 type threeWayRecord struct {
 	PlainID    int64   `parquet:"name=plain_id, type=INT64"`
 	FooterTag  string  `parquet:"name=footer_tag, type=BYTE_ARRAY, convertedtype=UTF8, encoding=PLAIN_DICTIONARY, bloomfilter=true"`
@@ -588,10 +568,8 @@ func writeThreeWayFile(t *testing.T, opts ...WriterOption) []byte {
 	return buf.Bytes()
 }
 
-// TestThreeWayMixRoundTrip verifies that the three classifications
-// coexist correctly in one row group and round-trip. The same file also
-// covers dictionary encoding on a footer-key column and bloom filters on
-// plaintext, footer-key, and column-key columns.
+// TestThreeWayMixRoundTrip checks that plaintext, footer-key and column-key columns round-trip
+// together in one row group.
 func TestThreeWayMixRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -694,9 +672,8 @@ func TestThreeWayBloomFilterAccess(t *testing.T) {
 	}
 }
 
-// TestThreeWayColumnIndexAccess verifies column index lookups for each
-// classification when the appropriate keys are configured. Plaintext
-// indexes parse without modular decryption.
+// TestThreeWayColumnIndexAccess checks column index lookups for each kind of column given its
+// keys; plaintext indexes need no decryption.
 func TestThreeWayColumnIndexAccess(t *testing.T) {
 	t.Parallel()
 
@@ -735,9 +712,8 @@ func TestThreeWayColumnIndexAccess(t *testing.T) {
 	}
 }
 
-// TestMixedPlaintextFooterNoKeyOpens covers the no-keys branch: a
-// mixed-mode plaintext-footer file opens without keys, plaintext
-// columns read, and the footer signature is not verified.
+// TestMixedPlaintextFooterNoKeyOpens checks that a plaintext-footer file opens and reads its
+// plaintext columns without keys, leaving the signature unverified.
 func TestMixedPlaintextFooterNoKeyOpens(t *testing.T) {
 	t.Parallel()
 
@@ -767,9 +743,8 @@ func TestMixedPlaintextFooterNoKeyOpens(t *testing.T) {
 	require.Equal(t, []any{int64(1), int64(2), int64(3)}, idValues)
 }
 
-// TestColumnEncryptedInvalidPathFailsValidation verifies that a path that does
-// not match a leaf in the schema errors at writer construction, for every
-// sub-option.
+// TestColumnEncryptedInvalidPathFailsValidation checks that a path matching no leaf fails writer
+// construction under every option.
 func TestColumnEncryptedInvalidPathFailsValidation(t *testing.T) {
 	t.Parallel()
 

@@ -325,9 +325,8 @@ type dotAmbiguityRecord struct {
 	Group  dotAmbiguityGroup `parquet:"name=a"`
 }
 
-// TestColumnEncryptionDistinguishesDottedNameFromNestedPath is a security
-// regression: WithColumnEncrypted / WithColumnKey must act on the literal "a.b"
-// column and the nested a -> b path independently, never confusing the two.
+// TestColumnEncryptionDistinguishesDottedNameFromNestedPath checks that column encryption keys
+// never confuse the literal "a.b" column with the nested path a -> b.
 func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 	t.Parallel()
 

@@ -625,11 +625,6 @@ func TestParquetReader_ErrorPaths(t *testing.T) {
 			require.Empty(t, dls)
 		}
 	})
-
-	// Note: Lines 54-56 and 97 in columnreader.go are defensive fallback error paths
-	// that are extremely difficult to trigger in practice. They would require a race condition
-	// where a ColumnBuffer is added to the map but then not found immediately after.
-	// These lines serve as safety measures but are not easily testable without complex concurrency scenarios.
 }
 
 func TestParquetReader_SkipRowsByPath_Comprehensive(t *testing.T) {

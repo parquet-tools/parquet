@@ -25,9 +25,8 @@ type columnCompressorKey struct {
 	level int
 }
 
-// initBase sets up the ParquetWriter with defaults and applies and validates
-// constructor options. It performs no IO so constructors can finish schema and
-// schema-dependent validation before writing the magic header.
+// initBase applies and validates constructor options without IO, so constructors validate
+// the schema before writing the magic header.
 func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...WriterOption) error {
 	if err := pw.setContext(ctx); err != nil {
 		return err
@@ -135,9 +134,8 @@ func (pw *ParquetWriter) writeMagicHeader() error {
 	return err
 }
 
-// buildColumnCompressors creates per-column compressors for columns that specify
-// an explicit compression level in their tag (e.g. compression=ZSTD:3).
-// Columns sharing the same (codec, level) pair reuse the same compressor instance.
+// buildColumnCompressors creates compressors for columns tagged with a level, such as
+// compression=ZSTD:3, sharing one per codec and level.
 func (pw *ParquetWriter) buildColumnCompressors() error {
 	pw.columnCompressors = nil
 	if pw.SchemaHandler == nil {

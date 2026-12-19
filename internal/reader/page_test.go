@@ -384,10 +384,7 @@ func TestReadFirstDataPageHeader_NegativeCases(t *testing.T) {
 	}()
 
 	t.Run("nil column chunk metadata", func(t *testing.T) {
-		// The internal readFirstDataPageHeader function would fail with nil metadata,
-		// but since it's private, we can't test it directly.
-		// The public API (GetFirstDataPageHeader) validates indices before calling
-		// the internal function, so it will never pass nil metadata to it.
+		// GetFirstDataPageHeader validates indexes, so it never passes nil metadata on.
 
 		// Just verify the public API works correctly with valid indices
 		_, err = pr.GetFirstDataPageHeader(context.Background(), 0, 0)
@@ -395,14 +392,6 @@ func TestReadFirstDataPageHeader_NegativeCases(t *testing.T) {
 	})
 
 	t.Run("handles errors gracefully", func(t *testing.T) {
-		// The internal readFirstDataPageHeader function handles seek errors
-		// by returning them. Since the function is private, we verify that
-		// the public API works correctly with valid data.
-
-		// Testing with invalid offsets would require mocking the entire
-		// ParquetReader infrastructure, which is complex.
-		// The important thing is that the function has proper error handling.
-
 		_, err := pr.GetFirstDataPageHeader(context.Background(), 0, 0)
 		require.NoError(t, err)
 	})
@@ -422,10 +411,8 @@ func TestReadAllPageHeaders_NilMetadata(t *testing.T) {
 	require.Contains(t, err.Error(), "metadata is nil")
 }
 
-// TestPageBodyDiskSize_NegativeCompressedSize guards the infinite loop fuzzing
-// found in readAllPageHeaders/readFirstDataPageHeader: a negative compressed
-// page size made the offset step non-positive, re-reading the same header
-// forever. pageBodyDiskSize must reject it instead.
+// TestPageBodyDiskSize_NegativeCompressedSize checks that a negative compressed size, which fuzzing
+// found looping the header walks forever, is rejected.
 func TestPageBodyDiskSize_NegativeCompressedSize(t *testing.T) {
 	pageHeader := &format.PageHeader{
 		Type:               format.PageType_DATA_PAGE,

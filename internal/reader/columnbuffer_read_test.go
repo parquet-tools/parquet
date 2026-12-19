@@ -137,11 +137,8 @@ func TestReadRows(t *testing.T) {
 	}
 }
 
-// TestAppendNullChunk_FooterOnlyColumnErrors guards against a nil-pointer panic:
-// newColumnBuffer tolerates a column whose PathStr is absent from the schema map
-// (footer-only access). An empty chunk for such a column cannot synthesize typed
-// nulls, so appendNullChunk must return an error instead of appending through a
-// nil DataTable.
+// TestAppendNullChunk_FooterOnlyColumnErrors checks that an empty chunk of a column missing from
+// the schema map errors rather than appending through a nil DataTable.
 func TestAppendNullChunk_FooterOnlyColumnErrors(t *testing.T) {
 	data := make([]byte, 64)
 	footer := &format.FileMetaData{
@@ -176,11 +173,8 @@ func TestReadRows_DictionaryOnlyChunkIsTruncated(t *testing.T) {
 	require.Empty(t, table.Values)
 }
 
-// TestReadRows_TruncatedChunkSurfacesErrorWithBufferedRows covers a chunk that declares
-// more values than its pages hold: after the real page is read, the next read reaches a
-// clean EOF before the declared count is met. That is a truncation and must surface as
-// an error, but every already-decoded row is still exposed (the one-below-actual count
-// is normalized so the final decoded row is not hidden).
+// TestReadRows_TruncatedChunkSurfacesErrorWithBufferedRows checks that a chunk declaring more
+// values than its pages hold fails, but returns every decoded row.
 func TestReadRows_TruncatedChunkSurfacesErrorWithBufferedRows(t *testing.T) {
 	cb := newTruncatedChunkBuffer(t)
 
@@ -191,10 +185,8 @@ func TestReadRows_TruncatedChunkSurfacesErrorWithBufferedRows(t *testing.T) {
 	require.Equal(t, []any{int64(0), int64(1), int64(2)}, tbl.Values[:n])
 }
 
-// TestReadRows_RepeatedReadAfterTruncation guards that a truncated chunk keeps surfacing
-// the error on subsequent reads without fabricating phantom rows: the terminal
-// normalization runs at most once, so later reads report zero rows (not a phantom that
-// could panic callers slicing values by the returned count).
+// TestReadRows_RepeatedReadAfterTruncation checks that later reads of a truncated chunk keep
+// failing with zero rows rather than a phantom one.
 func TestReadRows_RepeatedReadAfterTruncation(t *testing.T) {
 	cb := newTruncatedChunkBuffer(t)
 
@@ -210,10 +202,8 @@ func TestReadRows_RepeatedReadAfterTruncation(t *testing.T) {
 	}
 }
 
-// TestReadRows_EmptyChunkUsesRowGroupNumRows guards that an empty chunk synthesizes one
-// null per top-level row, using the row group's NumRows rather than ColumnMetaData's
-// NumValues. For a repeated column NumValues counts leaf values and can exceed the row
-// count, so using it would create phantom rows and desynchronize columns.
+// TestReadRows_EmptyChunkUsesRowGroupNumRows checks that an empty repeated chunk yields one null
+// per row, not per value, which would misalign the columns.
 func TestReadRows_EmptyChunkUsesRowGroupNumRows(t *testing.T) {
 	data := make([]byte, 64)
 	footer := &format.FileMetaData{
@@ -239,9 +229,8 @@ func TestReadRows_EmptyChunkUsesRowGroupNumRows(t *testing.T) {
 	require.Equal(t, int64(5), cb.ChunkReadValues, "the declared value count is still accounted")
 }
 
-// TestReadRows_RepeatedReadAfterExhaustion is the plain-file counterpart: a fully-read
-// column must also report zero rows on every subsequent over-read, i.e. the terminal
-// EOF normalization is not repeated per call.
+// TestReadRows_RepeatedReadAfterExhaustion checks that every read past a column's end reports
+// zero rows.
 func TestReadRows_RepeatedReadAfterExhaustion(t *testing.T) {
 	fw := &bytes.Buffer{}
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(skipCountRecord), writer.WithRowGroupSize(1<<30))
@@ -268,10 +257,8 @@ func TestReadRows_RepeatedReadAfterExhaustion(t *testing.T) {
 	}
 }
 
-// TestReadRows_LaterEmptyRowGroup covers reviewer concern #2: a chunk with no page
-// bytes that follows a populated row group must still contribute its declared rows as
-// nulls. Detecting the empty chunk via DataTable == nil would skip it (DataTable is
-// already non-nil from the first row group) and silently drop those rows.
+// TestReadRows_LaterEmptyRowGroup checks that an empty chunk after a populated row group still
+// yields its rows as nulls.
 func TestReadRows_LaterEmptyRowGroup(t *testing.T) {
 	pageBytes, md, src := buildThreeRowPage(t)
 	footer := &format.FileMetaData{
@@ -437,9 +424,8 @@ func TestReadPage_ChunkHeaderConditions(t *testing.T) {
 }
 
 func TestReadPage_EOF_FallbackCreatesEmptyTable(t *testing.T) {
-	// A file whose bytes are only padding, with the chunk's page offset at EOF, so the
-	// first page read finds no bytes at all. The padding gives the file enough size to
-	// satisfy appendNullChunk's file-size ceiling.
+	// A file of padding with the page offset at EOF, so the first read finds no bytes;
+	// the padding satisfies appendNullChunk's size ceiling.
 	data := make([]byte, 64)
 	pFile := newMockColumnBufferFileReader(data)
 

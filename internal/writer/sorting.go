@@ -6,9 +6,8 @@ import (
 	"github.com/parquet-tools/parquet/format"
 )
 
-// WithSortingColumns declares the ordering of rows within every row group.
-// ColumnIdx is the zero-based leaf-column ordinal. The writer records this
-// metadata but does not sort or verify the rows supplied by the caller.
+// WithSortingColumns records the row order within each row group by zero-based leaf ordinal,
+// without sorting or checking the rows.
 func WithSortingColumns(columns ...*format.SortingColumn) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		pw.sortingColumns = make([]*format.SortingColumn, len(columns))

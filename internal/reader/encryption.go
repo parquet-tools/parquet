@@ -98,9 +98,8 @@ func (pr *ParquetReader) verifyPlaintextFooter(section []byte) error {
 		if pr.requireEncryption {
 			return perr.Errorf(perr.ErrMissingKey, "plaintext footer cannot be authenticated without the footer key")
 		}
-		// The footer is unauthenticated here, so this only catches an honest
-		// prefix mismatch early; tampering is still caught when an encrypted
-		// module is decrypted. A missing required prefix is deferred until then.
+		// The unauthenticated footer only catches an honest prefix mismatch early;
+		// decryption catches tampering and a missing required prefix.
 		if len(pr.aadPrefix) > 0 {
 			if _, _, err := pr.footerAADParts(footer.GetEncryptionAlgorithm()); err != nil {
 				return fmt.Errorf("footer AAD: %w", err)
@@ -177,10 +176,8 @@ func (pr *ParquetReader) decryptEncryptedColumnMetadataChunk(chunk *format.Colum
 		_, err := pr.resolveColumnKey(chunk)
 		return fmt.Errorf("row group %d column %d: %w", rowGroupIndex, columnOrdinal, err)
 	}
-	// Resolve footer AAD only after a usable key is present. This lets
-	// no-key projections skip encrypted column metadata without requiring an
-	// externally supplied AAD prefix, while still caching the value for
-	// readers that decrypt multiple column metadata modules.
+	// Resolve the AAD only once a key exists, so projections without keys need no
+	// AAD prefix; the value is cached for later metadata modules.
 	aadPrefix, aadFileUnique, err := aadParts()
 	if err != nil {
 		return fmt.Errorf("row group %d column %d: footer AAD: %w", rowGroupIndex, columnOrdinal, err)

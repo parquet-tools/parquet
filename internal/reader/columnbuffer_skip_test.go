@@ -22,9 +22,8 @@ type countingReadRange struct {
 	end   int64
 }
 
-// recordingReadState collects the byte ranges every clone of a recordingReader has
-// read, keyed by file name, so a test can assert which regions were (or were not)
-// touched and how many bytes each backing file served.
+// recordingReadState collects the byte ranges each file served to every clone of a
+// recordingReader, so tests can check which regions were read.
 type recordingReadState struct {
 	mu    sync.Mutex
 	reads map[string][]countingReadRange
@@ -263,9 +262,8 @@ func TestSkipRows(t *testing.T) {
 				}
 			},
 			numRows: 10,
-			// The 3 buffered rows are skipped, then the first row group's empty chunk
-			// (declaring 50 values with no page data) is synthesized as nulls, matching
-			// what ReadRows would return; 7 of those are skipped for a total of 10.
+			// The 3 buffered rows, then 7 of the empty chunk's 50 nulls, as ReadRows
+			// would return them.
 			expectedRows: 10,
 			expectError:  false,
 		},
@@ -312,12 +310,8 @@ func TestSkipRows_ReadPageForSkipErrorReturnsZero(t *testing.T) {
 	require.Equal(t, int64(0), n)
 }
 
-// TestSkipRows_ReadRows_AgreeOnEmptyChunk covers issue #349: a column chunk whose
-// metadata declares NumValues > 0 but has no readable page bytes yields an io.EOF on
-// the first page read. ReadPage/ReadRows and ReadPageForSkip/SkipRows must recover it
-// identically (synthesizing all-null top-level rows) so skip- and read-based access
-// agree on both row counts and positions instead of one succeeding and the other
-// erroring.
+// TestSkipRows_ReadRows_AgreeOnEmptyChunk covers #349: skips and reads must both turn a chunk
+// with values but no page bytes into the same null rows.
 func TestSkipRows_ReadRows_AgreeOnEmptyChunk(t *testing.T) {
 	const numValues int64 = 3
 
@@ -382,11 +376,8 @@ func TestSkipRows_ReadRows_AgreeOnEmptyChunk(t *testing.T) {
 	}
 }
 
-// TestReadPageForSkip_EmptyChunkReturnsCompletion guards the exported contract that a
-// nil page is only ever returned alongside a non-nil error. On an empty chunk the
-// method synthesizes rows but returns them via SkipRows/ReadRows, so it reports
-// completion (errColumnExhausted) rather than a nil page with a nil
-// error that a caller could dereference.
+// TestReadPageForSkip_EmptyChunkReturnsCompletion checks that an empty chunk returns
+// errColumnExhausted, as a nil page must always come with an error.
 func TestReadPageForSkip_EmptyChunkReturnsCompletion(t *testing.T) {
 	data := make([]byte, 64)
 	footer := &format.FileMetaData{
@@ -409,10 +400,8 @@ func TestReadPageForSkip_EmptyChunkReturnsCompletion(t *testing.T) {
 	require.ErrorIs(t, err, errColumnExhausted)
 }
 
-// TestSkipRows_ConsecutiveSkipsOnEmptyChunk guards that skipping an empty chunk keeps
-// the buffered rows in the "one less than actual" convention that consumeExistingRows
-// relies on. Skipping one of three synthesized rows must leave exactly two, so a
-// following large skip reports two — not three.
+// TestSkipRows_ConsecutiveSkipsOnEmptyChunk checks that skipping one of an empty chunk's three
+// rows leaves two, keeping the one-less count consumeExistingRows expects.
 func TestSkipRows_ConsecutiveSkipsOnEmptyChunk(t *testing.T) {
 	const numValues int64 = 3
 	data := make([]byte, 64)
@@ -464,9 +453,8 @@ func TestSkipRows_ConsecutiveSkipsOnEmptyChunk(t *testing.T) {
 	require.Equal(t, int64(1), n)
 	require.Equal(t, []any{nil}, tbl.Values[:n])
 
-	// Fully skipping the chunk then reading past the end reports zero rows on every
-	// call: terminal exhaustion is recorded even though the buffer was already drained,
-	// so the count is not re-normalized into a phantom row.
+	// After skipping the whole chunk, reads past the end report zero rows rather than
+	// a phantom one.
 	cb = newCB()
 	skipped, err = cb.SkipRows(numValues)
 	require.NoError(t, err)
@@ -479,10 +467,8 @@ func TestSkipRows_ConsecutiveSkipsOnEmptyChunk(t *testing.T) {
 	}
 }
 
-// TestSkipRows_NoFabricationOnTruncatedPage guards that recovery is limited to a
-// genuinely empty chunk: a page with a valid header but no body bytes (a truncated
-// or corrupt page) yields io.EOF only after parsing has begun, and must surface as
-// an error rather than being silently turned into fabricated null rows.
+// TestSkipRows_NoFabricationOnTruncatedPage checks that a page header with no body fails rather
+// than reading as an empty chunk of nulls.
 func TestSkipRows_NoFabricationOnTruncatedPage(t *testing.T) {
 	ph := format.NewPageHeader()
 	ph.Type = format.PageType_DATA_PAGE
@@ -563,9 +549,8 @@ func TestSkipRows_AfterReadRowsExhaustionReturnsZero(t *testing.T) {
 	require.Equal(t, int64(0), n)
 }
 
-// TestSkipRows_ReportsCountAcrossPages verifies SkipRows returns the true number of
-// rows skipped even when the skip spans multiple pages, and leaves the cursor aligned
-// so a subsequent read resumes at the correct row.
+// TestSkipRows_ReportsCountAcrossPages checks the count of a skip across pages and that the next
+// read resumes at the right row.
 func TestSkipRows_ReportsCountAcrossPages(t *testing.T) {
 	fw := &bytes.Buffer{}
 	pw, err := writer.NewParquetWriter(context.Background(), fw, new(skipCountRecord), writer.WithPageSize(8), writer.WithRowGroupSize(1<<30))
@@ -591,10 +576,8 @@ func TestSkipRows_ReportsCountAcrossPages(t *testing.T) {
 	require.Equal(t, []any{int64(50), int64(51), int64(52)}, tbl.Values[:m])
 }
 
-// TestSkipRows_ExactlyDrainsBuffer guards that when the buffered rows exactly satisfy
-// the requested skip, SkipRows stops without reading the next page. The backing file
-// is set to fail on I/O, so a spurious skipByReadingPages(0) call would surface an
-// error from data beyond the skip boundary.
+// TestSkipRows_ExactlyDrainsBuffer checks that a skip met by buffered rows reads no further; the
+// file fails any read past them.
 func TestSkipRows_ExactlyDrainsBuffer(t *testing.T) {
 	mockFile := newMockColumnBufferFileReader([]byte{})
 	mockFile.SetShouldFail(true) // any read/seek past the buffer errors
@@ -625,10 +608,8 @@ func TestSkipRows_ExactlyDrainsBuffer(t *testing.T) {
 	require.Equal(t, int64(3), n)
 }
 
-// TestSkipRows_TruncatedChunkReportsPartialProgress covers a chunk that declares more
-// values than its pages hold: skipping it surfaces a truncation error, but the count of
-// rows actually skipped (the cursor's real advance) is still reported so columns do not
-// silently desynchronize.
+// TestSkipRows_TruncatedChunkReportsPartialProgress checks that skipping a truncated chunk fails
+// with the rows actually skipped.
 func TestSkipRows_TruncatedChunkReportsPartialProgress(t *testing.T) {
 	pageBytes, md, src := buildThreeRowPage(t)
 	footer := &format.FileMetaData{
@@ -647,12 +628,8 @@ func TestSkipRows_TruncatedChunkReportsPartialProgress(t *testing.T) {
 	require.Equal(t, int64(3), n, "the three skipped rows must be reported despite the error")
 }
 
-// TestSkipRows_EmptyRowGroupThenPopulated covers a skip that spans an empty row group
-// into the populated one that follows. ReadPageForSkip must continue past the empty
-// (nonterminal) chunk rather than reporting completion, so the skip stays in sync with
-// columns that do have data — otherwise ParquetReader.SkipRows, which ignores the
-// returned count, would leave this column misaligned. It must also return a real
-// (non-nil) page for the populated row group per the exported contract.
+// TestSkipRows_EmptyRowGroupThenPopulated checks that a skip continues past an empty row group
+// into the next, returning its real page, rather than reporting completion.
 func TestSkipRows_EmptyRowGroupThenPopulated(t *testing.T) {
 	pageBytes, md, src := buildThreeRowPage(t)
 	newCB := func() *ColumnBufferType {
@@ -747,9 +724,8 @@ func TestReadPageForSkip_Conditions(t *testing.T) {
 	}
 }
 
-// TestSkipByReadingPages_ReturnsCountPopped documents that skipByReadingPages returns
-// the count of rows actually popped (not the remaining-to-skip count). This is important
-// because SkipRows must account for this when computing the total-skipped return value.
+// TestSkipByReadingPages_ReturnsCountPopped pins that skipByReadingPages returns the rows popped,
+// not those left, which SkipRows's total relies on.
 func TestSkipByReadingPages_ReturnsCountPopped(t *testing.T) {
 	dt := &layout.Table{
 		Values:           []any{int64(1), int64(2), int64(3), int64(4), int64(5)},

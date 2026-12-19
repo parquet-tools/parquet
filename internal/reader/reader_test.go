@@ -560,9 +560,7 @@ func TestColumnBufferType_ReadPage_NilChecks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cbt := tt.setup()
 
-			// We're testing the defensive code paths
-			// The function has internal checks that should prevent panics
-			// even if it may fail later for other reasons
+			// Defensive paths must not panic, whatever error they return.
 			_, _ = cbt.ReadPageForSkip()
 		})
 	}
