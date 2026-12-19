@@ -3,7 +3,10 @@ package reader
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/internal/writer"
 )
@@ -81,5 +84,81 @@ func FuzzParquetReader(f *testing.F) {
 		// Reset and stop must also tolerate whatever state we reached.
 		_ = pr.Reset(context.Background())
 		_ = pr.ReadStop(context.Background())
+	})
+}
+
+// prefetchSeedRow has fuzzReaderRow's columns without bloom filters, which would dominate a small seed.
+type prefetchSeedRow struct {
+	ID   int64    `parquet:"name=id, type=INT64"`
+	Name string   `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
+	Val  *int32   `parquet:"name=val, type=INT32, repetitiontype=OPTIONAL"`
+	Tags []string `parquet:"name=tags, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
+}
+
+// prefetchReaderSeed writes several row groups of several pages, so prefetch has chunks to cut.
+func prefetchReaderSeed(tb testing.TB) []byte {
+	tb.Helper()
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(prefetchSeedRow), writer.WithNP(1), writer.WithPageSize(64), writer.WithRowGroupSize(512))
+	if err != nil {
+		tb.Fatalf("new writer: %v", err)
+	}
+	for i := range 40 {
+		v := int32(i)
+		row := prefetchSeedRow{ID: int64(i), Name: fmt.Sprintf("name-%d", i), Val: &v, Tags: []string{"x", fmt.Sprint(i)}}
+		if err := pw.Write(context.Background(), row); err != nil {
+			tb.Fatalf("write: %v", err)
+		}
+	}
+	if err := pw.WriteStop(context.Background()); err != nil {
+		tb.Fatalf("write stop: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// FuzzParquetReaderPrefetch reads with prefetch limits small enough to cut every chunk, through Read, SkipRows and ColumnReader.
+func FuzzParquetReaderPrefetch(f *testing.F) {
+	seed := prefetchReaderSeed(f)
+	f.Add(seed, uint16(64), uint8(16))
+	f.Add(seed, uint16(0), uint8(0))
+	f.Add(validReaderSeed(f), uint16(300), uint8(32))
+
+	f.Fuzz(func(t *testing.T, data []byte, limit uint16, span uint8) {
+		ctx := context.Background()
+		maxUsed := int64(limit) + 1
+		opts := []ReaderOption{
+			WithNP(2),
+			WithTailPrefetchSize(-1),
+			WithReadCoalesceGap(int64(span)),
+			WithMaxReadSpan(int64(span) + 1),
+			WithReadMemoryLimit(maxUsed),
+		}
+		checkUsed := func(pr *ParquetReader) {
+			require.LessOrEqual(t, pr.coalesced.UsedBytes(), maxUsed)
+		}
+
+		fr := bytes.NewReader(data)
+		if pr, err := NewParquetReader(ctx, fr, fr.Size(), new(fuzzReaderRow), opts...); err == nil {
+			_ = pr.SkipRows(ctx, 3)
+			checkUsed(pr)
+			_, _ = pr.ReadByNumber(ctx, 30)
+			checkUsed(pr)
+			_ = pr.Reset(ctx)
+			require.Zero(t, pr.coalesced.UsedBytes())
+			_, _ = pr.ReadByNumber(ctx, 8)
+			checkUsed(pr)
+			_ = pr.ReadStop(ctx)
+		}
+
+		fr = bytes.NewReader(data)
+		if pr, err := NewParquetColumnReader(ctx, fr, fr.Size(), opts...); err == nil {
+			for i := range int64(len(pr.SchemaHandler.ValueColumns)) {
+				_, _, _, _ = pr.ReadColumnByIndex(ctx, i, 30)
+				checkUsed(pr)
+			}
+			_ = pr.SkipRows(ctx, 15)
+			checkUsed(pr)
+			_ = pr.ReadStop(ctx)
+		}
 	})
 }
