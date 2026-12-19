@@ -214,10 +214,8 @@ func rawINT96(nanos uint64, days uint32) string {
 	return string(b)
 }
 
-// TestParseINT96StringOffset covers a wide year carrying an explicit UTC offset. time.Parse
-// hands back time.Local whenever the offset matches the local zone's, so rebuilding the
-// timestamp in that location would apply the zone's rules for the replacement year instead of
-// the offset the string spelled out.
+// TestParseINT96StringOffset covers a wide year with an explicit offset, which must apply as
+// given even where time.Parse would return time.Local.
 func TestParseINT96StringOffset(t *testing.T) {
 	// March 20 is inside US daylight saving time, where New York runs at -04:00 rather than
 	// the -05:00 the input declares.
@@ -237,9 +235,8 @@ func TestParseINT96StringOffset(t *testing.T) {
 	require.Equal(t, asUTC, withOffset)
 }
 
-// TestStrToINT96 covers the write path's choice between the timestamp form and the legacy
-// integer form. A timestamp the parser rejects must fail the write rather than being stored as
-// the digits it happens to start with.
+// TestStrToINT96 covers the choice between the timestamp and legacy integer forms; a rejected
+// timestamp must fail rather than store its leading digits.
 func TestStrToINT96(t *testing.T) {
 	tests := map[string]struct {
 		input    string
@@ -290,9 +287,8 @@ func TestStrToINT96(t *testing.T) {
 	}
 }
 
-// TestINT96ToTimeAcceptsEveryTwelveByteValue pins what convertINT96Value relies on when it
-// drops INT96ToTime's error: the only value INT96ToTime rejects is one shorter than the
-// width the format fixes, which convertINT96Value has already rejected itself.
+// TestINT96ToTimeAcceptsEveryTwelveByteValue pins that INT96ToTime rejects only short values,
+// which convertINT96Value relies on to drop its error.
 func TestINT96ToTimeAcceptsEveryTwelveByteValue(t *testing.T) {
 	for _, b := range [][]byte{
 		make([]byte, int96ByteLength),

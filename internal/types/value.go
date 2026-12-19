@@ -23,10 +23,8 @@ func errNoPhysicalType(s string) error {
 	return fmt.Errorf("%w: cannot convert %q without a physical type", ErrInvalidSchemaElement, s)
 }
 
-// ErrUnrenderable reports a value a column cannot produce its rendering from: unparsable
-// BSON, bytes the geospatial parser cannot read, a fixed-width value of the wrong width, an
-// integer outside its annotation's range. It is distinct from a bad mode
-// (ErrUnsupportedValueMode) and a bad schema element (ErrInvalidSchemaElement).
+// ErrUnrenderable reports a value its column cannot render, such as unparsable BSON or WKB, a
+// wrong width or an out-of-range integer, as opposed to a bad mode or schema element.
 var ErrUnrenderable = errors.New("value cannot be rendered")
 
 // errUnrenderable wraps ErrUnrenderable with what the column could not render. Every
@@ -46,10 +44,8 @@ func errNotWKB(typeName string) error {
 	return errUnrenderable(typeName, "bytes are not WKB this parser understands")
 }
 
-// The convert*Value functions throughout this package return the substitution the deprecated
-// ConvertToJSONType keeps as their value, and the reason as their error. Both halves are
-// always meant: ConvertToJSONType drops the error, and ConvertValue hands the substitution
-// back alongside it so a caller can carry on with the old rendering.
+// The convert*Value functions return ConvertToJSONType's substitution and the reason for it;
+// ConvertToJSONType drops the error, and ConvertValue returns both.
 
 // valueBytes reads the bytes a byte-backed column carries, in either form the reader emits.
 func valueBytes(val any) ([]byte, bool) {
@@ -132,9 +128,8 @@ func IsTextAnnotated(cT *format.ConvertedType, lT *format.LogicalType) bool {
 
 // textValueString renders a text column's bytes as the text they are.
 func textValueString(val any) any {
-	// Handing them back as bytes renders as base64 through a JSON encoder. In raw mode the
-	// write path would store that base64 verbatim, losing the round trip the mode promises;
-	// in interpreted mode it makes the rendering depend on the Go type the value arrived in.
+	// Bytes render as base64 through a JSON encoder, which raw mode would store verbatim and
+	// interpreted mode would make depend on the Go type the value arrived in.
 	switch v := val.(type) {
 	case string:
 		return v
@@ -153,10 +148,8 @@ func textValueString(val any) any {
 	return val
 }
 
-// rawRenderValue renders the physical value a column stores, which is what raw mode carries
-// out of the file: base64 for a byte-backed column, the value itself otherwise.
-// rawStrToParquetType reads back exactly what this writes. The caller has already
-// returned for a nil value.
+// rawRenderValue renders the stored physical value for raw mode, base64 for a byte-backed
+// column; rawStrToParquetType reads it back. The caller handles nil.
 func rawRenderValue(val any, pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, length int) (any, error) {
 	if IsTextAnnotated(cT, lT) {
 		return textValueString(val), nil
@@ -167,9 +160,8 @@ func rawRenderValue(val any, pT format.Type, cT *format.ConvertedType, lT *forma
 		if !ok {
 			return val, errUnrenderable(pT.String(), "value is %T, not bytes", val)
 		}
-		// A column whose width the format or the schema fixes is checked against it, as the
-		// interpreted path checks UUID, FLOAT16 and INTERVAL. The error carries the base64
-		// all the same, so a caller that logs and carries on reads one shape.
+		// Check a width the format or schema fixes, as the interpreted path does for UUID, FLOAT16
+		// and INTERVAL; the error still comes with the base64, so callers see one shape.
 		encoded := base64.StdEncoding.EncodeToString(b)
 		switch {
 		case pT == format.Type_INT96 && len(b) != int96ByteLength:
@@ -179,9 +171,8 @@ func rawRenderValue(val any, pT format.Type, cT *format.ConvertedType, lT *forma
 		}
 		return encoded, nil
 	default:
-		// The annotation narrows what the column can hold, and the raw scan rejects a
-		// value outside it, so rendering one out unreported would hand the caller a
-		// value it could not write back.
+		// The raw scan rejects a value outside the annotation's narrower range, so report
+		// it rather than render a value the caller could not write back.
 		if it := narrowIntegerType(cT, lT); it != nil {
 			if reason := narrowIntegerReason(val, it); reason != "" {
 				return val, errUnrenderable(integerLabel(it), "%s", reason)

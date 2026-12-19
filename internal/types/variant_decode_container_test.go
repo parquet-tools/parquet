@@ -36,9 +36,7 @@ func TestDecodeArrayValue_LargeArray(t *testing.T) {
 	// Manually construct a large array header
 	meta := &variantMetadata{dictionary: []string{}}
 
-	// Array header: element_offset_size=1 (0), is_large=1 (bit 2)
-	// value_header = 0 | (1 << 2) = 0x04
-	// value_metadata = 3 | (0x04 << 2) = 0x13
+	// Array with is_large (header bit 2): value_metadata = 3 | (0x04 << 2) = 0x13.
 	data := []byte{
 		0x13,                   // array with is_large=1
 		0x02, 0x00, 0x00, 0x00, // num_elements=2 (4 bytes for large)
@@ -68,9 +66,8 @@ func TestDecodeObjectValue_LargeObject(t *testing.T) {
 	metadata := EncodeVariantMetadata(dictionary)
 	meta, _ := decodeVariantMetadata(metadata)
 
-	// object_header = is_large << 4 | field_id_size_minus_one << 2 | field_offset_size_minus_one
-	// field_id_size=1, field_offset_size=1, is_large=1, so object_header = 0x10
-	// value_metadata = 2 | (0x10 << 2) = 0x42
+	// object_header = is_large << 4 | field_id_size_minus_one << 2 | field_offset_size_minus_one,
+	// so is_large with one-byte sizes is 0x10 and value_metadata = 2 | (0x10 << 2) = 0x42.
 	data := []byte{
 		0x42,                   // object with is_large=1
 		0x02, 0x00, 0x00, 0x00, // num_elements=2 (4 bytes for large)

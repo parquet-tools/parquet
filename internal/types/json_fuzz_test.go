@@ -10,11 +10,8 @@ import (
 	"github.com/parquet-tools/parquet/format"
 )
 
-// jsonFuzzCase builds one (value, schema element) pair from the fuzz input. The selector picks a
-// column type; the raw bytes and the integer supply a value of the shape that column stores. The
-// last result reports whether the converted value is required to be JSON encodable: BSON and
-// GeoJSON decode into nested structures, and nonFiniteFloatToJSONString only rewrites a top-level
-// float, so a NaN inside a BSON document or a GeoJSON coordinate still reaches encoding/json.
+// jsonFuzzCase builds a value and schema element from the fuzz input, and reports whether the
+// result must be JSON encodable: a NaN nested in BSON or GeoJSON is not quoted.
 func jsonFuzzCase(sel uint8, b []byte, n int64) (any, *format.SchemaElement, bool) {
 	se := format.NewSchemaElement()
 	// unsigned, so the value never drives a negative modulus into a size or bit width
@@ -88,9 +85,8 @@ func jsonFuzzCase(sel uint8, b []byte, n int64) (any, *format.SchemaElement, boo
 	}
 }
 
-// FuzzConvertToJSONType checks the contract every caller relies on: whatever a column holds, the
-// converted value can be handed to encoding/json. Column types that decode into a nested structure
-// are still converted, to keep them covered against panics, but are exempt from that assertion.
+// FuzzConvertValue checks that any converted value can be passed to encoding/json; nested
+// types are converted to catch panics but exempt from that check.
 func FuzzConvertValue(f *testing.F) {
 	f.Add(uint8(0), []byte{}, int64(math.Float32bits(float32(math.NaN()))))
 	f.Add(uint8(0), []byte{}, int64(math.Float32bits(float32(math.Inf(-1)))))

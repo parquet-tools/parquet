@@ -893,9 +893,8 @@ type (
 	namedFloat64 float64
 )
 
-// TestConvertToJSONType_NonFiniteFloat verifies that NaN/+Inf/-Inf values are quoted as
-// strings so the result can always be passed to encoding/json.Marshal, matching the strings
-// JSONWriter already accepts on input for FLOAT/DOUBLE/FLOAT16 fields.
+// TestConvertToJSONType_NonFiniteFloat checks that NaN and the infinities are quoted for
+// json.Marshal, using the strings JSONWriter accepts for float fields.
 func TestConvertToJSONType_NonFiniteFloat(t *testing.T) {
 	// little-endian FLOAT16 bit patterns
 	float16NaN := []byte{0x00, 0x7e}
@@ -1423,10 +1422,7 @@ func TestConvertDateLogicalValue(t *testing.T) {
 // moved to geospatial_test.go: Test_GeometryAndGeography_MoreModes and helpers
 
 func TestConvertFloat16LogicalValue(t *testing.T) {
-	// Note: Float16 values in Parquet are stored in little-endian format
-	// float16 1.0 = 0x3c00, little-endian bytes: [0x00, 0x3c]
-	// float16 0.5 = 0x3800, little-endian bytes: [0x00, 0x38]
-	// float16 -2.0 = 0xc000, little-endian bytes: [0x00, 0xc0]
+	// FLOAT16 is little-endian: 1.0 is 0x3c00, stored as [0x00, 0x3c].
 	tests := []struct {
 		name string
 		in   any
@@ -2042,16 +2038,8 @@ func roundTripPhysical(se *format.SchemaElement, val any) (any, error) {
 	return got, nil
 }
 
-// TestPhysicalRoundTrip is the cross-type sweep of the exact physical round trip
-// encode(decode(v)) == v. The per-type round trips elsewhere in this package each cover only
-// the type whose own fix added them; this one covers every logical and converted type at the
-// entry points the JSON writer actually uses.
-//
-// Values that are not uniquely recoverable from their rendered form are out of scope by
-// definition and are excluded below: distinct NaN payloads collapse into one, FLOAT16 negative
-// zero renders as 0, and a BYTE_ARRAY DECIMAL padded with redundant sign-extension bytes comes
-// back in its minimal encoding (see TestDecimalByteArrayPaddingCanonicalizes). Columns whose
-// round trip is still broken carry the issue that tracks the break.
+// TestPhysicalRoundTrip checks encode(decode(v)) == v for every logical and converted type at
+// the JSON writer's entry points, excluding values their rendering cannot tell apart.
 func TestPhysicalRoundTrip(t *testing.T) {
 	decimalSE := func(pT format.Type, precision, scale, length int32) *format.SchemaElement {
 		se := roundTripSE(pT, nil, createDecimalLogicalType(precision, scale), length)
@@ -2260,9 +2248,8 @@ func TestPhysicalRoundTrip(t *testing.T) {
 			},
 		},
 		{
-			// Raw Julian days rather than only what TimeToINT96 produces: a file from
-			// another writer can carry any day in the range and any nanosecond within it,
-			// which is where the rendering used to overflow (TestINT96PhysicalRoundTrip).
+			// Raw Julian days, as other writers' files can hold any day and nanosecond
+			// in range, not only what TimeToINT96 produces.
 			name: "INT96",
 			se:   roundTripSE(format.Type_INT96, nil, nil, 0),
 			values: []any{
@@ -2354,9 +2341,8 @@ func TestPhysicalRoundTrip(t *testing.T) {
 			values: []any{int64(0), int64(-1)},
 		},
 		{
-			// The shape parquet-go's own schema builder emits: common/logicaltype.go
-			// backfills an INTEGER logical type next to every INT_*/UINT_* converted type,
-			// so this pairing, not either annotation alone, is what the writers usually see.
+			// The schema builder backfills an INTEGER logical type beside every INT_* and
+			// UINT_* converted type, so writers usually see this pair.
 			name:   "INT_32 with backfilled INTEGER",
 			se:     roundTripSE(format.Type_INT32, format.ConvertedTypePtr(format.ConvertedType_INT_32), createIntegerLogicalType(32, true), 0),
 			values: []any{int32(0), int32(math.MinInt32), int32(math.MaxInt32)},
@@ -2429,9 +2415,8 @@ func TestPhysicalRoundTrip(t *testing.T) {
 			values: []any{string(createSimpleWKBPoint(1, 2, true))},
 		},
 		{
-			// GEOGRAPHY renders as GeoJSON by default, which rounds coordinates, so this
-			// round trips only because 1 and 2 survive it. TestGeospatialFormatLimits
-			// has the coordinate that does not.
+			// Default GeoJSON rounds coordinates, which 1 and 2 survive;
+			// TestGeospatialFormatLimits has one that does not.
 			name:   "GEOGRAPHY",
 			se:     roundTripSE(format.Type_BYTE_ARRAY, nil, createGeographyLogicalType("OGC:CRS84", format.EdgeInterpolationAlgorithm_SPHERICAL), 0),
 			values: []any{string(createSimpleWKBPoint(1, 2, true))},

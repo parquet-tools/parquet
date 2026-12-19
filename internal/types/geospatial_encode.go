@@ -183,10 +183,8 @@ var geoJSONNesting = map[uint32]int{
 	WKBMultiPoint: 1, WKBMultiLineString: 2, WKBMultiPolygon: 3,
 }
 
-// geoJSONOrdinates samples the ordinate count of the geometry's first position, which names
-// the dimension for all of it: WKB carries the dimension once, in the type code. It returns
-// zero where there is no position to measure, and a position that disagrees with the one
-// sampled is reported by putPoint.
+// geoJSONOrdinates returns the ordinate count of the first position, or zero if there is none,
+// as WKB states one dimension in the type code; putPoint reports positions that disagree.
 func geoJSONOrdinates(v any, nesting int) int {
 	items, ok := geoSlice(v)
 	if !ok {
@@ -240,9 +238,8 @@ func putCollection(gj map[string]any, depth, ordinates int) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("GeometryCollection has no geometries array")
 	}
-	// One dimension covers a collection and every member of it, which is what the readers
-	// require, so it is settled before any member is written: an empty member carries no
-	// position to decide it and takes the one its neighbours declare.
+	// Readers require one dimension for a collection and its members, so settle it first;
+	// an empty member has no position and takes the dimension its neighbours declare.
 	if ordinates == 0 {
 		ordinates = geoJSONGeometryOrdinates(gj)
 	}

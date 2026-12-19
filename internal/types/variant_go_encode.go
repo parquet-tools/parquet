@@ -12,20 +12,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/cycle"
 )
 
-// EncodeGoValueAsVariant encodes a Go value as variant value bytes.
-// This is used for converting typed_value columns back to variant format
-// during shredded variant reconstruction.
-//
-// Supported types:
-//   - nil: variant null
-//   - bool: variant true/false
-//   - int, int8, int16, int32, int64: variant integers
-//   - float32: variant float
-//   - float64: variant double
-//   - string: variant string (short or long based on length)
-//   - []byte: variant binary
-//   - []any: variant array (recursively encodes elements)
-//   - json.Number: variant integer or double
+// EncodeGoValueAsVariant encodes nil, bool, signed integers, floats, string, []byte, []any or
+// json.Number as variant value bytes, as shredded reads do to turn typed_value into a variant.
 func EncodeGoValueAsVariant(v any) ([]byte, error) {
 	return encodeGoValue(new(cycle.Guard), v)
 }
@@ -212,9 +200,8 @@ func encodeEmbeddedVariant(g *cycle.Guard, v Variant, metadata []byte) ([]byte, 
 	return encodeWithMetadata(g, value, metadata)
 }
 
-// EncodeGoValueAsVariantWithMetadata encodes a Go value as variant value bytes,
-// using the provided metadata for field ID lookup in objects.
-// This handles map[string]any by looking up field names in the metadata dictionary.
+// EncodeGoValueAsVariantWithMetadata is EncodeGoValueAsVariant that also encodes map[string]any,
+// looking up its field names in the metadata dictionary.
 func EncodeGoValueAsVariantWithMetadata(v any, metadata []byte) ([]byte, error) {
 	return encodeWithMetadata(new(cycle.Guard), v, metadata)
 }
@@ -267,9 +254,8 @@ func wrapUnlessCycle(err error, format string, args ...any) error {
 	return fmt.Errorf(format+": %w", append(args, err)...)
 }
 
-// AnyToVariant encodes a Go value, building a dictionary from object keys and exported struct field names.
-// It accepts the inputs supported by [EncodeGoValueAsVariant] plus map[string]any, structs, Variant, and *Variant.
-// Embedded variants containing object field IDs must supply their own metadata.
+// AnyToVariant encodes [EncodeGoValueAsVariant]'s inputs, maps, structs and Variants, building the
+// dictionary from keys and exported field names; an embedded Variant brings its own metadata.
 func AnyToVariant(v any) (Variant, error) {
 	if v == nil {
 		return Variant{Metadata: []byte{0x01, 0x00, 0x00}, Value: EncodeVariantNull()}, nil

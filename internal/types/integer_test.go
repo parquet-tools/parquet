@@ -151,9 +151,8 @@ func TestStrToIntegerLogical_MismatchedColumn(t *testing.T) {
 		createIntegerLogicalType(64, false), 0, 0)
 	require.ErrorContains(t, err, "parse INT32")
 
-	// The mirror image: a narrow annotation on a 64-bit column. ConvertIntegerLogicalValue
-	// renders such a value without truncating it, so the physical scan takes it back rather
-	// than rejecting what the read path emits.
+	// A narrow annotation on a 64-bit column renders untruncated, so the physical scan
+	// takes the value back.
 	res64, err := StrToParquetTypeWithLogical("300", format.TypePtr(format.Type_INT64), nil,
 		createIntegerLogicalType(8, false), 0, 0)
 	require.NoError(t, err)
@@ -169,9 +168,8 @@ func TestStrToIntegerLogical_MismatchedColumn(t *testing.T) {
 	require.Equal(t, "42", res)
 }
 
-// TestNarrowIntegerOnMismatchedColumn covers a narrow annotation the physical type cannot
-// hold. strToIntegerLogical declines it, so the column's own range decides and the value
-// stays the width the column stores; the narrow check has no int32 to look at.
+// TestNarrowIntegerOnMismatchedColumn covers a narrow annotation on a column that is not INT32,
+// where the column's own range decides.
 func TestNarrowIntegerOnMismatchedColumn(t *testing.T) {
 	int64T := format.Type_INT64
 	int8CT := format.ConvertedTypePtr(format.ConvertedType_INT_8)

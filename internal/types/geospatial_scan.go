@@ -10,8 +10,7 @@ import (
 )
 
 // checkGeospatialColumn reports a geospatial annotation on a column that cannot hold WKB.
-// Unreachable through either writer, which validate the schema first, but the conversion
-// helpers are exported and take the annotation as given.
+// The writers validate schemas first, but the exported helpers take annotations as given.
 func checkGeospatialColumn(typeName string, pT format.Type) error {
 	if pT != format.Type_BYTE_ARRAY {
 		return fmt.Errorf("%s requires a BYTE_ARRAY column, not %v", typeName, pT)
@@ -50,9 +49,8 @@ func wkbOrdinates(gType uint32) int {
 	}
 }
 
-// wkbPositions measures a counted run of positions. The bound is computed in uint64 and
-// against the bytes that remain, so a count that would overflow int on a 32-bit build is
-// refused before it is multiplied rather than wrapping into a negative offset.
+// wkbPositions measures a counted run of positions, bounding the count in uint64 against
+// the remaining bytes so it cannot wrap int into a negative offset on 32-bit builds.
 func wkbPositions(b []byte, off int, be bool, ordinates int) (int, bool) {
 	count, ok := u32(b, off, be)
 	if !ok {
@@ -122,9 +120,8 @@ func wkbEnd(b []byte, off, depth int) (int, uint32, wkbMeasure) {
 	case WKBMultiPolygon:
 		return wkbMembers(b, off, be, gType, WKBPolygon, depth)
 	case WKBGeometryCollection:
-		// Descending into a collection is the only recursion here, so the cap is applied
-		// where that happens rather than on arrival: a leaf inside the deepest collection
-		// the cap allows is still measured, and an empty one counts like any other.
+		// Cap the depth where the recursion happens, so a leaf in the deepest allowed
+		// collection is still measured and an empty one counts like any other.
 		if depth >= maxGeometryDepth {
 			return 0, 0, wkbInvalid
 		}
@@ -148,9 +145,8 @@ func wkbMembers(b []byte, off int, be bool, gType, want uint32, depth int) (int,
 		return 0, 0, wkbInvalid
 	}
 	for range members {
-		// The type is checked before the member is measured, not after: a Multi* member
-		// carries the container's depth, so a chain of them would otherwise recurse
-		// without bound and be refused only on the way back out.
+		// Check the type before measuring: a Multi* member keeps its container's depth,
+		// so a chain of them would otherwise recurse without bound.
 		member, _, ok := readWKBHeader(b[off:])
 		if !ok || member/1000 != dim || (want != 0 && member%1000 != want) {
 			return 0, 0, wkbInvalid
@@ -180,9 +176,8 @@ func checkWKB(b []byte, typeName string) error {
 	return nil
 }
 
-// geospatialWKBFromMap reads the WKB a rendered map carries, under the keys the mode uses.
-// GeoJSON reaches here only for the renderer's own hex fallback, so it takes either key
-// while still naming itself in the error: nobody configured hybrid.
+// geospatialWKBFromMap reads the WKB a rendered map carries under its mode's keys. GeoJSON mode
+// sees only the renderer's hex fallback, so it takes either key but names itself in errors.
 func geospatialWKBFromMap(m map[string]any, typeName string, mode GeospatialJSONMode) ([]byte, error) {
 	if s, ok := geoMapField(m, "wkb_hex"); ok && mode != GeospatialModeBase64 {
 		b, err := hex.DecodeString(s)
@@ -227,9 +222,8 @@ func geoJSONGeometry(m map[string]any) map[string]any {
 	return m
 }
 
-// geospatialFromValue scans a geospatial value written in the form its mode renders, and
-// returns the WKB the column stores. Symmetry is by mode rather than by shape: whatever a
-// GeospatialConfig emits on the read path, the same config accepts here.
+// geospatialFromValue scans a geospatial value in the form its mode renders and returns the WKB.
+// Whatever a GeospatialConfig emits on the read path, the same config accepts here.
 func geospatialFromValue(val any, typeName string, cfg *GeospatialConfig) (string, error) {
 	m, ok := val.(map[string]any)
 	if !ok {
@@ -239,9 +233,8 @@ func geospatialFromValue(val any, typeName string, cfg *GeospatialConfig) (strin
 	mode := geospatialMode(typeName, cfg)
 	var b []byte
 	var err error
-	// A GeoJSON geometry always carries a type; without one, a GeoJSON-mode value is the
-	// wkb_hex object the renderer falls back to when it cannot read the bytes, and taking
-	// that back is what makes the reader's own output writable.
+	// A GeoJSON geometry always has a type; a GeoJSON-mode value without one is the renderer's
+	// wkb_hex fallback, accepted so the reader's own output can be written back.
 	gjType, _ := m["type"].(string)
 	if mode == GeospatialModeGeoJSON && gjType != "" {
 		if b, err = geoJSONToWKB(geoJSONGeometry(m), 0); err != nil {

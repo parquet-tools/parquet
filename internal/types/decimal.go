@@ -97,8 +97,7 @@ func RenderDecimal(val any, pT *format.Type, precision, scale int32) (any, error
 }
 
 // decimalStrToUnscaled scans a decimal string into its unscaled value at the given scale.
-// big.Rat keeps every digit, where the big.Float this replaced carried a 64-bit mantissa
-// and rounded a 38-digit DECIMAL away before it was ever stored.
+// big.Rat keeps every digit, where a 64-bit mantissa would round a 38-digit DECIMAL.
 func decimalStrToUnscaled(s string, scale int) (*big.Int, error) {
 	text := strings.TrimSpace(s)
 	if !isDecimalText(text) {
@@ -125,8 +124,7 @@ func decimalStrToUnscaled(s string, scale int) (*big.Int, error) {
 }
 
 // isDecimalText reports whether s is a decimal number in plain or exponent form.
-// big.Rat.SetString also takes fractions ("1/2"), base prefixes ("0x10") and digit
-// separators ("1_000"), none of which are decimal text a writer should accept.
+// big.Rat.SetString also takes fractions ("1/2"), base prefixes and separators ("1_000").
 func isDecimalText(s string) bool {
 	i := 0
 	if i < len(s) && (s[i] == '+' || s[i] == '-') {
@@ -162,8 +160,7 @@ func scanDigits(s string, i *int) int {
 }
 
 // strToDecimal scans a decimal string into the physical value backing the column.
-// A precision of 0 leaves the declared digit count unchecked, which is all the
-// ConvertedType path can do: unlike DecimalType, it does not carry a precision.
+// A precision of 0 skips the digit check, as a ConvertedType DECIMAL carries no precision.
 func strToDecimal(s string, pT *format.Type, precision, length, scale int) (any, error) {
 	unscaled, err := decimalStrToUnscaled(s, scale)
 	if err != nil {

@@ -32,15 +32,13 @@ const (
 	secondsPerDay       int64 = 3600 * 24
 )
 
-// toJulianDay splits a time into an INT96 Julian day and the nanosecond within that day. The
-// day is not narrowed to the int32 the column stores, so a caller that can report an error
-// sees a day the column cannot hold rather than the one it would wrap onto.
+// toJulianDay splits a time into an INT96 Julian day and nanosecond of day. The day stays int64,
+// so callers can report a day the int32 column cannot hold instead of a wrapped one.
 func toJulianDay(t time.Time) (int64, int64) {
 	utc := t.UTC()
 
-	// Seconds rather than UnixNano: a Julian day spans 4713 BC to year 5874898, and only a
-	// 292-year window around the epoch fits in nanoseconds. Going through UnixNano wrapped
-	// every day outside that window onto a different date.
+	// Use seconds, not UnixNano: Julian days span 4713 BC to year 5874898, and nanoseconds
+	// cover only 292 years around the epoch.
 	sec := utc.Unix() + JULIAN_DAY_OF_EPOCH*secondsPerDay
 	days, rem := sec/secondsPerDay, sec%secondsPerDay
 	if rem < 0 {
@@ -58,9 +56,8 @@ func fromJulianDay(days int32, nanos int64) time.Time {
 // formatTimeOfDay renders ticks since midnight, where perSecond ticks make a second and
 // fracDigits is the width of the fractional field.
 func formatTimeOfDay(ticks int64, perSecond uint64, fracDigits int) string {
-	// A TIME outside [0, 24h) is not writable through this library, but a file from another
-	// writer can carry one: keep the sign in front of the whole value and let the hour field
-	// grow past 24, so the string never reads as a different time than the one stored.
+	// Other writers' files can hold a TIME outside [0, 24h): keep the sign in front and let
+	// hours pass 24, so the text never reads as a different time.
 	sign, mag := "", uint64(ticks)
 	if ticks < 0 {
 		// negating the magnitude rather than the signed value keeps math.MinInt64 in range
@@ -109,9 +106,8 @@ func parseTimeOfDay(s, typeName string, unit time.Duration) (int64, error) {
 		return nanos / int64(unit), nil
 	}
 
-	// A MILLIS column stores its ticks in an INT32 and the whole day fits there, so parse at
-	// the width the column actually has: the narrowing the callers do is then safe by
-	// construction rather than by the range check below.
+	// A MILLIS column is an INT32 that a whole day fits in, so parse at that width and the
+	// callers' narrowing is safe by construction.
 	bitSize := 64
 	if unit == time.Millisecond {
 		bitSize = 32

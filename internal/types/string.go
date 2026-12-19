@@ -53,9 +53,7 @@ func strToInterval(s string) (any, error) {
 	if err == nil {
 		return string(res), nil
 	}
-	// Anything that is not a bare unsigned integer is a real parse failure: StrIntToBinary
-	// used to swallow it, storing zeros for "garbage" and a partial value for input it
-	// could scan a leading number out of.
+	// Anything but a bare unsigned integer fails, rather than storing zeros or a leading number.
 	num, ok := new(big.Int).SetString(s, 10)
 	if !ok || num.Sign() < 0 {
 		return nil, wrapScanErr("INTERVAL", s, err)
@@ -72,9 +70,8 @@ func strToINT96(s string) (string, error) {
 	if err == nil {
 		return string(res), nil
 	}
-	// Anything that is not a bare integer is a real parse failure. The fallback used to
-	// swallow it, so a timestamp the parser rejected was stored as whatever leading digits
-	// it happened to start with: "5874898-06-04T00:00:00Z" became the number 5874898.
+	// Anything but a bare integer fails, so a rejected timestamp such as
+	// "5874898-06-04T00:00:00Z" is not stored as its leading digits.
 	num, ok := new(big.Int).SetString(s, 10)
 	if !ok {
 		return "", err
@@ -164,9 +161,8 @@ func strToLogicalType(s string, lT *format.LogicalType, pT *format.Type, length 
 		if length != common.UUIDByteLen {
 			return s, true, fmt.Errorf("UUID requires length %d, got %d", common.UUIDByteLen, length)
 		}
-		// uuid.Parse skips the wrapping characters of the {...} form, so "[...]" and any
-		// other 38-byte wrapper would pass; uuid.Validate checks them, and it applies
-		// every delimiter and hex check Parse does, so Parse cannot fail after it.
+		// uuid.Parse ignores the wrapping characters of the {...} form, so "[...]" would pass;
+		// uuid.Validate checks them and everything Parse checks, so Parse cannot fail after it.
 		if err := uuid.Validate(s); err != nil {
 			return s, true, fmt.Errorf("parse UUID %q: %w", s, err)
 		}
@@ -208,11 +204,8 @@ func strToLogicalType(s string, lT *format.LogicalType, pT *format.Type, length 
 	return nil, false, nil
 }
 
-// StrToParquetTypeWithLogical scans a string to a parquet value, honoring the logical type.
-// The value mode picks the grammar: interpreted (the default) reads each logical type's
-// canonical text, raw reads the physical value as base64 where byte-backed. Interpreted
-// mode requires length 16 for UUID and 2 for FLOAT16, and reads GEOMETRY and GEOGRAPHY in
-// the form their GeospatialJSONMode renders. See README's Value Modes for the grammar.
+// StrToParquetTypeWithLogical scans a string to a parquet value in the value mode's grammar,
+// which README's Value Modes describes: logical text by default, or raw physical values.
 func StrToParquetTypeWithLogical(s string, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType, length, scale int, opts ...ValueOption) (any, error) {
 	if pT == nil {
 		return nil, errNoPhysicalType(s)

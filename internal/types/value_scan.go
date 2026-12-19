@@ -20,9 +20,8 @@ func isJSONString(val reflect.Value) bool {
 	return val.Kind() == reflect.String && val.Type() != jsonNumberType
 }
 
-// carriesTextVerbatim reports whether the column's text is taken at face value: base64
-// for a byte-backed column with nothing to interpret, the string itself for a text one.
-// Rendering a number into that text reads "true" as base64, storing three bytes.
+// carriesTextVerbatim reports whether text is taken as is: base64 for an uninterpreted byte
+// column, the string for a text one. A number rendered as "true" would decode as base64.
 func carriesTextVerbatim(pT format.Type, cT *format.ConvertedType, lT *format.LogicalType, mode ValueMode) bool {
 	if IsTextAnnotated(cT, lT) {
 		return true
@@ -227,9 +226,8 @@ func checkJSONScalarColumn(val reflect.Value, pT format.Type, cT *format.Convert
 	return fmt.Errorf("%v column takes a JSON number, got string %q", pT, val.String())
 }
 
-// jsonValueText renders a value for the string scanners. Floats go out in plain decimal:
-// %v uses exponent notation above seven digits, which no numeric parser here accepts.
-// The other kinds skip fmt because this runs once per column value.
+// jsonValueText renders a value for the string scanners, floats in plain decimal since no
+// scanner takes %v's exponents. It skips fmt, as it runs once per value.
 func jsonValueText(val reflect.Value) string {
 	switch val.Kind() {
 	case reflect.String:
@@ -271,9 +269,8 @@ func jsonRawValueToParquetType(val reflect.Value, pT *format.Type, cT *format.Co
 	return result, nil
 }
 
-// jsonPhysicalTypeDirect converts a JSON boolean or number to the column's physical type,
-// checking it against the column rather than casting through it. Byte-backed columns are
-// absent: their JSON form is base64 text, which the string path decodes.
+// jsonPhysicalTypeDirect converts a JSON boolean or number to the physical type, checking its
+// range rather than casting. Byte-backed columns take base64 text through the string path.
 func jsonPhysicalTypeDirect(val reflect.Value, pT format.Type) (any, bool, error) {
 	switch pT {
 	case format.Type_BOOLEAN:
@@ -294,9 +291,8 @@ func jsonPhysicalTypeDirect(val reflect.Value, pT format.Type) (any, bool, error
 	return nil, false, nil
 }
 
-// jsonIntegerValue reads a whole number that fits in bitSize bits from a JSON number of
-// any kind. It claims the value even when it fails, so a number the column cannot hold is
-// reported rather than handed to the string path, which would render and re-scan it.
+// jsonIntegerValue reads a whole number that fits in bitSize bits from any JSON number. It
+// claims the value even on failure, reporting it rather than passing it to the string path.
 func jsonIntegerValue(val reflect.Value, typeName string, bitSize int) (int64, bool, error) {
 	min, max := int64(math.MinInt64), int64(math.MaxInt64)
 	if bitSize < 64 {
@@ -321,9 +317,8 @@ func jsonIntegerValue(val reflect.Value, typeName string, bitSize int) (int64, b
 		if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
 			return 0, true, fmt.Errorf("%s value %v is not a whole number", typeName, f)
 		}
-		// float64(max) rounds up to max+1 at 64 bits, so the upper bound is exclusive;
-		// both bounds are exact powers of two, and comparing before the conversion
-		// avoids the undefined result of converting an oversized float.
+		// float64(max) rounds up to max+1 at 64 bits, so the bound is exclusive; comparing
+		// with these exact powers of two avoids converting an oversized float.
 		if f < float64(min) || f >= float64(max)+1 {
 			return 0, true, fmt.Errorf("%s value %v is out of range", typeName, f)
 		}
@@ -341,9 +336,8 @@ func jsonFloatValue(val reflect.Value, typeName string, bitSize int) (float64, b
 	if bitSize == 32 && !math.IsInf(f, 0) && math.Abs(f) > math.MaxFloat32 {
 		return 0, true, fmt.Errorf("%s value %v is out of range", typeName, f)
 	}
-	// Only the upper bound is checked. A magnitude below the smallest float32 rounds to
-	// zero rather than overflowing, which is what every float conversion does and what
-	// the string path's ParseFloat does too, so the two agree.
+	// Only the upper bound is checked: tiny magnitudes round to zero, as in every float
+	// conversion and the string path's ParseFloat.
 	return f, true, nil
 }
 

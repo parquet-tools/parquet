@@ -83,9 +83,8 @@ func ParseIntervalString(s string) ([]byte, error) {
 			if err != nil {
 				return nil, fmt.Errorf("invalid seconds value: %s", value)
 			}
-			// converting a negative, NaN or overflowing float to uint32 is undefined in Go
-			// and wraps in practice, so reject what the millisecond field cannot hold.
-			// Check v before rounding: math.Round(-0.4) is -0, which is not < 0.
+			// Converting a negative, NaN or overflowing float to uint32 is undefined in Go, so reject
+			// them before rounding: math.Round(-0.4) is -0, which is not < 0.
 			if math.IsNaN(v) || v < 0 {
 				return nil, fmt.Errorf("seconds out of range: %s", value)
 			}

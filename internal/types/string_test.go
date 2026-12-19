@@ -802,9 +802,8 @@ func TestStrToParquetTypeWithLogical_Comprehensive(t *testing.T) {
 	}
 }
 
-// TestStrToParquetTypeWithLogical_Errors covers wrap paths reachable via the
-// public API: FLOAT16 and DATE in strToLogicalType propagate errors with
-// handled=true.
+// TestStrToParquetTypeWithLogical_Errors covers the FLOAT16 and DATE errors strToLogicalType
+// returns as handled.
 func TestStrToParquetTypeWithLogical_Errors(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -912,9 +911,8 @@ func TestStrToParquetTypeWithLogical_Errors(t *testing.T) {
 	}
 }
 
-// TestStrToTimeLogical_Errors covers the parse and range failures in strToTimeLogical.
-// A TIME string that fails here is reported rather than handed to the physical scan,
-// which would read "25:00:00.000" as 25.
+// TestStrToTimeLogical_Errors covers strToTimeLogical's failures, which it reports rather than
+// letting the physical scan read "25:00:00.000" as 25.
 func TestStrToTimeLogical_Errors(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -980,10 +978,8 @@ func TestStrToTimeLogical_Errors(t *testing.T) {
 	}
 }
 
-// TestStrToTimestampLogical_Errors covers the failed tick-count scan in
-// strToTimestampLogical. Reached directly for the same reason as
-// TestStrToTimeLogical_Errors. The error names the column's unit, so the logical and
-// converted spellings of the same column report a bad value identically.
+// TestStrToTimestampLogical_Errors covers a failed tick-count scan, whose error names the unit
+// so logical and converted spellings report alike.
 func TestStrToTimestampLogical_Errors(t *testing.T) {
 	ts := createTimestampLogicalType(true, false, false, true).GetTIMESTAMP()
 	_, err := strToTimestampLogical("not-a-timestamp", ts)
@@ -992,9 +988,8 @@ func TestStrToTimestampLogical_Errors(t *testing.T) {
 }
 
 func TestStrToParquetType_IntervalErrors(t *testing.T) {
-	// A bare unsigned integer is the legacy little-endian form and stays accepted; anything
-	// else used to be handed to StrIntToBinary, which silently produced zeros or a partial
-	// value instead of reporting the failure.
+	// A bare unsigned integer is the legacy little-endian form; anything else must fail
+	// rather than store zeros or a partial value.
 	tests := []struct {
 		name   string
 		s      string

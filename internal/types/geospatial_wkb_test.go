@@ -118,10 +118,8 @@ func TestWkbMAndZMAreNotRendered(t *testing.T) {
 	}
 }
 
-// TestBoundingBoxWithdrawnForUnreadableGeometry covers a set mixing geometries the walk can
-// read with one it cannot. Bounds built from the readable ones alone would be smaller than
-// the data they describe, and a reader pushing a spatial filter down to them would skip
-// rows that match, so the whole set reports none.
+// TestBoundingBoxWithdrawnForUnreadableGeometry checks that one unreadable geometry drops the
+// set's bounds, as bounds from the rest would make spatial filters skip matching rows.
 func TestBoundingBoxWithdrawnForUnreadableGeometry(t *testing.T) {
 	twoD := func(x, y float64) []byte {
 		b := binary.LittleEndian.AppendUint32([]byte{1}, 1)
@@ -161,9 +159,8 @@ func TestBoundingBoxWithdrawnForUnreadableGeometry(t *testing.T) {
 	}
 }
 
-// TestBoundingBoxWithdrawnForTruncatedGeometry covers the points where a multi-geometry or
-// collection walk gives up part way. Whatever it had already measured describes less than
-// the value does, so the bounds go with it.
+// TestBoundingBoxWithdrawnForTruncatedGeometry checks that a multi-geometry walk giving up part
+// way drops the bounds, as what it measured describes less than the value.
 func TestBoundingBoxWithdrawnForTruncatedGeometry(t *testing.T) {
 	header := func(gType uint32, counts ...uint32) []byte {
 		b := binary.LittleEndian.AppendUint32([]byte{1}, gType)
@@ -215,9 +212,8 @@ func wkbHeader(order byte, gType uint32, bigEndian bool) []byte {
 	return binary.LittleEndian.AppendUint32([]byte{order}, gType)
 }
 
-// TestReadWKBHeader covers the header rules every geospatial reader here shares. Bytes that
-// are not WKB read as a byte order and a type number all the same, and a code the format
-// does not define is worse in a file's geospatial_types than no list at all.
+// TestReadWKBHeader covers the header rules every geospatial reader shares, which keep non-WKB
+// bytes and undefined codes out of a file's geospatial_types.
 func TestReadWKBHeader(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -236,9 +232,8 @@ func TestReadWKBHeader(t *testing.T) {
 		{"byte order 2", wkbHeader(2, 1, false), 0, false, false, false},
 		{"byte order 255", wkbHeader(255, 1, false), 0, false, false, false},
 		{"base type 0", wkbHeader(1, 0, false), 0, false, false, false},
-		// The standardized code space runs to Triangle, and codes above 7 have no reader: the
-		// header takes them so the type list can carry them, and the coordinate readers
-		// refuse them as they refuse a Z or M geometry.
+		// Codes 8 to 17 run to Triangle: the header takes them for the type list, and the
+		// coordinate readers refuse them as they refuse Z or M.
 		{"CircularString", wkbHeader(1, 8, false), 8, false, true, true},
 		{"PolyhedralSurface", wkbHeader(1, 15, false), 15, false, true, true},
 		{"TIN", wkbHeader(1, 16, false), 16, false, true, true},
@@ -276,9 +271,8 @@ func TestReadWKBHeader(t *testing.T) {
 	}
 }
 
-// TestWkbZAndMSurviveByteModes covers the modes that do not read coordinates. Hex, base64
-// and raw carry a geometry's bytes whatever its dimension, so a Z, M or ZM value round
-// trips through them untouched; only the readings that place coordinates decline it.
+// TestWkbZAndMSurviveByteModes checks that hex, base64 and raw, which do not read coordinates,
+// round-trip Z, M and ZM geometries untouched.
 func TestWkbZAndMSurviveByteModes(t *testing.T) {
 	values := map[string][]byte{
 		"Point Z":      wkbWithOrdinates(1001, nil, [][]float64{{1, 2, 3}}),
@@ -298,9 +292,8 @@ func TestWkbZAndMSurviveByteModes(t *testing.T) {
 
 	for name, wkb := range values {
 		t.Run(name, func(t *testing.T) {
-			// Raw mode carries the bytes whatever the geometry's dimension, which is how
-			// such a value round trips through this library: it reads back as the base64
-			// the raw write path takes.
+			// Raw mode carries the bytes whatever the dimension, as the base64 the raw
+			// write path takes back.
 			got, err := ConvertValue(string(wkb), se, WithValueMode(ValueModeRaw))
 			require.NoError(t, err)
 			require.Equal(t, base64.StdEncoding.EncodeToString(wkb), got)
@@ -331,9 +324,8 @@ func hexEncode(b []byte) string {
 	return hex.EncodeToString(b)
 }
 
-// TestWKBGeometryType covers the one header reading this package exports, which the writer
-// uses to build the geometry type list. It reports the declared type, Z and M included,
-// since a dimension the coordinate readers cannot place is still a type the format defines.
+// TestWKBGeometryType covers the exported header reading behind the writer's geometry type list,
+// which reports the declared type, Z and M included.
 func TestWKBGeometryType(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -461,9 +453,8 @@ func TestWkbZIsRead(t *testing.T) {
 	}
 }
 
-// TestWkbEmptyZIsNotRendered covers a Z geometry carrying no position at all: its GeoJSON
-// is the same as an empty 2D one, so rendering it would write back as 2D and lose the
-// dimension the value declares.
+// TestWkbEmptyZIsNotRendered covers an empty Z geometry, whose GeoJSON matches an empty 2D one
+// and would write back without its dimension.
 func TestWkbEmptyZIsNotRendered(t *testing.T) {
 	emptyLine := func(gType uint32) []byte {
 		b := binary.LittleEndian.AppendUint32([]byte{1}, gType)
@@ -507,9 +498,8 @@ func TestWkbEmptyZIsNotRendered(t *testing.T) {
 	})
 }
 
-// TestWkbCollectionMemberDimension covers a GeometryCollection whose member declares
-// another dimension. One dimension covers a geometry and every part of it, which is what
-// the size walk and the write path already require, so the rendering requires it too.
+// TestWkbCollectionMemberDimension checks that rendering, like the size walk and write path,
+// refuses a GeometryCollection member of another dimension.
 func TestWkbCollectionMemberDimension(t *testing.T) {
 	collection := func(gType uint32, members ...[]byte) []byte {
 		b := binary.LittleEndian.AppendUint32([]byte{1}, gType)

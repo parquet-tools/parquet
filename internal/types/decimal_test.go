@@ -614,9 +614,8 @@ func TestDecimalRoundTrip(t *testing.T) {
 	}
 }
 
-// TestDecimalByteArrayPaddingCanonicalizes pins the one documented exception to the exact
-// physical round trip in TestPhysicalRoundTrip: a BYTE_ARRAY DECIMAL may carry redundant
-// sign-extension bytes, and the value comes back in its minimal encoding instead.
+// TestDecimalByteArrayPaddingCanonicalizes pins TestPhysicalRoundTrip's one exception: redundant
+// sign-extension bytes in a BYTE_ARRAY DECIMAL come back in the minimal encoding.
 func TestDecimalByteArrayPaddingCanonicalizes(t *testing.T) {
 	se := format.NewSchemaElement()
 	se.Type = format.TypePtr(format.Type_BYTE_ARRAY)
@@ -632,9 +631,8 @@ func TestDecimalByteArrayPaddingCanonicalizes(t *testing.T) {
 	require.Equal(t, string(minimal), got)
 }
 
-// TestDecimalDigitsEqualScale covers an unscaled value with exactly as many digits as the
-// scale, where the radix point lands at position zero: the leading zero is part of the
-// number, and a json.Number without it is one json.Marshal refuses.
+// TestDecimalDigitsEqualScale covers an unscaled value with as many digits as the scale, which
+// needs a leading zero: json.Marshal refuses a json.Number without it.
 func TestDecimalDigitsEqualScale(t *testing.T) {
 	tests := []struct {
 		name     string

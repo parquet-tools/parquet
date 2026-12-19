@@ -51,9 +51,8 @@ func geoWriteBack(t *testing.T, typeName string, wkb []byte, cfg *GeospatialConf
 	return fromJSON.(string), fromCSV.(string)
 }
 
-// TestGeospatialModeRoundTrip is the property the mode convention exists for: whatever a
-// GeospatialConfig renders, the same config scans back. Exact for the three modes that
-// carry WKB; GeoJSON is the exception TestGeospatialFormatLimits covers.
+// TestGeospatialModeRoundTrip checks that whatever a GeospatialConfig renders, it scans back,
+// exactly for the WKB modes; TestGeospatialFormatLimits covers GeoJSON's exceptions.
 func TestGeospatialModeRoundTrip(t *testing.T) {
 	// POINT(1.5 2.25): exactly representable, so even GeoJSON's rounding keeps it.
 	wkb := createSimpleWKBPoint(1.5, 2.25, true)
@@ -74,10 +73,8 @@ func TestGeospatialModeRoundTrip(t *testing.T) {
 	}
 }
 
-// TestGeospatialCarriesEveryDimension pins the symmetry that matters most for the modes
-// that carry WKB: the read path renders any bytes in them, including the Z, M and ZM
-// geometries Parquet permits and this library's 2D parser cannot read, so the write path
-// takes them back untouched rather than running that parser over them.
+// TestGeospatialCarriesEveryDimension checks that the WKB modes write back Z, M and ZM geometries
+// untouched, as the read path renders them, though the 2D parser cannot read them.
 func TestGeospatialCarriesEveryDimension(t *testing.T) {
 	isoPoint := func(code uint32, ords ...float64) string {
 		b := []byte{0x01}
@@ -95,9 +92,8 @@ func TestGeospatialCarriesEveryDimension(t *testing.T) {
 		"ZM": isoPoint(3001, 1, 2, 3, 4),
 	}
 
-	// Hex and base64 only: hybrid and GeoJSON render a geometry alongside the bytes, so
-	// they refuse a Z or M value on the read path already (#439) and never produce one
-	// for the write path to take.
+	// Hex and base64 only: hybrid and GeoJSON render a geometry, so their read path
+	// already refuses a Z or M value (#439).
 	for _, mode := range []GeospatialJSONMode{GeospatialModeHex, GeospatialModeBase64} {
 		for dim, wkb := range dims {
 			t.Run(mode.String()+"/"+dim, func(t *testing.T) {
@@ -121,9 +117,8 @@ func isoWKB(code uint32, ords ...float64) []byte {
 	return b
 }
 
-// TestGeospatialChecksEveryDimension is the other half of the pass-through: a Z, M or ZM
-// geometry is carried untouched, but only when it is whole. Measuring structure without
-// reading ordinates is what makes both true at once.
+// TestGeospatialChecksEveryDimension checks that a Z, M or ZM geometry passes only when whole,
+// which measuring structure without reading ordinates allows.
 func TestGeospatialChecksEveryDimension(t *testing.T) {
 	pointZ := isoWKB(1001, 1, 2, 3)
 	tests := []struct {
@@ -173,9 +168,8 @@ func TestGeospatialChecksEveryDimension(t *testing.T) {
 			append(append(isoWKB(1004)[:5], 0x01, 0x00, 0x00, 0x00), isoWKB(1001, 1, 2)...),
 			"not WKB this library can read",
 		},
-		// ISO WKB gives a container and its members one dimension: a MultiPointZ holds
-		// PointZ, a plain MultiPoint holds plain Points, and mixing them is malformed
-		// however well formed each half is alone.
+		// ISO WKB gives a container and its members one dimension, so a MultiPointZ holds
+		// PointZ and mixing dimensions is malformed.
 		{"GeometryCollection Z holding a Point Z", multiOf(1007, isoWKB(1001, 1, 2, 3)), ""},
 		{
 			"GeometryCollection XY holding a Z member",
@@ -202,10 +196,8 @@ func TestGeospatialChecksEveryDimension(t *testing.T) {
 			multiOf(2004, isoWKB(1001, 1, 2, 3)),
 			"not WKB this library can read",
 		},
-		// Standardized codes above GeometryCollection have no body reader here, so they
-		// pass on their header: the read path renders them untouched and refusing them
-		// here would make its own output unwritable. TestGeospatialCarriesRecognizedTypes
-		// covers the round trip.
+		// Standard codes above GeometryCollection pass on their header alone, as the read path
+		// renders them untouched; TestGeospatialCarriesRecognizedTypes covers the round trip.
 		{"CircularString", isoWKB(8, 1, 2), ""},
 		{"CircularString Z", isoWKB(1008, 1, 2, 3), ""},
 		{"MultiPoint holding an opaque type", multiOf(WKBMultiPoint, isoWKB(8)), "not WKB this library can read"},
@@ -318,10 +310,8 @@ func multiPointZ() []byte {
 	return append(b, isoWKB(1001, 1, 2, 3)...)
 }
 
-// TestWKBEndRejectsAnOffsetPastTheValue covers the bound at wkbEnd's entry. No caller can
-// reach it — checkWKB starts at zero and wkbMembers recurses on a measured offset — but
-// the invariant is maintained by hand across a recursion, so the guard stays and is
-// tested where it can be reached at all.
+// TestWKBEndRejectsAnOffsetPastTheValue covers wkbEnd's entry bound, which no caller reaches
+// but which guards an invariant kept by hand across the recursion.
 func TestWKBEndRejectsAnOffsetPastTheValue(t *testing.T) {
 	b := createSimpleWKBPoint(1, 2, true)
 	for _, off := range []int{-1, len(b) + 1} {
@@ -330,10 +320,8 @@ func TestWKBEndRejectsAnOffsetPastTheValue(t *testing.T) {
 	}
 }
 
-// TestGeospatialCarriesRecognizedTypes covers the standardized WKB codes above the seven
-// basic geometries. The hex and base64 renderings pass their bytes through, so the write
-// path has to take them back; there is no body reader for them, so the header is all
-// either side checks.
+// TestGeospatialCarriesRecognizedTypes checks that the standard WKB codes above the seven basic
+// geometries, which hex and base64 pass through, are written back on their header alone.
 func TestGeospatialCarriesRecognizedTypes(t *testing.T) {
 	// CircularString, PolyhedralSurface, TIN and Triangle, the top of the code space.
 	for _, code := range []uint32{8, 15, 16, 17} {
@@ -377,9 +365,8 @@ func TestGeospatialGeoJSONFallback(t *testing.T) {
 	require.Equal(t, string(wkb), back)
 }
 
-// TestGeospatialHybridBase64 covers HybridUseBase64, the one rendering switch the mode
-// round trip does not reach: hybrid defaults to the hex half, so the base64 half is only
-// exercised here end to end rather than through the scanner alone.
+// TestGeospatialHybridBase64 covers HybridUseBase64 end to end, which the mode round trip
+// misses as hybrid defaults to hex.
 func TestGeospatialHybridBase64(t *testing.T) {
 	wkb := createSimpleWKBPoint(7, 8, true)
 	cfg := NewGeospatialConfig(
@@ -391,9 +378,8 @@ func TestGeospatialHybridBase64(t *testing.T) {
 	require.Equal(t, string(wkb), fromCSV)
 }
 
-// TestGeospatialColumnMustBeByteArray covers the annotation on a column that cannot hold
-// WKB. Both writers validate the schema first, so this is reachable only by calling the
-// conversion helpers directly, as the matching BSON case is.
+// TestGeospatialColumnMustBeByteArray covers the annotation on a column that cannot hold WKB,
+// reachable only through the conversion helpers, as the writers validate schemas first.
 func TestGeospatialColumnMustBeByteArray(t *testing.T) {
 	lT := createGeometryLogicalType("OGC:CRS84")
 	i32 := format.TypePtr(format.Type_INT32)
@@ -494,9 +480,8 @@ func TestGeospatialScanRejects(t *testing.T) {
 			"not one this library writes",
 		},
 		{
-			// #418's guard: bytes that are not WKB must not reach a column claiming to
-			// hold it. The header check is dimension-agnostic, so this survives the
-			// pass-through the Z and M geometries need.
+			// #418: bytes that are not WKB must not reach a WKB column. The header check
+			// ignores dimension, so it holds for the Z and M pass-through.
 			"hex decodes to something that is not WKB", GeospatialModeHex,
 			map[string]any{"wkb_hex": "deadbeef"},
 			"not WKB this library can read",
@@ -671,9 +656,8 @@ func FuzzGeospatialWKBWriteBack(f *testing.F) {
 			}
 		}
 
-		// GeoJSON is the one mode that reads the geometry rather than carrying its bytes,
-		// so a value it renders must write back to the bytes it was rendered from. A value
-		// it cannot render keeps the substitute, which the byte modes above cover.
+		// GeoJSON alone reads the geometry rather than carrying bytes, so what it renders must
+		// write back to the same geometry; unrenderable values keep the byte modes' substitute.
 		geoOpt := WithGeospatialConfig(NewGeospatialConfig(
 			WithGeometryJSONMode(GeospatialModeGeoJSON), WithGeospatialCoordinatePrecision(-1),
 		))
@@ -687,9 +671,8 @@ func FuzzGeospatialWKBWriteBack(f *testing.F) {
 		back, err := JSONTypeToParquetTypeWithLogical(reflect.ValueOf(rendered), se.Type, nil, lT, 0, 0, geoOpt)
 		require.NoError(t, err, "a rendering GeoJSON accepted must write back")
 
-		// The writer spells every value little-endian, so the bytes of a big-endian one
-		// legitimately differ. What must survive is the type code, dimension included,
-		// and the geometry it renders as.
+		// The writer emits little-endian, so a big-endian value's bytes differ; the type code,
+		// dimension included, and the rendered geometry must survive.
 		written, ok := back.(string)
 		require.True(t, ok)
 		writtenType, _, ok := readWKBHeader([]byte(written))
@@ -698,9 +681,8 @@ func FuzzGeospatialWKBWriteBack(f *testing.F) {
 		require.True(t, ok)
 		require.Equal(t, originalType, writtenType)
 
-		// The rendering itself is not compared: a coordinate may be NaN, which is never
-		// equal to itself. Writing it a second time must reach the same bytes, which says
-		// the rendering carries everything the writer needs.
+		// Renderings are not compared, as a NaN coordinate never equals itself; writing again
+		// must reach the same bytes instead.
 		reRendered, err := ConvertValue(written, se, geoOpt)
 		require.NoError(t, err)
 		rewritten, err := JSONTypeToParquetTypeWithLogical(reflect.ValueOf(reRendered), se.Type, nil, lT, 0, 0, geoOpt)

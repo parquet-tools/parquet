@@ -116,9 +116,8 @@ func geometryCollectionToGeoJSON(b []byte, off int, be bool, precision, depth in
 	return map[string]any{"type": "GeometryCollection", "geometries": geometries}, true
 }
 
-// wkbToGeoJSON converts WKB (Point, LineString, Polygon, Multi*, GeometryCollection), in
-// two dimensions or Z, to a GeoJSON geometry map. It returns false for bytes it cannot
-// read and for the dimensions a position cannot carry, which are M and ZM.
+// wkbToGeoJSON converts 2D or Z WKB of the seven basic types to a GeoJSON geometry map.
+// It returns false for unreadable bytes and for M and ZM, which a GeoJSON position cannot carry.
 func wkbToGeoJSON(b []byte, precision int) (map[string]any, bool) {
 	geo, ok := wkbToGeoJSONAt(b, precision, 0)
 	if !ok {

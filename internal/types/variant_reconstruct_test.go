@@ -142,9 +142,7 @@ func TestMergeVariantWithTypedValue_TypeMismatchNotObjects(t *testing.T) {
 }
 
 func TestMergeVariantWithTypedValue_ValueObjectTypedNotObject(t *testing.T) {
-	// Test case where value is an object but typedValue is not
-	// Create a simple object encoding
-	// Object with one field: fieldID=0, value=int32(1)
+	// value is the object {"a": int32(1)}, but typedValue is not an object.
 	metadata := []byte{0x01, 0x01, 0x00, 0x01, 'a'} // Single key "a"
 	fieldValue := EncodeVariantInt32(1)
 	value := EncodeVariantObject([]uint32{0}, [][]byte{fieldValue})

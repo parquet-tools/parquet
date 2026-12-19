@@ -105,9 +105,7 @@ func parsePolygon(b []byte, be bool, off, precision int, gType uint32) ([][][]fl
 
 // calculateWKBSize determines the total byte size of a WKB geometry
 func calculateWKBSize(b []byte) (int, bool) {
-	// wkbEnd reads each member's own header and checks its type and dimension, where this
-	// walk assumed a fixed member size for MultiPoint and stepped over the other Multi*
-	// member headers unread.
+	// wkbEnd reads and checks every member's header rather than assuming a member size.
 	end, _, state := wkbEnd(b, 0, 0)
 	// An opaque body has no measurable structure at all.
 	if state != wkbMeasured {

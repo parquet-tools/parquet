@@ -6,10 +6,8 @@ import (
 	"slices"
 )
 
-// EncodeVariantMetadata creates variant metadata with the given dictionary strings.
-// Returns the encoded metadata bytes.
-// Note: For optimal lookup performance, provide dictionary strings in sorted order.
-// The function will detect if strings are sorted and set the sorted_strings flag accordingly.
+// EncodeVariantMetadata encodes variant metadata for the dictionary in the given order,
+// setting the sorted_strings flag, which speeds up lookups, when it is already sorted.
 func EncodeVariantMetadata(dictionary []string) []byte {
 	if len(dictionary) == 0 {
 		// Empty dictionary: header (version=1, offset_size=1) + dict_size(0) + one offset(0)
@@ -70,11 +68,8 @@ func appendLittleEndianUint(buf []byte, val uint64, size int) []byte {
 	return buf
 }
 
-// EncodeVariantMetadataSorted creates variant metadata with sorted dictionary strings.
-// It takes a list of field names, sorts them, and returns:
-// - The encoded metadata bytes
-// - A map from field name to field ID (index in sorted order)
-// This is the recommended way to create metadata for optimal lookup performance.
+// EncodeVariantMetadataSorted sorts the field names and returns the encoded metadata and each
+// name's field ID; sorted metadata is canonical and fastest to look up.
 func EncodeVariantMetadataSorted(fieldNames []string) ([]byte, map[string]uint32) {
 	if len(fieldNames) == 0 {
 		return []byte{0x01, 0x00, 0x00}, map[string]uint32{}
@@ -151,9 +146,8 @@ func EncodeVariantString(s string) []byte {
 	return buf
 }
 
-// EncodeVariantObject returns a variant-encoded object value.
-// The fieldIDs must correspond to indices in the metadata dictionary.
-// Each value should already be variant-encoded.
+// EncodeVariantObject encodes an object from metadata dictionary indexes and the
+// already-encoded values of those fields.
 func EncodeVariantObject(fieldIDs []uint32, values [][]byte) []byte {
 	if len(fieldIDs) != len(values) {
 		return nil

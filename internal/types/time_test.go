@@ -425,9 +425,8 @@ func TestParseTimeOfDay(t *testing.T) {
 	}
 }
 
-// TestTimeOutOfRangeIsNotSilentlyRewritten covers the round trip an out-of-range TIME used
-// to corrupt: the reader rendered 25 hours as "25:00:00.000", and writing that string back
-// stored 25 instead of reporting it.
+// TestTimeOutOfRangeIsNotSilentlyRewritten checks that writing back a rendered 25-hour TIME,
+// "25:00:00.000", is reported rather than stored as 25.
 func TestTimeOutOfRangeIsNotSilentlyRewritten(t *testing.T) {
 	millisCT := format.ConvertedTypePtr(format.ConvertedType_TIME_MILLIS)
 	microsCT := format.ConvertedTypePtr(format.ConvertedType_TIME_MICROS)

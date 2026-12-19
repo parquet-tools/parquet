@@ -99,9 +99,8 @@ func isTimeColumn(cT *format.ConvertedType, lT *format.LogicalType) bool {
 	return cT != nil && (*cT == format.ConvertedType_TIME_MILLIS || *cT == format.ConvertedType_TIME_MICROS)
 }
 
-// jsonTimeUnit reports the tick size and spelling of a TIME column described by either
-// annotation. Schema building backfills a matching converted type for a MILLIS or MICROS
-// logical type, so this cannot rely on the logical type alone.
+// jsonTimeUnit reports the tick size and spelling of a TIME column from either annotation,
+// since schema building backfills a converted type for a MILLIS or MICROS logical type.
 func jsonTimeUnit(cT *format.ConvertedType, lT *format.LogicalType) (time.Duration, string, bool) {
 	if lT != nil && lT.IsSetTIME() {
 		if unit, typeName, ok := timeUnitOf(lT.GetTIME()); ok {
@@ -119,9 +118,8 @@ func jsonTimeUnit(cT *format.ConvertedType, lT *format.LogicalType) (time.Durati
 	return 0, "", false
 }
 
-// jsonTimeTicks reads a TIME tick count from a JSON number of any kind, keeping the check
-// ahead of the conversion to int64: truncating first would accept 1.9 as 1 and -0.5 as 0,
-// and converting a non-finite or oversized float is undefined in Go.
+// jsonTimeTicks reads a TIME tick count from any JSON number, checking before converting:
+// truncation would accept 1.9 and -0.5, and converting a non-finite or huge float is undefined.
 func jsonTimeTicks(val reflect.Value, typeName string, ticksPerDay int64) (int64, bool, error) {
 	switch val.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -161,9 +159,8 @@ func jsonTimeDirect(val reflect.Value, unit time.Duration, typeName string) (any
 	return ticks, true, nil
 }
 
-// jsonValueToParquetDirect attempts direct type conversion without string round-trip.
-// Returns (result, true, nil) on success, (nil, false, nil) if fallback is needed, or
-// (nil, true, err) when the value is invalid for the column.
+// jsonValueToParquetDirect converts a value without a string round trip. It returns false to
+// fall back to the string path, and an error when the value is invalid for the column.
 func jsonValueToParquetDirect(val reflect.Value, pT *format.Type, cT *format.ConvertedType, lT *format.LogicalType) (any, bool, error) {
 	// TIME comes first: the converted types below hand their values to the string path, which
 	// renders a float64 in %g and reads "4.5296789e+07" as a failed parse rather than a time.
@@ -185,9 +182,8 @@ func jsonValueToParquetDirect(val reflect.Value, pT *format.Type, cT *format.Con
 		return val.String(), true, nil
 	}
 
-	// An annotated integer needs its declared width and signedness, which a cast cannot
-	// express: UINT_8 must refuse 256 and -1, not wrap them. strToIntegerLogical already
-	// reads the text that way, so the number takes the same route.
+	// An annotated integer needs its width and signedness, so UINT_8 refuses 256 and -1 rather
+	// than wrapping them; numbers take the route strToIntegerLogical takes for text.
 	if isAnnotatedInteger(cT, lT) {
 		return nil, false, nil
 	}
