@@ -205,6 +205,8 @@ benchmark: work  ## Run benchmark
 
 # Per-target fuzz duration. Override for deeper runs, e.g. make fuzz FUZZTIME=120s
 FUZZTIME ?= 10s
+# Time to shrink each new interesting input; Go's 60s default can take a whole nightly run.
+FUZZMINIMIZETIME ?= 5s
 # Packages to fuzz, and a regex of package paths (whole-path match) to leave out.
 FUZZ_PKGS ?= ./...
 FUZZ_SKIP ?=
@@ -217,7 +219,7 @@ fuzz: deps  ## Run every fuzz test for FUZZTIME each (default 10s; runs nightly 
 		for pkg in $$(cd "$$m" && $(GO) list $(FUZZ_PKGS) 2>/dev/null | grep -vxE '$(FUZZ_SKIP)'); do \
 			for fn in $$(cd "$$m" && $(GO) test -list '^Fuzz' $$pkg 2>/dev/null | grep '^Fuzz'); do \
 				echo "--> $$pkg $$fn"; \
-				(cd "$$m" && $(GO) test -run='^$$' -fuzz="^$$fn$$" -fuzztime=$(FUZZTIME) $$pkg 2>&1) | grep -vE "^(fuzz: |PASS$$|ok )"; \
+				(cd "$$m" && $(GO) test -run='^$$' -fuzz="^$$fn$$" -fuzztime=$(FUZZTIME) -fuzzminimizetime=$(FUZZMINIMIZETIME) $$pkg 2>&1) | grep -vE "^(fuzz: |PASS$$|ok )"; \
 				s=$${PIPESTATUS[0]}; \
 				if [ $$s -ne 0 ]; then rc=$$s; fi; \
 			done; \
