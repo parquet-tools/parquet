@@ -752,11 +752,12 @@ The reader recognizes LIST and MAP groups by their annotation and structure.
 | `PLAIN` | All types | Y | Y |
 | `PLAIN_DICTIONARY` | All types | Y | Y |
 | `RLE_DICTIONARY` | All types | Y | Y |
+| `RLE` | `BOOLEAN`; reads also `INT32`, `INT64` | Y | Y |
 | `DELTA_BINARY_PACKED` | Integer types | Y | Y |
 | `DELTA_BYTE_ARRAY` | `BYTE_ARRAY`, `UTF8`, `FIXED_LEN_BYTE_ARRAY` | Y | Y |
 | `DELTA_LENGTH_BYTE_ARRAY` | `BYTE_ARRAY`, `UTF8` | Y | Y |
 | `BYTE_STREAM_SPLIT` | `INT32`, `INT64`, `FIXED_LEN_BYTE_ARRAY` | Y | Y |
-| `BIT_PACKED` | Boolean, integer | Y | Y |
+| `BIT_PACKED` | `BOOLEAN`, `INT32`, `INT64` | Y | N |
 
 Encoding notes:
 
@@ -765,6 +766,7 @@ Encoding notes:
 - `parquet.WithDataPageVersion(2)` applies to both dictionary-encoded and plain data pages.
 - The writer still limits `DELTA_BINARY_PACKED` and `DELTA_LENGTH_BYTE_ARRAY` to data page v2, though the spec allows them on v1. `DELTA_BYTE_ARRAY` works with either version.
 - The writer rejects `PLAIN_DICTIONARY` and `RLE_DICTIONARY` on `BOOLEAN` columns, since Apache Arrow and other readers cannot decode a BOOLEAN dictionary. Readers still accept the encoding in struct tags and JSON schemas, so files that already use one remain readable.
+- The writer rejects `BIT_PACKED`, which the spec allows only for V1 repetition and definition levels and DuckDB rejects on BOOLEAN pages; remove `encoding=BIT_PACKED` from the tag to write `PLAIN`, or change it to `encoding=RLE`. Readers still accept it in struct tags and JSON schemas and decode the BOOLEAN pages that older parquet-go releases wrote with it.
 - Readers cap the decoded `DELTA_BYTE_ARRAY` and `DELTA_LENGTH_BYTE_ARRAY` values they return per batch of 1,024 values at 256 MB by default, and fail the read with a `batch budget` error beyond it; change the cap with `parquet.WithMaxDecodedBatchBytes`. Only `DELTA_BYTE_ARRAY` can exceed its page, since prefix reuse lets a small page expand to many times its size; `DELTA_LENGTH_BYTE_ARRAY` stores every value's bytes, so the decoded page size limit already bounds it. Skipped values do not count toward the cap, and neither does a value that repeats the previous one or a prefix at least half its length, since it shares that value's bytes instead of copying them; shorter prefixes are copied so they never keep a much larger value alive. It bounds decoded output, not peak memory: the page buffer and the decoder's working copy of the previous value are held alongside the returned values.
 - A dictionary-encoded data page whose index falls outside its dictionary fails the read or skip with a `dictionary index ... out of range` error, and one whose column chunk has no dictionary page fails with `dictionary-encoded page has no dictionary`.
 - Use `omitstats=true` in a field tag to skip statistics for large array fields. The column chunk then carries no `Statistics`, no `SizeStatistics`, and no column index, even when all its pages are null, and the writer skips the walk over every `BYTE_ARRAY` value that `unencoded_byte_array_data_bytes` needs, which is the cost the tag is reached for. Row counts and level histograms are still computed, since the offset index counts rows and null-page detection reads the definition-level histogram whether statistics are written or not.

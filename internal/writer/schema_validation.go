@@ -21,7 +21,7 @@ func (pw *ParquetWriter) validateSchemaForWrite() error {
 	if err := pw.SchemaHandler.ValidateUniqueNames(); err != nil {
 		return err
 	}
-	if err := pw.validateDictionaryEncodings(); err != nil {
+	if err := pw.validateValueEncodings(); err != nil {
 		return err
 	}
 	return pw.validateColumnTypes(pw.SchemaHandler.SchemaElements)
@@ -53,19 +53,25 @@ func (pw *ParquetWriter) columnPath(idx int) string {
 	return pw.SchemaHandler.SchemaElements[idx].Name
 }
 
-// validateDictionaryEncodings rejects BOOLEAN dictionary columns, which Arrow and other readers cannot decode.
-func (pw *ParquetWriter) validateDictionaryEncodings() error {
-	// Readers still accept the tag so files written before this check stay readable.
+// validateValueEncodings rejects value encodings that Arrow, DuckDB and other readers cannot decode.
+func (pw *ParquetWriter) validateValueEncodings() error {
+	// Readers still accept these tags so files written before this check stay readable.
 	for idx, se := range pw.SchemaHandler.SchemaElements {
-		if se == nil || se.Type == nil || *se.Type != format.Type_BOOLEAN || idx >= len(pw.SchemaHandler.Infos) {
+		if se == nil || se.Type == nil || idx >= len(pw.SchemaHandler.Infos) {
 			continue
 		}
 		info := pw.SchemaHandler.Infos[idx]
 		if info == nil {
 			continue
 		}
-		if info.Encoding == format.Encoding_PLAIN_DICTIONARY || info.Encoding == format.Encoding_RLE_DICTIONARY {
-			return fmt.Errorf("column [%s]: dictionary encoding is not supported for BOOLEAN", pw.columnPath(idx))
+		switch info.Encoding {
+		case format.Encoding_BIT_PACKED:
+			// The spec allows it only for V1 levels; the page writer would stamp it on PLAIN values.
+			return fmt.Errorf("column [%s]: BIT_PACKED encoding is not supported for writes; use PLAIN, or RLE for BOOLEAN", pw.columnPath(idx))
+		case format.Encoding_PLAIN_DICTIONARY, format.Encoding_RLE_DICTIONARY:
+			if *se.Type == format.Type_BOOLEAN {
+				return fmt.Errorf("column [%s]: dictionary encoding is not supported for BOOLEAN", pw.columnPath(idx))
+			}
 		}
 	}
 	return nil

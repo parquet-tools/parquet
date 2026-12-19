@@ -25,7 +25,7 @@ type InnerMap struct {
 // https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#deprecated-time-convertedtype
 // https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#deprecated-timestamp-convertedtype
 type AllTypes struct {
-	Bool              bool                `parquet:"name=Bool, type=BOOLEAN, encoding=BIT_PACKED, compression=UNCOMPRESSED"`
+	Bool              bool                `parquet:"name=Bool, type=BOOLEAN, encoding=RLE, compression=UNCOMPRESSED"`
 	Int32             int32               `parquet:"name=Int32, type=INT32, encoding=DELTA_BINARY_PACKED, compression=SNAPPY"`
 	Int64             int64               `parquet:"name=Int64, type=INT64, encoding=DELTA_BINARY_PACKED, compression=GZIP"`
 	Int96             []byte              `parquet:"name=Int96, type=INT96, compression=LZ4_RAW"`

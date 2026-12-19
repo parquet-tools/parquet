@@ -62,7 +62,7 @@ func (b builder) element(info *Tag) (*format.SchemaElement, error) {
 			return nil, fmt.Errorf("field [%s]: RLE encoding is only supported for BOOLEAN, not %v", info.InName, *schema.Type)
 		}
 	case format.Encoding_BIT_PACKED:
-		// BIT_PACKED: deprecated, BOOLEAN only (INT32/INT64 use RLE instead)
+		// Older writers stamped it on BOOLEAN pages, which readers still decode; the writer rejects it.
 		if *schema.Type != format.Type_BOOLEAN {
 			return nil, fmt.Errorf("field [%s]: BIT_PACKED encoding is deprecated and only supported for BOOLEAN, not %v", info.InName, *schema.Type)
 		}
