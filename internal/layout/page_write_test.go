@@ -2165,3 +2165,37 @@ func TestScanPageValues_LargeElement(t *testing.T) {
 		})
 	}
 }
+
+func TestSetPageStats(t *testing.T) {
+	interval := common.ToPtr(format.ConvertedType_INTERVAL)
+	geometry := &format.LogicalType{GEOMETRY: &format.GeometryType{}}
+	testCases := map[string]struct {
+		el         *format.SchemaElement
+		omitStats  bool
+		wantBounds bool
+	}{
+		"int64":     {&format.SchemaElement{Type: common.ToPtr(format.Type_INT64)}, false, true},
+		"int96":     {&format.SchemaElement{Type: common.ToPtr(format.Type_INT96)}, false, false},
+		"interval":  {&format.SchemaElement{Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY), ConvertedType: interval}, false, false},
+		"geometry":  {&format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY), LogicalType: geometry}, false, false},
+		"omitstats": {&format.SchemaElement{Type: common.ToPtr(format.Type_INT64)}, true, false},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			page := NewDataPage()
+			setPageStats(page, pageStats{minVal: "a", maxVal: "b", nullCount: 2}, tc.omitStats, tc.el)
+			if tc.wantBounds {
+				require.Equal(t, "a", page.MinVal)
+				require.Equal(t, "b", page.MaxVal)
+			} else {
+				require.Nil(t, page.MinVal)
+				require.Nil(t, page.MaxVal)
+			}
+			if tc.omitStats {
+				require.Nil(t, page.NullCount)
+			} else {
+				require.Equal(t, int64(2), *page.NullCount)
+			}
+		})
+	}
+}

@@ -97,7 +97,7 @@ func TableToDictDataPagesWithOption(dictRec *DictRecType, table *Table, opt Page
 			minVal:      scan.minVal,
 			maxVal:      scan.maxVal,
 			nullCount:   scan.nullCount,
-		}, omitStats, cT, logT)
+		}, omitStats, table.Schema)
 		page.Schema = table.Schema
 		page.CompressType = opt.CompressType
 		page.Path = table.Path
