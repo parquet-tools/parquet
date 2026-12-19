@@ -1136,3 +1136,192 @@ func TestJSONWriterColumnCompressionLevels(t *testing.T) {
 		return NewJSONWriter(t.Context(), jsonSchema, buf, opts...)
 	}, row, value)
 }
+
+// TestJSONWriterNulls covers hangxie/parquet-go#748: a JSON null or missing property is a null
+// where the column is OPTIONAL and fails where it is not, never becoming an empty value.
+func TestJSONWriterNulls(t *testing.T) {
+	// node builds a schema node from its tag and child nodes.
+	node := func(tag string, children ...string) string {
+		if len(children) == 0 {
+			return `{"Tag":"` + tag + `"}`
+		}
+		return `{"Tag":"` + tag + `","Fields":[` + strings.Join(children, ",") + `]}`
+	}
+	schemaOf := func(fields ...string) string { return node("name=root", fields...) }
+	list := func(element string) string {
+		return schemaOf(node("name=l, type=LIST, repetitiontype=OPTIONAL", element))
+	}
+	mapOf := func(value string) string {
+		key := node("name=key, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=REQUIRED")
+		return schemaOf(node("name=m, type=MAP, repetitiontype=OPTIONAL", key, value))
+	}
+	variant := func(name, rep string) string {
+		return node("name=" + name + ", type=VARIANT, logicaltype=VARIANT, repetitiontype=" + rep)
+	}
+	requiredInts := func(name string) string {
+		return node("name="+name+", type=LIST, repetitiontype=REQUIRED", node("name=element, type=INT32, repetitiontype=REQUIRED"))
+	}
+	optionalA := node("name=a, type=INT32, repetitiontype=OPTIONAL")
+	// VARIANT encodings: empty metadata, the INT64 a JSON 1 becomes, and the VARIANT null.
+	meta := []byte{1, 0, 0}
+	one := []byte{0x18, 1, 0, 0, 0, 0, 0, 0, 0}
+	null := []byte{0}
+	type column struct {
+		values []any
+		dls    []int32
+	}
+	type entry struct {
+		value any
+		dl    int32
+	}
+	testCases := map[string]struct {
+		schema string
+		row    string
+		want   []column
+		pairs  map[string]entry // MAP entries by key, as Go's map iteration orders them
+		errMsg string
+	}{
+		"list_optional_element": {
+			schema: list(node("name=element, type=INT32, repetitiontype=OPTIONAL")), row: `{"l":[1,null,2]}`,
+			want: []column{{[]any{int32(1), nil, int32(2)}, []int32{3, 2, 3}}},
+		},
+		"map_optional_value": {
+			schema: mapOf(node("name=value, type=INT32, repetitiontype=OPTIONAL")), row: `{"m":{"a":1,"b":null}}`,
+			pairs: map[string]entry{"a": {int32(1), 3}, "b": {nil, 2}},
+		},
+		"unknown_list_element": {
+			schema: list(node("name=element, type=INT32, logicaltype=UNKNOWN, repetitiontype=OPTIONAL")), row: `{"l":[null,null]}`,
+			want: []column{{[]any{nil, nil}, []int32{2, 2}}},
+		},
+		"repeated_field": {
+			schema: schemaOf(node("name=r, type=INT32, repetitiontype=REPEATED")), row: `{"r":null}`,
+			want: []column{{[]any{nil}, []int32{0}}},
+		},
+		"optional_variant_element": {
+			schema: list(variant("element", "OPTIONAL")), row: `{"l":[1,null]}`,
+			want: []column{{[]any{meta, nil}, []int32{3, 2}}, {[]any{one, nil}, []int32{3, 2}}},
+		},
+		"required_variant_element": {
+			schema: list(variant("element", "REQUIRED")), row: `{"l":[1,null]}`,
+			want: []column{{[]any{meta, meta}, []int32{2, 2}}, {[]any{one, null}, []int32{2, 2}}},
+		},
+		"optional_variant_field": {
+			schema: schemaOf(variant("v", "OPTIONAL")), row: `{"v":null}`,
+			want: []column{{[]any{nil}, []int32{0}}, {[]any{nil}, []int32{0}}},
+		},
+		"required_variant_field": {
+			schema: schemaOf(variant("v", "REQUIRED")), row: `{"v":null}`,
+			want: []column{{[]any{meta}, []int32{0}}, {[]any{null}, []int32{0}}},
+		},
+		"repeated_variant_element": {
+			schema: schemaOf(variant("v", "REPEATED")), row: `{"v":[1,null]}`,
+			want: []column{{[]any{meta, meta}, []int32{1, 1}}, {[]any{one, null}, []int32{1, 1}}},
+		},
+		"repeated_variant_field": {
+			schema: schemaOf(variant("v", "REPEATED")), row: `{"v":null}`,
+			want: []column{{[]any{nil}, []int32{0}}, {[]any{nil}, []int32{0}}},
+		},
+		"required_variant_field_missing": {
+			schema: schemaOf(variant("v", "REQUIRED")), row: `{}`,
+			errMsg: "column v is REQUIRED and missing from the JSON object",
+		},
+		"required_primitive_field_missing": {
+			schema: schemaOf(node("name=a, type=INT32, repetitiontype=REQUIRED")), row: `{}`,
+			errMsg: "column a is REQUIRED and missing from the JSON object",
+		},
+		"required_list_field_missing": {
+			schema: schemaOf(requiredInts("l")), row: `{}`,
+			errMsg: "column l is REQUIRED and missing from the JSON object",
+		},
+		"required_map_field_missing": {
+			schema: schemaOf(node("name=m, type=MAP, repetitiontype=REQUIRED", node("name=key, type=BYTE_ARRAY, convertedtype=UTF8"), node("name=value, type=INT32"))), row: `{}`,
+			errMsg: "column m is REQUIRED and missing from the JSON object",
+		},
+		"required_struct_field_missing": {
+			schema: schemaOf(node("name=s, repetitiontype=REQUIRED", optionalA)), row: `{}`,
+			errMsg: "column s is REQUIRED and missing from the JSON object",
+		},
+		"required_field_missing_in_element": {
+			schema: list(node("name=element, repetitiontype=OPTIONAL", node("name=b, type=INT32, repetitiontype=REQUIRED"))), row: `{"l":[{}]}`,
+			errMsg: "column l.list.element.b is REQUIRED and missing from the JSON object",
+		},
+		"optional_group_missing": {
+			schema: schemaOf(node("name=g, repetitiontype=OPTIONAL", node("name=b, type=INT32, repetitiontype=REQUIRED"))), row: `{}`,
+			want: []column{{[]any{nil}, []int32{0}}},
+		},
+		"list_required_element": {
+			schema: list(node("name=element, type=INT32, repetitiontype=REQUIRED")), row: `{"l":[1,null]}`,
+			errMsg: "column l.list.element is REQUIRED and cannot take a JSON null",
+		},
+		"list_required_list_element": {
+			schema: list(requiredInts("element")), row: `{"l":[[1],null]}`,
+			errMsg: "column l.list.element is REQUIRED and cannot take a JSON null",
+		},
+		"list_required_struct_element": {
+			schema: list(node("name=element, repetitiontype=REQUIRED", optionalA)), row: `{"l":[null]}`,
+			errMsg: "column l.list.element is REQUIRED and cannot take a JSON null",
+		},
+		"map_required_value": {
+			schema: mapOf(node("name=value, type=INT32, repetitiontype=REQUIRED")), row: `{"m":{"a":null}}`,
+			errMsg: "column m.key_value.value is REQUIRED and cannot take a JSON null",
+		},
+		"map_required_list_value": {
+			schema: mapOf(requiredInts("value")), row: `{"m":{"k":null}}`,
+			errMsg: "column m.key_value.value is REQUIRED and cannot take a JSON null",
+		},
+		"required_map_field": {
+			schema: schemaOf(node("name=m, type=MAP, repetitiontype=REQUIRED", node("name=key, type=BYTE_ARRAY, convertedtype=UTF8"), node("name=value, type=INT32"))), row: `{"m":null}`,
+			errMsg: "column m is REQUIRED and cannot take a JSON null",
+		},
+		"required_struct_field": {
+			schema: schemaOf(node("name=s, repetitiontype=REQUIRED", optionalA)), row: `{"s":null}`,
+			errMsg: "column s is REQUIRED and cannot take a JSON null",
+		},
+		"repeated_element": {
+			schema: schemaOf(node("name=r, type=INT32, repetitiontype=REPEATED")), row: `{"r":[1,null]}`,
+			errMsg: "column r is REPEATED and cannot take a JSON null element",
+		},
+		"repeated_struct_element": {
+			schema: schemaOf(node("name=r, repetitiontype=REPEATED", optionalA)), row: `{"r":[{"a":1},null]}`,
+			errMsg: "column r is REPEATED and cannot take a JSON null element",
+		},
+		"null_row": {
+			schema: list(node("name=element, type=INT32, repetitiontype=OPTIONAL")), row: `null`,
+			errMsg: "cannot write a null JSON row",
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			jw, err := NewJSONWriter(context.Background(), tc.schema, &buf, WithNP(1))
+			require.NoError(t, err)
+			err = jw.Write(context.Background(), tc.row)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, jw.WriteStop(context.Background()))
+
+			pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil, reader.WithNP(1))
+			require.NoError(t, err)
+			columns := make([]column, len(pr.SchemaHandler.ValueColumns))
+			for i, path := range pr.SchemaHandler.ValueColumns {
+				values, _, dls, err := pr.ReadColumnByPath(context.Background(), path, 10)
+				require.NoError(t, err)
+				columns[i] = column{values, dls}
+			}
+			if tc.pairs != nil {
+				require.Len(t, columns, 2)
+				keys, values := columns[0], columns[1]
+				require.Len(t, keys.values, len(tc.pairs))
+				for i, key := range keys.values {
+					require.Equal(t, int32(2), keys.dls[i], key)
+					require.Equal(t, tc.pairs[key.(string)], entry{values.values[i], values.dls[i]}, key)
+				}
+				return
+			}
+			require.Equal(t, tc.want, columns)
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -69,7 +70,8 @@ func (d *jsonRowDecoder) marshalJSONRealMap(node *Node, pathStr string, res map[
 		newNode.DL = node.DL + 1
 		newSchemaIndex := schemaHandler.MapIndex[newNode.PathMap.Path]
 		newSchema := schemaHandler.SchemaElements[newSchemaIndex]
-		if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL {
+		// A JSON null leaves an optional value undefined at its own level.
+		if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL && value.IsValid() {
 			newNode.DL++
 		}
 		if j == 0 {
@@ -117,21 +119,27 @@ func marshalJSONStruct(node *Node, res map[string]*layout.Table, schemaHandler *
 	}
 	for key := range node.PathMap.Children {
 		ki, ok := keysMap[key]
-		if ok && node.Val.MapIndex(keys[ki]).Elem().IsValid() {
-			newNode := nodeBuf.GetNode()
-			newNode.PathMap = node.PathMap.Children[key]
-			newNode.Val = node.Val.MapIndex(keys[ki]).Elem()
-			newNode.RL = node.RL
-			newNode.DL = node.DL
-			newSchemaIndex := schemaHandler.MapIndex[newNode.PathMap.Path]
-			newSchema := schemaHandler.SchemaElements[newSchemaIndex]
-			if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL {
-				newNode.DL++
+		if !ok {
+			// A missing REQUIRED field fails rather than becoming an empty LIST, MAP or group.
+			child := node.PathMap.Children[key]
+			if schemaHandler.SchemaElements[schemaHandler.MapIndex[child.Path]].GetRepetitionType() == format.FieldRepetitionType_REQUIRED {
+				return nil, fmt.Errorf("column %s is REQUIRED and missing from the JSON object", columnpath.FromInternal(schemaHandler.InPathToExPath, child.Path))
 			}
-			stack = append(stack, newNode)
-		} else {
-			appendNilToChildTables(node.PathMap.Children[key].Path, node, res)
+			appendNilToChildTables(child.Path, node, res)
+			continue
 		}
+		newNode := nodeBuf.GetNode()
+		newNode.PathMap = node.PathMap.Children[key]
+		newNode.Val = node.Val.MapIndex(keys[ki]).Elem()
+		newNode.RL = node.RL
+		newNode.DL = node.DL
+		newSchemaIndex := schemaHandler.MapIndex[newNode.PathMap.Path]
+		newSchema := schemaHandler.SchemaElements[newSchemaIndex]
+		// A null stays at the parent's level, as in a LIST, so a REQUIRED VARIANT stores its null.
+		if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL && newNode.Val.IsValid() {
+			newNode.DL++
+		}
+		stack = append(stack, newNode)
 	}
 	return stack, nil
 }
@@ -156,7 +164,8 @@ func marshalJSONList(node *Node, pathStr string, res map[string]*layout.Table, s
 		newNode.DL = node.DL + 1
 		newSchemaIndex := schemaHandler.MapIndex[newNode.PathMap.Path]
 		newSchema := schemaHandler.SchemaElements[newSchemaIndex]
-		if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL {
+		// A JSON null leaves an optional element undefined at its own level.
+		if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL && newNode.Val.IsValid() {
 			newNode.DL++
 		}
 		stack = append(stack, newNode)
@@ -164,17 +173,21 @@ func marshalJSONList(node *Node, pathStr string, res map[string]*layout.Table, s
 	return stack
 }
 
-func marshalJSONRepeated(node *Node, pathStr string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node) []*Node {
+func marshalJSONRepeated(node *Node, pathStr string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node) ([]*Node, error) {
 	ln := node.Val.Len()
 	if ln <= 0 {
 		appendNilToChildTables(node.PathMap.Path, node, res)
-		return stack
+		return stack, nil
 	}
 	rlNow, _ := schemaHandler.MaxRepetitionLevel(common.StrToPath(pathStr))
 	for j := ln - 1; j >= 0; j-- {
+		value := node.Val.Index(j).Elem()
+		if !value.IsValid() {
+			return nil, fmt.Errorf("column %s is REPEATED and cannot take a JSON null element", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
+		}
 		newNode := nodeBuf.GetNode()
 		newNode.PathMap = node.PathMap
-		newNode.Val = node.Val.Index(j).Elem()
+		newNode.Val = value
 		if j == 0 {
 			newNode.RL = node.RL
 		} else {
@@ -183,7 +196,7 @@ func marshalJSONRepeated(node *Node, pathStr string, res map[string]*layout.Tabl
 		newNode.DL = node.DL + 1
 		stack = append(stack, newNode)
 	}
-	return stack
+	return stack, nil
 }
 
 func marshalJSONPrimitive(node *Node, se *format.SchemaElement, res map[string]*layout.Table, opts []types.ValueOption) error {
@@ -219,6 +232,19 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 		return newStack, nil
 	}
 
+	// JSON null has no type. OPTIONAL makes it a null at the level reached and a whole REPEATED
+	// field empty; VARIANT and UNKNOWN were handled above, so REQUIRED cannot take it.
+	if !node.Val.IsValid() {
+		if node.PathMap == schemaHandler.PathMap {
+			return nil, errors.New("cannot write a null JSON row")
+		}
+		if se.GetRepetitionType() == format.FieldRepetitionType_REQUIRED {
+			return nil, fmt.Errorf("column %s is REQUIRED and cannot take a JSON null", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
+		}
+		appendNilToChildTables(pathStr, node, res)
+		return stack, nil
+	}
+
 	// The value's shape picks the handler among those the column can hold, so an object
 	// cannot vanish into a primitive column.
 	switch node.Val.Type().Kind() {
@@ -246,7 +272,10 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 		case schema.IsListAnnotated(se):
 			stack = marshalJSONList(node, pathStr, res, schemaHandler, nodeBuf, stack)
 		case se.GetRepetitionType() == format.FieldRepetitionType_REPEATED:
-			stack = marshalJSONRepeated(node, pathStr, res, schemaHandler, nodeBuf, stack)
+			var err error
+			if stack, err = marshalJSONRepeated(node, pathStr, res, schemaHandler, nodeBuf, stack); err != nil {
+				return nil, err
+			}
 		default:
 			return nil, fmt.Errorf("column %s is not repeated and cannot take a JSON array", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		}

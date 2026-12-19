@@ -345,8 +345,7 @@ func TestParquetWriter(t *testing.T) {
 		// Missing required field is rejected immediately in Write without spoiling the writer.
 		writeErr := pw.Write(context.Background(), `{"not-x":0}`)
 		require.Error(t, writeErr)
-		require.ErrorContains(t, writeErr, "column [x]")
-		require.ErrorContains(t, writeErr, "nil value encountered for REQUIRED field")
+		require.ErrorContains(t, writeErr, "column x is REQUIRED and missing from the JSON object")
 
 		// A valid row still succeeds, then an I/O failure during WriteStop marks the file incomplete.
 		require.NoError(t, pw.Write(context.Background(), `{"x":1}`))
