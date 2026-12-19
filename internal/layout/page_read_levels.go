@@ -9,6 +9,9 @@ import (
 
 // extractV2LevelBuffers splits a V2 data page into length-prefixed levels and decompressed values.
 func (p *Page) extractV2LevelBuffers(maxRepetitionLevel, maxDefinitionLevel int32) ([]byte, []byte, error) {
+	if p.Header.DataPageHeaderV2 == nil {
+		return nil, nil, fmt.Errorf("GetRLDLFromRawData: data page v2 missing DataPageHeaderV2")
+	}
 	// The schema's max levels decide which sections get a prefix, matching what
 	// decodeDataPageLevels reads back; writers pad the length even at level 0.
 	dll := p.Header.DataPageHeaderV2.GetDefinitionLevelsByteLength()
