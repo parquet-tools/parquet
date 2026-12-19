@@ -32,11 +32,18 @@ func NewDeltaDecoder(reader *bytes.Reader, maxValues uint64, int32Values bool) (
 		return &DeltaDecoder{reader: reader}, nil
 	}
 	d := &DeltaDecoder{reader: reader, header: h, left: h.numValues, first: true, int32: int32Values}
-	d.value = int64(h.firstValueZigZag>>1) ^ -int64(h.firstValueZigZag&1)
-	if d.int32 {
-		d.value = int64(int32(d.value))
-	}
+	d.value = d.zigzag(h.firstValueZigZag)
 	return d, nil
+}
+
+// zigzag decodes v; INT32 streams decode its low 32 bits, which also reads the
+// sign-extended varints earlier releases wrote.
+func (d *DeltaDecoder) zigzag(v uint64) int64 {
+	if d.int32 {
+		v32 := uint32(v)
+		return int64(int32(v32>>1) ^ -int32(v32&1))
+	}
+	return int64(v>>1) ^ -int64(v&1)
 }
 
 func (d *DeltaDecoder) nextMiniblock() error {
@@ -45,10 +52,7 @@ func (d *DeltaDecoder) nextMiniblock() error {
 		if err != nil {
 			return err
 		}
-		d.minDelta = int64(zigzag>>1) ^ -int64(zigzag&1)
-		if d.int32 {
-			d.minDelta = int64(int32(d.minDelta))
-		}
+		d.minDelta = d.zigzag(zigzag)
 		d.widths, err = readBitWidths(d.reader, d.header.numMiniblocks)
 		if err != nil {
 			return err
