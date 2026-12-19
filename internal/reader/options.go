@@ -113,7 +113,7 @@ func WithTailPrefetchSize(size int64) ReaderOption {
 	})
 }
 
-// WithReadCoalesceGap sets the maximum gap merged between coalesced column-chunk reads; default 64 KiB, -1 disables coalescing.
+// WithReadCoalesceGap sets the maximum gap merged between coalesced column-chunk reads; default 64 KiB, -1 disables column-chunk prefetch.
 func WithReadCoalesceGap(gap int64) ReaderOption {
 	return readerOptionFunc(func(pr *ParquetReader) {
 		pr.coalesceGap = gap

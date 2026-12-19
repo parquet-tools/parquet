@@ -30,7 +30,7 @@ const (
 type CoalesceOptions struct {
 	// TailPrefetchSize sets how many trailing bytes PrefetchTail reads; 0 uses default, <0 disables.
 	TailPrefetchSize int64
-	// CoalesceGap sets the maximum gap merged between ranges; 0 uses default, <0 disables coalescing.
+	// CoalesceGap sets the maximum gap merged between ranges; 0 uses the default, and <0 makes Prefetch fetch nothing.
 	CoalesceGap int64
 	// MaxReadSpan sets the maximum size of one merged range; <=0 uses default.
 	MaxReadSpan int64
