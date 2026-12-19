@@ -794,18 +794,22 @@ type boolDictRecord struct {
 	Value bool `parquet:"name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"`
 }
 
-// writeLegacyBoolDictParquet writes a BOOLEAN dictionary column, as releases before
-// the writer rejected that encoding did, by setting it after construction.
-func writeLegacyBoolDictParquet(t *testing.T) []byte {
+type boolBitPackedRecord struct {
+	Value bool `parquet:"name=value, type=BOOLEAN, encoding=BIT_PACKED"`
+}
+
+// writeLegacyBoolParquet writes a BOOLEAN column stamped with enc, as releases before the writer
+// rejected that encoding did, by setting it after construction.
+func writeLegacyBoolParquet(t *testing.T, enc format.Encoding, pageVersion int32) []byte {
 	t.Helper()
 
 	type plainBool struct {
 		Value bool `parquet:"name=value, type=BOOLEAN"`
 	}
 	var buf bytes.Buffer
-	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(plainBool), writer.WithNP(1))
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(plainBool), writer.WithNP(1), writer.WithDataPageVersion(pageVersion))
 	require.NoError(t, err)
-	pw.SchemaHandler.Infos[1].Encoding = format.Encoding_RLE_DICTIONARY
+	pw.SchemaHandler.Infos[1].Encoding = enc
 	for _, v := range []bool{true, false, true} {
 		require.NoError(t, pw.Write(context.Background(), plainBool{Value: v}))
 	}
@@ -815,33 +819,46 @@ func writeLegacyBoolDictParquet(t *testing.T) []byte {
 	pr, err := NewParquetColumnReader(context.Background(), bytes.NewReader(data), int64(len(data)), WithNP(1))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(context.Background()) }()
-	require.Contains(t, pr.Footer.RowGroups[0].Columns[0].MetaData.Encodings, format.Encoding_RLE_DICTIONARY)
+	require.Contains(t, pr.Footer.RowGroups[0].Columns[0].MetaData.Encodings, enc)
 	return data
 }
 
-func TestReadLegacyBooleanDictionary(t *testing.T) {
-	data := writeLegacyBoolDictParquet(t)
-
-	testCases := map[string]any{
-		"struct-tagged-dictionary": new(boolDictRecord),
-		"json-schema-dictionary":   `{"Tag": "name=parquet_go_root", "Fields": [{"Tag": "name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"}]}`,
-		"schema-inference":         nil,
+func TestReadLegacyBooleanEncodings(t *testing.T) {
+	jsonSchema := func(enc string) string {
+		return `{"Tag": "name=parquet_go_root", "Fields": [{"Tag": "name=value, type=BOOLEAN, encoding=` + enc + `"}]}`
 	}
-	for name, obj := range testCases {
-		t.Run(name, func(t *testing.T) {
-			pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), obj, WithNP(1))
-			require.NoError(t, err)
-			defer func() { _ = pr.ReadStop(context.Background()) }()
+	files := map[string]struct {
+		enc         format.Encoding
+		pageVersion int32
+		record      any
+	}{
+		"rle-dictionary": {format.Encoding_RLE_DICTIONARY, 1, new(boolDictRecord)},
+		"bit-packed-v1":  {format.Encoding_BIT_PACKED, 1, new(boolBitPackedRecord)},
+		"bit-packed-v2":  {format.Encoding_BIT_PACKED, 2, new(boolBitPackedRecord)},
+	}
+	for name, file := range files {
+		data := writeLegacyBoolParquet(t, file.enc, file.pageVersion)
+		objs := map[string]any{
+			"struct-tagged":    file.record,
+			"json-schema":      jsonSchema(file.enc.String()),
+			"schema-inference": nil,
+		}
+		for objName, obj := range objs {
+			t.Run(name+"/"+objName, func(t *testing.T) {
+				pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), obj, WithNP(1))
+				require.NoError(t, err)
+				defer func() { _ = pr.ReadStop(context.Background()) }()
 
-			rows, err := pr.ReadByNumber(context.Background(), 3)
-			require.NoError(t, err)
-			require.Len(t, rows, 3)
-			got := make([]bool, len(rows))
-			for i, row := range rows {
-				got[i] = reflect.ValueOf(row).FieldByName("Value").Bool()
-			}
-			require.Equal(t, []bool{true, false, true}, got)
-		})
+				rows, err := pr.ReadByNumber(context.Background(), 3)
+				require.NoError(t, err)
+				require.Len(t, rows, 3)
+				got := make([]bool, len(rows))
+				for i, row := range rows {
+					got[i] = reflect.ValueOf(row).FieldByName("Value").Bool()
+				}
+				require.Equal(t, []bool{true, false, true}, got)
+			})
+		}
 	}
 }
 

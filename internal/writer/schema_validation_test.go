@@ -214,12 +214,18 @@ func TestValidateSchemaForWrite_ColumnPathFallback(t *testing.T) {
 	require.Contains(t, err.Error(), "column [V]: FIXED_LEN_BYTE_ARRAY requires a positive length, got 0")
 }
 
-func TestValidateDictionaryEncodings(t *testing.T) {
+func TestValidateValueEncodings(t *testing.T) {
 	type boolDict struct {
 		Value bool `parquet:"name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"`
 	}
 	type int32Dict struct {
 		Value int32 `parquet:"name=value, type=INT32, encoding=RLE_DICTIONARY"`
+	}
+	type boolBitPacked struct {
+		Value bool `parquet:"name=value, type=BOOLEAN, encoding=BIT_PACKED"`
+	}
+	type boolRLE struct {
+		Value bool `parquet:"name=value, type=BOOLEAN, encoding=RLE"`
 	}
 	jsonSchema := func(tag string) string {
 		return `{"Tag": "name=parquet_go_root", "Fields": [{"Tag": "` + tag + `"}]}`
@@ -263,6 +269,33 @@ func TestValidateDictionaryEncodings(t *testing.T) {
 			},
 			errMsg: "dictionary encoding is not supported for BOOLEAN",
 		},
+		"struct-bit-packed": {
+			newWriter: func(w io.Writer) error {
+				_, err := NewParquetWriter(context.Background(), w, new(boolBitPacked), WithNP(1))
+				return err
+			},
+			errMsg: "column [value]: BIT_PACKED encoding is not supported for writes",
+		},
+		"struct-rle-allowed": {
+			newWriter: func(w io.Writer) error {
+				_, err := NewParquetWriter(context.Background(), w, new(boolRLE), WithNP(1))
+				return err
+			},
+		},
+		"json-writer-bit-packed": {
+			newWriter: func(w io.Writer) error {
+				_, err := NewJSONWriter(context.Background(), jsonSchema("name=value, type=BOOLEAN, encoding=BIT_PACKED"), w, WithNP(1))
+				return err
+			},
+			errMsg: "BIT_PACKED encoding is not supported for writes",
+		},
+		"csv-writer-bit-packed": {
+			newWriter: func(w io.Writer) error {
+				_, err := NewCSVWriter(context.Background(), []string{"name=value, type=BOOLEAN, encoding=BIT_PACKED"}, w, WithNP(1))
+				return err
+			},
+			errMsg: "BIT_PACKED encoding is not supported for writes",
+		},
 	}
 
 	for name, tc := range testCases {
@@ -280,14 +313,14 @@ func TestValidateDictionaryEncodings(t *testing.T) {
 	}
 }
 
-func TestValidateDictionaryEncodings_SetSchemaHandlerFromJSON(t *testing.T) {
+func TestValidateValueEncodings_SetSchemaHandlerFromJSON(t *testing.T) {
 	pw := &ParquetWriter{Footer: &WriterFooter{}}
 	err := pw.SetSchemaHandlerFromJSON(`{"Tag": "name=parquet_go_root", "Fields": [{"Tag": "name=value, type=BOOLEAN, encoding=RLE_DICTIONARY"}]}`)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "dictionary encoding is not supported for BOOLEAN")
 }
 
-func TestValidateDictionaryEncodings_MissingInfos(t *testing.T) {
+func TestValidateValueEncodings_MissingInfos(t *testing.T) {
 	elements := []*format.SchemaElement{
 		{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(2))},
 		{Name: "a", Type: common.ToPtr(format.Type_BOOLEAN)},
@@ -297,7 +330,25 @@ func TestValidateDictionaryEncodings_MissingInfos(t *testing.T) {
 		SchemaElements: elements,
 		Infos:          []*schema.Tag{{}, nil},
 	}}
-	require.NoError(t, pw.validateDictionaryEncodings())
+	require.NoError(t, pw.validateValueEncodings())
+}
+
+func TestValidateValueEncodings_BitPackedOnAnyType(t *testing.T) {
+	// A hand-built schema skips the tag check that limits BIT_PACKED to BOOLEAN.
+	for _, typ := range []format.Type{format.Type_BOOLEAN, format.Type_INT32, format.Type_INT64} {
+		t.Run(typ.String(), func(t *testing.T) {
+			info := &schema.Tag{}
+			info.Encoding = format.Encoding_BIT_PACKED
+			pw := &ParquetWriter{SchemaHandler: &schema.SchemaHandler{
+				SchemaElements: []*format.SchemaElement{
+					{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1))},
+					{Name: "v", Type: common.ToPtr(typ)},
+				},
+				Infos: []*schema.Tag{{}, info},
+			}}
+			require.ErrorContains(t, pw.validateValueEncodings(), "column [v]: BIT_PACKED encoding is not supported for writes")
+		})
+	}
 }
 
 func TestValidateSchemaForWrite_DuplicateColumnNames(t *testing.T) {

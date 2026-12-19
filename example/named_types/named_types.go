@@ -34,7 +34,7 @@ type InnerMap struct {
 
 // NamedTypes is example/all_types' AllTypes with every built-in replaced by a named type.
 type NamedTypes struct {
-	Bool              NamedBool                  `parquet:"name=Bool, type=BOOLEAN, encoding=BIT_PACKED, compression=UNCOMPRESSED"`
+	Bool              NamedBool                  `parquet:"name=Bool, type=BOOLEAN, encoding=RLE, compression=UNCOMPRESSED"`
 	Int32             NamedInt32                 `parquet:"name=Int32, type=INT32, encoding=DELTA_BINARY_PACKED, compression=SNAPPY"`
 	Int64             NamedInt64                 `parquet:"name=Int64, type=INT64, encoding=DELTA_BINARY_PACKED, compression=GZIP"`
 	Int96             NamedBytes                 `parquet:"name=Int96, type=INT96, compression=LZ4_RAW"`
