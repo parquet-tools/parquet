@@ -46,7 +46,6 @@ func TestMarshalJSONDuplicateMapKeys(t *testing.T) {
 			{"map field key spelling", doubleMapKey, `{"x":1,"m":{"1":1}}`, `{"x":1,"m":{"1.0":1}}`, true},
 			{"map field distinct keys", doubleMapKey, `{"x":1,"m":{"1":1}}`, `{"x":1,"m":{"2":1}}`, false},
 			{"variant field distinct objects", variantFieldKey, `{"x":1,"v":{"a":1}}`, `{"x":1,"v":{"b":2}}`, false},
-			{"required group omitted and empty", requiredGroupKey, `{"x":1}`, `{"x":1,"g":{}}`, true},
 			{"required group distinct field", requiredGroupKey, `{"x":1,"g":{}}`, `{"x":1,"g":{"a":1}}`, false},
 			{"struct NaN spelling", doubleFieldKey, `{"x":"NaN"}`, `{"x":"nan"}`, true},
 			{"single field omitted and null", `{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64, repetitiontype=OPTIONAL"}]}`, `{}`, `{"x":null}`, true},

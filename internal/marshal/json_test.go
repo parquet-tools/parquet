@@ -323,7 +323,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			"Tag": "name=parquet_go_root",
 			"Fields": [
 				{"Tag": "name=required_field, type=BYTE_ARRAY, convertedtype=UTF8", "Type": "string"},
-				{"Tag": "name=missing_field, type=INT32", "Type": "int32"}
+				{"Tag": "name=missing_field, type=INT32, repetitiontype=OPTIONAL", "Type": "int32"}
 			]
 		}`
 
@@ -447,7 +447,7 @@ func TestMarshalJSON_EdgeCases(t *testing.T) {
 				{
 					"Tag": "name=nested",
 					"Fields": [
-						{"Tag": "name=field, type=BYTE_ARRAY, convertedtype=UTF8", "Type": "string"}
+						{"Tag": "name=field, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=OPTIONAL", "Type": "string"}
 					]
 				}
 			]
@@ -654,7 +654,7 @@ func TestMarshalJSON_ComplexPath_IsChildPath(t *testing.T) {
 				"Tag": "name=level1",
 				"Fields": [
 					{
-						"Tag": "name=level2",
+						"Tag": "name=level2, repetitiontype=OPTIONAL",
 						"Fields": [
 							{"Tag": "name=leaf, type=BYTE_ARRAY, convertedtype=UTF8", "Type": "string"}
 						]
@@ -831,15 +831,13 @@ func TestMarshalJSON_MapIndexErrors(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(schemaString)
 	require.NoError(t, err)
 
-	// Test struct with null/invalid values to trigger different code paths
+	// A null for a REQUIRED field is refused rather than stored as a missing value.
 	jsonRecords := []any{
 		`{"struct_field": {"valid_field": "test", "another_field": null}}`,
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
-	require.NoError(t, err)
-
-	require.NotNil(t, result)
+	_, err = MarshalJSON(jsonRecords, sch)
+	require.ErrorContains(t, err, "column struct_field.another_field is REQUIRED and cannot take a JSON null")
 }
 
 func TestMarshalJSONUnknown(t *testing.T) {
@@ -875,7 +873,7 @@ func TestMarshalJSON_StructFieldMapping(t *testing.T) {
 				"Tag": "name=nested_struct",
 				"Fields": [
 					{"Tag": "name=snake_case_field, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=OPTIONAL", "Type": "string"},
-					{"Tag": "name=another_field, type=INT32", "Type": "int32"}
+					{"Tag": "name=another_field, type=INT32, repetitiontype=OPTIONAL", "Type": "int32"}
 				]
 			}
 		]
@@ -1111,14 +1109,15 @@ func TestMarshalJSON_ShapeMustMatchColumn(t *testing.T) {
 	}
 
 	// The shapes each column kind accepts. Anything absent must be reported, never
-	// stored as a null or spread across the column's rows.
+	// stored as a null or spread across the column's rows. These columns are REQUIRED,
+	// so only a REPEATED one takes null, as no elements.
 	accepts := map[string]map[string]bool{
-		"primitive":          {"scalar": true, "null": true},
+		"primitive":          {"scalar": true},
 		"repeated primitive": {"scalar": true, "array": true, "null": true},
-		"group":              {"object": true, "null": true},
+		"group":              {"object": true},
 		"repeated group":     {"object": true, "array": true, "null": true},
-		"LIST":               {"array": true, "null": true},
-		"MAP":                {"object": true, "null": true},
+		"LIST":               {"array": true},
+		"MAP":                {"object": true},
 	}
 
 	for _, col := range columns {
@@ -1246,8 +1245,8 @@ func TestMarshalJSONInvalidStructMapKey(t *testing.T) {
 
 func TestMarshalJSONFieldCollision(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
-		{"Tag":"name=p","Fields":[{"Tag":"name=aB, type=INT64"},{"Tag":"name=a-b, type=INT64"}]},
-		{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"}]},{"Tag":"name=value, type=INT64"}]}
+		{"Tag":"name=p, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=aB, type=INT64"},{"Tag":"name=a-b, type=INT64, repetitiontype=OPTIONAL"}]},
+		{"Tag":"name=entries, type=MAP, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"}]},{"Tag":"name=value, type=INT64"}]}
 	]}`)
 	require.NoError(t, err)
 	for _, tc := range []struct{ name, row, want string }{
@@ -1272,4 +1271,43 @@ func TestMarshalJSONFieldCollision(t *testing.T) {
 			require.Equal(t, []any{int64(1)}, (*tables)[path].Values)
 		})
 	}
+}
+
+// TestMarshalJSONNulls checks that a JSON null in a LIST or MAP is a null at the level already
+// reached, and that a null row, a null REPEATED element or a missing REQUIRED field fails.
+func TestMarshalJSONNulls(t *testing.T) {
+	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
+		{"Tag":"name=l, type=LIST, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=element, type=INT32, repetitiontype=OPTIONAL"}]},
+		{"Tag":"name=m, type=MAP, repetitiontype=OPTIONAL","Fields":[
+			{"Tag":"name=key, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=REQUIRED"},
+			{"Tag":"name=value, type=INT32, repetitiontype=OPTIONAL"}]}]}`)
+	require.NoError(t, err)
+
+	tables, err := MarshalJSON([]any{`{"l":[1,null],"m":{"a":null}}`}, sch)
+	require.NoError(t, err)
+	want := []struct {
+		values []any
+		dls    []int32
+	}{
+		{[]any{int32(1), nil}, []int32{3, 2}},
+		{[]any{"a"}, []int32{2}},
+		{[]any{nil}, []int32{2}},
+	}
+	require.Len(t, sch.ValueColumns, len(want))
+	for i, path := range sch.ValueColumns {
+		require.Equal(t, want[i].values, (*tables)[path].Values, path)
+		require.Equal(t, want[i].dls, (*tables)[path].DefinitionLevels, path)
+	}
+
+	_, err = MarshalJSON([]any{`null`}, sch)
+	require.ErrorContains(t, err, "cannot write a null JSON row")
+
+	strict, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
+		{"Tag":"name=r, type=INT32, repetitiontype=REPEATED"},
+		{"Tag":"name=g, repetitiontype=REQUIRED","Fields":[{"Tag":"name=a, type=INT32, repetitiontype=OPTIONAL"}]}]}`)
+	require.NoError(t, err)
+	_, err = MarshalJSON([]any{`{"r":[1,null],"g":{}}`}, strict)
+	require.ErrorContains(t, err, "column r is REPEATED and cannot take a JSON null element")
+	_, err = MarshalJSON([]any{`{"r":[1]}`}, strict)
+	require.ErrorContains(t, err, "column g is REQUIRED and missing from the JSON object")
 }
