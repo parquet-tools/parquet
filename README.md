@@ -196,7 +196,7 @@ Readers read through `io.ReaderAt`, so they make few, large requests:
 - **Which chunks.** During `Read`, the first column to reach a row group prefetches the chunks of all the columns being read. A `ColumnReader` reading one column prefetches only that column's chunks.
 - **Skipping.** A skip does not always prefetch: it can pass whole row groups using the footer, seek with offset indexes, or step over pages without decoding them.
 
-Pass -1 to `WithTailPrefetchSize` to skip the read at open, or to `WithReadCoalesceGap` to turn prefetch off; both suit sources where every read is already cheap.
+Pass -1 to `WithTailPrefetchSize` to skip the read at open, or to `WithReadCoalesceGap` to turn off column-chunk prefetch; both suit sources where every read is already cheap.
 
 `WithReadMemoryLimit` (default 64 MiB) bounds the prefetched bytes each reader holds:
 

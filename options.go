@@ -298,7 +298,7 @@ func WithTailPrefetchSize(size int64) ReaderOption {
 	})
 }
 
-// WithReadCoalesceGap sets the largest gap a reader merges between nearby column-chunk reads; default 64 KiB, -1 disables coalescing.
+// WithReadCoalesceGap sets the largest gap a reader merges between nearby column-chunk reads; default 64 KiB, -1 disables column-chunk prefetch.
 func WithReadCoalesceGap(gap int64) ReaderOption {
 	return readerOptFunc(func(cfg *readerConfig) {
 		cfg.internalOpts = append(cfg.internalOpts, ireader.WithReadCoalesceGap(gap))
