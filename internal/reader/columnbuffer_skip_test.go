@@ -376,8 +376,8 @@ func TestSkipRows_ReadRows_AgreeOnEmptyChunk(t *testing.T) {
 	}
 }
 
-// TestReadPageForSkip_EmptyChunkReturnsCompletion checks that an empty chunk returns
-// errColumnExhausted, as a nil page must always come with an error.
+// TestReadPageForSkip_EmptyChunkReturnsCompletion checks that an empty last chunk ends the
+// column with errColumnExhausted.
 func TestReadPageForSkip_EmptyChunkReturnsCompletion(t *testing.T) {
 	data := make([]byte, 64)
 	footer := &format.FileMetaData{
@@ -628,8 +628,75 @@ func TestSkipRows_TruncatedChunkReportsPartialProgress(t *testing.T) {
 	require.Equal(t, int64(3), n, "the three skipped rows must be reported despite the error")
 }
 
+type skipDictRecord struct {
+	V *int64 `parquet:"name=v, type=INT64, repetitiontype=OPTIONAL, encoding=RLE_DICTIONARY"`
+}
+
+// buildDictionaryChunk writes 4, 5 and 6 to a dictionary-encoded optional column and returns
+// the chunk's bytes with its metadata rebased to offset 0.
+func buildDictionaryChunk(t *testing.T) ([]byte, *format.ColumnMetaData, *ParquetReader) {
+	t.Helper()
+	fw := &bytes.Buffer{}
+	pw, err := writer.NewParquetWriter(context.Background(), fw, new(skipDictRecord),
+		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED))
+	require.NoError(t, err)
+	for _, v := range []int64{4, 5, 6} {
+		require.NoError(t, pw.Write(context.Background(), skipDictRecord{V: &v}))
+	}
+	require.NoError(t, pw.WriteStop(context.Background()))
+
+	src, err := NewParquetReader(context.Background(), bytes.NewReader(fw.Bytes()), int64(len(fw.Bytes())), new(skipDictRecord))
+	require.NoError(t, err)
+	md := *src.Footer.RowGroups[0].Columns[0].MetaData
+	require.NotNil(t, md.DictionaryPageOffset, "fixture needs a dictionary page")
+	start := *md.DictionaryPageOffset
+	md.DictionaryPageOffset = common.ToPtr(int64(0))
+	md.DataPageOffset -= start
+	return fw.Bytes()[start : start+md.TotalCompressedSize], &md, src
+}
+
+// TestSkipRows_InsideEmptyChunk covers #770: a skip that ends inside an empty chunk must keep its
+// remaining nulls and leave the next row group unread.
+func TestSkipRows_InsideEmptyChunk(t *testing.T) {
+	chunk, md, src := buildDictionaryChunk(t)
+	newCB := func(t *testing.T, next []byte) *ColumnBufferType {
+		t.Helper()
+		footer := &format.FileMetaData{
+			NumRows: 5,
+			Schema:  src.Footer.Schema,
+			RowGroups: []*format.RowGroup{
+				{NumRows: 2, Columns: []*format.ColumnChunk{chunkFor(md, 0, 2, 0)}},
+				{NumRows: 3, Columns: []*format.ColumnChunk{{MetaData: md}}},
+			},
+		}
+		cb, err := NewColumnBuffer(bytes.NewReader(next), int64(len(next)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+		require.NoError(t, err)
+		return cb
+	}
+
+	t.Run("dictionary_next", func(t *testing.T) {
+		cb := newCB(t, chunk)
+		skipped, err := cb.SkipRows(1)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), skipped)
+		tbl, n, err := cb.ReadRows(4)
+		require.NoError(t, err)
+		require.Equal(t, int64(4), n)
+		require.Equal(t, []any{nil, int64(4), int64(5), int64(6)}, tbl.Values)
+		require.Equal(t, []int32{0, 1, 1, 1}, tbl.DefinitionLevels)
+	})
+
+	t.Run("unreadable_next", func(t *testing.T) {
+		cb := newCB(t, bytes.Repeat([]byte{0xff}, len(chunk)))
+		skipped, err := cb.SkipRows(1)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), skipped)
+		require.Equal(t, int64(1), cb.RowGroupIndex, "the skip must not open the next row group")
+	})
+}
+
 // TestSkipRows_EmptyRowGroupThenPopulated checks that a skip continues past an empty row group
-// into the next, returning its real page, rather than reporting completion.
+// into the next rather than reporting completion.
 func TestSkipRows_EmptyRowGroupThenPopulated(t *testing.T) {
 	pageBytes, md, src := buildThreeRowPage(t)
 	newCB := func() *ColumnBufferType {
@@ -659,10 +726,15 @@ func TestSkipRows_EmptyRowGroupThenPopulated(t *testing.T) {
 	require.Equal(t, int64(3), n, "the following row group's rows must remain readable")
 	require.Equal(t, []any{int64(0), int64(1), int64(2)}, tbl.Values[:n])
 
-	// ReadPageForSkip crosses the empty row group and returns the populated page, never
-	// a nil page on success.
+	// ReadPageForSkip returns the empty row group's nulls without a page, and only the next
+	// call opens the populated row group.
 	cb = newCB()
 	page, err := cb.ReadPageForSkip()
+	require.NoError(t, err)
+	require.Nil(t, page)
+	require.Equal(t, int64(2), cb.bufferedRowCount())
+	require.Equal(t, int64(1), cb.RowGroupIndex)
+	page, err = cb.ReadPageForSkip()
 	require.NoError(t, err)
 	require.NotNil(t, page)
 	require.Equal(t, int64(2), cb.RowGroupIndex, "the page must come from the populated row group")
