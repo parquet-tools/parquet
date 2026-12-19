@@ -579,7 +579,7 @@ Numbers are checked against the column rather than cast through it, in both mode
 | Column | Rule | Rejected, for example |
 | --- | --- | --- |
 | `BOOLEAN`, `INT32`, `INT64`, `FLOAT`, `DOUBLE` | The physical type's range | `2023-12-25` into `INT32` |
-| `FLOAT16` | Go's 32-bit floating-point grammar, with surrounding whitespace allowed and the whole field consumed | `9.5abc` |
+| `FLOAT16` | Go's floating-point grammar, with surrounding whitespace allowed and the whole field consumed; the exact value rounds to the nearest `FLOAT16`, ties to even, and from 65520 in magnitude to an infinity | `9.5abc` |
 | `INT_8`…`INT_64`, `UINT_8`…`UINT_64` | The annotation's width and signedness | `256` or `-1` into `UINT_8`, `"123abc"` |
 | `INTEGER` logical type | The annotation's width and signedness | the number `1000` into `INTEGER(8)` |
 | `DATE`, `TIMESTAMP`, under either spelling | The physical type's range, for the bare day or tick count these also accept | `"19723abc"` for a day, `"123abc"` for a logical `TIMESTAMP` |
