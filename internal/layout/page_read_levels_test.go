@@ -430,21 +430,27 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 }
 
 func TestExtractV2LevelBuffers_Errors(t *testing.T) {
-	page := &Page{
-		Header: &format.PageHeader{
-			DataPageHeaderV2: &format.DataPageHeaderV2{
-				DefinitionLevelsByteLength: -1,
-			},
+	testCases := map[string]struct {
+		header  *format.DataPageHeaderV2
+		rawData []byte
+		wantErr string
+	}{
+		// A skip reads raw pages without the decoder's header check, so a missing subheader must fail here.
+		"missing-subheader": {wantErr: "missing DataPageHeaderV2"},
+		"negative-length":   {header: &format.DataPageHeaderV2{DefinitionLevelsByteLength: -1}, wantErr: "invalid level byte lengths"},
+		"lengths-past-data": {
+			header:  &format.DataPageHeaderV2{DefinitionLevelsByteLength: 10, RepetitionLevelsByteLength: 10},
+			rawData: make([]byte, 15),
+			wantErr: "exceed raw data size",
 		},
 	}
-	_, _, err := page.extractV2LevelBuffers(1, 1)
-	require.Error(t, err)
-
-	page.Header.DataPageHeaderV2.DefinitionLevelsByteLength = 10
-	page.Header.DataPageHeaderV2.RepetitionLevelsByteLength = 10
-	page.RawData = make([]byte, 15)
-	_, _, err = page.extractV2LevelBuffers(1, 1)
-	require.Error(t, err)
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			page := &Page{Header: &format.PageHeader{Type: format.PageType_DATA_PAGE_V2, DataPageHeaderV2: tc.header}, RawData: tc.rawData}
+			_, _, err := page.extractV2LevelBuffers(1, 1)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }
 
 // TestExtractV2LevelBuffers_LevelLengthSumOverflow covers level lengths that overflow when summed.
