@@ -165,10 +165,8 @@ func (pr *ParquetReader) ReadDictionaryPageValuesInColumn(ctx context.Context, r
 	return pr.inspectionValues(values, se)
 }
 
-// pageInspectionDecryptor builds a PageDecryptor when the column is encrypted
-// and returns nil for plaintext columns. Missing keys surface the standard
-// "decryption key required for column" error. rowGroupOrdinal is the index
-// fallback used when the row group does not carry an explicit ordinal.
+// pageInspectionDecryptor returns a PageDecryptor for an encrypted column, nil for plaintext,
+// using rowGroupOrdinal when the row group has no ordinal.
 func (pr *ParquetReader) pageInspectionDecryptor(rg *format.RowGroup, column *format.ColumnChunk, rowGroupOrdinal, columnOrdinal int16) (*layout.PageDecryptor, error) {
 	if column == nil || column.GetCryptoMetadata() == nil {
 		return nil, nil
@@ -202,10 +200,8 @@ func (pr *ParquetReader) pageInspectionDecryptor(rg *format.RowGroup, column *fo
 	}, nil
 }
 
-// pageOffsetEncrypted reports whether offset lies in an encrypted column's
-// payload region (data, dictionary, index, or bloom-filter page). It returns an
-// error if the footer carries an encrypted column whose metadata is missing
-// entirely, which indicates a corrupted file.
+// pageOffsetEncrypted reports whether offset starts an encrypted column's page or filter, failing
+// if an encrypted column's metadata is missing altogether.
 func (pr *ParquetReader) pageOffsetEncrypted(offset int64) (bool, error) {
 	if pr == nil || pr.Footer == nil {
 		return false, nil
@@ -218,15 +214,8 @@ func (pr *ParquetReader) pageOffsetEncrypted(offset int64) (bool, error) {
 	return ok, nil
 }
 
-// buildEncryptedPageOffsets populates encryptedPageOffsets with every per-column
-// offset that belongs to an encrypted column. CryptoMetadata is the only signal
-// used to decide that a column is encrypted, because ReadFooter has already
-// decrypted any EncryptedColumnMetadata for which a key was available. Columns
-// whose metadata was deferred (EncryptedColumnMetadata set but MetaData not yet
-// populated) are skipped: their offsets are unknown, and the caller cannot read
-// those pages without a key anyway. A column with CryptoMetadata but no
-// MetaData and no EncryptedColumnMetadata is treated as a corrupted file and
-// recorded as encryptedPageOffsetsErr.
+// buildEncryptedPageOffsets records the offsets of columns with CryptoMetadata, skipping those still
+// awaiting a key; a column with no metadata at all sets encryptedPageOffsetsErr.
 func (pr *ParquetReader) buildEncryptedPageOffsets() {
 	offsets := make(map[int64]struct{})
 	for rowGroupIndex, rowGroup := range pr.Footer.GetRowGroups() {

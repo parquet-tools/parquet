@@ -883,9 +883,8 @@ func TestFlushTables_AtomicRollbackOnError(t *testing.T) {
 	dictRec := v.(*layout.DictRecType)
 	require.Equal(t, []any{"alpha"}, dictRec.DictSlice)
 
-	// Buffer a second batch, then trigger a flush failure via an invalid compression codec on
-	// the plain column while the dict column adds "beta". Pages, dict entries, and row count
-	// must roll back completely.
+	// An invalid codec fails the second batch's flush while the dict column adds "beta";
+	// pages, dictionary entries and row count must roll back.
 	require.NoError(t, pw.Write(ctx, rec{Dict: "beta", Plain: "p2"}))
 	origCodec := pw.compressionType
 	pw.compressionType = format.CompressionCodec(99)

@@ -31,9 +31,8 @@ func (pr *ParquetReader) resolveFooterKeyFromMetadata(keyMetadata []byte) ([]byt
 	return nil, fmt.Errorf("%w for footer", ErrColumnKeyRequired)
 }
 
-// resolveOptionalFooterKeyFromMetadata returns the footer key if one is
-// configured or retrievable, or a nil key (with nil error) when no key is
-// available. Callers check len(key) == 0 to distinguish "no key" from "got key".
+// resolveOptionalFooterKeyFromMetadata returns the configured or retrieved footer key, or nil
+// without error when there is none.
 func (pr *ParquetReader) resolveOptionalFooterKeyFromMetadata(keyMetadata []byte) ([]byte, error) {
 	if len(pr.resolvedFooterKey) > 0 {
 		return pr.resolvedFooterKey, nil

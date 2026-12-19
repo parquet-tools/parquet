@@ -18,10 +18,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
-// TestNaNExcludedFromBounds verifies the Parquet spec rule that min/max statistics must be
-// computed from non-NaN values only. A NaN must neither become a bound nor displace one,
-// regardless of where it falls in the value sequence, and a column whose non-null values are
-// all NaN must carry no bounds at all.
+// TestNaNExcludedFromBounds checks that NaN, wherever it falls, never becomes or displaces a
+// bound, and that an all-NaN column has no bounds, as the spec requires.
 func TestNaNExcludedFromBounds(t *testing.T) {
 	type Entry struct {
 		Value float32 `parquet:"name=value, type=FLOAT"`
@@ -72,12 +70,8 @@ func decodeFloat32Bound(t *testing.T, encoded []byte) float32 {
 	return math.Float32frombits(binary.LittleEndian.Uint32(encoded))
 }
 
-// TestOffsetIndexFirstRowIndex verifies that PageLocation.first_row_index
-// advances by the number of rows (repetition-level-0 entries) in each page,
-// not by the leaf value count. For a repeated column values > rows, so the
-// value-based math would push first_row_index past the row-group row count.
-// Pages are row-aligned, so first_row_index must be strictly increasing and
-// every indexed page must begin at a row boundary.
+// TestOffsetIndexFirstRowIndex checks that first_row_index advances by rows, not values, in a
+// repeated column, so it increases strictly and each page starts at a row.
 func TestOffsetIndexFirstRowIndex(t *testing.T) {
 	type ListStruct struct {
 		ID     int32   `parquet:"name=id, type=INT32"`
@@ -388,11 +382,8 @@ func TestColumnIndex(t *testing.T) {
 	})
 
 	t.Run("all_null_byte_array_page", func(t *testing.T) {
-		// Regression for the spec-violating case in issue #327: an all-null
-		// BYTE_ARRAY page must set null_pages=true with empty min/max. Otherwise
-		// the empty byte-array bound reads as a real min of "", and a
-		// predicate-pushdown engine evaluating `col <= ""` would wrongly match
-		// this page.
+		// #327: an all-null BYTE_ARRAY page must set null_pages with empty bounds, or
+		// pushdown of `col <= ""` would match it.
 		type Entry struct {
 			S *string `parquet:"name=s, type=BYTE_ARRAY, convertedtype=UTF8"`
 		}
@@ -468,10 +459,8 @@ func TestColumnIndex(t *testing.T) {
 		chunks := pr.Footer.RowGroups[0].GetColumns()
 		require.Equal(t, 5, len(chunks))
 
-		// Columns z and v use omitstats: their non-null pages have no min/max,
-		// so no ColumnIndex may be written for them (empty bounds with
-		// null_pages=false would violate the spec). The stats-bearing columns
-		// each have a real value per page and so are never null pages.
+		// The omitstats columns z and v have no bounds and so no ColumnIndex; the
+		// other columns have a value on every page.
 		expects := []Expect{
 			{true, true, []int64{2}, []bool{false}},
 			{true, true, []int64{1}, []bool{false}},
@@ -537,9 +526,8 @@ func TestColumnIndex(t *testing.T) {
 	})
 
 	t.Run("level_histograms", func(t *testing.T) {
-		// Optional field: maxDefinitionLevel=1, maxRepetitionLevel=0
-		// X has values [ptr(1), nil, ptr(3)] → defLevels=[1,0,1]
-		// Histogram: defLevel 0 → 1, defLevel 1 → 2
+		// Optional X of [ptr(1), nil, ptr(3)] has definition levels [1, 0, 1],
+		// so its histogram is [1, 2].
 		type Entry struct {
 			X *int64 `parquet:"name=x, type=INT64"`
 		}
@@ -675,9 +663,8 @@ func TestSizeStatistics(t *testing.T) {
 	})
 
 	t.Run("level_histograms_aggregated", func(t *testing.T) {
-		// Optional INT64 field: maxDefLevel=1.
-		// Values: [ptr(1), nil, ptr(3)] → defLevels=[1,0,1]
-		// Aggregated histogram: [1, 2] (one 0, two 1s)
+		// Optional INT64 values [ptr(1), nil, ptr(3)] have definition levels [1, 0, 1],
+		// so the aggregated histogram is [1, 2].
 		type Entry struct {
 			X *int64 `parquet:"name=x, type=INT64"`
 		}

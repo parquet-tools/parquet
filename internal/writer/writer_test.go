@@ -675,9 +675,8 @@ func TestParquetWriter_UnknownLogicalType(t *testing.T) {
 	}
 }
 
-// TestDeprecatedMinMaxBySortOrder verifies that the deprecated Statistics
-// Min/Max fields (PARQUET-251) are only written for columns whose sort order is
-// signed. The current MinValue/MaxValue fields are written for every column.
+// TestDeprecatedMinMaxBySortOrder checks that the deprecated Min/Max (PARQUET-251) is written only
+// for signed sort orders, and MinValue/MaxValue for every column.
 func TestDeprecatedMinMaxBySortOrder(t *testing.T) {
 	type Row struct {
 		Signed   int64  `parquet:"name=signed, type=INT64"`
@@ -1066,9 +1065,8 @@ func benchmarkWriteRows[T any](b *testing.B, schema any, rows []T, codec format.
 	}
 }
 
-// BenchmarkWritePerRow measures per-row Write conversion for rows the caller keeps alive and rows
-// it drops after each Write. sampled-peak-heap-MB is the largest HeapAlloc seen at 1,024-row
-// intervals in one extra, untimed run; it compares runs but is not the exact peak.
+// BenchmarkWritePerRow measures per-row Write for rows kept alive and rows dropped. Its peak heap
+// is HeapAlloc sampled every 1,024 rows in an untimed run, for comparing runs only.
 func BenchmarkWritePerRow(b *testing.B) {
 	const count = 32768
 	for _, rowCase := range rowCopyBenchCases() {

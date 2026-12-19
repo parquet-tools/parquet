@@ -18,9 +18,8 @@ const (
 	DefaultMaxDictionarySize = 1024 * 1024
 )
 
-// WriterOption configures a ParquetWriter when passed to constructors such as
-// NewParquetWriter. WriterOption values are opaque; callers should not use them
-// to mutate an already-created writer.
+// WriterOption is an opaque option for writer constructors such as NewParquetWriter, not for
+// changing a writer already created.
 type WriterOption interface {
 	apply(*ParquetWriter)
 }
@@ -59,11 +58,8 @@ func WithMaxDictionarySize(size int64) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.maxDictionarySize = size })
 }
 
-// WithBinaryMinMaxTruncateLength sets the target byte limit for unannotated
-// BYTE_ARRAY/FIXED_LEN_BYTE_ARRAY and STRING/UTF8 statistics and column-index
-// bounds. By default, bounds are not truncated. STRING/UTF8 bounds may exceed
-// the target when they cannot be shortened to a valid UTF-8 bound. Other
-// annotated types remain untruncated.
+// WithBinaryMinMaxTruncateLength truncates unannotated binary and STRING bounds to a target length,
+// which a STRING bound exceeds when no shorter valid UTF-8 bound exists; default none.
 func WithBinaryMinMaxTruncateLength(length int) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		pw.binaryMinMaxTruncateLength = length
@@ -76,9 +72,8 @@ func WithCompressionCodec(ct format.CompressionCodec) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.compressionType = ct })
 }
 
-// WithCompressionLevel sets the compression level for a specific codec.
-// Not all codecs support compression levels; invalid codecs or levels are
-// reported when constructing the writer.
+// WithCompressionLevel sets a codec's compression level; the constructor reports codecs without
+// levels and invalid levels.
 func WithCompressionLevel(codec format.CompressionCodec, level int) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		if pw.compressionLevels == nil {
@@ -103,9 +98,8 @@ func WithWriteCRC(enabled bool) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) { pw.writeCRC = enabled })
 }
 
-// WithValueMode selects how JSONWriter and CSVWriter read logical values: interpreted
-// (the default) expects canonical text, raw the physical value as base64 where byte-backed.
-// ParquetWriter is unaffected, its values already being typed.
+// WithValueMode selects whether JSONWriter and CSVWriter read canonical text, the default, or raw
+// physical values; ParquetWriter takes typed values.
 func WithValueMode(m types.ValueMode) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		if !m.IsValid() {

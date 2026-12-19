@@ -76,11 +76,8 @@ func (p *positionTracker) Open() error {
 	return nil
 }
 
-// readPageHeader reads a page header from the given offset. When decryptor is
-// non-nil the page header is read as a length-prefixed encrypted module and
-// decrypted in place. The returned headerSize is the number of bytes consumed
-// on disk by the header (including the 4-byte length prefix for encrypted
-// modules).
+// readPageHeader reads a page header at offset, decrypting a length-prefixed module if decryptor is
+// set, and returns its size on disk, including any 4-byte prefix.
 func readPageHeader(ctx context.Context, pFile io.ReadSeeker, offset int64, decryptor *layout.PageDecryptor, maxPageSize int64) (*format.PageHeader, int64, error) {
 	if _, err := pFile.Seek(offset, io.SeekStart); err != nil {
 		return nil, 0, fmt.Errorf("seek to page: %w", err)
@@ -126,11 +123,8 @@ func checkCompressedPageSize(pageHeader *format.PageHeader, maxPageSize int64) e
 	return nil
 }
 
-// pageBodyDiskSize returns the on-disk size of a page body given the page
-// header. For plaintext pages the size is the compressed page size; for
-// encrypted pages the size is the 4-byte length prefix plus the encrypted
-// module body. The reader is positioned at the start of the body and is left
-// positioned immediately after the body when this returns.
+// pageBodyDiskSize returns a page body's size on disk, the compressed size or an encrypted module
+// with its 4-byte prefix, leaving the reader just past the body.
 func pageBodyDiskSize(pFile io.ReadSeeker, pageHeader *format.PageHeader, decryptor *layout.PageDecryptor, maxPageSize int64) (int64, error) {
 	if decryptor == nil {
 		// The body is skipped, not read, so only a negative size matters here.
@@ -208,10 +202,8 @@ func ExtractPageHeaderInfo(pageHeader *format.PageHeader, offset int64, index in
 	return info
 }
 
-// readAllPageHeaders reads all page headers from a column chunk. When
-// decryptor is non-nil page headers are decrypted and body lengths are read
-// from the encrypted module prefix. The decryptor's PageOrdinal is advanced
-// after each data page so the next header's AAD matches the file layout.
+// readAllPageHeaders reads a chunk's page headers, decrypting them with any decryptor, whose page
+// ordinal advances per data page so each AAD matches.
 func readAllPageHeaders(ctx context.Context, pFile io.ReadSeeker, columnChunk *format.ColumnChunk, decryptor *layout.PageDecryptor, maxPageSize int64) ([]PageHeaderInfo, error) {
 	meta := columnChunk.MetaData
 	if meta == nil {
@@ -265,10 +257,8 @@ func readAllPageHeaders(ctx context.Context, pFile io.ReadSeeker, columnChunk *f
 	return pages, nil
 }
 
-// readFirstDataPageHeader reads page headers sequentially until finding the
-// first data page header. When decryptor is non-nil pages are decrypted as
-// they are walked; dictionary headers occupy ordinal 0 so the data-page
-// ordinal does not need to advance before the first data page.
+// readFirstDataPageHeader reads headers up to the first data page, decrypting with any decryptor;
+// the dictionary takes ordinal 0, so none advances before it.
 func readFirstDataPageHeader(ctx context.Context, pFile io.ReadSeeker, columnChunk *format.ColumnChunk, decryptor *layout.PageDecryptor, maxPageSize int64) (*PageHeaderInfo, error) {
 	meta := columnChunk.MetaData
 	if meta == nil {
@@ -313,9 +303,8 @@ func readFirstDataPageHeader(ctx context.Context, pFile io.ReadSeeker, columnChu
 	}
 }
 
-// advancePageOrdinal bumps the decryptor's per-data-page ordinal so the next
-// header's AAD matches the writer's per-page sequence. Dictionary, index, and
-// other non-data pages do not advance the ordinal.
+// advancePageOrdinal advances the decryptor's page ordinal after a data page, as the writer does
+// for each AAD; other pages leave it.
 func advancePageOrdinal(decryptor *layout.PageDecryptor, pageHeader *format.PageHeader) {
 	if decryptor == nil {
 		return

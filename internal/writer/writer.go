@@ -30,12 +30,8 @@ type WriterFooter struct {
 	FooterSigningKeyMetadata []byte
 }
 
-// ParquetWriter writes parquet files.
-//
-// A ParquetWriter must not be used by multiple goroutines concurrently.
-// Callers must serialize all operations on an instance, including Write,
-// Flush, and WriteStop. WithNP controls internal parallelism and does not
-// make concurrent method calls safe.
+// ParquetWriter writes parquet files. It is not safe for concurrent use, including Write,
+// Flush and WriteStop; WithNP sets internal parallelism only.
 type ParquetWriter struct {
 	SchemaHandler *schema.SchemaHandler
 	Footer        *WriterFooter

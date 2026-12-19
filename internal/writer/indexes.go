@@ -29,13 +29,8 @@ func extractPageStats(page *layout.Page) pageStats {
 	return pageStats{}
 }
 
-// pageIsAllNull reports whether a data page contains no non-null leaf values.
-// The definition-level histogram's top bucket (max definition level) counts the
-// fully-defined, non-null leaf values in the page; it is computed for every page
-// of a nullable column (max definition level > 0). A required, non-nested column
-// has no histogram (nil) and can never be all-null. Relying on the histogram
-// keeps detection correct even when statistics are omitted or the column type
-// (GEOMETRY/GEOGRAPHY, INTERVAL) intentionally carries no min/max.
+// pageIsAllNull reports whether a page has no non-null values, by the top bucket of its definition
+// level histogram, which works without min/max; required columns have no histogram.
 func pageIsAllNull(page *layout.Page) bool {
 	hist := page.DefinitionLevelHistogram
 	if len(hist) == 0 {
@@ -88,10 +83,8 @@ func columnIndexBoundaryOrder(schemaElement *format.SchemaElement, bounds []page
 	return format.BoundaryOrder_UNORDERED
 }
 
-// recordDataPage records one data page in the column and offset indexes and
-// returns its bounds for order detection. A non-null page without min/max
-// invalidates the ColumnIndex because the Parquet spec requires valid bounds
-// whenever null_pages[i] is false.
+// recordDataPage adds a page to the column and offset indexes and returns its bounds for order
+// detection. A non-null page without min/max invalidates the ColumnIndex, as the spec requires.
 func (pw *ParquetWriter) recordDataPage(page *layout.Page, columnIndex *format.ColumnIndex, offsetIndex *format.OffsetIndex, dataPageIdx, dataPageCount int, firstRowIndex *int64) (bounds pageBounds, hasValidBounds bool, err error) {
 	if page.Header.DataPageHeader == nil && page.Header.DataPageHeaderV2 == nil {
 		return bounds, false, fmt.Errorf("unsupported data page: %s", page.Header.String())
@@ -100,18 +93,14 @@ func (pw *ParquetWriter) recordDataPage(page *layout.Page, columnIndex *format.C
 	stats := extractPageStats(page)
 	hasValidBounds = true
 	if pageIsAllNull(page) {
-		// A page holding only null values carries no real min/max. Per the
-		// Parquet spec such a page must set null_pages[i]=true, and only then
-		// may min_values[i]/max_values[i] be empty byte arrays. Leaving
-		// null_pages false with empty min/max would advertise a bogus bound
-		// (e.g. "" for BYTE_ARRAY) that a predicate-pushdown engine trusts.
+		// The spec allows empty min/max only with null_pages[i] set; otherwise a pushdown
+		// engine would trust a bogus bound such as "".
 		columnIndex.NullPages[dataPageIdx] = true
 		columnIndex.MinValues[dataPageIdx] = []byte{}
 		columnIndex.MaxValues[dataPageIdx] = []byte{}
 	} else {
-		// nil (as opposed to an empty-but-non-nil slice, which is the valid
-		// encoding of e.g. an empty BYTE_ARRAY value) means no statistic was
-		// computed for this non-null page, so the whole ColumnIndex is invalid.
+		// nil, unlike an empty slice such as an empty BYTE_ARRAY bound, means no statistic,
+		// which invalidates the whole ColumnIndex.
 		if stats.minVal == nil || stats.maxVal == nil {
 			hasValidBounds = false
 		}
@@ -145,9 +134,8 @@ func (pw *ParquetWriter) recordDataPage(page *layout.Page, columnIndex *format.C
 
 	pageLocation := format.NewPageLocation()
 	pageLocation.Offset = pw.offset
-	// first_row_index is the row-group-relative index of the first row in the
-	// page. Pages are built row-aligned, so *firstRowIndex is exactly the index
-	// of this page's first row.
+	// first_row_index is relative to the row group; pages are row-aligned, so
+	// *firstRowIndex is this page's first row.
 	pageLocation.FirstRowIndex = *firstRowIndex
 	// The location spans the page header too, so it can overflow when the body alone fits.
 	if pageLocation.CompressedPageSize, err = encoding.Int32Length(len(page.RawData), "offset index page size"); err != nil {
@@ -159,9 +147,8 @@ func (pw *ParquetWriter) recordDataPage(page *layout.Page, columnIndex *format.C
 		offsetIndex.UnencodedByteArrayDataBytes = append(offsetIndex.UnencodedByteArrayDataBytes, *page.UnencodedByteArrayDataBytes)
 	}
 
-	// Advance by the row (record) count, not the leaf value count: per the
-	// Parquet spec first_row_index counts repetition-level-0 entries, which
-	// differs from NumValues for columns under repeated (LIST/MAP) fields.
+	// first_row_index counts rows, which differ from NumValues under repeated
+	// fields, so advance by NumRows.
 	*firstRowIndex += page.NumRows
 	return bounds, hasValidBounds, nil
 }
@@ -212,9 +199,8 @@ func (pw *ParquetWriter) writeChunkPages(chunk *layout.Chunk, rowGroupOrdinal, c
 
 	firstRowIndex := int64(0)
 	dataPageIdx := 0
-	// A column tagged omitstats carries no column index at all. Dropping it for want of
-	// bounds covers most such columns, but one whose pages are all null has bounds the
-	// spec calls valid, and its index would still publish level histograms.
+	// An omitstats column gets no column index, even when all its pages are null,
+	// which the spec counts as valid bounds.
 	columnIndexValid := !chunkOmitsStats(pages)
 	dataPageBounds := make([]pageBounds, 0, dataPageCount)
 	var dataPageSchema *format.SchemaElement
@@ -261,10 +247,8 @@ func (pw *ParquetWriter) writeChunkPages(chunk *layout.Chunk, rowGroupOrdinal, c
 		offsetIndex.UnencodedByteArrayDataBytes = nil
 	}
 
-	// Drop a ColumnIndex whose non-null pages lack valid min/max bounds (e.g. a
-	// type that carries no min/max), or that omitstats suppressed above. A nil
-	// slot signals writeColumnIndexes to leave this chunk's ColumnIndexOffset
-	// unset, which is spec-valid and keeps the per-chunk slot alignment intact.
+	// Drop an invalid or omitstats ColumnIndex; the nil slot keeps chunks aligned and
+	// leaves this chunk's ColumnIndexOffset unset, which is spec-valid.
 	if !columnIndexValid {
 		pw.columnIndexes[columnIndexSlot] = nil
 	} else {

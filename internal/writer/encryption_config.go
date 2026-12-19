@@ -12,14 +12,11 @@ const (
 	EncryptionAESGCMCTRV1
 )
 
-// EncryptionColumnKey configures a column encryption key and optional key
-// retrieval metadata. The zero value (both fields empty) signals
-// ENCRYPTION_WITH_FOOTER_KEY for the column.
+// EncryptionColumnKey configures a column's key and optional key metadata; the zero value
+// selects ENCRYPTION_WITH_FOOTER_KEY.
 type EncryptionColumnKey struct {
-	// Key is the AES column encryption key (16, 24, or 32 bytes). When empty
-	// and KeyMetadata is non-empty, KeyRetriever is called with KeyMetadata
-	// to resolve the key at write time. When both fields are empty the
-	// column is encrypted with the footer key.
+	// Key is the 16, 24 or 32-byte AES column key. If empty, KeyRetriever resolves it
+	// from KeyMetadata, or the footer key is used when both are empty.
 	Key []byte
 	// KeyMetadata is opaque bytes stored in the file and passed to
 	// KeyRetriever when Key is empty.
@@ -29,14 +26,11 @@ type EncryptionColumnKey struct {
 // KeyRetriever resolves a Parquet encryption key from key metadata.
 type KeyRetriever func(ctx context.Context, keyMetadata []byte) ([]byte, error)
 
-// EncryptionConfig configures Parquet modular encryption for writer output.
-// FooterKey is required unless KeyRetriever resolves a non-empty footer key.
-// Column treatment is selected by ColumnKeys entries; columns with no entry
-// are written as plaintext.
+// EncryptionConfig configures modular encryption. FooterKey is required unless KeyRetriever
+// resolves one, and columns missing from ColumnKeys are written as plaintext.
 type EncryptionConfig struct {
-	// Algorithm selects the encryption scheme. EncryptionAESGCMV1 (default)
-	// authenticates every module. EncryptionAESGCMCTRV1 uses AES-CTR for page
-	// bodies — lower overhead, but page body tampering is not detected.
+	// Algorithm is EncryptionAESGCMV1 by default, authenticating every module, or EncryptionAESGCMCTRV1,
+	// cheaper AES-CTR page bodies that do not detect tampering.
 	Algorithm EncryptionAlgorithm
 	// FooterKey is the AES footer encryption key (16, 24, or 32 bytes).
 	// Required unless KeyRetriever returns a non-empty key for FooterKeyMetadata.
@@ -44,17 +38,14 @@ type EncryptionConfig struct {
 	// FooterKeyMetadata is opaque bytes stored in the file and passed to
 	// KeyRetriever when FooterKey is empty.
 	FooterKeyMetadata []byte
-	// ColumnKeys maps rootless external column paths to per-column encryption
-	// settings. Columns absent from this map are written as plaintext. Path
-	// components must be separated by common.ParGoPathDelimiter (build a key with
-	// common.PathToStr); "." is an ordinary character in a name, not a separator.
+	// ColumnKeys maps rootless external paths, joined by common.ParGoPathDelimiter rather
+	// than ".", to column settings; columns not listed are plaintext.
 	ColumnKeys map[string]EncryptionColumnKey
 	// AADPrefix is the file-identity prefix mixed into every module's AAD.
 	// Must be non-empty when SupplyAADPrefix is true.
 	AADPrefix []byte
-	// AADFileUnique is the per-file portion of the AAD. When empty, 12 random
-	// bytes are generated automatically. Supply explicitly for deterministic
-	// file identity (e.g. content-addressed storage).
+	// AADFileUnique is the per-file part of the AAD, 12 random bytes when empty; set it
+	// for deterministic files, such as in content-addressed storage.
 	AADFileUnique []byte
 	// SupplyAADPrefix omits AADPrefix from the file so readers must supply it
 	// via reader.WithAADPrefix. Requires a non-empty AADPrefix.
@@ -85,9 +76,8 @@ func WithFooterKey(key []byte, keyMetadata ...[]byte) WriterOption {
 	})
 }
 
-// WithFooterKeyMetadata sets footer key metadata. WithKeyRetriever resolves the
-// footer key from this metadata and takes priority when it returns a non-empty
-// key.
+// WithFooterKeyMetadata sets the footer key metadata, stored in the file and passed to the
+// WithKeyRetriever callback when no footer key is given.
 func WithFooterKeyMetadata(keyMetadata []byte) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		config := pw.ensureEncryptionConfig()
@@ -95,10 +85,8 @@ func WithFooterKeyMetadata(keyMetadata []byte) WriterOption {
 	})
 }
 
-// WithKeyRetriever sets a callback for resolving encryption keys from Parquet
-// key_metadata fields while writing. Explicit keys set via WithFooterKey or
-// WithColumnEncrypted(ColumnKey(...)) always take priority; the retriever is
-// only called when no direct key is provided.
+// WithKeyRetriever sets the callback resolving keys from key_metadata while writing; it is
+// called only where WithFooterKey or ColumnKey gave no key.
 func WithKeyRetriever(retriever KeyRetriever) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		config := pw.ensureEncryptionConfig()

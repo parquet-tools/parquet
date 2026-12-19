@@ -11,10 +11,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/perr"
 )
 
-// columnEncryptionKind identifies how a column is encrypted by the writer.
-// Plaintext columns omit CryptoMetadata entirely and skip all module
-// encryption; footer-key and column-key columns set CryptoMetadata to the
-// matching ColumnCryptoMetaData variant.
+// columnEncryptionKind is how a column is encrypted: plaintext has no CryptoMetadata or module
+// encryption, and footer and column keys set the matching CryptoMetadata.
 type columnEncryptionKind int
 
 const (
@@ -23,29 +21,16 @@ const (
 	columnEncryptionColumnKey
 )
 
-// columnEncryptionClassification names a single column's authoring intent
-// resolved against the writer's encryption state. Key is empty for
-// plaintext columns; KeyMetadata is non-empty only for column-key columns
-// that carry stored metadata for downstream readers.
+// columnEncryptionClassification is a column's resolved encryption. Key is empty for plaintext,
+// and KeyMetadata is set only for column keys stored for readers.
 type columnEncryptionClassification struct {
 	Kind        columnEncryptionKind
 	Key         []byte
 	KeyMetadata []byte
 }
 
-// classifyColumn decides how the column at path should be encrypted. The
-// configured ColumnKeys map stores validated full internal schema paths.
-//
-// When encryption is disabled, every column is plaintext. When encryption
-// is enabled, classification follows the configured column entry:
-//
-//   - path listed in ColumnKeys with empty Key and empty KeyMetadata ->
-//     footer-key (this is the explicit footer-key sentinel, equivalent to
-//     ColumnFooterKey() or WithColumnEncrypted(path)).
-//   - path listed with non-empty Key -> column-key, using that key. Stored
-//     KeyMetadata travels into the resulting classification so callers
-//     populating CryptoMetadata can emit it.
-//   - path not listed -> plaintext.
+// classifyColumn looks up a full internal path in ColumnKeys: an empty entry means the footer key,
+// a key means that column key with its metadata, and an unlisted path is plaintext.
 func (pw *ParquetWriter) classifyColumn(path []string) columnEncryptionClassification {
 	if pw.encryptionState == nil {
 		return columnEncryptionClassification{Kind: columnEncryptionPlaintext}
@@ -96,10 +81,8 @@ func (pw *ParquetWriter) keyForEncryptedColumn(column *format.ColumnChunk) ([]by
 	)
 }
 
-// validateEncryptionColumnKeys checks every configured column-key path
-// against the leaf columns of the schema. A typo silently falling back to
-// the footer key would be a security-sensitive misconfiguration, so this
-// fails fast as soon as the schema becomes available.
+// validateEncryptionColumnKeys checks every column-key path against the schema's leaves, so a typo
+// fails rather than silently leaving a column unencrypted.
 func (pw *ParquetWriter) validateEncryptionColumnKeys() error {
 	if pw.encryptionState == nil || pw.SchemaHandler == nil {
 		return nil
@@ -210,18 +193,15 @@ func (pw *ParquetWriter) encryptColumnMetadata(rowGroupOrdinal, columnOrdinal in
 	path := column.MetaData.GetPathInSchema()
 	classification := pw.classifyColumn(path)
 	if classification.Kind == columnEncryptionPlaintext {
-		// Plaintext columns are spec-compliant when CryptoMetadata is
-		// absent. Skip both the CryptoMetadata assignment and any
-		// statistics stripping - the column's MetaData is intentionally
-		// in the clear.
+		// Plaintext columns have no CryptoMetadata and keep their statistics in the
+		// clear, as the spec allows.
 		return nil
 	}
 	footerKey := classification.Kind == columnEncryptionFooterKey
 	column.CryptoMetadata = pw.columnCryptoMetadata(path, classification)
 	plaintextFooter := pw.encryptionState.plaintextFooter
-	// Encrypted footer + footer-key column: ColumnMetaData stays in place;
-	// the encrypted footer blob protects it. encrypted_column_metadata is
-	// disallowed by the spec for this case.
+	// The encrypted footer protects a footer-key column's metadata, and the spec
+	// forbids encrypted_column_metadata here.
 	if !plaintextFooter && footerKey {
 		return nil
 	}
@@ -239,18 +219,13 @@ func (pw *ParquetWriter) encryptColumnMetadata(rowGroupOrdinal, columnOrdinal in
 	}
 	column.EncryptedColumnMetadata = encoded
 	if plaintextFooter {
-		// Plaintext footer keeps ColumnMetaData populated for legacy
-		// readers to find data, but sensitive statistics are stripped so
-		// they only appear in the authenticated encrypted_column_metadata.
-		// This applies to every encrypted column (footer-key and
-		// column-key alike); plaintext columns under mixed mode are
-		// handled by the early return above and retain their statistics.
+		// A plaintext footer keeps metadata for legacy readers, but every encrypted column's
+		// statistics appear only in the authenticated encrypted_column_metadata.
 		column.MetaData.Statistics = nil
 		column.MetaData.SizeStatistics = nil
 		column.MetaData.GeospatialStatistics = nil
 	}
-	// Encrypted footer: MetaData stays in place (it is protected by the
-	// encrypted footer). Readers that hold only the column key use
-	// EncryptedColumnMetadata; readers with the footer key use MetaData.
+	// Under an encrypted footer, footer-key readers use MetaData and column-key
+	// readers EncryptedColumnMetadata.
 	return nil
 }

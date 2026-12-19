@@ -9,10 +9,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
-// ColumnEncryptionOption selects how a column is encrypted by
-// WithColumnEncrypted. Construct values with ColumnFooterKey, ColumnKey, or
-// ColumnKeyByMetadata; third-party packages cannot supply their own
-// implementations.
+// ColumnEncryptionOption selects how WithColumnEncrypted encrypts a column. Only
+// ColumnFooterKey, ColumnKey and ColumnKeyByMetadata construct one.
 type ColumnEncryptionOption interface {
 	columnEncryption() columnEncryptionSpec
 }
@@ -25,9 +23,8 @@ const (
 	columnKindByMetadata
 )
 
-// columnEncryptionSpec is the internal representation of a single
-// ColumnEncryptionOption call. err captures eager validation errors so
-// WithColumnEncrypted can surface them with the path attached.
+// columnEncryptionSpec holds one ColumnEncryptionOption, with any validation error for
+// WithColumnEncrypted to report with the path attached.
 type columnEncryptionSpec struct {
 	kind        columnSubOptionKind
 	key         []byte
@@ -37,22 +34,14 @@ type columnEncryptionSpec struct {
 
 func (c columnEncryptionSpec) columnEncryption() columnEncryptionSpec { return c }
 
-// ColumnFooterKey selects ENCRYPTION_WITH_FOOTER_KEY for the column.
-// Equivalent to passing no sub-options to WithColumnEncrypted; provided for
-// callers that prefer to spell the intent out explicitly.
+// ColumnFooterKey selects ENCRYPTION_WITH_FOOTER_KEY for the column, which is also what
+// WithColumnEncrypted does without options.
 func ColumnFooterKey() ColumnEncryptionOption {
 	return columnEncryptionSpec{kind: columnKindFooterKey}
 }
 
-// ColumnKey selects ENCRYPTION_WITH_COLUMN_KEY with the literal key. The
-// optional keyMetadata argument is stored in the file's
-// EncryptionWithColumnKey.KeyMetadata so downstream readers' KeyRetriever
-// can resolve the same key from a KMS. The writer does not invoke its own
-// retriever in this form.
-//
-// Passing nil for key is rejected: use ColumnFooterKey or omit options for
-// footer-key encryption. Passing more than one keyMetadata element is also
-// rejected.
+// ColumnKey selects ENCRYPTION_WITH_COLUMN_KEY with a non-nil key, storing at most one keyMetadata
+// for readers' KeyRetriever; the writer does not call its own retriever for it.
 func ColumnKey(key []byte, keyMetadata ...[]byte) ColumnEncryptionOption {
 	spec := columnEncryptionSpec{kind: columnKindLiteralKey}
 	if key == nil {
@@ -70,14 +59,8 @@ func ColumnKey(key []byte, keyMetadata ...[]byte) ColumnEncryptionOption {
 	return spec
 }
 
-// ColumnKeyByMetadata selects ENCRYPTION_WITH_COLUMN_KEY where the writer
-// resolves the column key by calling its configured KeyRetriever with
-// keyMetadata at write time. An empty retriever result is an error, never
-// a silent fallback to footer-key encryption.
-//
-// keyMetadata must be non-empty; pass it via WithKeyRetriever to authorize
-// the resolver. ColumnKeyByMetadata without a configured KeyRetriever is
-// rejected at writer construction time.
+// ColumnKeyByMetadata selects ENCRYPTION_WITH_COLUMN_KEY with a key the required KeyRetriever resolves
+// from non-empty keyMetadata; an empty result is an error, never a footer-key fallback.
 func ColumnKeyByMetadata(keyMetadata []byte) ColumnEncryptionOption {
 	spec := columnEncryptionSpec{kind: columnKindByMetadata}
 	if len(keyMetadata) == 0 {
@@ -88,14 +71,8 @@ func ColumnKeyByMetadata(keyMetadata []byte) ColumnEncryptionOption {
 	return spec
 }
 
-// WithColumnEncrypted enables per-column encryption for path. The path is
-// rootless and matched against external Parquet names. Path components must be
-// separated by common.ParGoPathDelimiter (build it with common.PathToStr); "." is
-// treated as an ordinary character in a name. At most one sub-option is accepted.
-// With no sub-options, the column uses the footer key.
-//
-// Repeated calls for the same path follow standard Go map semantics: the
-// last call wins. No conflict detection runs.
+// WithColumnEncrypted encrypts a rootless external path joined by common.ParGoPathDelimiter, with at
+// most one option, the footer key by default. The last call for a path wins.
 func WithColumnEncrypted(path string, opts ...ColumnEncryptionOption) WriterOption {
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		if strings.TrimSpace(path) == "" {

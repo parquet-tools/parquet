@@ -18,13 +18,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// ParquetReader reads parquet files.
-//
-// A ParquetReader must not be used by multiple goroutines concurrently.
-// Callers must serialize all operations on an instance, including row reads,
-// column reads, skips, inspection methods, Reset, ReadStop, and their
-// context-aware variants. WithNP controls internal parallelism and does not
-// make concurrent method calls safe.
+// ParquetReader reads parquet files. No method is safe for concurrent use, including reads,
+// skips, inspection, Reset and ReadStop; WithNP sets internal parallelism only.
 type ParquetReader struct {
 	byteSlices    bool
 	enforceUTF8   bool
@@ -89,14 +84,8 @@ type ParquetReader struct {
 	fileSchemaOnce     sync.Once
 	fileSchema         *schema.SchemaHandler // validated footer schema
 
-	// encryptedPageOffsets is populated once from the immutable footer and then
-	// treated as read-only. It tracks every per-column offset that belongs to an
-	// encrypted column: data, dictionary, index, and bloom-filter pages. The set
-	// is keyed on CryptoMetadata, which is the authoritative signal that a
-	// column's payloads are encrypted. If the footer carries an encrypted column
-	// whose MetaData cannot be recovered (no plaintext and no
-	// EncryptedColumnMetadata), the build records encryptedPageOffsetsErr and
-	// every lookup surfaces that error.
+	// encryptedPageOffsets holds, once built from the footer, every offset of a column with
+	// CryptoMetadata; a column whose metadata is lost sets encryptedPageOffsetsErr.
 	encryptedPageOffsetOnce sync.Once
 	encryptedPageOffsets    map[int64]struct{}
 	encryptedPageOffsetsErr error

@@ -11,11 +11,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
-// CSVWriter writes CSV-style data to parquet files.
-//
-// A CSVWriter must not be used by multiple goroutines concurrently. Callers
-// must serialize all operations on an instance. WithNP controls internal
-// parallelism and does not make concurrent method calls safe.
+// CSVWriter writes CSV-style data to parquet files. It is not safe for concurrent use;
+// WithNP sets internal parallelism only.
 type CSVWriter struct {
 	ParquetWriter
 }

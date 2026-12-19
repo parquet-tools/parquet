@@ -10,13 +10,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 )
 
-// Offset-index skipping trusts the writer-provided FirstRowIndex values to position the
-// cursor: a page's absolute start cannot be confirmed without reading (and counting) the
-// very pages the optimization skips, so there is no cheap way to detect an index whose
-// offsets are self-consistent but shifted. The structural checks below only establish
-// that the index is well formed enough to seek and read safely; a chunk whose data is
-// genuinely unreadable that way falls back to a sequential skip. This matches how the
-// non-indexed reader and other Parquet implementations treat the offset index.
+// Offset-index skips trust FirstRowIndex, as other readers do: checking it means reading the skipped
+// pages. The checks below only make seeking safe; a chunk that fails them is skipped sequentially.
 
 type indexedSkipTarget struct {
 	pageIndex int
@@ -52,10 +47,8 @@ func (cbt *ColumnBufferType) skipWithOffsetIndex(num int64) (int64, bool, error)
 			// The caller cancelled or timed out; surface that rather than hiding it.
 			return 0, true, fmt.Errorf("read row group %d column %d: %w", rowGroupIndex, cbt.ColumnOrdinal, err)
 		}
-		// The offset index could not be read or decoded. It is only an optimization
-		// hint, and a failure confined to the index region leaves the data pages
-		// readable, so fall back to sequential page skipping. A genuine I/O fault that
-		// also affects the data pages will resurface there.
+		// An unreadable offset index is only a lost hint, so skip pages sequentially;
+		// an I/O fault that also hits the data pages resurfaces there.
 		return 0, false, nil
 	}
 	if index == nil {
@@ -162,11 +155,8 @@ func validateIndexedPageLocation(meta *format.ColumnMetaData, locations []*forma
 	if size <= 0 || location.GetOffset() < meta.GetDataPageOffset() || location.GetOffset() > chunkEnd-size {
 		return fmt.Errorf("page %d has invalid range: offset=%d size=%d chunk=[%d,%d)", pageIndex, location.GetOffset(), size, chunkStart, chunkEnd)
 	}
-	// Listed data pages are read back-to-back from a single stream, so each must abut the
-	// next, exactly as the non-indexed reader consumes a chunk. The final page only has
-	// to fit inside the chunk: like a sequential read, the cursor stops once the chunk's
-	// declared value count is reached, so any trailing bytes (padding accounted for in
-	// TotalCompressedSize) are never touched.
+	// Listed pages are read as one stream, so each must abut the next; the last need only fit in
+	// the chunk, as reading stops at the declared value count before any trailing padding.
 	pageEndOffset := location.GetOffset() + size
 	if pageIndex+1 < len(locations) && pageEndOffset != locations[pageIndex+1].GetOffset() {
 		return fmt.Errorf("page %d ends at %d, next page starts at %d", pageIndex, pageEndOffset, locations[pageIndex+1].GetOffset())
@@ -268,9 +258,8 @@ func (cbt *ColumnBufferType) finishIndexedDataPage() {
 	}
 	cbt.indexedPagesRemaining--
 	if cbt.indexedPagesRemaining == 0 {
-		// The skipped leading pages never advanced ChunkReadValues, so force it to the
-		// chunk's full value count now that the last indexed page is consumed; otherwise
-		// the chunk would look unfinished and read past its end.
+		// The skipped pages never advanced ChunkReadValues, so set it to the full count,
+		// or the chunk would look unfinished and read past its end.
 		cbt.ChunkReadValues = cbt.ChunkHeader.MetaData.GetNumValues()
 	}
 }

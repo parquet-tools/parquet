@@ -1298,9 +1298,8 @@ func TestPageInspectionDecryptorUsesRowGroupOrdinal(t *testing.T) {
 	require.Equal(t, int16(2), dec.ColumnOrdinal)
 }
 
-// buildEncryptedInspectionFile writes a small encrypted parquet file with both
-// a dictionary page and at least one data page per encrypted column, so the
-// page-inspection helpers have something to walk.
+// buildEncryptedInspectionFile writes an encrypted file with a dictionary page and data pages in
+// each encrypted column, for the page-inspection helpers.
 func buildEncryptedInspectionFile(t *testing.T, footerKey, nameKey []byte, algoOpt writer.WriterOption) []byte {
 	t.Helper()
 
@@ -1458,10 +1457,8 @@ func TestPageOffsetEncryptedFailsOnCorruptedColumn(t *testing.T) {
 	require.ErrorContains(t, err, "encrypted column is missing metadata")
 }
 
-// BenchmarkPageOffsetEncrypted exercises the post-build lookup path against a
-// large encrypted footer. The cache makes each lookup O(1); a regression that
-// reintroduces per-call footer scans would make each iteration O(R*C) and
-// produce a dramatic slowdown here.
+// BenchmarkPageOffsetEncrypted times cached lookups in a large encrypted footer, which a return to
+// per-call footer scans would slow from O(1) to O(R*C).
 func BenchmarkPageOffsetEncrypted(b *testing.B) {
 	const (
 		numRowGroups = 1000

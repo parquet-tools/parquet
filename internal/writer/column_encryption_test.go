@@ -11,11 +11,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
-// applyOptionsForTest applies WriterOption values to a fresh ParquetWriter
-// and returns the resulting encryption config plus any option-time errors.
-// It exercises only the option-application path; it does not call
-// NewParquetWriter and so does not touch the filesystem, schema, or
-// encryption-state validation.
+// applyOptionsForTest applies options to a fresh ParquetWriter and returns its encryption config
+// and option errors, without NewParquetWriter's schema and encryption validation.
 func applyOptionsForTest(opts ...WriterOption) (*EncryptionConfig, []error) {
 	pw := &ParquetWriter{}
 	for _, opt := range opts {

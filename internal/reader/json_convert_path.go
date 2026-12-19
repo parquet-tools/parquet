@@ -44,9 +44,8 @@ func isPrimitiveByteSlice(val reflect.Value, schemaHandler *schema.SchemaHandler
 	return false, nil
 }
 
-// listElementPath returns the schema path of a slice's elements, or "" for a rootless slice.
-// A legacy REPEATED column repeats in place, so its own path already addresses the elements;
-// a three-level LIST nests them under List/Element.
+// listElementPath returns the path of a slice's elements, "" for a rootless slice: a REPEATED
+// column's own path, or List/Element under a three-level LIST.
 func listElementPath(schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (string, error) {
 	if pathPrefix == "" {
 		return "", nil

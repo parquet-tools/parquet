@@ -315,9 +315,8 @@ func TestReadUnknownLogicalType(t *testing.T) {
 	require.Nil(t, rows[1].NullCol)
 }
 
-// TestReadUnknownLogicalType_LooseRead verifies that a malformed parquet file
-// whose UNKNOWN column contains a non-null INT32 value is read back as-is
-// rather than being forced to nil.
+// TestReadUnknownLogicalType_LooseRead checks that a non-null INT32 in a malformed UNKNOWN column
+// reads as is rather than as nil.
 func TestReadUnknownLogicalType_LooseRead(t *testing.T) {
 	// Write with a plain OPTIONAL INT32 (no UNKNOWN) so the writer accepts a non-nil value.
 	type WriterRow struct {
@@ -447,9 +446,8 @@ func TestParquetReader_Reset_AfterReadAll(t *testing.T) {
 	require.Equal(t, allRecords, allRecords2)
 }
 
-// TestNestedListWithEmptyStrings tests that nested lists containing empty strings
-// are correctly written and read back. This is a regression test for a bug where
-// empty strings at the end of a BYTE_ARRAY column would cause EOF errors during read.
+// TestNestedListWithEmptyStrings round-trips nested lists ending in empty strings, which once
+// failed with EOF.
 func TestNestedListWithEmptyStrings(t *testing.T) {
 	type NestedListRecord struct {
 		Matrix [][]string
@@ -637,10 +635,8 @@ func TestGeospatialConfigRoundTrip(t *testing.T) {
 	}
 }
 
-// TestNonFiniteFloatJSONRoundTrip verifies that non-finite FLOAT, DOUBLE, and FLOAT16 values
-// written through JSONWriter using the Go-style "+Inf"/"-Inf" input tokens come back out of
-// ConvertToJSONFriendly as the portable "Infinity"/"-Infinity" spellings, and that the
-// converted result can always be passed to encoding/json.Marshal.
+// TestNonFiniteFloatJSONRoundTrip checks that "+Inf" and "-Inf" written through JSONWriter come back
+// from ConvertToJSONFriendly as "Infinity" and "-Infinity", ready for json.Marshal.
 func TestNonFiniteFloatJSONRoundTrip(t *testing.T) {
 	jsonSchema := `{
 		"Tag": "name=parquet-go-root",
@@ -703,9 +699,8 @@ func TestNonFiniteFloatJSONRoundTrip(t *testing.T) {
 	require.Contains(t, string(marshaled), `"score":"-Infinity"`)
 }
 
-// TestLegacyRepeatedJSONRoundTrip verifies that legacy REPEATED columns, which are repeated in
-// place instead of being wrapped in a three-level LIST, still get their logical type conversions
-// applied by ConvertToJSONFriendly.
+// TestLegacyRepeatedJSONRoundTrip checks that ConvertToJSONFriendly applies logical types to
+// REPEATED columns outside a three-level LIST.
 func TestLegacyRepeatedJSONRoundTrip(t *testing.T) {
 	jsonSchema := `{
 		"Tag": "name=parquet-go-root",
@@ -882,16 +877,8 @@ func TestRead_OldListStructure(t *testing.T) {
 	require.JSONEq(t, `[{"a":[[1,2],[3,4]]}]`, string(raw))
 }
 
-// Written by pyarrow 26.0.1 with no dictionary and DELTA_BYTE_ARRAY on every column, page_version "1.0" or "2.0":
-//
-//	ids = [uuid.UUID(int=0x0123456789abcdef0000000000000000 + i).bytes for i in range(5)]
-//	t = pa.table({
-//	    "u": pa.array(ids, pa.uuid()),
-//	    "f": pa.array([b"abcd", b"abce", None, b"xbcd", b"xbcd"], pa.binary(4)),
-//	    "d": pa.array([decimal.Decimal(x) for x in ["1.23", "-4.56", "1.24", "999.99", "0.00"]], pa.decimal128(10, 2)),
-//	})
-//	pq.write_table(t, path, use_dictionary=False, compression="NONE", data_page_version=page_version,
-//	               store_schema=False, column_encoding={c: "DELTA_BYTE_ARRAY" for c in t.column_names})
+// Written by testdata/pyarrow_flba_delta_byte_array.py: DELTA_BYTE_ARRAY on every column, with data
+// page versions 1.0 and 2.0.
 const pyarrowFLBADeltaByteArrayV1 = "" +
 	"UEFSMRUAFZwBFZwBLBUKFQ4VBhUGHDYAKBABI0VniavN7wAAAAAAAAAEGBABI0VniavN7wAAAAAAAAAAEREAAAACAAAACgGAAQQF" +
 	"AAAEAAAADwAAAAAAAAAAAAAAAAAAAIABBAUgHQQAAADw/wAAAAAAAAAAAAAAAAAAASNFZ4mrze8AAAAAAAAAAAECAwQVABV2FXYs" +

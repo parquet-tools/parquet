@@ -117,9 +117,8 @@ func TestSerializeBloomFilters(t *testing.T) {
 		numChildren := int32(0)
 		leafType := format.Type_INT64
 
-		// Use BloomFilter=false so initBloomFilters (called at the end of
-		// serializeBloomFilters) does not re-add an entry; that lets us
-		// verify the map is reset to an empty (but non-nil) map.
+		// Without BloomFilter, the initBloomFilters call ending serializeBloomFilters adds
+		// no entry, so the map must be empty but non-nil.
 		info := &schema.Tag{}
 		info.SetBloomFilter(false, 0)
 

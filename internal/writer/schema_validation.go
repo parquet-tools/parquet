@@ -35,9 +35,8 @@ func (pw *ParquetWriter) validateColumnTypes(elements []*format.SchemaElement) e
 		if se.Type == nil || *se.Type != format.Type_FIXED_LEN_BYTE_ARRAY {
 			continue
 		}
-		// A zero-width column accepts no value at all: everything written to it
-		// comes back empty, which makes the declaration a mistake rather than a
-		// usable column.
+		// A zero-width column reads back every value empty, so the declaration is a
+		// mistake.
 		if se.GetTypeLength() <= 0 {
 			return fmt.Errorf("column [%s]: FIXED_LEN_BYTE_ARRAY requires a positive length, got %d",
 				pw.columnPath(idx), se.GetTypeLength())
@@ -79,9 +78,8 @@ func validateOptionalFields(t reflect.Type, path []string) error {
 }
 
 func validateOptionalFieldsWithin(t reflect.Type, path []string, enclosing []reflect.Type) error {
-	// Marshal only raises the definition level through a pointer, or an interface on
-	// a VARIANT column, so any other OPTIONAL field is written as null whatever it
-	// holds. Readers fill nulls with zero values, so only writers check.
+	// Marshal raises the definition level only through a pointer, or an interface for VARIANT,
+	// so other OPTIONAL fields would always write null; readers need no check.
 	for {
 		// The schema rejects any other recursion, so a type met again is written whole, as a VARIANT.
 		if slices.Contains(enclosing, t) {

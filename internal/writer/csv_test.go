@@ -381,9 +381,8 @@ func TestCSVWriterFixedLenByteArrayWidth(t *testing.T) {
 	}
 }
 
-// csvJSONCase is one column of the CSV/JSON equivalence sweep. Every physical value listed
-// must survive both write paths identically, starting from the one rendering the read path
-// produces for it.
+// csvJSONCase is one column of the CSV/JSON sweep, whose values must survive both writers
+// identically from the read path's rendering.
 type csvJSONCase struct {
 	name   string
 	tag    string // schema tag for the column, without the name
@@ -467,14 +466,8 @@ func readBackColumn(raw []byte, num int) ([]any, error) {
 
 const csvJSONColumn = "Col"
 
-// TestCSVJSONEquivalence is criterion 3 of the write-path sweep: the CSV and JSON writers must
-// store the same physical value for the same source value. The JSON side starts from the read
-// path's rendering, so this also re-checks the exact physical round trip of
-// types.TestPhysicalRoundTrip through the real writers rather than the conversion helpers.
-//
-// Columns where the two paths still disagree carry the issue that tracks the break; asserting
-// the disagreement rather than skipping it means the case fails, and says so, the day the fix
-// lands.
+// TestCSVJSONEquivalence checks that the CSV and JSON writers store the same physical value for
+// the read path's rendering, repeating types.TestPhysicalRoundTrip through the real writers.
 func TestCSVJSONEquivalence(t *testing.T) {
 	float16 := func(bits uint16) string {
 		return string([]byte{byte(bits), byte(bits >> 8)})
@@ -551,9 +544,8 @@ func TestCSVJSONEquivalence(t *testing.T) {
 		{
 			name: "BSON",
 			tag:  "type=BYTE_ARRAY, convertedtype=BSON",
-			// bson.Marshal(bson.D{{Key: "a", Value: int32(1)}}); the declared length is the
-			// document's own 12 bytes. It used to read 14, which no parser accepts, so
-			// this column was failing to render rather than failing to round trip.
+			// bson.Marshal(bson.D{{Key: "a", Value: int32(1)}}), whose declared length is
+			// its own 12 bytes.
 			values: []any{"\x05\x00\x00\x00\x00", "\x0c\x00\x00\x00\x10a\x00\x01\x00\x00\x00\x00"},
 		},
 		{
@@ -725,9 +717,8 @@ func rawCell(val any, isText bool) string {
 	return base64.StdEncoding.EncodeToString([]byte(s))
 }
 
-// TestRawModeWritePath covers raw mode across both writers. Every column is handed the
-// lossless form of its physical value, which for geospatial and BSON is the only form
-// that survives exactly.
+// TestRawModeWritePath covers raw mode in both writers, with each physical value in its lossless
+// form, the only exact one for geospatial and BSON.
 func TestRawModeWritePath(t *testing.T) {
 	float16 := func(bits uint16) string {
 		return string([]byte{byte(bits), byte(bits >> 8)})
@@ -852,9 +843,8 @@ func TestBSONInterpretedWritePath(t *testing.T) {
 	require.ErrorContains(t, err, "parse BSON")
 }
 
-// TestInterpretedModeRefusesWKT keeps #418's damaging case refused. WKT is not a form any
-// geospatial mode renders, so the write path does not take it; up to v3.8.3 it was stored
-// as the eleven bytes of its own text, in a column claiming to hold WKB.
+// TestInterpretedModeRefusesWKT keeps #418's case refused: no geospatial mode renders WKT, so
+// writers refuse it rather than storing its text as WKB.
 func TestInterpretedModeRefusesWKT(t *testing.T) {
 	for name, tag := range map[string]string{
 		"GEOMETRY":  "type=BYTE_ARRAY, logicaltype=GEOMETRY",
@@ -880,9 +870,8 @@ func TestValueModeOptionValidation(t *testing.T) {
 	require.ErrorContains(t, err, "WithValueMode: unsupported value mode 7")
 }
 
-// TestTextLogicalTypeStaysVerbatim covers a text column annotated only with a logical
-// type, which both writers previously read as base64: "hello" failed the write and "TEST"
-// was stored as the three bytes it decodes to.
+// TestTextLogicalTypeStaysVerbatim checks that both writers take a text column with only a
+// logical type verbatim, not as base64.
 func TestTextLogicalTypeStaysVerbatim(t *testing.T) {
 	for _, logicalType := range []string{"STRING", "ENUM", "JSON"} {
 		t.Run(logicalType, func(t *testing.T) {

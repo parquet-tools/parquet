@@ -142,9 +142,8 @@ func pageCompressor(opt layout.PageReadOptions) *compress.Compressor {
 	return compress.DefaultCompressor()
 }
 
-// readPageBody reads the page body bytes (decrypting when opt.Decryptor is non-nil)
-// from dataOffset, validates CRC, and decompresses according to codec. The
-// reader is repositioned to dataOffset first.
+// readPageBody seeks to dataOffset, reads the page body, decrypting it with any opt.Decryptor,
+// checks its CRC and decompresses it.
 func readPageBody(pFile io.ReadSeeker, dataOffset int64, pageHeader *format.PageHeader, codec format.CompressionCodec, opt layout.PageReadOptions) ([]byte, error) {
 	decryptor := opt.Decryptor
 	if _, err := pFile.Seek(dataOffset, io.SeekStart); err != nil {

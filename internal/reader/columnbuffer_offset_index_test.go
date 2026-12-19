@@ -408,9 +408,8 @@ func TestSkipRows_UnreadableOffsetIndexFallsBack(t *testing.T) {
 	cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
 	require.NotNil(t, cb)
 
-	// Point the offset index at a region past end of file: reading it fails, but the
-	// failure is confined to the index, so the (uncancelled) skip must fall back to
-	// sequential reading instead of aborting.
+	// An offset index past the end of the file fails to read, so the skip must fall
+	// back to sequential reading instead of aborting.
 	badOffset := int64(len(data) + 1024)
 	pr.Footer.RowGroups[0].Columns[0].OffsetIndexOffset = &badOffset
 
