@@ -11,7 +11,7 @@ require (
 	github.com/klauspost/compress v1.20.5
 	github.com/pierrec/lz4/v4 v4.1.34
 	github.com/stretchr/testify v1.12.1
-	go.mongodb.org/mongo-driver/v2 v2.10.1
+	go.mongodb.org/mongo-driver/v2 v2.11.0
 	golang.org/x/sync v0.22.0
 )
 
