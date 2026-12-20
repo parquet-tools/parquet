@@ -166,7 +166,7 @@ func (p *Page) processDictionaryPage() error {
 	}
 
 	bytesReader := bytes.NewReader(p.RawData)
-	values, err := readDictionaryValues(bytesReader, *p.Schema.Type, p.Header.DictionaryPageHeader.GetNumValues(), uint64(p.Schema.GetTypeLength()))
+	values, err := ReadDictionaryValues(bytesReader, *p.Schema.Type, p.Header.DictionaryPageHeader.GetNumValues(), uint64(p.Schema.GetTypeLength()))
 	if err != nil {
 		return fmt.Errorf("read plain values from dictionary page: %w", err)
 	}

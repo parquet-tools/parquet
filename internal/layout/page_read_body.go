@@ -169,7 +169,7 @@ func readDictionaryPageBody(pageHeader *format.PageHeader, buf []byte, path []st
 			pageHeader.DictionaryPageHeader.GetNumValues(), chunkValues)
 	}
 	var err error
-	table.Values, err = readDictionaryValues(bytes.NewReader(buf), colMetaData.GetType(),
+	table.Values, err = ReadDictionaryValues(bytes.NewReader(buf), colMetaData.GetType(),
 		pageHeader.DictionaryPageHeader.GetNumValues(), uint64(bitWidth))
 	if err != nil {
 		return nil, fmt.Errorf("decode dictionary values: %w", err)

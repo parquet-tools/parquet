@@ -8,7 +8,8 @@ import (
 	"github.com/parquet-tools/parquet/internal/encoding"
 )
 
-func readDictionaryValues(reader *bytes.Reader, dataType format.Type, count int32, width uint64) ([]any, error) {
+// ReadDictionaryValues decodes count PLAIN dictionary entries, checking first that the data can hold them.
+func ReadDictionaryValues(reader *bytes.Reader, dataType format.Type, count int32, width uint64) ([]any, error) {
 	if count < 0 {
 		return nil, fmt.Errorf("negative dictionary value count %d", count)
 	}
