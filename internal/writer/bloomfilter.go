@@ -79,7 +79,7 @@ func (pw *ParquetWriter) serializeBloomFilters() error {
 		if err != nil {
 			return fmt.Errorf("serialize bloom filter header for column %s: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, path), err)
 		}
-		classification := pw.classifyColumn(cc.MetaData.GetPathInSchema())
+		classification := pw.classifyColumn(path)
 		if classification.Kind == columnEncryptionPlaintext {
 			// Plaintext columns get plain bloom filter modules: serialized
 			// header followed by the raw bitset, no AAD-wrapped encryption.
