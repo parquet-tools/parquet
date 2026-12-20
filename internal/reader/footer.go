@@ -146,6 +146,9 @@ func (pr *ParquetReader) ReadFooter(ctx context.Context) error {
 		}
 		return perr.Errorf(perr.ErrSchemaMismatch, "WithColumnKey: ambiguous column path %s", columnpath.Format(common.StrToPath(configured)))
 	}
+	if err := pr.resolveColumnKeyPaths(fileSchema); err != nil {
+		return err
+	}
 	if err := pr.decryptEncryptedColumnMetadata(); err != nil {
 		return fmt.Errorf("decrypt encrypted column metadata: %w", err)
 	}

@@ -1241,15 +1241,17 @@ func TestNewParquetReaderJSONSchemaErrors(t *testing.T) {
 		name   string
 		json   string
 		opts   []ReaderOption
+		step   string
 		errMsg string
 	}{
-		{name: "invalid-json", json: "{", errMsg: "parse JSON schema"},
-		{name: "invalid-column-key", json: `{"Tag":"name=root", "Fields":[{"Tag":"name=col_l1, type=BYTE_ARRAY"}]}`, opts: []ReaderOption{WithColumnKey("missing", []byte("0123456789abcdef"))}, errMsg: "does not match any schema column"},
+		{name: "invalid-json", json: "{", step: "set schema from JSON", errMsg: "parse JSON schema"},
+		// Column keys name file columns, so they are checked against the footer before any reader schema.
+		{name: "invalid-column-key", json: `{"Tag":"name=root", "Fields":[{"Tag":"name=col_l1, type=BYTE_ARRAY"}]}`, opts: []ReaderOption{WithColumnKey("missing", []byte("0123456789abcdef"))}, step: "read footer", errMsg: "does not match any schema column"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), tt.json, tt.opts...)
-			require.ErrorContains(t, err, "set schema from JSON")
+			require.ErrorContains(t, err, tt.step)
 			require.ErrorContains(t, err, tt.errMsg)
 		})
 	}

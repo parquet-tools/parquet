@@ -72,17 +72,16 @@ type ParquetReader struct {
 	requireEncryption bool
 
 	// Lazy runtime state.
-	columnKeysFullPath bool
-	keyCache           sync.Map
-	footerMu           sync.Mutex
-	footerLoaded       bool
-	ctx                context.Context
-	resetRequired      bool
-	rowResetRequired   bool  // a failed column operation left the columns at different rows
-	noColumnRowsRead   int64 // row cursor for a schema without columns
-	columnSchema       columnSchemaMapping
-	fileSchemaOnce     sync.Once
-	fileSchema         *schema.SchemaHandler // validated footer schema
+	keyCache         sync.Map
+	footerMu         sync.Mutex
+	footerLoaded     bool
+	ctx              context.Context
+	resetRequired    bool
+	rowResetRequired bool  // a failed column operation left the columns at different rows
+	noColumnRowsRead int64 // row cursor for a schema without columns
+	columnSchema     columnSchemaMapping
+	fileSchemaOnce   sync.Once
+	fileSchema       *schema.SchemaHandler // validated footer schema
 
 	// encryptedPageOffsets holds, once built from the footer, every offset of a column with
 	// CryptoMetadata; a column whose metadata is lost sets encryptedPageOffsetsErr.
@@ -235,14 +234,14 @@ func (pr *ParquetReader) setSchemaHandlerFromJSON(ctx context.Context, jsonSchem
 
 // useSchema installs sh and a buffer for each of its leaves only when every buffer opens.
 func (pr *ParquetReader) useSchema(ctx context.Context, sh *schema.SchemaHandler, objType reflect.Type) error {
-	prevSchema, prevKeys, prevKeysFullPath := pr.SchemaHandler, pr.columnKeys, pr.columnKeysFullPath
+	prevSchema := pr.SchemaHandler
 	prevCtx := pr.ctx
 	pr.ctx = ctx
 	pr.SchemaHandler = sh
 	buffers, err := pr.openColumnBuffers()
 	if err != nil {
 		pr.ctx = prevCtx
-		pr.SchemaHandler, pr.columnKeys, pr.columnKeysFullPath = prevSchema, prevKeys, prevKeysFullPath
+		pr.SchemaHandler = prevSchema
 		return err
 	}
 	replaced := pr.ColumnBuffers
@@ -257,9 +256,6 @@ func (pr *ParquetReader) useSchema(ctx context.Context, sh *schema.SchemaHandler
 
 // openColumnBuffers opens a buffer for each leaf of the current schema, closing them all if one fails.
 func (pr *ParquetReader) openColumnBuffers() (map[string]*ColumnBufferType, error) {
-	if err := pr.validateColumnKeyPaths(); err != nil {
-		return nil, err
-	}
 	buffers := make(map[string]*ColumnBufferType, len(pr.SchemaHandler.ValueColumns))
 	for _, pathStr := range pr.SchemaHandler.ValueColumns {
 		cb, err := pr.newColumnBuffer(pathStr)

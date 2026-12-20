@@ -38,9 +38,6 @@ func NewParquetColumnReader(ctx context.Context, r io.ReaderAt, size int64, opts
 	}
 	res.ColumnBuffers = make(map[string]*ColumnBufferType)
 	res.SchemaHandler = res.fileSchemaHandler()
-	if err := res.validateColumnKeyPaths(); err != nil {
-		return res, err
-	}
 
 	return res, nil
 }

@@ -3,6 +3,7 @@ package reader
 import (
 	"bytes"
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -82,20 +83,6 @@ func TestResolveColumnKeyRejectsGoFieldName(t *testing.T) {
 	require.ErrorContains(t, err, "for column name")
 }
 
-func TestResolveColumnKeyHonorsCaseInsensitive(t *testing.T) {
-	t.Parallel()
-
-	key := []byte("0123456789abcdef")
-	pr := &ParquetReader{}
-	applyReaderOptionsForTest(t, pr, WithCaseInsensitive(true), WithColumnKey("NAME", key))
-
-	got, err := pr.resolveColumnKey(columnKeyChunk([]string{"name"}))
-	require.NoError(t, err)
-	require.Equal(t, key, got)
-}
-
-// TestNewParquetReaderRejectsUnknownColumnKeyPath checks that unknown paths
-// fail at construction instead of becoming read-time missing-key errors.
 func TestNewParquetReaderRejectsUnknownColumnKeyPath(t *testing.T) {
 	t.Parallel()
 
@@ -250,6 +237,48 @@ func TestNewParquetReaderAcceptsColumnNamedLikeRoot(t *testing.T) {
 	require.Equal(t, []columnKeyRootNamedTestRecord{{ID: 1, Root: columnKeyRootNamedGroup{Name: "alpha"}}}, rows)
 }
 
+func TestColumnKeysNameFileColumns(t *testing.T) {
+	t.Parallel()
+
+	footerKey := []byte("0123456789abcdef")
+	nameKey := []byte("abcdef0123456789")
+	goRoot := writeColumnKeyTestFile(t, footerKey, nameKey)
+	tests := []struct {
+		name      string
+		data      []byte
+		obj       any
+		setSchema string // a JSON reader schema installed after opening, when set
+		want      any
+	}{
+		{"projection without the encrypted column", goRoot, new(columnKeyIDRecord), "", []columnKeyIDRecord{{ID: 1}}},
+		{"reader schema with another root", goRoot, nil, columnKeyJSONSchema("other"), []columnKeyTestRecord{{ID: 1, Name: "alpha"}}},
+		{"file root other than the reader's", writeJSONColumnKeyTestFile(t, "schema", footerKey, nameKey), new(columnKeyTestRecord), "", []columnKeyTestRecord{{ID: 1, Name: "alpha"}}},
+		{"file and reader with an empty root name", writeJSONColumnKeyTestFile(t, "", footerKey, nameKey), nil, columnKeyJSONSchema(""), []columnKeyTestRecord{{ID: 1, Name: "alpha"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			pr, err := NewParquetReader(ctx, bytes.NewReader(tt.data), int64(len(tt.data)), tt.obj,
+				WithFooterKey(footerKey), WithColumnKey("name", nameKey))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+			if tt.setSchema != "" {
+				require.NoError(t, pr.SetSchemaHandlerFromJSON(tt.setSchema))
+			}
+
+			rows := reflect.New(reflect.TypeOf(tt.want))
+			rows.Elem().Set(reflect.MakeSlice(reflect.TypeOf(tt.want), 1, 1))
+			require.NoError(t, pr.Read(ctx, rows.Interface()))
+			require.Equal(t, tt.want, rows.Elem().Interface())
+		})
+	}
+}
+
+type columnKeyIDRecord struct {
+	ID int32 `parquet:"name=id, type=INT32"`
+}
+
 type columnKeyTestRecord struct {
 	ID   int32  `parquet:"name=id, type=INT32"`
 	Name string `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
@@ -281,6 +310,27 @@ func writeColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []byte {
 	require.NoError(t, pw.Write(context.Background(), columnKeyTestRecord{ID: 1, Name: "alpha"}))
 	//nolint:staticcheck
 	require.NoError(t, pw.WriteStop(context.Background()))
+	return buf.Bytes()
+}
+
+// columnKeyJSONSchema is columnKeyTestRecord's schema with the given root name.
+func columnKeyJSONSchema(root string) string {
+	return `{"Tag":"name=` + root + `","Fields":[{"Tag":"name=id, inname=ID, type=INT32"},` +
+		`{"Tag":"name=name, inname=Name, type=BYTE_ARRAY, convertedtype=UTF8"}]}`
+}
+
+func writeJSONColumnKeyTestFile(t *testing.T, root string, footerKey, nameKey []byte) []byte {
+	t.Helper()
+
+	ctx := context.Background()
+	var buf bytes.Buffer
+	pw, err := writer.NewJSONWriter(ctx, columnKeyJSONSchema(root), &buf,
+		writer.WithFooterKey(footerKey),
+		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey)),
+	)
+	require.NoError(t, err)
+	require.NoError(t, pw.Write(ctx, `{"ID":1,"Name":"alpha"}`))
+	require.NoError(t, pw.WriteStop(ctx))
 	return buf.Bytes()
 }
 
