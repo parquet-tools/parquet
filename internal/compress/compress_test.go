@@ -3,6 +3,7 @@ package compress
 import (
 	"bytes"
 	"errors"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -432,6 +433,50 @@ func Test_limitedReadAll(t *testing.T) {
 
 func TestErrDecompressedSizeExceededNamesOption(t *testing.T) {
 	require.ErrorContains(t, ErrDecompressedSizeExceeded, "reader.WithMaxDecompressedSize")
+}
+
+func TestUncompressMalformedPageAllocation(t *testing.T) {
+	junk := make([]byte, 8<<10)
+	for i := range junk {
+		junk[i] = byte(i*7 + 3)
+	}
+	tests := []struct {
+		name  string
+		codec format.CompressionCodec
+		buf   []byte
+		want  string
+	}{
+		{"zstd without magic", format.CompressionCodec_ZSTD, junk, "magic number mismatch"},
+		{"zstd truncated header", format.CompressionCodec_ZSTD, []byte{0x28, 0xb5, 0x2f, 0xfd}, "unexpected EOF"},
+		{"zstd skippable frame then junk", format.CompressionCodec_ZSTD, append([]byte{0x50, 0x2a, 0x4d, 0x18, 0, 0, 0, 0}, junk...), "magic number mismatch"},
+		{"zstd truncated skippable frame", format.CompressionCodec_ZSTD, append([]byte{0x50, 0x2a, 0x4d, 0x18, 0xff, 0xff, 0, 0}, junk...), "skippable frame of 65535 bytes exceeds the 8192 that remain"},
+		{"lz4 raw invalid block", format.CompressionCodec_LZ4_RAW, junk[:1<<10], "lz4 decompress"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// A small malformed page declaring the default limit must fail without allocating toward it.
+			var err error
+			allocated := allocatedBytes(func() {
+				_, err = DefaultCompressor().UncompressWithExpectedSize(tt.buf, tt.codec, DefaultMaxDecompressedSize)
+			})
+			require.ErrorContains(t, err, tt.want)
+			require.Less(t, allocated, uint64(1<<20))
+		})
+	}
+
+	// Empty input has no frame header but is still an empty zstd page.
+	got, err := DefaultCompressor().UncompressWithExpectedSize(nil, format.CompressionCodec_ZSTD, 0)
+	require.NoError(t, err)
+	require.Empty(t, got)
+}
+
+// allocatedBytes reports the bytes allocated while f runs.
+func allocatedBytes(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
 }
 
 func TestZeroDecompressedSizeLimit(t *testing.T) {

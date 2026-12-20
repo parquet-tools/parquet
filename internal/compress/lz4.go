@@ -47,9 +47,6 @@ var errNotHadoopLZ4 = errors.New("not hadoop lz4 framing")
 // hadoopLZ4LengthSize is the size of the length prefixing a block or a chunk.
 const hadoopLZ4LengthSize = 4
 
-// hadoopLZ4MaxExpansion bounds how far a raw LZ4 block can expand.
-const hadoopLZ4MaxExpansion = 255
-
 // hadoopLZ4BufferSize is the codec buffer parquet-mr compresses and decompresses with.
 const hadoopLZ4BufferSize = 256 * 1024
 
@@ -130,7 +127,7 @@ func hadoopLZ4Uncompress(buf []byte, maxSize int64) ([]byte, error) {
 
 		// Judged before the size limit: a limit error for a buffer that was never
 		// Hadoop framed would suppress the frame fallback.
-		if blockLen > int64(len(buf))*hadoopLZ4MaxExpansion {
+		if blockLen > int64(len(buf))*lz4MaxExpansion {
 			return nil, fmt.Errorf("block length %d exceeds what %d remaining bytes can produce: %w",
 				blockLen, len(buf), errNotHadoopLZ4)
 		}

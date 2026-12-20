@@ -51,6 +51,15 @@ func TestLz4RawUncompressLargeData(t *testing.T) {
 	output, err := c.Uncompress(compressed, format.CompressionCodec_LZ4_RAW)
 	require.NoError(t, err)
 	require.Equal(t, largeInput, output)
+
+	// Zeros come close to the format's 255-fold expansion limit.
+	zeros := make([]byte, 1<<20)
+	compressed, err = c.Compress(zeros, format.CompressionCodec_LZ4_RAW)
+	require.NoError(t, err)
+	require.Greater(t, len(zeros)/len(compressed), 200)
+	output, err = c.UncompressWithExpectedSize(compressed, format.CompressionCodec_LZ4_RAW, int64(len(zeros)))
+	require.NoError(t, err)
+	require.Equal(t, zeros, output)
 }
 
 func TestLz4RawUncompressSizeLimit(t *testing.T) {
@@ -150,13 +159,14 @@ func TestLz4RawCompressionLevel(t *testing.T) {
 }
 
 func TestLz4RawUncompressInvalidData(t *testing.T) {
-	c := DefaultCompressor()
-
-	// Test with invalid/corrupt data
-	invalidData := []byte{0xFF, 0xFF, 0xFF, 0xFF}
-	_, err := c.Uncompress(invalidData, format.CompressionCodec_LZ4_RAW)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "lz4 decompression")
+	// The buffer is sized to the most the block could produce, so invalid data is not
+	// reported as oversized, and without a limit the buffer no longer grows without end.
+	for _, limit := range []int64{DefaultMaxDecompressedSize, NoSizeLimit} {
+		c := DefaultCompressor().WithMaxDecompressedSize(limit)
+		_, err := c.Uncompress([]byte{0xFF, 0xFF, 0xFF, 0xFF}, format.CompressionCodec_LZ4_RAW)
+		require.ErrorContains(t, err, "lz4 decompress")
+		require.NotErrorIs(t, err, ErrDecompressedSizeExceeded)
+	}
 }
 
 func TestLz4RawTruncatedDeclaredPage(t *testing.T) {
