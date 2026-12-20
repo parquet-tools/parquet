@@ -2,7 +2,6 @@ package reader
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io"
 
@@ -14,93 +13,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/perr"
 )
 
-// ReadPageData reads and decompresses the data from a page at the given offset
-// Returns the uncompressed page data
-func ReadPageData(pFile io.ReadSeeker, offset int64, pageHeader *format.PageHeader, codec format.CompressionCodec, opts *layout.PageReadOptions) ([]byte, error) {
-	var opt layout.PageReadOptions
-	if opts != nil {
-		opt = *opts
-	}
-	if err := opt.Validate(); err != nil {
-		return nil, err
-	}
-	ctx := opt.Context
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	maxPageSize := layout.ResolveSizeLimit(opt.MaxPageSize, layout.DefaultMaxPageSize)
-	if err := checkCompressedPageSize(pageHeader, maxPageSize); err != nil {
-		return nil, err
-	}
-	// Re-read the header to get exact header size
-	_, headerSize, err := readPageHeader(ctx, pFile, offset, nil, maxPageSize)
-	if err != nil {
-		return nil, fmt.Errorf("read page header: %w", err)
-	}
-
-	// Move to the actual page data (after header)
-	dataOffset := offset + headerSize
-	_, err = pFile.Seek(dataOffset, io.SeekStart)
-	if err != nil {
-		return nil, fmt.Errorf("seek to page data: %w", err)
-	}
-
-	// Read compressed page data
-	compressedData := make([]byte, pageHeader.CompressedPageSize)
-	if _, err := io.ReadFull(pFile, compressedData); err != nil {
-		return nil, fmt.Errorf("read compressed page data: %w", err)
-	}
-
-	if err := common.ValidatePageCRC(pageHeader.IsSetCrc(), pageHeader.GetCrc(), opt.CRCMode, compressedData); err != nil {
-		return nil, perr.Errorf(perr.ErrInvalidFile, "CRC validation failed: %w", err)
-	}
-
-	// Handle DATA_PAGE_V2: rep/def levels are stored uncompressed at the
-	// start of the page, only the values portion is compressed.
-	if v2Header := pageHeader.DataPageHeaderV2; v2Header != nil {
-		dll := v2Header.GetDefinitionLevelsByteLength()
-		rll := v2Header.GetRepetitionLevelsByteLength()
-		levelBytes := int(dll + rll)
-
-		if levelBytes > len(compressedData) {
-			return nil, perr.Errorf(perr.ErrInvalidFile, "level byte lengths exceed page data (dll=%d + rll=%d > %d)", dll, rll, len(compressedData))
-		}
-
-		levelData := compressedData[:levelBytes]
-		valuesData := compressedData[levelBytes:]
-
-		if v2Header.GetIsCompressed() && len(valuesData) > 0 {
-			expectedDataSize := int64(pageHeader.UncompressedPageSize) - int64(levelBytes)
-			valuesData, err = pageCompressor(opt).UncompressWithExpectedSize(valuesData, codec, expectedDataSize)
-			if err != nil {
-				return nil, fmt.Errorf("decompress page data: %w", err)
-			}
-		}
-
-		if err := pageCompressor(opt).CheckSize(int64(len(levelData) + len(valuesData))); err != nil {
-			return nil, fmt.Errorf("read page data: %w", err)
-		}
-		result := make([]byte, 0, len(levelData)+len(valuesData))
-		result = append(result, levelData...)
-		result = append(result, valuesData...)
-		return result, nil
-	}
-
-	// Non-V2 pages: decompress the entire buffer
-	uncompressedData, err := pageCompressor(opt).UncompressWithExpectedSize(compressedData, codec, int64(pageHeader.UncompressedPageSize))
-	if err != nil {
-		return nil, fmt.Errorf("decompress page data: %w", err)
-	}
-
-	return uncompressedData, nil
-}
-
-// DecodeDictionaryPage decodes the values from a dictionary page
-// The data should be uncompressed page data
-func DecodeDictionaryPage(data []byte, pageHeader *format.PageHeader, physicalType format.Type) ([]interface{}, error) {
-	return decodeDictionaryPage(data, pageHeader, physicalType, 0)
-}
-
+// decodeDictionaryPage decodes an uncompressed dictionary page; a positive expectedWidth fixes the FIXED_LEN_BYTE_ARRAY width.
 func decodeDictionaryPage(data []byte, pageHeader *format.PageHeader, physicalType format.Type, expectedWidth int32) ([]any, error) {
 	dictHeader := pageHeader.DictionaryPageHeader
 	if dictHeader == nil {

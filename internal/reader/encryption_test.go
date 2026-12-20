@@ -985,7 +985,7 @@ func TestEncryptedFooterColumnKeyRoundTrip(t *testing.T) {
 				return err
 			},
 			"dictionary": func(_ *testing.T, pr *ParquetReader) error {
-				_, err := pr.ReadDictionaryPageValuesInColumn(ctx, 0, 1)
+				_, err := pr.ReadDictionaryPageValues(ctx, 0, 1)
 				return err
 			},
 		}
@@ -1100,46 +1100,8 @@ func TestPageInspectionRejectsEncryptedColumnsWithoutKeys(t *testing.T) {
 	_, err = pr.GetFirstDataPageHeader(context.Background(), 0, nameColumn)
 	require.ErrorContains(t, err, "decryption key required for column name")
 
-	_, err = pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, nameColumn)
+	_, err = pr.ReadDictionaryPageValues(context.Background(), 0, nameColumn)
 	require.ErrorContains(t, err, "decryption key required for column name")
-}
-
-func TestReadDictionaryPageValuesByOffsetRejectsEncryptedOffset(t *testing.T) {
-	t.Parallel()
-
-	pr := &ParquetReader{
-		Footer: &format.FileMetaData{
-			RowGroups: []*format.RowGroup{
-				{
-					Columns: []*format.ColumnChunk{
-						{
-							MetaData: &format.ColumnMetaData{
-								Type:                 format.Type_INT32,
-								PathInSchema:         []string{"leaf"},
-								Codec:                format.CompressionCodec_UNCOMPRESSED,
-								DataPageOffset:       8,
-								DictionaryPageOffset: int64Ptr(4),
-							},
-							CryptoMetadata: &format.ColumnCryptoMetaData{
-								ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
-							},
-						},
-					},
-				},
-			},
-		},
-	}
-
-	_, err := pr.ReadDictionaryPageValues(context.Background(), 4, format.CompressionCodec_UNCOMPRESSED, format.Type_INT32)
-	require.ErrorContains(t, err, "ReadDictionaryPageValuesInColumn")
-
-	encrypted, err := (*ParquetReader)(nil).pageOffsetEncrypted(4)
-	require.NoError(t, err)
-	require.False(t, encrypted)
-
-	encrypted, err = (&ParquetReader{}).pageOffsetEncrypted(4)
-	require.NoError(t, err)
-	require.False(t, encrypted)
 }
 
 func TestPageInspectionDecryptsEncryptedColumns(t *testing.T) {
@@ -1196,7 +1158,7 @@ func TestPageInspectionDecryptsEncryptedColumns(t *testing.T) {
 			require.NoError(t, err)
 			require.Contains(t, []format.PageType{format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2}, firstData.PageType)
 
-			values, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, nameColumn)
+			values, err := pr.ReadDictionaryPageValues(context.Background(), 0, nameColumn)
 			require.NoError(t, err)
 			require.NotEmpty(t, values)
 			seen := map[string]bool{}
@@ -1210,31 +1172,31 @@ func TestPageInspectionDecryptsEncryptedColumns(t *testing.T) {
 	}
 }
 
-func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
+func TestReadDictionaryPageValuesErrors(t *testing.T) {
 	t.Parallel()
 
 	t.Run("invalid row group index", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}}}}
-		_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), -1, 0)
+		_, err := pr.ReadDictionaryPageValues(context.Background(), -1, 0)
 		require.ErrorContains(t, err, "invalid row group index")
-		_, err = pr.ReadDictionaryPageValuesInColumn(context.Background(), 99, 0)
+		_, err = pr.ReadDictionaryPageValues(context.Background(), 99, 0)
 		require.ErrorContains(t, err, "invalid row group index")
 	})
 
 	t.Run("invalid column index", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}}}}
-		_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, -1)
+		_, err := pr.ReadDictionaryPageValues(context.Background(), 0, -1)
 		require.ErrorContains(t, err, "invalid column index")
-		_, err = pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 99)
+		_, err = pr.ReadDictionaryPageValues(context.Background(), 0, 99)
 		require.ErrorContains(t, err, "invalid column index")
 	})
 
 	t.Run("nil column metadata", func(t *testing.T) {
 		t.Parallel()
 		pr := &ParquetReader{Footer: &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{}}}}}}
-		_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 0)
+		_, err := pr.ReadDictionaryPageValues(context.Background(), 0, 0)
 		require.ErrorContains(t, err, "metadata is nil")
 	})
 
@@ -1247,7 +1209,7 @@ func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
 				},
 			},
 		}
-		_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 0)
+		_, err := pr.ReadDictionaryPageValues(context.Background(), 0, 0)
 		require.ErrorContains(t, err, "does not have a dictionary page")
 	})
 
@@ -1262,7 +1224,7 @@ func TestReadDictionaryPageValuesInColumnErrors(t *testing.T) {
 		// so the read succeeds but the page type mismatches.
 		dataPageOffset := pr.Footer.RowGroups[0].Columns[0].MetaData.GetDataPageOffset()
 		pr.Footer.RowGroups[0].Columns[0].MetaData.DictionaryPageOffset = &dataPageOffset
-		_, err = pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 0)
+		_, err = pr.ReadDictionaryPageValues(context.Background(), 0, 0)
 		require.ErrorContains(t, err, "expected dictionary page")
 	})
 }
@@ -1539,150 +1501,6 @@ func encryptedColumnIndex(t *testing.T, pr *ParquetReader, leaf string) int {
 	}
 	t.Fatalf("column with leaf %q not found", leaf)
 	return -1
-}
-
-func TestPageOffsetEncryptedCachesAllEncryptedOffsets(t *testing.T) {
-	t.Parallel()
-
-	const (
-		dictionaryPageOffset int64 = 4
-		dataPageOffset       int64 = 8
-		indexPageOffset      int64 = 12
-		bloomFilterOffset    int64 = 16
-	)
-
-	column := encryptedOffsetTestColumn(dictionaryPageOffset, dataPageOffset)
-	column.MetaData.IndexPageOffset = int64Ptr(indexPageOffset)
-	column.MetaData.BloomFilterOffset = int64Ptr(bloomFilterOffset)
-
-	pr := &ParquetReader{
-		Footer: &format.FileMetaData{
-			RowGroups: []*format.RowGroup{
-				{Columns: []*format.ColumnChunk{column}},
-			},
-		},
-	}
-
-	for _, offset := range []int64{dictionaryPageOffset, dataPageOffset, indexPageOffset, bloomFilterOffset} {
-		encrypted, err := pr.pageOffsetEncrypted(offset)
-		require.NoError(t, err)
-		require.True(t, encrypted)
-	}
-	require.Len(t, pr.encryptedPageOffsets, 4)
-}
-
-func TestPageOffsetEncryptedBuildsAfterFooterSet(t *testing.T) {
-	t.Parallel()
-
-	const (
-		dictionaryPageOffset int64 = 4
-		dataPageOffset       int64 = 8
-	)
-
-	pr := &ParquetReader{}
-	encrypted, err := pr.pageOffsetEncrypted(dictionaryPageOffset)
-	require.NoError(t, err)
-	require.False(t, encrypted)
-	require.Nil(t, pr.encryptedPageOffsets)
-
-	pr.Footer = &format.FileMetaData{
-		RowGroups: []*format.RowGroup{
-			{Columns: []*format.ColumnChunk{encryptedOffsetTestColumn(dictionaryPageOffset, dataPageOffset)}},
-		},
-	}
-	encrypted, err = pr.pageOffsetEncrypted(dictionaryPageOffset)
-	require.NoError(t, err)
-	require.True(t, encrypted)
-	encrypted, err = pr.pageOffsetEncrypted(dataPageOffset)
-	require.NoError(t, err)
-	require.True(t, encrypted)
-	require.Len(t, pr.encryptedPageOffsets, 2)
-}
-
-func TestPageOffsetEncryptedSkipsDeferredColumnMetadata(t *testing.T) {
-	t.Parallel()
-
-	pr := &ParquetReader{
-		Footer: &format.FileMetaData{
-			RowGroups: []*format.RowGroup{
-				{Columns: []*format.ColumnChunk{{
-					CryptoMetadata: &format.ColumnCryptoMetaData{
-						ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
-					},
-					EncryptedColumnMetadata: []byte("opaque-ciphertext"),
-				}}},
-			},
-		},
-	}
-
-	encrypted, err := pr.pageOffsetEncrypted(0)
-	require.NoError(t, err)
-	require.False(t, encrypted)
-	require.Empty(t, pr.encryptedPageOffsets)
-}
-
-func TestPageOffsetEncryptedFailsOnCorruptedColumn(t *testing.T) {
-	t.Parallel()
-
-	pr := &ParquetReader{
-		Footer: &format.FileMetaData{
-			RowGroups: []*format.RowGroup{
-				{Columns: []*format.ColumnChunk{{
-					CryptoMetadata: &format.ColumnCryptoMetaData{
-						ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
-					},
-				}}},
-			},
-		},
-	}
-
-	_, err := pr.pageOffsetEncrypted(0)
-	require.ErrorContains(t, err, "encrypted column is missing metadata")
-
-	// Error is cached across calls.
-	_, err2 := pr.pageOffsetEncrypted(123)
-	require.Equal(t, err, err2)
-
-	_, err = pr.ReadDictionaryPageValues(context.Background(), 0, format.CompressionCodec_UNCOMPRESSED, format.Type_INT32)
-	require.ErrorContains(t, err, "encrypted column is missing metadata")
-}
-
-// BenchmarkPageOffsetEncrypted times cached lookups in a large encrypted footer, which a return to
-// per-call footer scans would slow from O(1) to O(R*C).
-func BenchmarkPageOffsetEncrypted(b *testing.B) {
-	const (
-		numRowGroups = 1000
-		numColumns   = 100
-	)
-
-	rowGroups := make([]*format.RowGroup, numRowGroups)
-	offsets := make([]int64, 0, numRowGroups*numColumns*2)
-	for rg := range numRowGroups {
-		columns := make([]*format.ColumnChunk, numColumns)
-		for c := range numColumns {
-			base := int64(rg*numColumns+c) * 1024
-			columns[c] = encryptedOffsetTestColumn(base, base+4)
-			offsets = append(offsets, base, base+4)
-		}
-		rowGroups[rg] = &format.RowGroup{Columns: columns}
-	}
-
-	pr := &ParquetReader{
-		Footer: &format.FileMetaData{RowGroups: rowGroups},
-	}
-
-	// Force the one-shot cache build before timing so the loop measures lookups only.
-	if _, err := pr.pageOffsetEncrypted(offsets[0]); err != nil {
-		b.Fatalf("cache build: %v", err)
-	}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		encrypted, err := pr.pageOffsetEncrypted(offsets[i%len(offsets)])
-		if err != nil || !encrypted {
-			b.Fatalf("offset %d: encrypted=%v err=%v", offsets[i%len(offsets)], encrypted, err)
-		}
-	}
 }
 
 func TestEncryptionHelperErrors(t *testing.T) {
@@ -2218,21 +2036,6 @@ func encryptedTestColumnChunk(path string) *format.ColumnChunk {
 		},
 		CryptoMetadata: &format.ColumnCryptoMetaData{
 			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{path}},
-		},
-	}
-}
-
-func encryptedOffsetTestColumn(dictionaryPageOffset, dataPageOffset int64) *format.ColumnChunk {
-	return &format.ColumnChunk{
-		MetaData: &format.ColumnMetaData{
-			Type:                 format.Type_INT32,
-			PathInSchema:         []string{"leaf"},
-			Codec:                format.CompressionCodec_UNCOMPRESSED,
-			DataPageOffset:       dataPageOffset,
-			DictionaryPageOffset: int64Ptr(dictionaryPageOffset),
-		},
-		CryptoMetadata: &format.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey(),
 		},
 	}
 }

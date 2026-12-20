@@ -94,8 +94,7 @@ func TestParquetReaderContextVariantsRejectCanceledContext(t *testing.T) {
 		{name: "offset index", run: func() error { _, err := pr.ReadOffsetIndex(ctx, 0, 0); return err }},
 		{name: "all page headers", run: func() error { _, err := pr.GetAllPageHeaders(ctx, 0, 0); return err }},
 		{name: "first page header", run: func() error { _, err := pr.GetFirstDataPageHeader(ctx, 0, 0); return err }},
-		{name: "dictionary values", run: func() error { _, err := pr.ReadDictionaryPageValues(ctx, 0, 0, 0); return err }},
-		{name: "column dictionary values", run: func() error { _, err := pr.ReadDictionaryPageValuesInColumn(ctx, 0, 0); return err }},
+		{name: "dictionary values", run: func() error { _, err := pr.ReadDictionaryPageValues(ctx, 0, 0); return err }},
 		{name: "reset", run: func() error { return pr.Reset(ctx) }},
 		{name: "stop", run: func() error { return pr.ReadStop(ctx) }},
 	}

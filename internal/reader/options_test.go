@@ -296,15 +296,9 @@ func TestPageInspectionSizeLimits(t *testing.T) {
 				t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
 				return pr
 			}
-			dictionaries := func(pr *ParquetReader) []error {
-				_, err := pr.ReadDictionaryPageValuesInColumn(context.Background(), 0, 2)
-				errs := []error{err}
-				if key == nil {
-					meta := pr.Footer.RowGroups[0].Columns[2].MetaData
-					_, err = pr.ReadDictionaryPageValues(context.Background(), meta.GetDictionaryPageOffset(), meta.GetCodec(), meta.GetType())
-					errs = append(errs, err)
-				}
-				return errs
+			dictionary := func(pr *ParquetReader) error {
+				_, err := pr.ReadDictionaryPageValues(context.Background(), 0, 2)
+				return err
 			}
 
 			// Header listing seeks past plaintext bodies without reading them, so only encrypted lengths are checked.
@@ -321,16 +315,11 @@ func TestPageInspectionSizeLimits(t *testing.T) {
 			_, err := pr.GetFirstDataPageHeader(context.Background(), 0, 2)
 			require.NoError(t, err)
 
-			for _, err := range dictionaries(open(WithMaxPageSize(16))) {
-				require.ErrorContains(t, err, "reader.WithMaxPageSize")
-			}
-			for _, err := range dictionaries(open(WithMaxDecompressedSize(16))) {
-				require.ErrorIs(t, err, compress.ErrDecompressedSizeExceeded)
-				require.ErrorContains(t, err, "reader.WithMaxDecompressedSize")
-			}
-			for _, err := range dictionaries(open(WithMaxPageSize(-1), WithMaxDecompressedSize(-1))) {
-				require.NoError(t, err)
-			}
+			require.ErrorContains(t, dictionary(open(WithMaxPageSize(16))), "reader.WithMaxPageSize")
+			err = dictionary(open(WithMaxDecompressedSize(16)))
+			require.ErrorIs(t, err, compress.ErrDecompressedSizeExceeded)
+			require.ErrorContains(t, err, "reader.WithMaxDecompressedSize")
+			require.NoError(t, dictionary(open(WithMaxPageSize(-1), WithMaxDecompressedSize(-1))))
 		})
 	}
 }
@@ -374,14 +363,10 @@ func TestDefaultBinaryValues(t *testing.T) {
 	require.Equal(t, []any{[]byte("abc"), []byte("abc")}, got)
 	got[0].([]byte)[0] = 0
 	require.Equal(t, []byte("abc"), got[1])
-	got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 1)
+	got, err = r.ReadDictionaryPageValues(ctx, 0, 1)
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("abc")}, got)
-	meta := r.Footer.RowGroups[0].Columns[1].MetaData
-	got, err = r.ReadDictionaryPageValues(ctx, meta.GetDictionaryPageOffset(), meta.GetCodec(), meta.GetType())
-	require.NoError(t, err)
-	require.Equal(t, []any{[]byte("abc")}, got)
-	got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 4)
+	got, err = r.ReadDictionaryPageValues(ctx, 0, 4)
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("xy")}, got)
 
@@ -398,7 +383,7 @@ func TestDefaultBinaryValues(t *testing.T) {
 		got, _, _, err = r.ReadColumnByIndex(ctx, 0, 1)
 		require.NoError(t, err)
 		require.Equal(t, []any{tc.want}, got)
-		got, err = r.ReadDictionaryPageValuesInColumn(ctx, 0, 0)
+		got, err = r.ReadDictionaryPageValues(ctx, 0, 0)
 		require.NoError(t, err)
 		require.Equal(t, []any{tc.want}, got)
 		minVal, maxVal, err := r.DecodeStatisticsMinMax(fileLeaf(r.Footer, 0), r.Footer.RowGroups[0].Columns[0].MetaData.Statistics)
