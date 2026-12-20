@@ -640,6 +640,28 @@ func TestEncryptionHelpersNoopWithoutState(t *testing.T) {
 	require.Equal(t, common.MagicBytes, gotMagic)
 }
 
+func TestEncryptColumnMetadataRejectsUnknownPath(t *testing.T) {
+	t.Parallel()
+
+	pw, _, err := createTestParquetWriter(new(encryptedWriterRecord), WithFooterKey([]byte("0123456789abcdef")))
+	require.NoError(t, err)
+	tests := []struct {
+		name string
+		path []string
+		want string
+	}{
+		{"path not in the schema", []string{"missing"}, `path "missing" is not in the schema`},
+		{"empty path", []string{}, `path "" is not in the schema`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			column := &format.ColumnChunk{MetaData: &format.ColumnMetaData{PathInSchema: tt.path}}
+			require.EqualError(t, pw.encryptColumnMetadata(0, 1, column), tt.want)
+		})
+	}
+}
+
 func TestWithColumnEncryptedRejectsGoFieldName(t *testing.T) {
 	t.Parallel()
 
@@ -688,9 +710,10 @@ func TestEncryptionPathHelpersWithoutGeneratedSchema(t *testing.T) {
 		t.Parallel()
 		pw := &ParquetWriter{}
 		require.Empty(t, pw.leafColumnFullInternalPaths())
-		require.Equal(t, "name", pw.fullInternalColumnPath([]string{"name"}))
-		require.Equal(t, []string{"name"}, pw.columnExternalPath([]string{"name"}))
-		_, ok := pw.lookupConfiguredColumn([]string{"name"})
+		_, ok := pw.internalColumnPath([]string{"name"})
+		require.False(t, ok)
+		require.Nil(t, pw.fileColumnPath("name"))
+		_, ok = pw.lookupConfiguredColumn("name")
 		require.False(t, ok)
 	})
 
@@ -706,12 +729,17 @@ func TestEncryptionPathHelpersWithoutGeneratedSchema(t *testing.T) {
 		fullInternal := common.PathToStr([]string{common.ParGoRootInName, "Name"})
 
 		require.Contains(t, valid, fullInternal)
-		require.Equal(t, fullInternal, pw.fullInternalColumnPath([]string{common.ParGoRootInName, "Name"}))
-		require.Equal(t, fullInternal, pw.fullInternalColumnPath([]string{"name"}))
-		require.Equal(t, fullInternal, pw.fullInternalColumnPath([]string{common.ParGoRootExName, "name"}))
-		require.Equal(t, []string{"name"}, pw.columnExternalPath([]string{common.ParGoRootInName, "Name"}))
+		got, ok := pw.internalColumnPath([]string{"name"})
+		require.True(t, ok)
+		require.Equal(t, fullInternal, got)
+		_, ok = pw.internalColumnPath([]string{"Name"})
+		require.False(t, ok, "a Go field name is not a file path")
+		_, ok = pw.internalColumnPath(nil)
+		require.False(t, ok, "an empty path is not the schema root")
+		require.Equal(t, []string{"name"}, pw.fileColumnPath(fullInternal))
+		require.Nil(t, pw.fileColumnPath("missing"))
 
-		got, ok := pw.fullInternalOptionPath("name", valid)
+		got, ok = pw.fullInternalOptionPath("name", valid)
 		require.True(t, ok)
 		require.Equal(t, fullInternal, got)
 
@@ -720,8 +748,8 @@ func TestEncryptionPathHelpersWithoutGeneratedSchema(t *testing.T) {
 
 		_, ok = pw.fullInternalOptionPath("missing", valid)
 		require.False(t, ok)
-		require.Equal(t, "missing", pw.fullInternalColumnPath([]string{"missing"}))
-		require.Equal(t, []string{"missing"}, pw.columnExternalPath([]string{"missing"}))
+		_, ok = pw.internalColumnPath([]string{"missing"})
+		require.False(t, ok)
 
 		pw.encryptionState = &encryptionState{
 			columnKeyOptions: map[string]EncryptionColumnKey{
@@ -729,16 +757,16 @@ func TestEncryptionPathHelpersWithoutGeneratedSchema(t *testing.T) {
 			},
 		}
 		require.NoError(t, pw.validateEncryptionColumnKeys())
-		entry, ok := pw.lookupConfiguredColumn([]string{"name"})
+		entry, ok := pw.lookupConfiguredColumn(fullInternal)
 		require.True(t, ok)
 		require.Equal(t, []byte("abcdef0123456789"), entry.Key)
 
-		require.NotNil(t, pw.columnCryptoMetadata([]string{common.ParGoRootInName, "Name"}, columnEncryptionClassification{Kind: columnEncryptionFooterKey}))
-		require.NotNil(t, pw.columnCryptoMetadata([]string{common.ParGoRootInName, "Name"}, columnEncryptionClassification{
+		require.NotNil(t, pw.columnCryptoMetadata(fullInternal, columnEncryptionClassification{Kind: columnEncryptionFooterKey}))
+		require.Equal(t, []string{"name"}, pw.columnCryptoMetadata(fullInternal, columnEncryptionClassification{
 			Kind:        columnEncryptionColumnKey,
 			KeyMetadata: []byte(testNameKeyID),
-		}))
-		require.Nil(t, pw.columnCryptoMetadata([]string{common.ParGoRootInName, "Name"}, columnEncryptionClassification{Kind: columnEncryptionPlaintext}))
+		}).GetENCRYPTION_WITH_COLUMN_KEY().GetPathInSchema())
+		require.Nil(t, pw.columnCryptoMetadata(fullInternal, columnEncryptionClassification{Kind: columnEncryptionPlaintext}))
 	})
 }
 

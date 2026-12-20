@@ -815,3 +815,124 @@ func TestColumnKeysFollowReplacedSchema(t *testing.T) {
 	require.Equal(t, []byte("name-key"), columns[1].CryptoMetadata.GetENCRYPTION_WITH_COLUMN_KEY().GetKeyMetadata())
 	require.Nil(t, columns[0].CryptoMetadata, "the id column is not listed, so it is plaintext")
 }
+
+// collidingRecord gives Go field Foo the file name Bar while Go field Bar is file column baz, so
+// any lookup that takes a file name for a Go name picks the other column.
+type collidingRecord struct {
+	Foo int64  `parquet:"name=Bar, type=INT64, bloomfilter=true"`
+	Bar string `parquet:"name=baz, type=BYTE_ARRAY, convertedtype=UTF8, bloomfilter=true"`
+}
+
+func TestEncryptionResolvesFileNamesAfterRename(t *testing.T) {
+	t.Parallel()
+
+	footerKey := []byte("0123456789abcdef")
+	barKey := []byte("Bar-key-01234567")
+	bazKey := []byte("baz-key-01234567")
+	const (
+		plain  = "plaintext"
+		footer = "footer key"
+		column = "column key"
+	)
+	tests := []struct {
+		name       string
+		opts       []WriterOption
+		columnKeys []reader.ReaderOption
+		want       map[string]string
+	}{
+		{
+			"column key on baz",
+			[]WriterOption{WithColumnEncrypted("baz", ColumnKey(bazKey))},
+			[]reader.ReaderOption{reader.WithColumnKey("baz", bazKey)},
+			map[string]string{"Bar": plain, "baz": column},
+		},
+		{
+			"column key on Bar",
+			[]WriterOption{WithColumnEncrypted("Bar", ColumnKey(barKey))},
+			[]reader.ReaderOption{reader.WithColumnKey("Bar", barKey)},
+			map[string]string{"Bar": column, "baz": plain},
+		},
+		{
+			"a column key on each",
+			[]WriterOption{WithColumnEncrypted("Bar", ColumnKey(barKey)), WithColumnEncrypted("baz", ColumnKey(bazKey))},
+			[]reader.ReaderOption{reader.WithColumnKey("Bar", barKey), reader.WithColumnKey("baz", bazKey)},
+			map[string]string{"Bar": column, "baz": column},
+		},
+		{
+			"footer key on Bar",
+			[]WriterOption{WithColumnEncrypted("Bar")},
+			nil,
+			map[string]string{"Bar": footer, "baz": plain},
+		},
+		{
+			"footer key on Bar, column key on baz",
+			[]WriterOption{WithColumnEncrypted("Bar"), WithColumnEncrypted("baz", ColumnKey(bazKey))},
+			[]reader.ReaderOption{reader.WithColumnKey("baz", bazKey)},
+			map[string]string{"Bar": footer, "baz": column},
+		},
+	}
+	rows := []collidingRecord{{Foo: 1, Bar: "alpha"}, {Foo: 2, Bar: "beta"}, {Foo: 3, Bar: "gamma"}}
+	for _, tt := range tests {
+		for _, plaintextFooter := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, plaintext footer %t", tt.name, plaintextFooter), func(t *testing.T) {
+				t.Parallel()
+				ctx := context.Background()
+				var buf bytes.Buffer
+				opts := append([]WriterOption{WithNP(1), WithFooterKey(footerKey), WithPlaintextFooter(plaintextFooter)}, tt.opts...)
+				pw, err := NewParquetWriter(ctx, &buf, new(collidingRecord), opts...)
+				require.NoError(t, err)
+				for _, row := range rows {
+					require.NoError(t, pw.Write(ctx, row))
+				}
+				require.NoError(t, pw.WriteStop(ctx))
+				data := buf.Bytes()
+
+				//nolint:staticcheck
+				pr, err := reader.NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(collidingRecord),
+					append([]reader.ReaderOption{reader.WithFooterKey(footerKey)}, tt.columnKeys...)...)
+				require.NoError(t, err)
+				//nolint:staticcheck
+				defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+				got := make([]collidingRecord, len(rows))
+				//nolint:staticcheck
+				require.NoError(t, pr.Read(ctx, &got))
+				require.Equal(t, rows, got)
+
+				// Each chunk names its own file column, and its indexes and bloom filter are written and decrypt.
+				probes := map[string][2]any{"Bar": {int64(1), int64(99)}, "baz": {"alpha", "zzz"}}
+				for i, chunk := range pr.Footer.RowGroups[0].Columns {
+					name := chunk.MetaData.PathInSchema[0]
+					switch tt.want[name] {
+					case plain:
+						require.Nil(t, chunk.CryptoMetadata, name)
+					case footer:
+						require.True(t, chunk.GetCryptoMetadata().IsSetENCRYPTION_WITH_FOOTER_KEY(), name)
+					case column:
+						require.Equal(t, []string{name}, chunk.GetCryptoMetadata().GetENCRYPTION_WITH_COLUMN_KEY().GetPathInSchema(), name)
+					}
+					columnIndex, err := pr.ReadColumnIndex(ctx, 0, i)
+					require.NoError(t, err, name)
+					require.NotNil(t, columnIndex, name)
+					offsetIndex, err := pr.ReadOffsetIndex(ctx, 0, i)
+					require.NoError(t, err, name)
+					require.NotNil(t, offsetIndex, name)
+					require.True(t, chunk.MetaData.IsSetBloomFilterOffset(), name)
+					found, err := pr.BloomFilterCheck(ctx, name, 0, probes[name][0])
+					require.NoError(t, err, name)
+					require.True(t, found, name)
+					found, err = pr.BloomFilterCheck(ctx, name, 0, probes[name][1])
+					require.NoError(t, err, name)
+					require.False(t, found, name)
+				}
+
+				if plaintextFooter {
+					// Only plaintext columns keep statistics in a plaintext footer.
+					for _, chunk := range readPlaintextFooter(t, data).RowGroups[0].Columns {
+						name := chunk.MetaData.PathInSchema[0]
+						require.Equal(t, tt.want[name] == plain, chunk.MetaData.Statistics != nil, name)
+					}
+				}
+			})
+		}
+	}
+}
