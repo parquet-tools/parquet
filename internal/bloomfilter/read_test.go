@@ -150,20 +150,42 @@ func TestReadBloomFilter(t *testing.T) {
 
 		r := bytes.NewReader(truncated)
 		_, err = ReadBloomFilter(context.Background(), r, 0)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "read bloom filter bitset")
+		require.ErrorContains(t, err, "read bloom filter bitset: header declares 1024 bytes but 10 remain")
 	})
 
-	t.Run("seek-to-bitset-error", func(t *testing.T) {
-		// Use a reader that allows the initial seek and header read but fails on the second seek
+	t.Run("size needs no seek past the header", func(t *testing.T) {
+		data, err := serializeBloomFilter(New(32))
+		require.NoError(t, err)
+
+		size, err := ReadBloomFilterSize(context.Background(), &failSecondSeek{Reader: bytes.NewReader(data)}, 0)
+		require.NoError(t, err)
+		require.Equal(t, int32(32), size)
+	})
+
+	t.Run("small filter in one read", func(t *testing.T) {
+		// The bitset comes from the bytes buffered with the header, not from a second read.
 		original := New(32)
+		original.Insert(7)
 		data, err := serializeBloomFilter(original)
 		require.NoError(t, err)
 
-		r := &failSecondSeek{Reader: bytes.NewReader(data)}
-		_, err = ReadBloomFilter(context.Background(), r, 0)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "seek to bloom filter bitset")
+		r := &readCounter{ReadSeeker: bytes.NewReader(data)}
+		restored, err := ReadBloomFilter(context.Background(), r, 0)
+		require.NoError(t, err)
+		require.True(t, restored.Check(7))
+		require.Equal(t, 1, r.reads)
+	})
+
+	t.Run("source of unknown length", func(t *testing.T) {
+		// The third seek asks for the end, so the length is unknown and MaxBytes alone bounds the read.
+		original := New(32)
+		original.Insert(7)
+		data, err := serializeBloomFilter(original)
+		require.NoError(t, err)
+
+		restored, err := ReadBloomFilter(context.Background(), &failNthSeek{Reader: bytes.NewReader(data), n: 3}, 0)
+		require.NoError(t, err)
+		require.True(t, restored.Check(7))
 	})
 }
 
@@ -270,6 +292,79 @@ func headerWithExtensionField(t *testing.T, header *format.BloomFilterHeader, pa
 	return append(append(buf[:len(buf)-1], mem.Bytes()...), byte(thrift.STOP))
 }
 
+// rawHeader writes a header whose algorithm, hash and compression unions each set the given field
+// to an empty struct; field 1 is the only variant the format defines for each.
+func rawHeader(t *testing.T, numBytes int32, algorithm, hash, compression int16) []byte {
+	t.Helper()
+	ctx := context.TODO()
+	mem := thrift.NewTMemoryBuffer()
+	p := thrift.NewTCompactProtocolConf(mem, &thrift.TConfiguration{})
+	require.NoError(t, p.WriteStructBegin(ctx, "BloomFilterHeader"))
+	require.NoError(t, p.WriteFieldBegin(ctx, "numBytes", thrift.I32, 1))
+	require.NoError(t, p.WriteI32(ctx, numBytes))
+	require.NoError(t, p.WriteFieldEnd(ctx))
+	for i, variant := range []int16{algorithm, hash, compression} {
+		require.NoError(t, p.WriteFieldBegin(ctx, "union", thrift.STRUCT, int16(i+2)))
+		require.NoError(t, p.WriteStructBegin(ctx, "union"))
+		require.NoError(t, p.WriteFieldBegin(ctx, "variant", thrift.STRUCT, variant))
+		require.NoError(t, p.WriteStructBegin(ctx, "empty"))
+		require.NoError(t, p.WriteFieldStop(ctx))
+		require.NoError(t, p.WriteStructEnd(ctx))
+		require.NoError(t, p.WriteFieldEnd(ctx))
+		require.NoError(t, p.WriteFieldStop(ctx))
+		require.NoError(t, p.WriteStructEnd(ctx))
+		require.NoError(t, p.WriteFieldEnd(ctx))
+	}
+	require.NoError(t, p.WriteFieldStop(ctx))
+	require.NoError(t, p.WriteStructEnd(ctx))
+	require.NoError(t, p.Flush(ctx))
+	return mem.Bytes()
+}
+
+// TestReadBloomFilterHeaderChecks covers hangxie/parquet-go#769: a header is checked before its
+// bitset is allocated, and the bitset is read from where the header actually ends.
+func TestReadBloomFilterHeaderChecks(t *testing.T) {
+	ctx := context.Background()
+	bitset := New(64).Bitset()
+	key := []byte("0123456789abcdef")
+	opt := ReadOptions{Key: key, AADPrefix: []byte("prefix"), AADFileUnique: []byte("unique")}
+	for name, tc := range map[string]struct {
+		header     []byte
+		follows    []byte
+		want       string
+		headerOnly bool // the size readers reject it too
+	}{
+		"bitset over MaxBytes":      {rawHeader(t, 1<<30, 1, 1, 1), nil, "bloom filter bitset too large: 1073741824 bytes (maximum 134217728)", true},
+		"bitset past the file":      {rawHeader(t, 64, 1, 1, 1), make([]byte, 10), "header declares 64 bytes but 10 remain", false},
+		"bitset at the end of file": {rawHeader(t, 64, 1, 1, 1), nil, "header declares 64 bytes but 0 remain", false},
+		"unsupported algorithm":     {rawHeader(t, 64, 2, 1, 1), bitset, "unsupported bloom filter algorithm", true},
+		"unsupported hash":          {rawHeader(t, 64, 1, 2, 1), bitset, "unsupported bloom filter hash", true},
+		"unsupported compression":   {rawHeader(t, 64, 1, 1, 2), bitset, "unsupported bloom filter compression", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ReadBloomFilter(ctx, bytes.NewReader(append(append([]byte{}, tc.header...), tc.follows...)), 0)
+			require.ErrorContains(t, err, tc.want)
+			if !tc.headerOnly {
+				return
+			}
+			_, err = ReadBloomFilterSize(ctx, bytes.NewReader(tc.header), 0)
+			require.ErrorContains(t, err, tc.want)
+			module := encryptBloomModule(t, key, bloomAAD(opt, encryption.ModuleBloomFilterHeader), tc.header)
+			_, err = ReadEncryptedBloomFilterSize(bytes.NewReader(module), 0, opt)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+
+	t.Run("header with an unknown field", func(t *testing.T) {
+		original := New(64)
+		original.Insert(42)
+		header := headerWithExtensionField(t, original.Header(), []byte("extension"))
+		restored, err := ReadBloomFilter(ctx, bytes.NewReader(append(header, original.Bitset()...)), 0)
+		require.NoError(t, err)
+		require.Equal(t, original.Bitset(), restored.Bitset())
+	})
+}
+
 func serializeBloomFilterHeader(header *format.BloomFilterHeader) ([]byte, error) {
 	ts := thrift.NewTSerializer()
 	ts.Protocol = thrift.NewTCompactProtocolFactoryConf(&thrift.TConfiguration{}).GetProtocol(ts.Transport)
@@ -332,6 +427,11 @@ func TestLimitToAvailable(t *testing.T) {
 	// A caller limit below what remains still wins.
 	require.Equal(t, int64(10), limitToAvailable(r, 10))
 
+	// At the end of the file the caller's limit stays, as encryption.ReadModule reads 0 as no limit.
+	_, err = r.Seek(0, io.SeekEnd)
+	require.NoError(t, err)
+	require.Equal(t, int64(1000), limitToAvailable(r, 1000))
+
 	// Readers that cannot report a length keep the caller's limit, whichever seek fails.
 	require.Equal(t, int64(10), limitToAvailable(&failSeeker{}, 10))
 	require.Equal(t, int64(10), limitToAvailable(&failNthSeek{Reader: bytes.NewReader(make([]byte, 100)), n: 2}, 10))
@@ -364,6 +464,17 @@ func (f *failNthSeek) Seek(offset int64, whence int) (int64, error) {
 		return 0, io.ErrClosedPipe
 	}
 	return f.Reader.Seek(offset, whence)
+}
+
+// readCounter counts Read calls on the underlying source.
+type readCounter struct {
+	io.ReadSeeker
+	reads int
+}
+
+func (r *readCounter) Read(p []byte) (int, error) {
+	r.reads++
+	return r.ReadSeeker.Read(p)
 }
 
 // failSeeker is a ReadSeeker that always fails on Seek.

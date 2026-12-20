@@ -28,10 +28,10 @@ func TestReadDictionaryValues(t *testing.T) {
 		t.Run(tt.typ.String(), func(t *testing.T) {
 			data, err := encoding.WritePlain([]any{tt.value}, tt.typ)
 			require.NoError(t, err)
-			values, err := readDictionaryValues(bytes.NewReader(data), tt.typ, 1, tt.width)
+			values, err := ReadDictionaryValues(bytes.NewReader(data), tt.typ, 1, tt.width)
 			require.NoError(t, err)
 			require.Equal(t, []any{tt.value}, values)
-			_, err = readDictionaryValues(bytes.NewReader(data), tt.typ, 1<<31-1, tt.width)
+			_, err = ReadDictionaryValues(bytes.NewReader(data), tt.typ, 1<<31-1, tt.width)
 			require.Error(t, err)
 		})
 	}
@@ -45,10 +45,10 @@ func TestReadDictionaryValues(t *testing.T) {
 		{format.Type_FIXED_LEN_BYTE_ARRAY, 2, 1 << 63},
 		{format.Type(-1), 1, 0},
 	} {
-		_, err := readDictionaryValues(bytes.NewReader(nil), tt.typ, tt.count, tt.width)
+		_, err := ReadDictionaryValues(bytes.NewReader(nil), tt.typ, tt.count, tt.width)
 		require.Error(t, err)
 	}
-	values, err := readDictionaryValues(bytes.NewReader(nil), format.Type_FIXED_LEN_BYTE_ARRAY, 0, 0)
+	values, err := ReadDictionaryValues(bytes.NewReader(nil), format.Type_FIXED_LEN_BYTE_ARRAY, 0, 0)
 	require.NoError(t, err)
 	require.Empty(t, values)
 }

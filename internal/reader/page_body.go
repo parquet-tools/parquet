@@ -9,7 +9,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
-	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -125,8 +124,8 @@ func decodeDictionaryPage(data []byte, pageHeader *format.PageHeader, physicalTy
 			return nil, fmt.Errorf("invalid fixed-width dictionary: %d bytes for %d entries", len(data), numValues)
 		}
 	}
-	bytesReader := bytes.NewReader(data)
-	values, err := encoding.ReadPlain(bytesReader, physicalType, uint64(numValues), uint64(width))
+	// The layout decoder checks the count against the data before allocating, as page reads do.
+	values, err := layout.ReadDictionaryValues(bytes.NewReader(data), physicalType, numValues, uint64(width))
 	if err != nil {
 		return nil, fmt.Errorf("decode dictionary values: %w", err)
 	}

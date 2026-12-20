@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -293,6 +294,17 @@ func TestDecodeDictionaryPage(t *testing.T) {
 		_, err := DecodeDictionaryPage([]byte{1, 2}, pageHeader, format.Type_INT64)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "decode dictionary values")
+	})
+
+	// hangxie/parquet-go#769: a declared count is checked against the data before any allocation.
+	t.Run("error - count past the data", func(t *testing.T) {
+		pageHeader := format.NewPageHeader()
+		pageHeader.DictionaryPageHeader = format.NewDictionaryPageHeader()
+		pageHeader.DictionaryPageHeader.NumValues = math.MaxInt32
+		pageHeader.DictionaryPageHeader.Encoding = format.Encoding_PLAIN
+
+		_, err := DecodeDictionaryPage([]byte{1, 2, 3, 4}, pageHeader, format.Type_INT32)
+		require.ErrorContains(t, err, "dictionary values need at least 8589934588 bytes but 4 remain")
 	})
 
 	t.Run("PLAIN_DICTIONARY encoding", func(t *testing.T) {

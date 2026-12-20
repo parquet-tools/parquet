@@ -132,6 +132,10 @@ func validateBitsetSize(n int) error {
 	if n%blockSize != 0 {
 		return fmt.Errorf("bloom filter bitset size %d is not a multiple of block size %d", n, blockSize)
 	}
+	// Writers here, in Arrow and in parquet-java stop at MaxBytes, and those two refuse to read larger.
+	if n > MaxBytes {
+		return fmt.Errorf("bloom filter bitset too large: %d bytes (maximum %d)", n, MaxBytes)
+	}
 	return nil
 }
 
