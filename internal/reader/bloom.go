@@ -96,6 +96,9 @@ func (pr *ParquetReader) locateColumnChunk(columnPath string, rowGroupIndex int)
 	if i < 0 {
 		return nil, nil, 0, fmt.Errorf("column %s not found in row group %d", columnpath.Format(common.StrToPath(columnPath)), rowGroupIndex)
 	}
+	if hiddenChunk(rg.Columns[i]) {
+		return nil, nil, 0, pr.hiddenChunkError(rg.Columns[i])
+	}
 	return rg, rg.Columns[i], i, nil
 }
 

@@ -1042,7 +1042,7 @@ Footer mode and column classification interact as follows:
 
 | Footer mode | Plaintext column | Footer-key column | Column-key column |
 | --- | --- | --- | --- |
-| Encrypted footer (`PARE`) | Page/index/bloom modules are plaintext. The footer key is required to open the encrypted file metadata, regardless of column classification. | Page/index/bloom modules use the footer key; column metadata stays in the encrypted footer. | Page/index/bloom modules use the column key; encrypted column metadata is stored for readers with only the column key. |
+| Encrypted footer (`PARE`) | Page/index/bloom modules are plaintext. The footer key is required to open the encrypted file metadata, regardless of column classification. | Page/index/bloom modules use the footer key; column metadata stays in the encrypted footer. | Page/index/bloom modules use the column key; column metadata is stored only in encrypted column metadata, so readers without the column key see none. |
 | Signed plaintext footer (`PAR1`) | Page/index/bloom modules and column statistics are plaintext; readers without keys can read projected plaintext columns. | Page/index/bloom modules use the footer key; plaintext footer metadata is present but statistics are stripped. | Page/index/bloom modules use the column key; plaintext footer metadata is present but statistics are stripped. |
 
 Writer column classification is selected with `parquet.WithColumnEncrypted(path, opts...)`, where `path` is the rootless leaf path in the file schema (without the root element). Path components are separated by `\x01`; build the value with `parquet.PathToStr` — `.` is an ordinary character in a name, not a separator. The path is matched against external Parquet names (the `name=` value in the struct tag); Go struct field names are not accepted, so the writer and `parquet.WithColumnKey` apply the same path-resolution rules. Once the writer has a schema, it prepends the external schema root internally for validation and lookup. Root names are not stripped from option values: `parquet.PathToStr([]string{"parquet_go_root", "ssn"})` will not match a rootless `ssn` column, but it can match a nested column whose first path component is actually named `parquet_go_root`.
@@ -1205,6 +1205,9 @@ Security guidance:
 
 - Plaintext columns expose values, statistics, indexes, and bloom filters in the clear. Use `ColumnKey(...)` or `ColumnFooterKey()` for sensitive fields.
 - Encrypted columns under plaintext-footer mode have `Statistics`, `SizeStatistics`, and `GeospatialStatistics` stripped from the plaintext `ColumnMetaData` and stored only in authenticated `EncryptedColumnMetadata`.
+- Under an encrypted footer, a column-key column's `ColumnMetaData` is stored only in `EncryptedColumnMetadata`, as in Arrow and parquet-java. A reader with only the footer key still opens the file and reads the other columns:
+  - the column's `MetaData` is nil in the reader's `Footer()`, and in the writer's after closing;
+  - reading or inspecting the column fails with `ErrColumnKeyRequired`, or with the error a failing `KeyRetriever` returned while opening.
 - Plaintext-footer encrypted columns still expose page counts, encodings, value counts, offsets, compressed sizes, key metadata, and column names through the plaintext footer. Use encrypted footer mode when those metadata are sensitive.
 - Each file should use a unique `(AADPrefix, AADFileUnique)` pair. Reusing the same pair with the same key weakens module-swap protection.
 - When a plaintext-footer file is read without the footer key, the footer is not authenticated: `parquet.WithAADPrefix` is compared with the stored prefix as a consistency check only, and the file's identity is proven only when an encrypted column is decrypted.

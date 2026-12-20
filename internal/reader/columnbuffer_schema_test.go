@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
@@ -424,6 +425,71 @@ func TestReaderMatchesFileLeavesOnly(t *testing.T) {
 			got, err := json.Marshal(rows)
 			require.NoError(t, err)
 			require.JSONEq(t, `[{"X":1,"G":{"Child":2}}]`, string(got))
+		})
+	}
+}
+
+func TestLocateChunk(t *testing.T) {
+	t.Parallel()
+
+	plain := &format.ColumnChunk{MetaData: &format.ColumnMetaData{PathInSchema: []string{"a"}}}
+	columnKey := &format.ColumnCryptoMetaData{ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"b"}}}
+	hidden := &format.ColumnChunk{CryptoMetadata: columnKey, EncryptedColumnMetadata: []byte{1}}
+	unreadable := &format.ColumnChunk{CryptoMetadata: columnKey}
+	bare := &format.ColumnChunk{}
+	isB := func(path []string) bool { return len(path) == 1 && path[0] == "b" }
+	twoLeaves := &schema.SchemaHandler{ValueColumns: []string{"a", "b"}}
+
+	tests := []struct {
+		name    string
+		chunks  []*format.ColumnChunk
+		file    *schema.SchemaHandler
+		want    int
+		wantErr string
+	}{
+		{"stored path of a hidden chunk", []*format.ColumnChunk{nil, plain, hidden}, nil, 2, ""},
+		{"no stored path matches", []*format.ColumnChunk{plain, bare}, nil, -1, ""},
+		{"hidden chunk by position", []*format.ColumnChunk{plain, hidden}, twoLeaves, 1, ""},
+		{"chunk without metadata or column key", []*format.ColumnChunk{plain, bare}, twoLeaves, -1, "row group 0 column chunk 1 has no metadata"},
+		{"column-key chunk without encrypted metadata", []*format.ColumnChunk{plain, unreadable}, twoLeaves, -1, "row group 0 column chunk 1 has no metadata"},
+		{"no stored path for a column-key chunk without encrypted metadata", []*format.ColumnChunk{plain, unreadable}, nil, -1, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := locateChunk(tt.chunks, 0, tt.file, 1, isB)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestHiddenChunk(t *testing.T) {
+	t.Parallel()
+
+	columnKey := &format.ColumnCryptoMetaData{ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"b"}}}
+	footerKey := &format.ColumnCryptoMetaData{ENCRYPTION_WITH_FOOTER_KEY: format.NewEncryptionWithFooterKey()}
+	tests := []struct {
+		name  string
+		chunk *format.ColumnChunk
+		want  []string
+	}{
+		{"nil chunk", nil, nil},
+		{"plaintext chunk", &format.ColumnChunk{MetaData: &format.ColumnMetaData{PathInSchema: []string{"a"}}}, nil},
+		{"column key, metadata decrypted", &format.ColumnChunk{MetaData: &format.ColumnMetaData{}, CryptoMetadata: columnKey, EncryptedColumnMetadata: []byte{1}}, nil},
+		{"column key, metadata still encrypted", &format.ColumnChunk{CryptoMetadata: columnKey, EncryptedColumnMetadata: []byte{1}}, []string{"b"}},
+		{"column key, no metadata anywhere", &format.ColumnChunk{CryptoMetadata: columnKey}, nil},
+		{"footer key, metadata still encrypted", &format.ColumnChunk{CryptoMetadata: footerKey, EncryptedColumnMetadata: []byte{1}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tt.want, hiddenChunkPath(tt.chunk))
+			require.Equal(t, tt.want != nil, hiddenChunk(tt.chunk))
 		})
 	}
 }

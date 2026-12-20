@@ -279,8 +279,8 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, notFound)
 
-	// Without the name column's key the file opens, as the footer holds the column
-	// metadata, but reading the name column needs its key.
+	// Without the name column's key the file opens, but the column's metadata, index and bloom
+	// filter all need its key.
 	prMissingNameKey, err := reader.NewParquetReader(
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedWriterRecord),
@@ -368,9 +368,9 @@ func TestEncryptedFooterColumnMetadataLayout(t *testing.T) {
 					}
 					path := col.CryptoMetadata.GetENCRYPTION_WITH_COLUMN_KEY().GetPathInSchema()
 					require.True(t, columnKeyCols[path[len(path)-1]], "column %s should not use column-specific key", path)
-					// Under an encrypted footer a column-key column keeps MetaData
-					// and adds encrypted_column_metadata for column-key readers.
-					require.NotNil(t, col.MetaData, "column-key column %d MetaData must be kept in encrypted footer", colIdx)
+					// Encryption spec 5.4: only encrypted_column_metadata holds a column-key column's
+					// metadata, so footer-key readers cannot see its statistics.
+					require.Nil(t, col.MetaData, "column-key column %d MetaData must not be in the encrypted footer", colIdx)
 					require.NotEmpty(t, col.EncryptedColumnMetadata, "column-key column %d missing encrypted_column_metadata", colIdx)
 				}
 			}

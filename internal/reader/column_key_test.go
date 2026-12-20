@@ -450,8 +450,9 @@ func TestDuplicateKeyWithRootNamedGroup(t *testing.T) {
 				f.Schema[2].Name = "Foo"
 				f.Schema[3].Name = tc.group
 				for i, parts := range [][]string{{"Foo"}, {"Foo"}, {tc.group, "Foo"}} {
+					// The encrypted footer holds no metadata for these column-key chunks.
 					chunk := f.RowGroups[0].Columns[i]
-					chunk.MetaData.PathInSchema = parts
+					require.Nil(t, chunk.MetaData)
 					chunk.CryptoMetadata.ENCRYPTION_WITH_COLUMN_KEY.PathInSchema = parts
 				}
 			})

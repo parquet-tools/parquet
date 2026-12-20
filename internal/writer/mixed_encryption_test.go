@@ -811,7 +811,7 @@ func TestColumnKeysFollowReplacedSchema(t *testing.T) {
 	require.NoError(t, pw.WriteStop(t.Context()))
 	columns := pw.Footer.RowGroups[0].Columns
 	require.Len(t, columns, 2)
-	require.Equal(t, []string{"name"}, columns[1].MetaData.PathInSchema)
+	require.Equal(t, []string{"name"}, columns[1].CryptoMetadata.GetENCRYPTION_WITH_COLUMN_KEY().GetPathInSchema())
 	require.Equal(t, []byte("name-key"), columns[1].CryptoMetadata.GetENCRYPTION_WITH_COLUMN_KEY().GetKeyMetadata())
 	require.Nil(t, columns[0].CryptoMetadata, "the id column is not listed, so it is plaintext")
 }

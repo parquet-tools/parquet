@@ -169,10 +169,18 @@ func elementNames(elements []*format.SchemaElement) []string {
 }
 
 // locateChunk returns the position of file leaf leaf's chunk, or -1; without a file schema it matches stored paths instead.
+// A column-key chunk whose metadata is hidden is found too, and callers check hiddenChunk.
 func locateChunk(chunks []*format.ColumnChunk, rowGroup int64, file *schema.SchemaHandler, leaf int, matches func(path []string) bool) (int, error) {
 	if file == nil {
 		for i, chunk := range chunks {
-			if chunk != nil && chunk.MetaData != nil && matches(chunk.MetaData.GetPathInSchema()) {
+			if chunk == nil {
+				continue
+			}
+			path := hiddenChunkPath(chunk)
+			if chunk.MetaData != nil {
+				path = chunk.MetaData.GetPathInSchema()
+			}
+			if path != nil && matches(path) {
 				return i, nil
 			}
 		}
@@ -185,10 +193,25 @@ func locateChunk(chunks []*format.ColumnChunk, rowGroup int64, file *schema.Sche
 	if leaf < 0 {
 		return -1, nil
 	}
-	if chunks[leaf] == nil || chunks[leaf].MetaData == nil {
+	if chunks[leaf] == nil || (chunks[leaf].MetaData == nil && !hiddenChunk(chunks[leaf])) {
 		return -1, fmt.Errorf("row group %d column chunk %d has no metadata", rowGroup, leaf)
 	}
 	return leaf, nil
+}
+
+// hiddenChunk reports a column-key chunk whose metadata is still encrypted, as an encrypted footer
+// stores it for a reader without the column key.
+func hiddenChunk(chunk *format.ColumnChunk) bool {
+	return hiddenChunkPath(chunk) != nil
+}
+
+// hiddenChunkPath returns a hidden chunk's path from its crypto metadata, or nil for any other chunk.
+func hiddenChunkPath(chunk *format.ColumnChunk) []string {
+	if chunk == nil || chunk.MetaData != nil || !chunk.IsSetEncryptedColumnMetadata() ||
+		chunk.CryptoMetadata == nil || chunk.CryptoMetadata.ENCRYPTION_WITH_COLUMN_KEY == nil {
+		return nil
+	}
+	return chunk.CryptoMetadata.ENCRYPTION_WITH_COLUMN_KEY.GetPathInSchema()
 }
 
 func (cbt *ColumnBufferType) validateStandaloneColumn() error {

@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
@@ -292,18 +291,12 @@ func TestColumnKeyByMetadataWritesColumnCryptoMetadata(t *testing.T) {
 	require.NoError(t, pw.Write(context.Background(), encryptedWriterRecord{ID: 1, Name: "alpha"}))
 	require.NoError(t, pw.WriteStop(context.Background()))
 
+	// Chunks follow schema order; the encrypted footer holds no metadata for the name column.
 	rg := pw.Footer.RowGroups[0]
-	var idCol, nameCol *format.ColumnChunk
-	for _, c := range rg.Columns {
-		switch c.MetaData.PathInSchema[len(c.MetaData.PathInSchema)-1] {
-		case "ID", "id":
-			idCol = c
-		case "Name", "name":
-			nameCol = c
-		}
-	}
-	require.NotNil(t, idCol)
-	require.NotNil(t, nameCol)
+	require.Len(t, rg.Columns, 2)
+	idCol, nameCol := rg.Columns[0], rg.Columns[1]
+	require.Equal(t, []string{"id"}, idCol.MetaData.PathInSchema)
+	require.Nil(t, nameCol.MetaData)
 	require.Nil(t, idCol.CryptoMetadata)
 	nameCrypto := nameCol.CryptoMetadata.GetENCRYPTION_WITH_COLUMN_KEY()
 	require.NotNil(t, nameCrypto)
