@@ -9,40 +9,25 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// lookupColumnKey returns the configured key for a metadata PathInSchema.
+// lookupColumnKey returns the key for a rootless file path from column crypto metadata.
 func (pr *ParquetReader) lookupColumnKey(path []string) ([]byte, bool) {
-	fullPath := pr.fullExternalColumnPath(path)
-	if key, _, ok := pr.lookupColumnKeyPath(fullPath); ok {
-		return key, true
-	}
-	if !pr.columnKeysFullPath {
-		rootlessPath := common.PathToStr(path)
-		if rootlessPath == fullPath {
-			return nil, false
-		}
-		if key, _, ok := pr.lookupColumnKeyPath(rootlessPath); ok {
-			return key, true
-		}
-	}
-	return nil, false
+	// ReadFooter has already rekeyed the configured keys by their exact file paths.
+	key, ok := pr.columnKeys[common.PathToStr(path)]
+	return key, ok
 }
 
-// validateColumnKeyPaths rejects paths that are not schema leaves, catching typos
-// before decrypting.
-func (pr *ParquetReader) validateColumnKeyPaths() error {
-	if len(pr.columnKeys) == 0 || pr.SchemaHandler == nil {
+// resolveColumnKeyPaths rekeys the configured keys by the leaf of fileSchema each path names.
+func (pr *ParquetReader) resolveColumnKeyPaths(fileSchema *schema.SchemaHandler) error {
+	if len(pr.columnKeys) == 0 {
 		return nil
 	}
-	if pr.columnKeysFullPath {
-		return nil
-	}
-	rootExName := pr.SchemaHandler.GetRootExName()
-	valid := leafColumnFullExternalPaths(pr.SchemaHandler)
-	normalized := make(map[string][]byte, len(pr.columnKeys))
+	// Keys name file columns, so the reader's own schema, which can project or rename the root, plays no part.
+	rootExName := fileSchema.GetRootExName()
+	valid := leafColumnFullExternalPaths(fileSchema)
+	resolved := make(map[string][]byte, len(pr.columnKeys))
 	for path, key := range pr.columnKeys {
 		parts := common.StrToPath(path)
-		fullPath := common.PathToStr(append([]string{rootExName}, parts...))
-		matchedPath, ok, ambiguous := pr.matchLeafColumnFullExternalPath(valid, fullPath)
+		matchedPath, ok, ambiguous := pr.matchLeafColumnFullExternalPath(valid, common.PathToStr(append([]string{rootExName}, parts...)))
 		if ambiguous {
 			return perr.Errorf(perr.ErrSchemaMismatch,
 				"WithColumnKey: path %s ambiguously matches multiple schema columns when WithCaseInsensitive is enabled",
@@ -55,16 +40,16 @@ func (pr *ParquetReader) validateColumnKeyPaths() error {
 				columnpath.Format(parts),
 			)
 		}
-		if _, exists := normalized[matchedPath]; exists {
+		filePath := common.StrToPath(matchedPath)[1:]
+		if _, exists := resolved[common.PathToStr(filePath)]; exists {
 			return perr.Errorf(perr.ErrSchemaMismatch,
 				"WithColumnKey: multiple configured paths resolve to schema column %s",
-				columnpath.Format(common.StrToPath(strings.TrimPrefix(matchedPath, rootExName+common.ParGoPathDelimiter))),
+				columnpath.Format(filePath),
 			)
 		}
-		normalized[matchedPath] = key
+		resolved[common.PathToStr(filePath)] = key
 	}
-	pr.columnKeys = normalized
-	pr.columnKeysFullPath = true
+	pr.columnKeys = resolved
 	return nil
 }
 
@@ -107,13 +92,6 @@ func (pr *ParquetReader) matchLeafColumnFullExternalPath(valid map[string]struct
 		return "", false, false
 	}
 	return match, true, false
-}
-
-func (pr *ParquetReader) fullExternalColumnPath(path []string) string {
-	if pr.SchemaHandler == nil || pr.SchemaHandler.GetRootExName() == "" {
-		return common.PathToStr(path)
-	}
-	return common.PathToStr(append([]string{pr.SchemaHandler.GetRootExName()}, path...))
 }
 
 // leafColumnFullExternalPaths returns full external paths for leaf columns.

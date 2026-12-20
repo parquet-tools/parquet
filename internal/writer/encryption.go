@@ -86,8 +86,7 @@ func newEncryptionState(ctx context.Context, config EncryptionConfig) (*encrypti
 // resolveColumnEntry resolves a ColumnKeys entry: no key or metadata means the footer key, a key is
 // used with any metadata stored, and metadata alone goes to the retriever.
 func resolveColumnEntry(ctx context.Context, path string, entry EncryptionColumnKey, retriever KeyRetriever) (EncryptionColumnKey, error) {
-	// Render the path for messages with "." between components, matching the
-	// sibling validators (validateColumnKeyPaths / validateEncryptionColumnKeys).
+	// Render the path for messages with "." between components, as other column-path errors do.
 	displayPath := columnpath.Format(common.StrToPath(path))
 	switch {
 	case len(entry.Key) == 0 && len(entry.KeyMetadata) == 0:
