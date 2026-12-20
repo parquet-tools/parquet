@@ -156,6 +156,10 @@ func TestSkipRows_EncryptedOffsetIndex(t *testing.T) {
 			require.GreaterOrEqual(t, len(index.PageLocations), 3)
 			skip := index.PageLocations[2].FirstRowIndex
 			require.NoError(t, pr.SkipRows(context.Background(), skip))
+			// The skip ends at a page start, so no header has been read since the seek past the dictionary.
+			decryptor := pr.ColumnBuffers[common.PathToStr([]string{common.ParGoRootInName, "Name"})].PageReadOptions.Decryptor
+			require.Equal(t, int16(2), decryptor.PageOrdinal)
+			require.True(t, decryptor.PastDictionary)
 			got := make([]record, 1)
 			require.NoError(t, pr.Read(context.Background(), &got))
 			require.Equal(t, rows[skip], got[0])

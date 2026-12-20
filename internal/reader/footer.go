@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/apache/thrift/lib/go/thrift"
 
@@ -88,6 +89,10 @@ func (pr *ParquetReader) getFooterTail() (uint32, string, error) {
 	if int64(size) > available {
 		return 0, "", perr.Errorf(perr.ErrInvalidFile, "footer length %d exceeds the %d bytes available in the file", size, available)
 	}
+	// A footer past MaxInt32 bytes cannot be allocated on 32-bit platforms.
+	if size > math.MaxInt32 {
+		return 0, "", perr.Errorf(perr.ErrInvalidFile, "footer length %d exceeds the %d-byte limit", size, math.MaxInt32)
+	}
 	return size, string(buf[4:]), nil
 }
 
@@ -102,6 +107,12 @@ func (pr *ParquetReader) ReadFooter(ctx context.Context) error {
 	if pr.footerLoaded {
 		return nil
 	}
+	defer func() {
+		// Only a footer that passes every check is published.
+		if !pr.footerLoaded {
+			pr.Footer, pr.FileCrypto = nil, nil
+		}
+	}()
 
 	size, magic, err := pr.getFooterTail()
 	if err != nil {

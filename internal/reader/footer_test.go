@@ -278,15 +278,18 @@ func TestReadFooterChecksLengthAgainstFileSize(t *testing.T) {
 
 	tests := map[string]struct {
 		data        []byte
+		claimedSize int64 // when set, data sits at the end of a file of this size
 		unknownSize bool
 		errMsg      string
 	}{
 		// 8+length wraps as uint32 here, so the footer seek used to succeed.
-		"plain-length-wraps":  {data: []byte("PAR1\x00\x00\x00\x00\xfc\xff\xff\xffPAR1"), errMsg: "footer length 4294967292 exceeds the 4 bytes available in the file"},
-		"encrypted-length":    {data: []byte("PARE\x00\x00\x00\x00\x00\x00\x00\xf0PARE"), errMsg: "footer length 4026531840 exceeds the 4 bytes available in the file"},
-		"into-header-magic":   {data: intoHeaderMagic, errMsg: fmt.Sprintf("footer length %d exceeds the %d bytes available in the file", len(valid)-11, len(valid)-12)},
-		"footer-fills-file":   {data: footerFillsFile},
-		"no-room-for-footer":  {data: []byte("PAR1\x00\x00\x00\x00PAR1"), errMsg: "file too short for a footer: 12 bytes"},
+		"plain-length-wraps": {data: []byte("PAR1\x00\x00\x00\x00\xfc\xff\xff\xffPAR1"), errMsg: "footer length 4294967292 exceeds the 4 bytes available in the file"},
+		"encrypted-length":   {data: []byte("PARE\x00\x00\x00\x00\x00\x00\x00\xf0PARE"), errMsg: "footer length 4026531840 exceeds the 4 bytes available in the file"},
+		"into-header-magic":  {data: intoHeaderMagic, errMsg: fmt.Sprintf("footer length %d exceeds the %d bytes available in the file", len(valid)-11, len(valid)-12)},
+		"footer-fills-file":  {data: footerFillsFile},
+		"no-room-for-footer": {data: []byte("PAR1\x00\x00\x00\x00PAR1"), errMsg: "file too short for a footer: 12 bytes"},
+		// The length fits the claimed file but would not fit an int on 32-bit platforms.
+		"past-max-int32":      {data: []byte("\x00\x00\x00\x80PAR1"), claimedSize: 3 << 30, errMsg: "footer length 2147483648 exceeds the 2147483647-byte limit"},
 		"shorter-than-header": {data: []byte("PA\x00\x00\x00\x00PAR1"), errMsg: "file too short for a footer: 10 bytes"},
 		"unknown-size":        {data: valid, unknownSize: true},
 	}
@@ -295,13 +298,69 @@ func TestReadFooterChecksLengthAgainstFileSize(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			file := bytes.NewReader(tc.data)
-			_, err := NewParquetColumnReader(context.Background(), file, file.Size(), WithNP(1))
+			var file io.ReaderAt = bytes.NewReader(tc.data)
+			size := int64(len(tc.data))
+			if tc.claimedSize > 0 {
+				file, size = endAlignedReaderAt{data: tc.data, size: tc.claimedSize}, tc.claimedSize
+			}
+			_, err := NewParquetColumnReader(context.Background(), file, size, WithNP(1))
 			if tc.errMsg == "" {
 				require.NoError(t, err)
 				return
 			}
 			require.ErrorContains(t, err, tc.errMsg)
+		})
+	}
+}
+
+// endAlignedReaderAt serves data at the end of a file of size bytes and zeros before it.
+type endAlignedReaderAt struct {
+	data []byte
+	size int64
+}
+
+func (e endAlignedReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	start := e.size - int64(len(e.data))
+	for i := range p {
+		pos := off + int64(i)
+		if pos >= e.size {
+			return i, io.EOF
+		}
+		p[i] = 0
+		if pos >= start {
+			p[i] = e.data[pos-start]
+		}
+	}
+	return len(p), nil
+}
+
+func TestReadFooterPublishesOnlyCheckedFooter(t *testing.T) {
+	t.Parallel()
+
+	plain := writeFooterRenamedColumnParquet(t)
+	negativeRows := rewriteFooter(t, plain, func(f *format.FileMetaData) { f.NumRows = -1 })
+	footerKey := []byte("0123456789abcdef")
+	unknownKey := WithColumnKey("missing", []byte("abcdef0123456789"))
+	tests := []struct {
+		name    string
+		data    []byte
+		opts    []ReaderOption
+		wantErr string
+	}{
+		{"encryption required", plain, []ReaderOption{WithRequireEncryption(true)}, "file is not encrypted"},
+		{"negative row count", negativeRows, nil, "file num_rows -1 is negative"},
+		{"unknown column key", plain, []ReaderOption{unknownKey}, "does not match any schema column"},
+		// An encrypted footer also publishes the file's crypto metadata.
+		{"unknown column key, encrypted footer", writeColumnKeyTestFile(t, footerKey, []byte("abcdef0123456789")), []ReaderOption{WithFooterKey(footerKey), unknownKey}, "does not match any schema column"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pr := &ParquetReader{r: bytes.NewReader(tt.data), fileSize: int64(len(tt.data))}
+			applyReaderOptionsForTest(t, pr, tt.opts...)
+			require.ErrorContains(t, pr.ReadFooter(context.Background()), tt.wantErr)
+			require.Nil(t, pr.Footer)
+			require.Nil(t, pr.FileCrypto)
 		})
 	}
 }
