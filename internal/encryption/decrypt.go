@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 
 	"github.com/parquet-tools/parquet/internal/perr"
 )
@@ -49,8 +50,13 @@ func ReadModule(r io.Reader, maxSize int64) ([]byte, error) {
 		return nil, fmt.Errorf("read encrypted module length: %w", err)
 	}
 	n := int64(binary.LittleEndian.Uint32(lengthBuf[:]))
-	if maxSize > 0 && n > maxSize {
-		return nil, &ModuleSizeError{Size: n, Limit: maxSize}
+	// A module past MaxInt32 bytes cannot be allocated on 32-bit platforms.
+	limit := int64(math.MaxInt32)
+	if maxSize > 0 {
+		limit = min(limit, maxSize)
+	}
+	if n > limit {
+		return nil, &ModuleSizeError{Size: n, Limit: limit}
 	}
 	module := make([]byte, n)
 	if _, err := io.ReadFull(r, module); err != nil {

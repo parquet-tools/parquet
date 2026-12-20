@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"math"
 	"strconv"
 	"testing"
 
@@ -76,6 +77,13 @@ func TestReadModule(t *testing.T) {
 
 	_, err = ReadModule(bytes.NewReader(buf), 2)
 	require.ErrorContains(t, err, "exceeds limit")
+
+	// Without a caller limit, a length past MaxInt32 fails before anything is allocated.
+	huge := binary.LittleEndian.AppendUint32(nil, math.MaxInt32+1)
+	for _, maxSize := range []int64{0, math.MaxInt64} {
+		_, err = ReadModule(bytes.NewReader(huge), maxSize)
+		require.EqualError(t, err, "encrypted module size 2147483648 exceeds limit 2147483647")
+	}
 
 	_, err = ReadModule(bytes.NewReader([]byte{1, 2}), 0)
 	require.ErrorContains(t, err, "read encrypted module length")

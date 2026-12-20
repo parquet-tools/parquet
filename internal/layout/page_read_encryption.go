@@ -9,6 +9,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/encryption"
+	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // PageEncryptionAlgorithm identifies the Parquet page encryption algorithm.
@@ -28,6 +29,7 @@ type PageDecryptor struct {
 	RowGroupOrdinal int16
 	ColumnOrdinal   int16
 	PageOrdinal     int16
+	PastDictionary  bool // the chunk's dictionary page, if it has one, is behind the reader
 }
 
 // DecryptPageHeader decrypts and parses an encrypted page header module using ctx.
@@ -36,7 +38,11 @@ func DecryptPageHeader(ctx context.Context, module []byte, decryptor *PageDecryp
 }
 
 func decryptPageHeader(ctx context.Context, module []byte, decryptor *PageDecryptor) (*format.PageHeader, error) {
-	tries := []encryption.ModuleType{encryption.ModuleDataPageHeader, encryption.ModuleDictionaryPageHeader}
+	tries := []encryption.ModuleType{encryption.ModuleDataPageHeader}
+	// A dictionary header's AAD has no page ordinal, so only the chunk's first page may be one.
+	if decryptor.PageOrdinal == 0 && !decryptor.PastDictionary {
+		tries = append(tries, encryption.ModuleDictionaryPageHeader)
+	}
 	var lastErr error
 	for _, moduleType := range tries {
 		aad := pageAAD(decryptor, moduleType)
@@ -49,13 +55,16 @@ func decryptPageHeader(ctx context.Context, module []byte, decryptor *PageDecryp
 		if err != nil {
 			return nil, fmt.Errorf("decode decrypted page header: %w", err)
 		}
-		if pageHeader.GetType() == format.PageType_DATA_PAGE || pageHeader.GetType() == format.PageType_DATA_PAGE_V2 {
-			return pageHeader, nil
+		pageType := pageHeader.GetType()
+		isData := pageType == format.PageType_DATA_PAGE || pageType == format.PageType_DATA_PAGE_V2
+		if !isData && pageType != format.PageType_DICTIONARY_PAGE {
+			return nil, fmt.Errorf("unsupported encrypted page type: %v", pageType)
 		}
-		if pageHeader.GetType() == format.PageType_DICTIONARY_PAGE {
-			return pageHeader, nil
+		if isData != (moduleType == encryption.ModuleDataPageHeader) {
+			return nil, perr.Errorf(perr.ErrDecryption, "encrypted %v header was sealed as another module type", pageType)
 		}
-		return nil, fmt.Errorf("unsupported encrypted page type: %v", pageHeader.GetType())
+		decryptor.PastDictionary = true
+		return pageHeader, nil
 	}
 	return nil, fmt.Errorf("decrypt page header: %w", lastErr)
 }

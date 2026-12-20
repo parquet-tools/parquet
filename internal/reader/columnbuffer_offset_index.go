@@ -180,7 +180,9 @@ func (cbt *ColumnBufferType) seekToIndexedPage(target indexedSkipTarget, loadDic
 		return err
 	}
 	if cbt.PageReadOptions.Decryptor != nil {
+		// Reading resumes at a data page, after any dictionary page.
 		cbt.PageReadOptions.Decryptor.PageOrdinal = int16(target.pageIndex)
+		cbt.PageReadOptions.Decryptor.PastDictionary = true
 	}
 
 	if cbt.ThriftReader != nil {
@@ -209,7 +211,7 @@ func (cbt *ColumnBufferType) readIndexedDictionary() (*layout.Page, error) {
 	options := cbt.PageReadOptions
 	if options.Decryptor != nil {
 		decryptor := *options.Decryptor
-		decryptor.PageOrdinal = 0
+		decryptor.PageOrdinal, decryptor.PastDictionary = 0, false
 		options.Decryptor = &decryptor
 	}
 	page, err := layout.ReadPageRawData(transport, cbt.SchemaHandler, cbt.readMetaData(), &options)
