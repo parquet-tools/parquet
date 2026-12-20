@@ -6,6 +6,7 @@ package compress
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/pierrec/lz4/v4"
 
@@ -35,32 +36,22 @@ func lz4RawCompress(level lz4.CompressionLevel) func([]byte) ([]byte, error) {
 }
 
 func lz4RawUncompress(buf []byte, maxSize int64) ([]byte, error) {
-	estimatedSize := max(int64(len(buf))*10, 1024)
-	if maxSize >= 0 && estimatedSize > maxSize {
-		estimatedSize = maxSize
+	// One buffer the most the block can produce, or maxSize if smaller, holds any output within
+	// the limit, so a short buffer is an error rather than a reason to grow.
+	size := min(int64(len(buf))*lz4MaxExpansion, int64(math.MaxInt))
+	limited := maxSize >= 0 && maxSize < size
+	if limited {
+		size = maxSize
 	}
-
-	for {
-		res := make([]byte, estimatedSize)
-		count, err := lz4.UncompressBlock(buf, res)
-		if err == nil && count >= 0 {
-			return res[:count], nil
-		}
-		if errors.Is(err, lz4.ErrInvalidSourceShortBuffer) {
-			if estimatedSize == maxSize {
-				return nil, &outputSizeError{"invalid block or lz4 decompression output", maxSize}
-			}
-			estimatedSize *= 2
-			if maxSize >= 0 {
-				estimatedSize = min(estimatedSize, maxSize)
-			}
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("lz4 decompress: %w", err)
-		}
-		return nil, fmt.Errorf("lz4 decompression failed unexpectedly")
+	res := make([]byte, size)
+	count, err := lz4.UncompressBlock(buf, res)
+	if err == nil {
+		return res[:count], nil
 	}
+	if limited && errors.Is(err, lz4.ErrInvalidSourceShortBuffer) {
+		return nil, &outputSizeError{"invalid block or lz4 decompression output", maxSize}
+	}
+	return nil, fmt.Errorf("lz4 decompress: %w", err)
 }
 
 func lz4RawCompressionLevel(level *int) lz4.CompressionLevel {

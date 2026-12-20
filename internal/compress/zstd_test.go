@@ -95,6 +95,28 @@ func TestZstdConcatenatedFramesStopAtLimit(t *testing.T) {
 	require.ErrorContains(t, err, "exceeds declared page size")
 }
 
+func TestZstdSkippableFrames(t *testing.T) {
+	c := DefaultCompressor()
+	frame, err := c.Compress([]byte("page"), format.CompressionCodec_ZSTD)
+	require.NoError(t, err)
+	skippable := []byte{0x5f, 0x2a, 0x4d, 0x18, 3, 0, 0, 0, 'a', 'b', 'c'}
+	for _, tt := range []struct {
+		name string
+		buf  []byte
+		want []byte
+	}{
+		{"before a frame", append(append([]byte{}, skippable...), frame...), []byte("page")},
+		{"after a frame", append(append([]byte{}, frame...), skippable...), []byte("page")},
+		{"alone", skippable, []byte{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := c.UncompressWithExpectedSize(tt.buf, format.CompressionCodec_ZSTD, int64(len(tt.want)))
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func zstdStream(tb testing.TB, data []byte) []byte {
 	tb.Helper()
 	var buf bytes.Buffer

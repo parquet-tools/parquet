@@ -45,8 +45,15 @@ func zstdUncompress(buf []byte, maxSize int64) ([]byte, error) {
 	if int64(len(buf)) <= math.MaxInt64/maxExpansion {
 		limit = min(limit, int64(len(buf))*maxExpansion)
 	}
-	var h zstd.Header
-	if h.Decode(buf) == nil && h.HasFCS && h.FrameContentSize > uint64(maxSize) {
+	h, ok, err := zstdFirstFrame(buf)
+	if err != nil {
+		return nil, fmt.Errorf("zstd decode: %w", err)
+	}
+	if !ok {
+		// DecodeAll returns empty input, or input of only skippable frames, as no output.
+		return []byte{}, nil
+	}
+	if h.HasFCS && h.FrameContentSize > uint64(maxSize) {
 		return nil, &outputSizeError{fmt.Sprintf("zstd frame content size %d", h.FrameContentSize), maxSize}
 	}
 	out, err := zstdBounded.DecodeAll(buf, make([]byte, 0, limit))
@@ -63,6 +70,26 @@ func zstdUncompress(buf []byte, maxSize int64) ([]byte, error) {
 		}
 	}
 	return nil, fmt.Errorf("zstd decode: %w", err)
+}
+
+// zstdFirstFrame decodes the first header after any skippable frames, reporting false if none follows.
+func zstdFirstFrame(buf []byte) (zstd.Header, bool, error) {
+	// Headers are checked before the output buffer is allocated, so bytes that are not zstd cost nothing.
+	for len(buf) > 0 {
+		var h zstd.Header
+		rest, err := h.DecodeAndStrip(buf)
+		if err != nil {
+			return h, false, err
+		}
+		if !h.Skippable {
+			return h, true, nil
+		}
+		if uint64(h.SkippableSize) > uint64(len(rest)) {
+			return h, false, fmt.Errorf("skippable frame of %d bytes exceeds the %d that remain", h.SkippableSize, len(rest))
+		}
+		buf = rest[h.SkippableSize:]
+	}
+	return zstd.Header{}, false, nil
 }
 
 func newZSTDCompressor(level *int) (*codec, error) {
