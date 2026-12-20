@@ -50,7 +50,17 @@ Readers issue independent range requests via `obj.NewRangeReader` and are safe f
   - Malformed URLs, rejected redirects, and causes that wrap a `*url.Error` or echo the full `?query` can show a generic diagnostic.
   - Use `errors.Is` and `errors.As` to inspect the original cause. Logging an unwrapped cause or a custom transport’s plain error text may expose credentials.
 
-`http.NewReader(ctx, uri, opts...)` learns the object size from a `Range: bytes=0-0` probe request when it is created. That response must be a `206` whose single `Content-Range` starts at byte 0 and gives a numeric size, and whose `Content-Length`, if present, matches that range. An empty object, which cannot be a Parquet file, therefore fails to open. Configure custom clients, headers, dedicated transports, or TLS skip-verify with `WithClient`, `WithHeaders`, `WithDedicatedTransport`, and `WithInsecureSkipVerify`. Without `WithClient`, the reader creates its own transport and `Close` releases that transport's idle connections; a client supplied with `WithClient` is left to the caller. Each `ReadAt` / `ReadAtContext` call is stateless and safe for concurrent use:
+`http.NewReader(ctx, uri, opts...)` learns the object size from a `Range: bytes=0-0` probe request when it is created. That response must be a `206` whose single `Content-Range` starts at byte 0 and gives a numeric size, and whose `Content-Length`, if present, matches that range. An empty object, which cannot be a Parquet file, therefore fails to open.
+
+- `WithClient` supplies the HTTP client, which stays with the caller.
+- Without it, the reader creates its own transport, and `Close` releases that transport's idle connections.
+  - The transport copies `http.DefaultTransport`, TLS settings included.
+  - If the host replaced `http.DefaultTransport` with another type, such as an instrumentation wrapper, the reader uses net/http's default settings instead. Pass such a transport with `WithClient` to keep it.
+  - `WithDedicatedTransport` uses net/http's default settings even when `http.DefaultTransport` can be copied.
+- `WithInsecureSkipVerify` turns off certificate verification and keeps the other TLS settings.
+- `WithHeaders` adds headers to every request. The reader sets `Range` itself.
+
+Each `ReadAt` / `ReadAtContext` call is stateless and safe for concurrent use:
 
 - The response must be `206 Partial Content` with a single `Content-Range` that starts at the requested offset. Its complete length must be `*` or the size the reader saw when it was created, and its last byte must fall inside that size. The read fails if the response reports a different size or a byte range beyond the probed size.
 - The body must be as long as the `Content-Range` says. A `Content-Length` that disagrees fails the read before any bytes are copied. The reader verifies EOF after reading the requested range so truncated or oversized responses fail instead of silently returning corrupt bytes.
