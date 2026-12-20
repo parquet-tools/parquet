@@ -820,7 +820,7 @@ With `WithEnforceUTF8(true)`, both `DecodeStatisticsMinMax` and `ReadColumnIndex
 | `LZO` | N | N/A | N/A |
 | `BROTLI` | Y | 6 | `andybalholm/brotli` |
 | `LZ4` | Y | Fast (0) | `pierrec/lz4/v4` |
-| `LZ4_RAW` | Y | 9 | `pierrec/lz4/v4` |
+| `LZ4_RAW` | Y | Fast (0) | `pierrec/lz4/v4` |
 | `ZSTD` | Y | 3 | `klauspost/compress/zstd` |
 
 Compression notes:
@@ -829,6 +829,7 @@ Compression notes:
 - Set a file-level codec with `parquet.WithCompressionCodec`.
 - Set a per-column codec with a struct tag such as `parquet:"name=col, compression=GZIP"`.
 - Set codec-level compression levels with `parquet.WithCompressionLevel(codec, level)`. To override that level for one column, use a tag such as `compression=GZIP:9` in a Go struct, JSON schema, or CSV metadata.
+- `LZ4` and `LZ4_RAW` write with the fast compressor by default and at level 0, so a column tag such as `compression=LZ4_RAW:0` can return to it. Levels 1 to 9 select the high-compression compressor at `lz4.Level1` through `lz4.Level9`, and other levels are rejected. An `LZ4_RAW` level used to be a raw search depth, where 0 meant no limit, so pick a level from this range instead.
 - `LZ4` is deprecated and ambiguous: files in the wild carry either the Hadoop block framing that parquet-mr writes or the framed LZ4 format. Reads accept both, detected from the payload. Writes emit the Hadoop block framing, so a file written with `LZ4` is readable by parquet-mr and Arrow. Use `LZ4_RAW`, which uses raw LZ4 blocks and is the preferred LZ4 variant in the Parquet specification.
 - Readers enforce a decoded page size limit, defaulting to 256 MB, set with `parquet.WithMaxDecompressedSize`.
 

@@ -31,18 +31,13 @@ func TestLz4CompressionLevel(t *testing.T) {
 	})
 
 	t.Run("accepted levels", func(t *testing.T) {
-		// 1 to 9 is what the frame writer took before compression moved to blocks,
-		// since lz4.Level1 is 1<<9 and lz4.Level9 is 1<<17.
-		require.Equal(t, lz4.Level1, lz4.CompressionLevel(1<<(8+1)))
-		require.Equal(t, lz4.Level9, lz4.CompressionLevel(1<<(8+9)))
-
 		input := bytes.Repeat([]byte("level boundary round-trip "), 64)
 		for _, tt := range []struct {
 			level int
 			want  bool
 		}{
 			{-1, false},
-			{0, false},
+			{0, true},
 			{1, true},
 			{8, true},
 			{9, true},
@@ -64,6 +59,17 @@ func TestLz4CompressionLevel(t *testing.T) {
 				require.Equal(t, input, got)
 			})
 		}
+	})
+
+	t.Run("an unset level matches the default", func(t *testing.T) {
+		input := bytes.Repeat([]byte("unset level "), 64)
+		want, err := DefaultCompressor().Compress(input, format.CompressionCodec_LZ4)
+		require.NoError(t, err)
+		unset, err := newLZ4Compressor(nil)
+		require.NoError(t, err)
+		got, err := unset.compress(input)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
 	})
 
 	t.Run("a leveled compressor is reusable", func(t *testing.T) {
