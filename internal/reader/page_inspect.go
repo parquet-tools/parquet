@@ -61,50 +61,8 @@ func (pr *ParquetReader) GetFirstDataPageHeader(ctx context.Context, rgIndex, co
 	return readFirstDataPageHeader(ctx, rs, column, decryptor, pr.resolvedMaxPageSize())
 }
 
-// ReadDictionaryPageValues reads dictionary-page values at offset using ctx.
-func (pr *ParquetReader) ReadDictionaryPageValues(ctx context.Context, offset int64, codec format.CompressionCodec, physicalType format.Type) ([]interface{}, error) {
-	if err := pr.setContext(ctx); err != nil {
-		return nil, err
-	}
-	encrypted, err := pr.pageOffsetEncrypted(offset)
-	if err != nil {
-		return nil, err
-	}
-	if encrypted {
-		return nil, fmt.Errorf("dictionary page inspection is not supported for encrypted columns at offset %d; use ReadDictionaryPageValuesInColumn", offset)
-	}
-
-	// Read page header at the offset
-	contextFile, err := pio.NewSectionReader(ctx, pr.readerAt(), 0, pr.fileSize)
-	if err != nil {
-		return nil, err
-	}
-	pageHeader, _, err := readPageHeader(ctx, contextFile, offset, nil, pr.resolvedMaxPageSize())
-	if err != nil {
-		return nil, fmt.Errorf("read page header: %w", err)
-	}
-
-	// Verify it's a dictionary page
-	if pageHeader.Type != format.PageType_DICTIONARY_PAGE {
-		return nil, fmt.Errorf("expected dictionary page but got %v", pageHeader.Type)
-	}
-
-	// Read and decode the page data
-	data, err := ReadPageData(contextFile, offset, pageHeader, codec, pr.pageReadOptions(ctx, nil))
-	if err != nil {
-		return nil, fmt.Errorf("read page data: %w", err)
-	}
-
-	values, err := DecodeDictionaryPage(data, pageHeader, physicalType)
-	if err != nil {
-		return nil, fmt.Errorf("decode dictionary page: %w", err)
-	}
-
-	return pr.inspectionValues(values, &format.SchemaElement{Type: &physicalType})
-}
-
-// ReadDictionaryPageValuesInColumn reads column dictionary values using ctx.
-func (pr *ParquetReader) ReadDictionaryPageValuesInColumn(ctx context.Context, rgIndex, colIndex int) ([]interface{}, error) {
+// ReadDictionaryPageValues reads column dictionary values using ctx.
+func (pr *ParquetReader) ReadDictionaryPageValues(ctx context.Context, rgIndex, colIndex int) ([]interface{}, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return nil, err
 	}
@@ -201,54 +159,4 @@ func (pr *ParquetReader) pageInspectionDecryptor(rg *format.RowGroup, column *fo
 		RowGroupOrdinal: rowGroupOrdinal,
 		ColumnOrdinal:   columnOrdinal,
 	}, nil
-}
-
-// pageOffsetEncrypted reports whether offset starts an encrypted column's page or filter, failing
-// if an encrypted column's metadata is missing altogether.
-func (pr *ParquetReader) pageOffsetEncrypted(offset int64) (bool, error) {
-	if pr == nil || pr.Footer == nil {
-		return false, nil
-	}
-	pr.encryptedPageOffsetOnce.Do(pr.buildEncryptedPageOffsets)
-	if pr.encryptedPageOffsetsErr != nil {
-		return false, pr.encryptedPageOffsetsErr
-	}
-	_, ok := pr.encryptedPageOffsets[offset]
-	return ok, nil
-}
-
-// buildEncryptedPageOffsets records the offsets of columns with CryptoMetadata, skipping those still
-// awaiting a key; a column with no metadata at all sets encryptedPageOffsetsErr.
-func (pr *ParquetReader) buildEncryptedPageOffsets() {
-	offsets := make(map[int64]struct{})
-	for rowGroupIndex, rowGroup := range pr.Footer.GetRowGroups() {
-		if rowGroup == nil {
-			continue
-		}
-		for columnIndex, column := range rowGroup.GetColumns() {
-			if column == nil || column.GetCryptoMetadata() == nil {
-				continue
-			}
-			if column.MetaData == nil {
-				if column.IsSetEncryptedColumnMetadata() {
-					continue
-				}
-				pr.encryptedPageOffsetsErr = fmt.Errorf("row group %d column %d: encrypted column is missing metadata", rowGroupIndex, columnIndex)
-				pr.encryptedPageOffsets = nil
-				return
-			}
-			meta := column.MetaData
-			offsets[meta.GetDataPageOffset()] = struct{}{}
-			if meta.IsSetDictionaryPageOffset() {
-				offsets[meta.GetDictionaryPageOffset()] = struct{}{}
-			}
-			if meta.IsSetIndexPageOffset() {
-				offsets[meta.GetIndexPageOffset()] = struct{}{}
-			}
-			if meta.IsSetBloomFilterOffset() {
-				offsets[meta.GetBloomFilterOffset()] = struct{}{}
-			}
-		}
-	}
-	pr.encryptedPageOffsets = offsets
 }

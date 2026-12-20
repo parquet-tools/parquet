@@ -66,50 +66,20 @@ func TestReadDictionaryPageValues(t *testing.T) {
 	testFile := getTestParquetFile(t)
 	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
-	defer func() {
-		_ = pr.ReadStop(context.Background())
-	}()
+	defer func() { _ = pr.ReadStop(context.Background()) }()
 
-	dictCol := pr.Footer.RowGroups[0].Columns[0]
-	dictOffset := *dictCol.MetaData.DictionaryPageOffset
+	headers, err := pr.GetAllPageHeaders(context.Background(), 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, format.PageType_DICTIONARY_PAGE, headers[0].PageType)
 
-	t.Run("valid dictionary page", func(t *testing.T) {
-		values, err := pr.ReadDictionaryPageValues(
-			context.Background(), dictOffset,
-			dictCol.MetaData.Codec,
-			dictCol.MetaData.Type,
-		)
-		require.NoError(t, err)
-		require.NotEmpty(t, values)
+	values, err := pr.ReadDictionaryPageValues(context.Background(), 0, 0)
+	require.NoError(t, err)
+	require.Len(t, values, int(headers[0].NumValues))
 
-		// The offset-only decoder has no logical annotation.
-		for _, v := range values {
-			require.IsType(t, []byte{}, v)
-		}
-	})
-
-	t.Run("non-dictionary page offset", func(t *testing.T) {
-		// Try to read from a data page offset (not dictionary)
-		dataOffset := dictCol.MetaData.DataPageOffset
-		_, err := pr.ReadDictionaryPageValues(
-			context.Background(), dataOffset,
-			dictCol.MetaData.Codec,
-			dictCol.MetaData.Type,
-		)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "expected dictionary page")
-	})
-
-	t.Run("invalid offset", func(t *testing.T) {
-		// Try to read from an invalid offset
-		_, err := pr.ReadDictionaryPageValues(
-			context.Background(), -1,
-			dictCol.MetaData.Codec,
-			dictCol.MetaData.Type,
-		)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "seek to page")
-	})
+	offset := int64(-1)
+	pr.Footer.RowGroups[0].Columns[0].MetaData.DictionaryPageOffset = &offset
+	_, err = pr.ReadDictionaryPageValues(context.Background(), 0, 0)
+	require.ErrorContains(t, err, "read page header")
 }
 
 func TestGetAllPageHeaders_AllPageTypes(t *testing.T) {
@@ -133,60 +103,6 @@ func TestGetAllPageHeaders_AllPageTypes(t *testing.T) {
 	// We should have at least a dictionary page and data pages
 	require.True(t, pageTypes[format.PageType_DICTIONARY_PAGE] || pageTypes[format.PageType_DATA_PAGE],
 		"Should have dictionary or data pages")
-}
-
-func TestReadDictionaryPageValues_NegativeCases(t *testing.T) {
-	testFile := getTestParquetFile(t)
-	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
-	require.NoError(t, err)
-	defer func() {
-		_ = pr.ReadStop(context.Background())
-	}()
-
-	t.Run("invalid offset - cannot read header", func(t *testing.T) {
-		_, err := pr.ReadDictionaryPageValues(
-			context.Background(), 999999, // Invalid offset
-			format.CompressionCodec_UNCOMPRESSED,
-			format.Type_BYTE_ARRAY,
-		)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "read page header")
-	})
-
-	t.Run("wrong page type - not a dictionary page", func(t *testing.T) {
-		// Use a data page offset instead of dictionary page offset
-		col := pr.Footer.RowGroups[0].Columns[0]
-		dataOffset := col.MetaData.DataPageOffset
-
-		_, err := pr.ReadDictionaryPageValues(
-			context.Background(), dataOffset,
-			col.MetaData.Codec,
-			format.Type_BYTE_ARRAY,
-		)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "expected dictionary page")
-	})
-
-	t.Run("failed to decode dictionary page - wrong encoding", func(t *testing.T) {
-		dictCol := pr.Footer.RowGroups[0].Columns[0]
-		dictOffset := *dictCol.MetaData.DictionaryPageOffset
-
-		// This will fail during decoding if we use the wrong physical type
-		// Try to decode as FIXED_LEN_BYTE_ARRAY when it's actually BYTE_ARRAY
-		wrongType := format.Type_FIXED_LEN_BYTE_ARRAY
-		if dictCol.MetaData.Type == format.Type_FIXED_LEN_BYTE_ARRAY {
-			wrongType = format.Type_INT32
-		}
-
-		_, err := pr.ReadDictionaryPageValues(
-			context.Background(), dictOffset,
-			dictCol.MetaData.Codec,
-			wrongType, // Wrong type
-		)
-		// This might succeed or fail depending on the data, but we're testing the path
-		// The important thing is it doesn't panic
-		_ = err
-	})
 }
 
 func TestGetFirstDataPageHeader(t *testing.T) {

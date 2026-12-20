@@ -82,12 +82,6 @@ type ParquetReader struct {
 	columnSchema     columnSchemaMapping
 	fileSchemaOnce   sync.Once
 	fileSchema       *schema.SchemaHandler // validated footer schema
-
-	// encryptedPageOffsets holds, once built from the footer, every offset of a column with
-	// CryptoMetadata; a column whose metadata is lost sets encryptedPageOffsetsErr.
-	encryptedPageOffsetOnce sync.Once
-	encryptedPageOffsets    map[int64]struct{}
-	encryptedPageOffsetsErr error
 }
 
 // OpenFile opens the local file at path and returns a ParquetReader that owns and closes it on ReadStop.
