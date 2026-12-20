@@ -1,9 +1,11 @@
 package compress
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/pierrec/lz4/v4"
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
@@ -85,58 +87,40 @@ func TestLz4RawUncompressSizeLimit(t *testing.T) {
 }
 
 func TestLz4RawCompressionLevel(t *testing.T) {
-	t.Run("level 0 round-trip", func(t *testing.T) {
-		c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4_RAW, 0))
-		require.NoError(t, err)
+	input := []byte(strings.Repeat("lz4 raw levels match lz4; ", 40) + "with a tail that differs")
 
-		input := []byte("test data for lz4 raw level 0 testing")
-		compressed, err := c.Compress(input, format.CompressionCodec_LZ4_RAW)
+	t.Run("default writes the fast compressor's block", func(t *testing.T) {
+		want := make([]byte, lz4.CompressBlockBound(len(input)))
+		n, err := new(lz4.Compressor).CompressBlock(input, want)
 		require.NoError(t, err)
-		require.NotNil(t, compressed)
+		got, err := DefaultCompressor().Compress(input, format.CompressionCodec_LZ4_RAW)
+		require.NoError(t, err)
+		require.Equal(t, want[:n], got)
 
-		output, err := c.Uncompress(compressed, format.CompressionCodec_LZ4_RAW)
+		// Level 0 picks the same compressor, so a column can override a file-level level back to it.
+		fast, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4_RAW, 0))
 		require.NoError(t, err)
-		require.Equal(t, input, output)
+		zero, err := fast.Compress(input, format.CompressionCodec_LZ4_RAW)
+		require.NoError(t, err)
+		require.Equal(t, got, zero)
+		unset, err := newLZ4RawCompressor(nil)
+		require.NoError(t, err)
+		zero, err = unset.compress(input)
+		require.NoError(t, err)
+		require.Equal(t, got, zero)
+
+		leveled, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4_RAW, 9))
+		require.NoError(t, err)
+		hc, err := leveled.Compress(input, format.CompressionCodec_LZ4_RAW)
+		require.NoError(t, err)
+		require.NotEqual(t, got, hc)
 	})
 
-	t.Run("default level is distinct from explicit level 0", func(t *testing.T) {
-		defaultCodec, err := newLZ4RawCompressor(nil)
-		require.NoError(t, err)
-
-		zero := 0
-		levelZeroCodec, err := newLZ4RawCompressor(&zero)
-		require.NoError(t, err)
-
-		require.Equal(t, 9, int(lz4RawCompressionLevel(nil)))
-		require.Equal(t, 0, int(lz4RawCompressionLevel(&zero)))
-
-		input := []byte("test data for lz4 raw default and level 0 testing")
-		defaultCompressed, err := defaultCodec.compress(input)
-		require.NoError(t, err)
-		levelZeroCompressed, err := levelZeroCodec.compress(input)
-		require.NoError(t, err)
-
-		defaultOutput, err := defaultCodec.uncompress(defaultCompressed, DefaultMaxDecompressedSize)
-		require.NoError(t, err)
-		require.Equal(t, input, defaultOutput)
-
-		levelZeroOutput, err := levelZeroCodec.uncompress(levelZeroCompressed, DefaultMaxDecompressedSize)
-		require.NoError(t, err)
-		require.Equal(t, input, levelZeroOutput)
-	})
-
-	t.Run("valid level round-trip", func(t *testing.T) {
-		c, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4_RAW, 4))
-		require.NoError(t, err)
-
-		input := []byte("test data for lz4 raw level testing, needs enough data to compress")
-		compressed, err := c.Compress(input, format.CompressionCodec_LZ4_RAW)
-		require.NoError(t, err)
-		require.NotNil(t, compressed)
-
-		output, err := c.Uncompress(compressed, format.CompressionCodec_LZ4_RAW)
-		require.NoError(t, err)
-		require.Equal(t, input, output)
+	t.Run("levels outside 0 to 9 are rejected", func(t *testing.T) {
+		for _, level := range []int{-1, 10} {
+			_, err := NewCompressor(WithCompressionLevel(format.CompressionCodec_LZ4_RAW, level))
+			require.ErrorContains(t, err, "invalid lz4 raw compression level")
+		}
 	})
 
 	t.Run("concurrent compression with custom level", func(t *testing.T) {

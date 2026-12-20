@@ -346,6 +346,7 @@ func TestCompressorCompressionLevelRoundTrip(t *testing.T) {
 		{"lz4raw-level-0", format.CompressionCodec_LZ4_RAW, 0},
 		{"lz4raw-level-1", format.CompressionCodec_LZ4_RAW, 1},
 		{"lz4raw-level-9", format.CompressionCodec_LZ4_RAW, 9},
+		{"lz4-level-0", format.CompressionCodec_LZ4, 0},
 		{"lz4-level-1", format.CompressionCodec_LZ4, 1},
 	}
 

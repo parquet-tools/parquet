@@ -16,18 +16,18 @@ import (
 func init() {
 	codecFactories[format.CompressionCodec_LZ4_RAW] = newLZ4RawCompressor
 
+	// As for LZ4, writes default to the fast compressor, which level 0 also selects.
 	defaultCodecs[format.CompressionCodec_LZ4_RAW] = &codec{
-		compress:   lz4RawCompress(lz4.CompressionLevel(9)),
+		compress:   lz4RawCompress(lz4FastBlock()),
 		uncompress: lz4RawUncompress,
 	}
 }
 
-func lz4RawCompress(level lz4.CompressionLevel) func([]byte) ([]byte, error) {
+// lz4RawCompress writes buf as a single raw LZ4 block.
+func lz4RawCompress(compressBlock func(src, dst []byte) (int, error)) func([]byte) ([]byte, error) {
 	return func(buf []byte) ([]byte, error) {
-		// CompressorHC is NOT thread-safe — must create per call
-		lz4hc := lz4.CompressorHC{Level: level}
 		res := make([]byte, lz4.CompressBlockBound(len(buf)))
-		count, err := lz4hc.CompressBlock(buf, res)
+		count, err := compressBlock(buf, res)
 		if err != nil {
 			return nil, fmt.Errorf("lz4 raw compress: %w", err)
 		}
@@ -54,26 +54,18 @@ func lz4RawUncompress(buf []byte, maxSize int64) ([]byte, error) {
 	return nil, fmt.Errorf("lz4 decompress: %w", err)
 }
 
-func lz4RawCompressionLevel(level *int) lz4.CompressionLevel {
-	l := 9
+func newLZ4RawCompressor(level *int) (*codec, error) {
+	// NewCompressor always passes a level; nil takes the fast default as defaultCodecs does.
+	l := 0
 	if level != nil {
 		l = *level
 	}
-	return lz4.CompressionLevel(l)
-}
-
-func newLZ4RawCompressor(level *int) (*codec, error) {
-	cl := lz4RawCompressionLevel(level)
-	// Validate via test encode — CompressorHC does not validate level on construction
-	testHC := lz4.CompressorHC{Level: cl}
-	testSrc := []byte("test")
-	testDst := make([]byte, lz4.CompressBlockBound(len(testSrc)))
-	if _, err := testHC.CompressBlock(testSrc, testDst); err != nil {
-		return nil, fmt.Errorf("invalid lz4 raw compression level %d: %w", int(cl), err)
+	compressBlock, err := lz4LevelBlock("lz4 raw", l)
+	if err != nil {
+		return nil, err
 	}
-
 	return &codec{
-		compress:   lz4RawCompress(cl),
+		compress:   lz4RawCompress(compressBlock),
 		uncompress: lz4RawUncompress,
 	}, nil
 }

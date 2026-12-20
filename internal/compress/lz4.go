@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/pierrec/lz4/v4"
 
@@ -19,25 +18,8 @@ func init() {
 	codecFactories[format.CompressionCodec_LZ4] = newLZ4Compressor
 
 	defaultCodecs[format.CompressionCodec_LZ4] = &codec{
-		compress:   hadoopLZ4Compress(pooledLZ4Block(func() any { return new(lz4.Compressor) })),
+		compress:   hadoopLZ4Compress(lz4FastBlock()),
 		uncompress: lz4Uncompress,
-	}
-}
-
-// lz4BlockCompressor is what the fast and high compression block compressors share.
-type lz4BlockCompressor interface {
-	CompressBlock(src, dst []byte) (int, error)
-}
-
-// pooledLZ4Block compresses raw blocks with pooled compressors.
-func pooledLZ4Block(newCompressor func() any) func(src, dst []byte) (int, error) {
-	// Neither compressor is safe to share, and both carry tables far larger than a
-	// chunk. Reuse is safe: each zeroes its tables when handed a new block.
-	pool := sync.Pool{New: newCompressor}
-	return func(src, dst []byte) (int, error) {
-		compressor := pool.Get().(lz4BlockCompressor)
-		defer pool.Put(compressor)
-		return compressor.CompressBlock(src, dst)
 	}
 }
 
@@ -209,19 +191,17 @@ func lz4Uncompress(buf []byte, maxSize int64) ([]byte, error) {
 }
 
 func newLZ4Compressor(level *int) (*codec, error) {
-	l := 4
+	// NewCompressor always passes a level; nil takes the fast default as defaultCodecs does.
+	l := 0
 	if level != nil {
 		l = *level
 	}
-	// Levels stay the 1 to 9 the frame writer took, and lz4.Level1 through Level9
-	// are the block compressor's search depths behind them.
-	if l < 1 || l > 9 {
-		return nil, fmt.Errorf("invalid lz4 compression level %d: must be between 1 and 9", l)
+	compressBlock, err := lz4LevelBlock("lz4", l)
+	if err != nil {
+		return nil, err
 	}
-
-	cl := lz4.CompressionLevel(1 << (8 + l))
 	return &codec{
-		compress:   hadoopLZ4Compress(pooledLZ4Block(func() any { return &lz4.CompressorHC{Level: cl} })),
+		compress:   hadoopLZ4Compress(compressBlock),
 		uncompress: lz4Uncompress,
 	}, nil
 }
