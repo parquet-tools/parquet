@@ -2,6 +2,7 @@ package reader
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -128,12 +129,20 @@ func newColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, sch
 	if err := res.context().Err(); err != nil {
 		return nil, fmt.Errorf("column %s: %w", columnDisplayName(schemaHandler, pathStr), err)
 	}
-	if err := res.advanceRowGroup(); err != nil && err != io.EOF {
+	// A hidden column opens, as in Arrow and parquet-java, and fails when it is read.
+	var hidden *deferredChunkError
+	if err := res.advanceRowGroup(); err != nil && err != io.EOF && !errors.As(err, &hidden) {
 		closeColumnBuffer(res)
 		return nil, fmt.Errorf("column %s: advance to first row group: %w", columnDisplayName(schemaHandler, pathStr), err)
 	}
 	return res, nil
 }
+
+// deferredChunkError marks a hidden chunk, which a buffer can open but not read.
+type deferredChunkError struct{ err error }
+
+func (e *deferredChunkError) Error() string { return e.err.Error() }
+func (e *deferredChunkError) Unwrap() error { return e.err }
 
 func (cbt *ColumnBufferType) NextRowGroup() error {
 	return cbt.advanceRowGroup()
@@ -169,13 +178,17 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		return io.EOF
 	}
 
+	// A hidden chunk fails before the cursor moves, so every later read stops on it, never past it.
+	i, err := cbt.chunkIndex(cbt.RowGroupIndex)
+	if err == nil && i >= 0 && hiddenChunk(rowGroups[cbt.RowGroupIndex].GetColumns()[i]) {
+		return &deferredChunkError{err: cbt.Reader.hiddenChunkError(rowGroups[cbt.RowGroupIndex].GetColumns()[i])}
+	}
 	cbt.RowGroupIndex++
 	cbt.chunkReadMetaData = nil
 	if cbt.Reader != nil {
 		cbt.Reader.moveChunk(cbt, cbt.RowGroupIndex-2, cbt.RowGroupIndex-1)
 	}
 
-	i, err := cbt.chunkIndex(cbt.RowGroupIndex - 1)
 	if err != nil {
 		return fmt.Errorf("[NextRowGroup] %w", err)
 	}

@@ -117,6 +117,9 @@ func (pr *ParquetReader) ReadDictionaryPageValuesInColumn(ctx context.Context, r
 	}
 
 	column := rg.Columns[colIndex]
+	if hiddenChunk(column) {
+		return nil, pr.hiddenChunkError(column)
+	}
 	if column == nil || column.MetaData == nil {
 		return nil, fmt.Errorf("column %d metadata is nil", colIndex)
 	}

@@ -128,6 +128,19 @@ func (pr *ParquetReader) resolveColumnKey(chunk *format.ColumnChunk) ([]byte, er
 	return nil, fmt.Errorf("%w for column %s", ErrColumnKeyRequired, displayPath)
 }
 
+// hiddenChunkError reports why a hidden chunk has no key: the retriever error open deferred, or ErrColumnKeyRequired.
+func (pr *ParquetReader) hiddenChunkError(chunk *format.ColumnChunk) error {
+	path := columnpath.Format(hiddenChunkPath(chunk))
+	if pr == nil {
+		return fmt.Errorf("%w for column %s", ErrColumnKeyRequired, path)
+	}
+	if _, err := pr.resolveColumnKey(chunk); err != nil {
+		return err
+	}
+	// Open decrypts the metadata of every chunk with a key, so a key found now means that step was skipped.
+	return perr.Errorf(perr.ErrDecryption, "column %s metadata was not decrypted", path)
+}
+
 func (pr *ParquetReader) resolveOptionalColumnKey(chunk *format.ColumnChunk) ([]byte, error) {
 	cryptoMeta := chunk.GetCryptoMetadata()
 	if cryptoMeta == nil {

@@ -680,8 +680,13 @@ var storedPathCorruptions = map[string]func(*format.FileMetaData){
 		f.RowGroups[0].Columns[1].MetaData.PathInSchema = []string{"shoeWname"}
 	},
 	"swapped-paths": func(f *format.FileMetaData) {
-		a, b := f.RowGroups[1].Columns[0].MetaData, f.RowGroups[1].Columns[1].MetaData
-		a.PathInSchema, b.PathInSchema = b.PathInSchema, a.PathInSchema
+		// A column-key chunk under an encrypted footer stores its path only in crypto metadata.
+		a, b := f.RowGroups[1].Columns[0], f.RowGroups[1].Columns[1].MetaData
+		if a.MetaData == nil {
+			b.PathInSchema = a.CryptoMetadata.ENCRYPTION_WITH_COLUMN_KEY.PathInSchema
+			return
+		}
+		a.MetaData.PathInSchema, b.PathInSchema = b.PathInSchema, a.MetaData.PathInSchema
 	},
 }
 

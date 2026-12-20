@@ -218,14 +218,16 @@ func (pw *ParquetWriter) encryptColumnMetadata(rowGroupOrdinal, columnOrdinal in
 		return fmt.Errorf("encode column metadata module: %w", err)
 	}
 	column.EncryptedColumnMetadata = encoded
-	if plaintextFooter {
-		// A plaintext footer keeps metadata for legacy readers, but every encrypted column's
-		// statistics appear only in the authenticated encrypted_column_metadata.
-		column.MetaData.Statistics = nil
-		column.MetaData.SizeStatistics = nil
-		column.MetaData.GeospatialStatistics = nil
+	if !plaintextFooter {
+		// Encryption spec 5.4: a column-key column's metadata is not set in an encrypted footer,
+		// so readers with only the footer key cannot see it.
+		column.MetaData = nil
+		return nil
 	}
-	// Under an encrypted footer, footer-key readers use MetaData and column-key
-	// readers EncryptedColumnMetadata.
+	// A plaintext footer keeps metadata for legacy readers, but every encrypted column's
+	// statistics appear only in the authenticated encrypted_column_metadata.
+	column.MetaData.Statistics = nil
+	column.MetaData.SizeStatistics = nil
+	column.MetaData.GeospatialStatistics = nil
 	return nil
 }

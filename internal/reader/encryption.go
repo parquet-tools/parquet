@@ -170,7 +170,8 @@ func (pr *ParquetReader) decryptEncryptedColumnMetadataChunk(chunk *format.Colum
 		return fmt.Errorf("row group %d column %d: %w", rowGroupIndex, columnOrdinal, err)
 	}
 	if len(key) == 0 {
-		if chunk.MetaData != nil {
+		// Without a key the chunk keeps its redacted metadata, or a column-key chunk stays hidden until read.
+		if chunk.MetaData != nil || hiddenChunk(chunk) {
 			return nil
 		}
 		_, err := pr.resolveColumnKey(chunk)
