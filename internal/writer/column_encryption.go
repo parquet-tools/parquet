@@ -40,12 +40,13 @@ func ColumnFooterKey() ColumnEncryptionOption {
 	return columnEncryptionSpec{kind: columnKindFooterKey}
 }
 
-// ColumnKey selects ENCRYPTION_WITH_COLUMN_KEY with a non-nil key, storing at most one keyMetadata
+// ColumnKey selects ENCRYPTION_WITH_COLUMN_KEY with a non-empty key, storing at most one keyMetadata
 // for readers' KeyRetriever; the writer does not call its own retriever for it.
 func ColumnKey(key []byte, keyMetadata ...[]byte) ColumnEncryptionOption {
 	spec := columnEncryptionSpec{kind: columnKindLiteralKey}
-	if key == nil {
-		spec.err = errors.New("ColumnKey: key must not be nil; use ColumnFooterKey or omit options for footer-key encryption")
+	// An empty key would read as the footer-key or retriever entry, so it is refused here.
+	if len(key) == 0 {
+		spec.err = errors.New("ColumnKey: key must not be empty; use ColumnFooterKey or omit options for footer-key encryption")
 		return spec
 	}
 	if len(keyMetadata) > 1 {

@@ -1098,6 +1098,11 @@ For callers that build `EncryptionConfig` literally, `ColumnKeys[p] = parquet.En
 | `{Key: nil, KeyMetadata: md}` plus writer `KeyRetriever` | `WithColumnEncrypted(p, ColumnKeyByMetadata(md))` | retriever called at construction; empty result is an error |
 | `{Key: nil, KeyMetadata: md}` with no writer `KeyRetriever` | same call without retriever | construction error |
 
+- `ColumnKey` rejects a nil or empty key, so a missing key never falls back to the footer key or the retriever.
+- Encryption options copy their byte slices when called, so changing or zeroing a key afterwards reaches no reader or writer.
+- `WithEncryption` copies its config the same way. Later options change neither the caller's config nor another writer built from the same option.
+- `WithEncryption` replaces everything earlier encryption options set, so pass it before the options that adjust it.
+
 Repeated column options follow standard Go map semantics: the last call wins and no conflict detection runs. Applications that compose options dynamically should keep a single owner for each column path.
 
 ```go
