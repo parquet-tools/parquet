@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
@@ -1086,4 +1088,115 @@ func TestReaderCloseContext(t *testing.T) {
 	require.NoError(t, r.CloseContext(t.Context()))
 	var missing context.Context
 	require.Error(t, r.CloseContext(missing))
+}
+
+// useDefaultTransport replaces http.DefaultTransport for one test, as a host application can.
+func useDefaultTransport(t *testing.T, rt http.RoundTripper) {
+	t.Helper()
+	saved := http.DefaultTransport
+	http.DefaultTransport = rt
+	t.Cleanup(func() { http.DefaultTransport = saved })
+}
+
+func TestNewReaderWithReplacedDefaultTransport(t *testing.T) {
+	plain := createTestServer()
+	defer plain.Close()
+	secure := httptest.NewTLSServer(http.HandlerFunc(serveRange))
+	defer secure.Close()
+	// This server accepts any client certificate, and a client certificate is used even without verification.
+	mutual := httptest.NewUnstartedServer(http.HandlerFunc(serveRange))
+	mutual.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert}
+	mutual.StartTLS()
+	defer mutual.Close()
+	withClientCert := &http.Transport{TLSClientConfig: &tls.Config{Certificates: mutual.TLS.Certificates}}
+	// Instrumentation such as OpenTelemetry wraps the default transport in its own type.
+	wrapped := roundTripFunc(http.DefaultTransport.RoundTrip)
+
+	tests := []struct {
+		name      string
+		transport http.RoundTripper
+		url       string
+		opts      []Option
+	}{
+		{"wrapped transport", wrapped, plain.URL, nil},
+		{"wrapped transport, skip verify", wrapped, secure.URL, []Option{WithInsecureSkipVerify(true)}},
+		{"typed nil transport", (*http.Transport)(nil), plain.URL, nil},
+		// The test server's client transport trusts only that server's certificate.
+		{"transport trusting a custom CA", secure.Client().Transport, secure.URL, nil},
+		{"transport with a client certificate, skip verify", withClientCert, mutual.URL, []Option{WithInsecureSkipVerify(true)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useDefaultTransport(t, tt.transport)
+			var reader *Reader
+			var err error
+			require.NotPanics(t, func() { reader, err = NewReader(context.Background(), tt.url, tt.opts...) })
+			require.NoError(t, err)
+			defer func() { require.NoError(t, reader.Close()) }()
+
+			buf := make([]byte, 5)
+			_, err = reader.ReadAt(buf, 3)
+			require.NoError(t, err)
+			require.Equal(t, testData[3:8], buf)
+		})
+	}
+	// Skipping verification for a reader must leave the host's transport verifying.
+	require.False(t, withClientCert.TLSClientConfig.InsecureSkipVerify)
+}
+
+func TestNewTransport(t *testing.T) {
+	host := &http.Transport{IdleConnTimeout: time.Minute, TLSClientConfig: &tls.Config{ServerName: "host"}}
+	tests := []struct {
+		name           string
+		defaultRT      http.RoundTripper
+		dedicated      bool
+		wantIdle       time.Duration
+		wantProxy      bool
+		wantServerName string // empty when no TLS config is set
+	}{
+		{"copies the default transport", host, false, time.Minute, false, "host"},
+		{"dedicated uses net/http defaults", host, true, 90 * time.Second, true, ""},
+		{"wrapped default transport", roundTripFunc(host.RoundTrip), false, 90 * time.Second, true, ""},
+		{"typed nil default transport", (*http.Transport)(nil), false, 90 * time.Second, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useDefaultTransport(t, tt.defaultRT)
+			got := newTransport(tt.dedicated)
+			require.NotSame(t, host, got)
+			require.Equal(t, tt.wantIdle, got.IdleConnTimeout)
+			require.Equal(t, tt.wantProxy, got.Proxy != nil)
+			if tt.wantServerName == "" {
+				require.Nil(t, got.TLSClientConfig)
+				return
+			}
+			require.NotSame(t, host.TLSClientConfig, got.TLSClientConfig)
+			require.Equal(t, tt.wantServerName, got.TLSClientConfig.ServerName)
+		})
+	}
+}
+
+func TestReaderSendsOneRangeHeader(t *testing.T) {
+	var mu sync.Mutex
+	var ranges [][]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		ranges = append(ranges, r.Header.Values("Range"))
+		mu.Unlock()
+		serveRange(w, r)
+	}))
+	defer server.Close()
+
+	// A Range in WithHeaders, in any letter case, would otherwise go out next to the reader's own.
+	reader, err := NewReader(context.Background(), server.URL, WithHeaders(map[string]string{"range": "bytes=10-19"}))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, reader.Close()) }()
+	buf := make([]byte, 5)
+	_, err = reader.ReadAt(buf, 3)
+	require.NoError(t, err)
+	require.Equal(t, testData[3:8], buf)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, [][]string{{"bytes=0-0"}, {"bytes=3-7"}}, ranges)
 }

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
+	"time"
 
 	"github.com/parquet-tools/parquet"
 )
@@ -38,7 +40,7 @@ func WithClient(client *http.Client) Option {
 	}
 }
 
-// WithHeaders adds extra HTTP headers to every range request.
+// WithHeaders adds extra HTTP headers to every range request; the reader sets Range itself.
 func WithHeaders(headers map[string]string) Option {
 	return func(o *readerOptions) {
 		if len(headers) > 0 {
@@ -47,7 +49,7 @@ func WithHeaders(headers map[string]string) Option {
 	}
 }
 
-// WithDedicatedTransport creates an unshared http.Transport when no custom client is supplied.
+// WithDedicatedTransport uses net/http's default settings instead of copying http.DefaultTransport.
 func WithDedicatedTransport(enabled bool) Option {
 	return func(o *readerOptions) {
 		o.dedicatedTransport = enabled
@@ -98,14 +100,14 @@ func NewReader(ctx context.Context, uri string, opts ...Option) (*Reader, error)
 		}
 		client = cfg.client
 	} else {
-		var transport *http.Transport
-		if cfg.dedicatedTransport {
-			transport = &http.Transport{}
-		} else {
-			defaultTransport := http.DefaultTransport.(*http.Transport)
-			transport = defaultTransport.Clone()
+		transport := newTransport(cfg.dedicatedTransport)
+		if cfg.insecureSkipVerify {
+			// Keep the other TLS settings, such as a host's custom root CAs.
+			if transport.TLSClientConfig == nil {
+				transport.TLSClientConfig = &tls.Config{}
+			}
+			transport.TLSClientConfig.InsecureSkipVerify = true
 		}
-		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: cfg.insecureSkipVerify}
 		client = &http.Client{Transport: transport}
 		ownedClient = client
 	}
@@ -117,14 +119,10 @@ func NewReader(ctx context.Context, uri string, opts ...Option) (*Reader, error)
 		}
 	}()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
+	req, err := newRangeRequest(ctx, uri, cfg.extraHeaders, 0, 0)
 	if err != nil {
-		return nil, redactRequestError(nil, err)
+		return nil, err
 	}
-	for k, v := range cfg.extraHeaders {
-		req.Header.Add(k, v)
-	}
-	req.Header.Add(rangeHeader, fmt.Sprintf(rangeFormat, 0, 0))
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, redactRequestError(resp, err)
@@ -172,6 +170,38 @@ func NewReader(ctx context.Context, uri string, opts ...Option) (*Reader, error)
 		ownedClient:  ownedClient,
 		extraHeaders: cfg.extraHeaders,
 	}, nil
+}
+
+// newTransport returns a transport for the reader to own, copied from http.DefaultTransport when possible.
+func newTransport(dedicated bool) *http.Transport {
+	if transport, ok := http.DefaultTransport.(*http.Transport); ok && transport != nil && !dedicated {
+		return transport.Clone()
+	}
+	// The settings of net/http's own DefaultTransport.
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	return &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
+}
+
+// newRangeRequest builds a GET for bytes first through last with the caller's extra headers.
+func newRangeRequest(ctx context.Context, uri string, headers map[string]string, first, last int64) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
+	if err != nil {
+		return nil, redactRequestError(nil, err)
+	}
+	for k, v := range headers {
+		req.Header.Add(k, v)
+	}
+	// Set replaces a Range among the extra headers, which would otherwise be sent twice.
+	req.Header.Set(rangeHeader, fmt.Sprintf(rangeFormat, first, last))
+	return req, nil
 }
 
 // Size returns the remote object's byte length from the initial probe.
@@ -228,14 +258,10 @@ func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, e
 }
 
 func (r *Reader) readRangeAt(ctx context.Context, b []byte, off int64) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
+	req, err := newRangeRequest(ctx, r.url, r.extraHeaders, off, off+int64(len(b))-1)
 	if err != nil {
-		return 0, redactRequestError(nil, err)
+		return 0, err
 	}
-	for k, v := range r.extraHeaders {
-		req.Header.Add(k, v)
-	}
-	req.Header.Add(rangeHeader, fmt.Sprintf(rangeFormat, off, off+int64(len(b))-1))
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
 		return 0, redactRequestError(resp, err)
