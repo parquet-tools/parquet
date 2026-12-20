@@ -1,6 +1,9 @@
 package writer
 
-import "context"
+import (
+	"bytes"
+	"context"
+)
 
 // EncryptionAlgorithm selects the Parquet modular encryption algorithm.
 type EncryptionAlgorithm int32
@@ -58,20 +61,47 @@ type EncryptionConfig struct {
 	KeyRetriever KeyRetriever
 }
 
-// WithEncryption enables Parquet modular encryption for writer output.
+// WithEncryption enables encryption from a copy of config, replacing earlier encryption options;
+// later changes to config, or by other options, reach neither the caller nor other writers.
 func WithEncryption(config EncryptionConfig) WriterOption {
+	snapshot := config.clone()
 	return writerOptionFunc(func(pw *ParquetWriter) {
-		pw.encryptionConfig = &config
+		owned := snapshot.clone()
+		pw.encryptionConfig = &owned
 	})
+}
+
+// clone copies every byte slice and the ColumnKeys map, which options otherwise update in place.
+func (c EncryptionConfig) clone() EncryptionConfig {
+	c.FooterKey = bytes.Clone(c.FooterKey)
+	c.FooterKeyMetadata = bytes.Clone(c.FooterKeyMetadata)
+	c.AADPrefix = bytes.Clone(c.AADPrefix)
+	c.AADFileUnique = bytes.Clone(c.AADFileUnique)
+	if c.ColumnKeys != nil {
+		columns := make(map[string]EncryptionColumnKey, len(c.ColumnKeys))
+		for path, entry := range c.ColumnKeys {
+			entry.Key = bytes.Clone(entry.Key)
+			entry.KeyMetadata = bytes.Clone(entry.KeyMetadata)
+			columns[path] = entry
+		}
+		c.ColumnKeys = columns
+	}
+	return c
 }
 
 // WithFooterKey sets the footer encryption key and optional key metadata.
 func WithFooterKey(key []byte, keyMetadata ...[]byte) WriterOption {
+	key = bytes.Clone(key)
+	setMetadata := len(keyMetadata) > 0
+	var metadata []byte
+	if setMetadata {
+		metadata = bytes.Clone(keyMetadata[0])
+	}
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		config := pw.ensureEncryptionConfig()
 		config.FooterKey = append(config.FooterKey[:0], key...)
-		if len(keyMetadata) > 0 {
-			config.FooterKeyMetadata = append(config.FooterKeyMetadata[:0], keyMetadata[0]...)
+		if setMetadata {
+			config.FooterKeyMetadata = append(config.FooterKeyMetadata[:0], metadata...)
 		}
 	})
 }
@@ -79,6 +109,7 @@ func WithFooterKey(key []byte, keyMetadata ...[]byte) WriterOption {
 // WithFooterKeyMetadata sets the footer key metadata, stored in the file and passed to the
 // WithKeyRetriever callback when no footer key is given.
 func WithFooterKeyMetadata(keyMetadata []byte) WriterOption {
+	keyMetadata = bytes.Clone(keyMetadata)
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		config := pw.ensureEncryptionConfig()
 		config.FooterKeyMetadata = append(config.FooterKeyMetadata[:0], keyMetadata...)
@@ -96,6 +127,7 @@ func WithKeyRetriever(retriever KeyRetriever) WriterOption {
 
 // WithAADPrefix sets the AAD prefix used for encrypted modules.
 func WithAADPrefix(prefix []byte) WriterOption {
+	prefix = bytes.Clone(prefix)
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		config := pw.ensureEncryptionConfig()
 		config.AADPrefix = append(config.AADPrefix[:0], prefix...)
@@ -104,6 +136,7 @@ func WithAADPrefix(prefix []byte) WriterOption {
 
 // WithAADFileUnique sets the unique file identifier portion of AAD.
 func WithAADFileUnique(fileUnique []byte) WriterOption {
+	fileUnique = bytes.Clone(fileUnique)
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		config := pw.ensureEncryptionConfig()
 		config.AADFileUnique = append(config.AADFileUnique[:0], fileUnique...)

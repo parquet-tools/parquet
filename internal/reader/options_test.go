@@ -113,16 +113,39 @@ func TestWithColumnKey_MultipleColumns(t *testing.T) {
 	require.Equal(t, []byte("key2"), pr.columnKeys[common.PathToStr([]string{"c", "d"})])
 }
 
-func TestWithFooterKey_CopiesInput(t *testing.T) {
+func TestKeyOptionsCopyInput(t *testing.T) {
 	t.Parallel()
 
-	key := []byte("secret")
-	pr := &ParquetReader{}
-	require.NoError(t, applyReaderDefaults(pr, []ReaderOption{WithFooterKey(key)}))
+	path := common.PathToStr([]string{"a", "b"})
+	tests := []struct {
+		name   string
+		option func([]byte) ReaderOption
+		field  func(*ParquetReader) []byte
+	}{
+		{"WithFooterKey", WithFooterKey, func(pr *ParquetReader) []byte { return pr.footerKey }},
+		{"WithAADPrefix", WithAADPrefix, func(pr *ParquetReader) []byte { return pr.aadPrefix }},
+		{"WithColumnKey", func(b []byte) ReaderOption { return WithColumnKey(path, b) }, func(pr *ParquetReader) []byte { return pr.columnKeys[path] }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want := []byte("secret")
+			arg := bytes.Clone(want)
+			opt := tc.option(arg)
+			arg[0] = 'X'
 
-	// Mutating the caller's slice must not affect the stored key.
-	key[0] = 'X'
-	require.Equal(t, []byte("secret"), pr.footerKey)
+			pr := &ParquetReader{}
+			require.NoError(t, applyReaderDefaults(pr, []ReaderOption{opt}))
+			require.Equal(t, want, tc.field(pr))
+
+			// Changes after applying reach neither the reader nor the option.
+			arg[1] = 'X'
+			tc.field(pr)[2] = 'Y'
+			again := &ParquetReader{}
+			require.NoError(t, applyReaderDefaults(again, []ReaderOption{opt}))
+			require.Equal(t, want, tc.field(again))
+		})
+	}
 }
 
 func TestApplyReaderDefaults_SizeLimits(t *testing.T) {

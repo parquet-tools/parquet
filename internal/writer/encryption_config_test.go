@@ -307,3 +307,108 @@ type encryptedWriterRootNamedRecord struct {
 type encryptedWriterRootNamedGroup struct {
 	Name string `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
+
+func TestWithEncryptionOwnsItsConfig(t *testing.T) {
+	t.Parallel()
+
+	// callerConfig gives every slice spare capacity, so an in-place append would show.
+	callerConfig := func() EncryptionConfig {
+		grow := func(s string) []byte { return append(make([]byte, 0, 64), s...) }
+		return EncryptionConfig{
+			FooterKey:         grow("0123456789abcdef"),
+			FooterKeyMetadata: grow("footer-id"),
+			AADPrefix:         grow("prefix"),
+			AADFileUnique:     grow("file-unique"),
+			ColumnKeys: map[string]EncryptionColumnKey{
+				"name": {Key: grow("fedcba9876543210"), KeyMetadata: grow("name-id")},
+			},
+		}
+	}
+	later := []WriterOption{
+		WithFooterKey([]byte("ABCDEFGHIJKLMNOP"), []byte("other-footer-id")),
+		WithFooterKeyMetadata([]byte("newer-footer-id")),
+		WithAADPrefix([]byte("other-prefix")),
+		WithAADFileUnique([]byte("other-unique")),
+		WithColumnEncrypted("score", ColumnKey([]byte("ABCDEFGHIJKLMNOP"))),
+	}
+
+	t.Run("later options leave the caller's config alone", func(t *testing.T) {
+		t.Parallel()
+		config := callerConfig()
+		cfg, errs := applyOptionsForTest(append([]WriterOption{WithEncryption(config)}, later...)...)
+		require.Empty(t, errs)
+		require.Equal(t, []byte("ABCDEFGHIJKLMNOP"), cfg.FooterKey)
+		require.Contains(t, cfg.ColumnKeys, "score")
+		require.Equal(t, callerConfig(), config)
+	})
+
+	t.Run("one option shared by two writers", func(t *testing.T) {
+		t.Parallel()
+		opt := WithEncryption(callerConfig())
+		_, errs := applyOptionsForTest(append([]WriterOption{opt}, later...)...)
+		require.Empty(t, errs)
+		cfg, errs := applyOptionsForTest(opt)
+		require.Empty(t, errs)
+		require.Equal(t, callerConfig(), *cfg)
+	})
+
+	t.Run("caller changes after the call", func(t *testing.T) {
+		t.Parallel()
+		config := callerConfig()
+		opt := WithEncryption(config)
+		config.FooterKey[0] = 'X'
+		config.ColumnKeys["name"].Key[0] = 'X'
+		config.ColumnKeys["score"] = EncryptionColumnKey{}
+		cfg, errs := applyOptionsForTest(opt)
+		require.Empty(t, errs)
+		require.Equal(t, callerConfig(), *cfg)
+	})
+}
+
+func TestEncryptionByteOptionsCopyAtCall(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		option func([]byte) WriterOption
+		field  func(*EncryptionConfig) []byte
+	}{
+		{"WithFooterKey key", func(b []byte) WriterOption { return WithFooterKey(b) }, func(c *EncryptionConfig) []byte { return c.FooterKey }},
+		{"WithFooterKey metadata", func(b []byte) WriterOption { return WithFooterKey(nil, b) }, func(c *EncryptionConfig) []byte { return c.FooterKeyMetadata }},
+		{"WithFooterKeyMetadata", WithFooterKeyMetadata, func(c *EncryptionConfig) []byte { return c.FooterKeyMetadata }},
+		{"WithAADPrefix", WithAADPrefix, func(c *EncryptionConfig) []byte { return c.AADPrefix }},
+		{"WithAADFileUnique", WithAADFileUnique, func(c *EncryptionConfig) []byte { return c.AADFileUnique }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want := []byte("0123456789abcdef")
+			arg := bytes.Clone(want)
+			opt := tc.option(arg)
+			arg[0] = 'X'
+
+			cfg, errs := applyOptionsForTest(opt)
+			require.Empty(t, errs)
+			require.Equal(t, want, tc.field(cfg))
+
+			// Each writer gets its own copy, so changing one leaves the option intact.
+			tc.field(cfg)[0] = 'Y'
+			again, errs := applyOptionsForTest(opt)
+			require.Empty(t, errs)
+			require.Equal(t, want, tc.field(again))
+		})
+	}
+}
+
+func TestWithEncryptionReplacesEarlierOptions(t *testing.T) {
+	t.Parallel()
+
+	first, second := []byte("0123456789abcdef"), []byte("ABCDEFGHIJKLMNOP")
+	cfg, errs := applyOptionsForTest(WithFooterKey(first), WithColumnEncrypted("name"), WithEncryption(EncryptionConfig{FooterKey: second}))
+	require.Empty(t, errs)
+	require.Equal(t, EncryptionConfig{FooterKey: second}, *cfg)
+
+	cfg, errs = applyOptionsForTest(WithEncryption(EncryptionConfig{FooterKey: second}), WithFooterKey(first))
+	require.Empty(t, errs)
+	require.Equal(t, EncryptionConfig{FooterKey: first}, *cfg)
+}

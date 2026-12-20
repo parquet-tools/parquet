@@ -204,21 +204,21 @@ func WithBatchSize(n int32) ReaderOption {
 	})
 }
 
-// WithAADPrefix sets the AAD prefix for encrypted Parquet files.
+// WithAADPrefix sets the AAD prefix for encrypted Parquet files from a copy of prefix, taken at the call.
 func WithAADPrefix(prefix []byte) Option {
+	readerOpt, writerOpt := ireader.WithAADPrefix(prefix), iwriter.WithAADPrefix(prefix)
 	return sharedOpt{
-		reader: func(cfg *readerConfig) { cfg.internalOpts = append(cfg.internalOpts, ireader.WithAADPrefix(prefix)) },
-		writer: func(cfg *writerConfig) { cfg.internalOpts = append(cfg.internalOpts, iwriter.WithAADPrefix(prefix)) },
+		reader: func(cfg *readerConfig) { cfg.internalOpts = append(cfg.internalOpts, readerOpt) },
+		writer: func(cfg *writerConfig) { cfg.internalOpts = append(cfg.internalOpts, writerOpt) },
 	}
 }
 
-// WithFooterKey sets the AES footer key (and optional key metadata for writers).
+// WithFooterKey sets the AES footer key, and optional key metadata for writers, from copies taken at the call.
 func WithFooterKey(key []byte, keyMetadata ...[]byte) Option {
+	readerOpt, writerOpt := ireader.WithFooterKey(key), iwriter.WithFooterKey(key, keyMetadata...)
 	return sharedOpt{
-		reader: func(cfg *readerConfig) { cfg.internalOpts = append(cfg.internalOpts, ireader.WithFooterKey(key)) },
-		writer: func(cfg *writerConfig) {
-			cfg.internalOpts = append(cfg.internalOpts, iwriter.WithFooterKey(key, keyMetadata...))
-		},
+		reader: func(cfg *readerConfig) { cfg.internalOpts = append(cfg.internalOpts, readerOpt) },
+		writer: func(cfg *writerConfig) { cfg.internalOpts = append(cfg.internalOpts, writerOpt) },
 	}
 }
 
@@ -277,10 +277,11 @@ func WithCaseInsensitive(enabled bool) ReaderOption {
 	})
 }
 
-// WithColumnKey sets the decryption key for a column identified by its rootless external path.
+// WithColumnKey sets the decryption key for a column identified by its rootless external path, copying key at the call.
 func WithColumnKey(path string, key []byte) ReaderOption {
+	opt := ireader.WithColumnKey(path, key)
 	return readerOptFunc(func(cfg *readerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, ireader.WithColumnKey(path, key))
+		cfg.internalOpts = append(cfg.internalOpts, opt)
 	})
 }
 
@@ -340,10 +341,11 @@ func WithRequireEncryption(enabled bool) ReaderOption {
 	})
 }
 
-// WithAADFileUnique sets the file-unique portion of the encryption AAD.
+// WithAADFileUnique sets the file-unique portion of the encryption AAD from a copy taken at the call.
 func WithAADFileUnique(fileUnique []byte) WriterOption {
+	opt := iwriter.WithAADFileUnique(fileUnique)
 	return writerOptFunc(func(cfg *writerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithAADFileUnique(fileUnique))
+		cfg.internalOpts = append(cfg.internalOpts, opt)
 	})
 }
 
@@ -389,10 +391,11 @@ func WithDataPageVersion(v int32) WriterOption {
 	})
 }
 
-// WithEncryption configures Parquet modular encryption from an EncryptionConfig.
+// WithEncryption configures encryption from a copy of config taken at the call, replacing earlier encryption options.
 func WithEncryption(config EncryptionConfig) WriterOption {
+	opt := iwriter.WithEncryption(config)
 	return writerOptFunc(func(cfg *writerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithEncryption(config))
+		cfg.internalOpts = append(cfg.internalOpts, opt)
 	})
 }
 
@@ -403,10 +406,11 @@ func WithEncryptionAlgorithm(algorithm EncryptionAlgorithm) WriterOption {
 	})
 }
 
-// WithFooterKeyMetadata sets the key metadata stored alongside the footer encryption key.
+// WithFooterKeyMetadata sets the key metadata stored alongside the footer encryption key, copying it at the call.
 func WithFooterKeyMetadata(keyMetadata []byte) WriterOption {
+	opt := iwriter.WithFooterKeyMetadata(keyMetadata)
 	return writerOptFunc(func(cfg *writerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithFooterKeyMetadata(keyMetadata))
+		cfg.internalOpts = append(cfg.internalOpts, opt)
 	})
 }
 

@@ -72,13 +72,17 @@ func TestColumnKeyOption(t *testing.T) {
 		require.Equal(t, kmd, entry.KeyMetadata)
 	})
 
-	t.Run("nil key rejected", func(t *testing.T) {
-		t.Parallel()
-		_, errs := applyOptionsForTest(WithColumnEncrypted("name", ColumnKey(nil)))
-		require.Len(t, errs, 1)
-		require.ErrorContains(t, errs[0], `WithColumnEncrypted name`)
-		require.ErrorContains(t, errs[0], `ColumnKey: key must not be nil`)
-	})
+	for name, empty := range map[string][]byte{"nil key rejected": nil, "empty key rejected": {}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// An empty key must not fall back to the footer key or the key retriever.
+			cfg, errs := applyOptionsForTest(WithColumnEncrypted("name", ColumnKey(empty, kmd)))
+			require.Len(t, errs, 1)
+			require.ErrorContains(t, errs[0], `WithColumnEncrypted name`)
+			require.ErrorContains(t, errs[0], `ColumnKey: key must not be empty`)
+			require.Empty(t, cfg.ColumnKeys)
+		})
+	}
 
 	t.Run("two metadata args rejected", func(t *testing.T) {
 		t.Parallel()
@@ -316,7 +320,7 @@ func TestOptionErrorsSurfaceFromNewParquetWriter(t *testing.T) {
 	)
 	require.Error(t, err)
 	require.ErrorContains(t, err, `WithColumnEncrypted name`)
-	require.ErrorContains(t, err, "key must not be nil")
+	require.ErrorContains(t, err, "key must not be empty")
 }
 
 func TestOptionErrorsRenderOnOneLine(t *testing.T) {

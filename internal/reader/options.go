@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"bytes"
 	"context"
 
 	"github.com/parquet-tools/parquet/internal/compress"
@@ -52,6 +53,7 @@ func WithCRCMode(mode CRCMode) ReaderOption {
 // WithFooterKey sets the key used to decrypt encrypted footers or verify
 // plaintext-footer signatures when no key retriever is configured.
 func WithFooterKey(key []byte) ReaderOption {
+	key = bytes.Clone(key)
 	return readerOptionFunc(func(pr *ParquetReader) {
 		pr.footerKey = append(pr.footerKey[:0], key...)
 	})
@@ -67,6 +69,7 @@ func WithKeyRetriever(retriever KeyRetriever) ReaderOption {
 
 // WithAADPrefix supplies the prefix WithSupplyAADPrefix files need, or one checked against a stored prefix; empty means unset.
 func WithAADPrefix(prefix []byte) ReaderOption {
+	prefix = bytes.Clone(prefix)
 	return readerOptionFunc(func(pr *ParquetReader) {
 		pr.aadPrefix = append(pr.aadPrefix[:0], prefix...)
 	})
@@ -82,11 +85,12 @@ func WithRequireEncryption(enabled bool) ReaderOption {
 // WithColumnKey sets a column's decryption key by rootless external path joined with
 // common.ParGoPathDelimiter, not "."; WithCaseInsensitive ignores case.
 func WithColumnKey(path string, key []byte) ReaderOption {
+	key = bytes.Clone(key)
 	return readerOptionFunc(func(pr *ParquetReader) {
 		if pr.columnKeys == nil {
 			pr.columnKeys = make(map[string][]byte)
 		}
-		pr.columnKeys[path] = append([]byte(nil), key...)
+		pr.columnKeys[path] = bytes.Clone(key)
 	})
 }
 

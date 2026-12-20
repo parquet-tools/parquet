@@ -3,6 +3,8 @@ package parquet_test
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"reflect"
 	"testing"
 	"testing/synctest"
@@ -405,6 +407,94 @@ func TestKeyRetrieverDeadline(t *testing.T) {
 				})
 				require.ErrorIs(t, err, context.DeadlineExceeded)
 			})
+		})
+	}
+}
+
+func TestEncryptionOptionsCopyAtCall(t *testing.T) {
+	footerKey, footerID := []byte("0123456789abcdef"), []byte("footer-id")
+	retriever := func(_ context.Context, metadata []byte) ([]byte, error) {
+		if !bytes.Equal(metadata, footerID) {
+			return nil, errors.New("unknown footer key metadata")
+		}
+		return bytes.Clone(footerKey), nil
+	}
+	// keys holds one side's copy of every byte argument.
+	type keys struct{ footer, footerID, column, prefix, fileUnique []byte }
+	fresh := func() keys {
+		return keys{bytes.Clone(footerKey), bytes.Clone(footerID), []byte("fedcba9876543210"), []byte("prefix"), []byte("file-unique1")}
+	}
+	scribble := func(k keys, c byte) {
+		for _, b := range [][]byte{k.footer, k.footerID, k.column, k.prefix, k.fileUnique} {
+			b[0] = c
+		}
+	}
+	tests := []struct {
+		name   string
+		writer func(keys) []parquet.WriterOption
+		reader func(keys) []parquet.ReaderOption
+	}{
+		{
+			"footer key",
+			func(k keys) []parquet.WriterOption { return []parquet.WriterOption{parquet.WithFooterKey(k.footer)} },
+			func(k keys) []parquet.ReaderOption { return []parquet.ReaderOption{parquet.WithFooterKey(k.footer)} },
+		},
+		{
+			"encryption config",
+			func(k keys) []parquet.WriterOption {
+				return []parquet.WriterOption{parquet.WithEncryption(parquet.EncryptionConfig{FooterKey: k.footer})}
+			},
+			func(k keys) []parquet.ReaderOption { return []parquet.ReaderOption{parquet.WithFooterKey(k.footer)} },
+		},
+		{
+			"footer key metadata",
+			func(k keys) []parquet.WriterOption {
+				return []parquet.WriterOption{parquet.WithFooterKeyMetadata(k.footerID), parquet.WithKeyRetriever(retriever)}
+			},
+			func(keys) []parquet.ReaderOption { return []parquet.ReaderOption{parquet.WithKeyRetriever(retriever)} },
+		},
+		{
+			"supplied AAD prefix",
+			func(k keys) []parquet.WriterOption {
+				return []parquet.WriterOption{parquet.WithFooterKey(k.footer), parquet.WithAADPrefix(k.prefix), parquet.WithSupplyAADPrefix(true)}
+			},
+			func(k keys) []parquet.ReaderOption {
+				return []parquet.ReaderOption{parquet.WithFooterKey(k.footer), parquet.WithAADPrefix(k.prefix)}
+			},
+		},
+		{
+			"column key",
+			func(k keys) []parquet.WriterOption {
+				return []parquet.WriterOption{parquet.WithFooterKey(k.footer), parquet.WithColumnEncrypted("name", parquet.ColumnKey(k.column))}
+			},
+			func(k keys) []parquet.ReaderOption {
+				return []parquet.ReaderOption{parquet.WithFooterKey(k.footer), parquet.WithColumnKey("name", k.column)}
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Each side changes its bytes differently once its options exist, so a late copy fails the round trip.
+			w := fresh()
+			writerOpts := append(tc.writer(w), parquet.WithAADFileUnique(w.fileUnique))
+			scribble(w, 'X')
+			var buf bytes.Buffer
+			pw, err := parquet.NewWriter[testRow](t.Context(), &buf, writerOpts...)
+			require.NoError(t, err)
+			require.NoError(t, pw.Write(t.Context(), testRow{ID: 1, Name: "a"}))
+			require.NoError(t, pw.Close())
+
+			r := fresh()
+			readerOpts := tc.reader(r)
+			scribble(r, 'Y')
+			pr, err := parquet.NewReader[testRow](t.Context(), bytes.NewReader(buf.Bytes()), int64(buf.Len()), readerOpts...)
+			require.NoError(t, err)
+			rows := make([]testRow, 2)
+			n, err := pr.Read(t.Context(), rows)
+			require.ErrorIs(t, err, io.EOF)
+			require.Equal(t, []testRow{{ID: 1, Name: "a"}}, rows[:n])
+			require.Equal(t, []byte("file-unique1"), pr.FileCryptoMetaData().GetEncryptionAlgorithm().GetAES_GCM_V1().GetAadFileUnique())
+			require.NoError(t, pr.Close())
 		})
 	}
 }
