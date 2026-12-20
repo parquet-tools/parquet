@@ -57,6 +57,8 @@ func (pw *ParquetWriter) WriteStop(ctx context.Context) (retErr error) {
 		return perr.Errorf(perr.ErrInvalidFile, "writer schema is not initialized")
 	}
 	pw.stopped = true
+	// Until the tail magic is written, a panic the caller recovers from leaves this for the next WriteStop.
+	pw.stopErr = errStopInterrupted
 
 	var err error
 	if err = pw.flush(true); err != nil {
@@ -119,7 +121,7 @@ func (pw *ParquetWriter) WriteStop(ctx context.Context) (retErr error) {
 	if _, err = pw.write([]byte(tailMagic)); err != nil {
 		return fmt.Errorf("write magic tail: %w", err)
 	}
-
+	pw.stopErr = nil
 	return nil
 }
 
@@ -266,7 +268,24 @@ func (pw *ParquetWriter) Flush(ctx context.Context, flag bool) error {
 	return pw.flush(flag)
 }
 
+// errStopInterrupted and errFlushInterrupted mark a call that panicked, possibly between writes to the destination.
+var (
+	errStopInterrupted  = perr.Errorf(perr.ErrIncompleteFile, "previous WriteStop was interrupted by a panic; file is incomplete")
+	errFlushInterrupted = perr.Errorf(perr.ErrIncompleteFile, "flush was interrupted by a panic")
+)
+
+// flush runs flushBuffered so that a panic the caller recovers from leaves the file marked incomplete.
 func (pw *ParquetWriter) flush(flag bool) error {
+	pw.fileErr = errFlushInterrupted
+	err := pw.flushBuffered(flag)
+	if pw.fileErr == errFlushInterrupted {
+		pw.fileErr = nil
+	}
+	return err
+}
+
+// flushBuffered converts buffered rows to pages and, with flag or a full row group, writes the row group.
+func (pw *ParquetWriter) flushBuffered(flag bool) error {
 	if pw.SchemaHandler == nil {
 		return perr.Errorf(perr.ErrSchemaMismatch, "schema handler not initialized")
 	}

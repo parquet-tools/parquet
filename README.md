@@ -116,7 +116,12 @@ func main() {
 }
 ```
 
-`Close` and `CloseContext` write the footer. `CreateFile`, `CreateCSVFile`, and `CreateJSONFile` own the file they create and close it once finalization starts; `NewWriter`, `NewCSVWriter`, and `NewJSONWriter` leave the `io.Writer` they were given for the caller to close. They are idempotent after successful finalization. If a deferred writer has no schema yet, supply one with `SetSchemaFromJSON` and retry. A failure after finalization begins leaves the writer stopped, and later calls report that the file is incomplete.
+`Close` and `CloseContext` write the footer, and are idempotent after successful finalization.
+
+- `CreateFile`, `CreateCSVFile`, and `CreateJSONFile` own the file they create and close it once finalization starts. `NewWriter`, `NewCSVWriter`, and `NewJSONWriter` leave the `io.Writer` they were given for the caller to close.
+- If a deferred writer has no schema yet, supply one with `SetSchemaFromJSON` and retry.
+- A failure after finalization begins leaves the writer stopped, and later `Close` calls report that the file is incomplete.
+- A flush or `Close` that panics, for example in the `io.Writer`, counts as a failure at that point if the caller recovers, so a later `Close` also reports that the file is incomplete.
 
 ### Read a File
 

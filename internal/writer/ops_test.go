@@ -940,3 +940,75 @@ func TestFlushThreshold(t *testing.T) {
 		})
 	}
 }
+
+// panicOnWriteN panics on its panicOn-th Write call only, as a destination with a bug might.
+type panicOnWriteN struct {
+	panicOn int
+	count   int
+}
+
+func (w *panicOnWriteN) Write(data []byte) (int, error) {
+	w.count++
+	if w.count == w.panicOn {
+		panic("destination panicked")
+	}
+	return len(data), nil
+}
+
+func TestRecoveredPanicLeavesFileIncomplete(t *testing.T) {
+	type rec struct {
+		ID int64 `parquet:"name=id, type=INT64"`
+	}
+	ctx := t.Context()
+	writeRows := func(pw *ParquetWriter, n int) error {
+		for i := range n {
+			if err := pw.Write(ctx, rec{ID: int64(i)}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	// A recovered panic leaves the writer as a write error at the same point would: a broken flush makes
+	// every call report the file incomplete, a broken WriteStop leaves the writer closed.
+	tests := []struct {
+		name      string
+		panicOn   int // the first Write call is the header magic
+		opts      []WriterOption
+		op        func(pw *ParquetWriter) error
+		wantWrite error
+	}{
+		{"flush", 2, nil, func(pw *ParquetWriter) error {
+			if err := writeRows(pw, 1); err != nil {
+				return err
+			}
+			return pw.Flush(ctx, true)
+		}, perr.ErrIncompleteFile},
+		{"automatic flush in Write", 2, []WriterOption{WithPageSize(8), WithRowGroupSize(8)}, func(pw *ParquetWriter) error {
+			return writeRows(pw, 20)
+		}, perr.ErrIncompleteFile},
+		{"WriteStop flushing rows", 2, nil, func(pw *ParquetWriter) error {
+			if err := writeRows(pw, 1); err != nil {
+				return err
+			}
+			return pw.WriteStop(ctx)
+		}, perr.ErrIncompleteFile},
+		{"WriteStop footer", 2, nil, func(pw *ParquetWriter) error { return pw.WriteStop(ctx) }, perr.ErrWriterClosed},
+		{"WriteStop tail magic", 4, nil, func(pw *ParquetWriter) error { return pw.WriteStop(ctx) }, perr.ErrWriterClosed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fw := &panicOnWriteN{panicOn: tt.panicOn}
+			pw, err := NewParquetWriter(ctx, fw, new(rec), append([]WriterOption{WithNP(1)}, tt.opts...)...)
+			require.NoError(t, err)
+			require.PanicsWithValue(t, "destination panicked", func() { _ = tt.op(pw) })
+			written := fw.count
+
+			// A caller that recovers must not be able to finish the file as if nothing happened.
+			require.ErrorIs(t, pw.Write(ctx, rec{ID: 99}), tt.wantWrite)
+			require.ErrorIs(t, pw.Flush(ctx, true), tt.wantWrite)
+			require.ErrorIs(t, pw.WriteStop(ctx), perr.ErrIncompleteFile)
+			require.ErrorIs(t, pw.WriteStop(ctx), perr.ErrIncompleteFile)
+			require.Equal(t, written, fw.count)
+		})
+	}
+}

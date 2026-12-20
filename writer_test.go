@@ -700,3 +700,30 @@ func BenchmarkWriterSnapshots(b *testing.B) {
 	})
 	require.NoError(b, w.Close())
 }
+
+// panicOnTailMagic panics while the trailing magic is written, after everything else reached buf.
+type panicOnTailMagic struct {
+	buf      bytes.Buffer
+	panicked bool
+}
+
+func (w *panicOnTailMagic) Write(p []byte) (int, error) {
+	if !w.panicked && w.buf.Len() > 0 && string(p) == "PAR1" {
+		w.panicked = true
+		panic("destination panicked")
+	}
+	return w.buf.Write(p)
+}
+
+func TestCloseAfterRecoveredPanic(t *testing.T) {
+	dst := &panicOnTailMagic{}
+	w, err := parquet.NewWriter[testRow](t.Context(), dst)
+	require.NoError(t, err)
+	require.NoError(t, w.Write(t.Context(), testRow{ID: 1, Name: "a"}))
+	require.PanicsWithValue(t, "destination panicked", func() { _ = w.Close() })
+
+	// A caller that recovers and closes again must learn the file is incomplete before publishing dst.
+	require.ErrorIs(t, w.Close(), parquet.ErrIncompleteFile)
+	_, err = parquet.NewReader[testRow](t.Context(), bytes.NewReader(dst.buf.Bytes()), int64(dst.buf.Len()))
+	require.Error(t, err)
+}
