@@ -60,8 +60,10 @@ func (p *Page) GetRLDLFromRawData(schemaHandler *schema.SchemaHandler) (int64, i
 	var err error
 
 	if p.Header.GetType() == format.PageType_DATA_PAGE_V2 {
-		maxDefinitionLevel, _ := schemaHandler.MaxDefinitionLevel(p.Path)
-		maxRepetitionLevel, _ := schemaHandler.MaxRepetitionLevel(p.Path)
+		var maxRepetitionLevel, maxDefinitionLevel int32
+		if _, maxRepetitionLevel, maxDefinitionLevel, err = columnLevels(schemaHandler, p.Path); err != nil {
+			return 0, 0, err
+		}
 		buf, values, err = p.extractV2LevelBuffers(maxRepetitionLevel, maxDefinitionLevel)
 		if err != nil {
 			return 0, 0, fmt.Errorf("extract v2 level buffers: %w", err)

@@ -567,6 +567,16 @@ func TestReadDictionaryPageBody_NilHeader(t *testing.T) {
 	require.Contains(t, err.Error(), "missing DictionaryPageHeader")
 }
 
+func TestReadDictionaryPageBody_MissingColumn(t *testing.T) {
+	schemaHandler := &schema.SchemaHandler{
+		SchemaElements: []*format.SchemaElement{{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)}},
+		MapIndex:       map[string]int32{"dict_col": 0},
+	}
+	pageHeader := &format.PageHeader{Type: format.PageType_DICTIONARY_PAGE, DictionaryPageHeader: &format.DictionaryPageHeader{}}
+	_, err := readDictionaryPageBody(pageHeader, []byte{}, []string{"other_col"}, "other_col", schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32})
+	require.EqualError(t, err, "column other_col is not in the schema")
+}
+
 func TestReadPageV2Data_NilHeader(t *testing.T) {
 	pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE_V2}
 	_, _, err := readPageV2Data(nil, pageHeader, &format.ColumnMetaData{}, nil, PageReadOptions{}, 1, 1)

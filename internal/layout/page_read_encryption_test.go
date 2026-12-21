@@ -203,7 +203,7 @@ func testColumnMetaData() *format.ColumnMetaData {
 	return &format.ColumnMetaData{
 		Type:         format.Type_INT32,
 		Codec:        format.CompressionCodec_UNCOMPRESSED,
-		PathInSchema: []string{"test_col"},
+		PathInSchema: []string{"Test_col"},
 	}
 }
 

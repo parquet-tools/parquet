@@ -82,6 +82,10 @@ func TestPageDecoderErrors(t *testing.T) {
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "negative")
 	p.Header.DataPageHeader.NumValues = 2
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 1), "exceeds column chunk")
+	path := p.Path
+	p.Path = []string{sh.GetRootInName(), "Missing"}
+	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "is not in the schema")
+	p.Path = path
 	p.Header.DataPageHeader = nil
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "missing")
 	p.Header.Type = format.PageType_DATA_PAGE_V2

@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -18,7 +19,7 @@ func TestGetRLDLFromRawData(t *testing.T) {
 	schemaElements := []*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
-			NumChildren:    common.ToPtr(int32(2)),
+			NumChildren:    common.ToPtr(int32(3)),
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 		},
 		{
@@ -31,9 +32,17 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			Type:           common.ToPtr(format.Type_INT32),
 			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
 		},
+		{
+			Name:           "repeated_field",
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
+		},
 	}
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
+	// V2 level sections are RLE runs without a length prefix.
+	repLevels := encoding.WriteRLEInt32([]int32{0, 1, 0}, 1)
+	defLevels := encoding.WriteRLEInt32([]int32{1, 1, 1}, 1)
 
 	tests := []struct {
 		name           string
@@ -55,7 +64,7 @@ func TestGetRLDLFromRawData(t *testing.T) {
 					DefinitionLevelsByteLength: 0,
 					RepetitionLevelsByteLength: 0,
 				}
-				page.Path = []string{"parquet_go_root", "required_field"}
+				page.Path = []string{"Parquet_go_root", "Required_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// Create raw data for DATA_PAGE_V2 (empty RL and DL, then data)
@@ -73,24 +82,20 @@ func TestGetRLDLFromRawData(t *testing.T) {
 				page.Header.DataPageHeaderV2 = &format.DataPageHeaderV2{
 					NumValues:                  3,
 					NumNulls:                   0,
-					NumRows:                    3,
+					NumRows:                    2,
 					Encoding:                   format.Encoding_PLAIN,
-					DefinitionLevelsByteLength: 4,
-					RepetitionLevelsByteLength: 4,
+					DefinitionLevelsByteLength: int32(len(defLevels)),
+					RepetitionLevelsByteLength: int32(len(repLevels)),
 				}
-				page.Path = []string{"parquet_go_root", "optional_field"}
+				page.Path = []string{"Parquet_go_root", "Repeated_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
-				// Create raw data: RL (4 bytes) + DL (4 bytes) + data (4 bytes)
-				page.RawData = []byte{
-					0x01, 0x02, 0x03, 0x04, // repetition levels
-					0x05, 0x06, 0x07, 0x08, // definition levels
-					0x09, 0x0A, 0x0B, 0x0C, // data
-				}
+				// Rows [1, 2] and [3]: repetition levels, then definition levels, then values.
+				page.RawData = slices.Concat(repLevels, defLevels, []byte{1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0})
 				return page
 			},
 			expectedValues: 3,
-			expectedRows:   3,
+			expectedRows:   2,
 		},
 		{
 			name: "data_page_v2_with_levels",
@@ -105,10 +110,10 @@ func TestGetRLDLFromRawData(t *testing.T) {
 					DefinitionLevelsByteLength: 1,
 					RepetitionLevelsByteLength: 2,
 				}
-				page.Path = []string{"parquet_go_root", "required_field"}
+				page.Path = []string{"Parquet_go_root", "Required_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
-				// Provide exactly enough data: 2 bytes RL + 1 byte DL + 1 byte data = 4 bytes
+				// A required column has no levels, so the level bytes some writers still declare are skipped.
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04}
 				return page
 			},
@@ -126,7 +131,7 @@ func TestGetRLDLFromRawData(t *testing.T) {
 					DefinitionLevelEncoding: format.Encoding_RLE,
 					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
-				page.Path = []string{"parquet_go_root", "required_field"}
+				page.Path = []string{"Parquet_go_root", "Required_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// Simple data that should pass through uncompressed
@@ -145,7 +150,7 @@ func TestGetRLDLFromRawData(t *testing.T) {
 					NumValues: 2,
 					Encoding:  format.Encoding_PLAIN,
 				}
-				page.Path = []string{"parquet_go_root", "required_field"}
+				page.Path = []string{"Parquet_go_root", "Required_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04}
@@ -159,7 +164,7 @@ func TestGetRLDLFromRawData(t *testing.T) {
 			setupPage: func() *Page {
 				page := NewPage()
 				page.Header.Type = format.PageType_INDEX_PAGE
-				page.Path = []string{"parquet_go_root", "required_field"}
+				page.Path = []string{"Parquet_go_root", "Required_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04}
@@ -186,7 +191,7 @@ func TestGetRLDLFromRawData(t *testing.T) {
 					DefinitionLevelEncoding: format.Encoding_RLE,
 					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
-				page.Path = []string{"parquet_go_root", "required_field"}
+				page.Path = []string{"Parquet_go_root", "Required_field"}
 				page.CompressType = format.CompressionCodec_SNAPPY
 				page.RawData = compressedData
 				return page
@@ -213,7 +218,7 @@ func TestGetRLDLFromRawData(t *testing.T) {
 					DefinitionLevelEncoding: format.Encoding_RLE,
 					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
-				page.Path = []string{"parquet_go_root", "required_field"}
+				page.Path = []string{"Parquet_go_root", "Required_field"}
 				page.CompressType = format.CompressionCodec_SNAPPY
 				page.RawData = compressedData
 				return page
@@ -231,7 +236,7 @@ func TestGetRLDLFromRawData(t *testing.T) {
 					DefinitionLevelEncoding: format.Encoding_RLE,
 					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
-				page.Path = []string{"parquet_go_root", "required_field"}
+				page.Path = []string{"Parquet_go_root", "Required_field"}
 				page.CompressType = format.CompressionCodec_SNAPPY // Use compression with invalid data
 
 				// Invalid compressed data
@@ -290,10 +295,17 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 
+	levels := func(vals []int32) []byte {
+		buf, err := encoding.WriteRLEBitPackedHybridInt32(vals, 1)
+		require.NoError(t, err)
+		return buf
+	}
 	tests := []struct {
-		name        string
-		setupPage   func() *Page
-		expectError bool
+		name           string
+		setupPage      func() *Page
+		expectError    bool
+		expectedValues int64
+		expectedRows   int64
 	}{
 		{
 			name: "optional_field_with_nulls",
@@ -306,19 +318,15 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 					DefinitionLevelEncoding: format.Encoding_RLE,
 					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
-				page.Path = []string{"parquet_go_root", "optional_field"}
+				page.Path = []string{"Parquet_go_root", "Optional_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
-				// Create RLE encoded data for definition levels (some nulls)
-				// Format: bit_width(1) + length(4) + data
-				page.RawData = []byte{
-					0x01, 0x03, 0x00, 0x00, 0x00, // Definition levels: 3 values with bit width 1
-					0x01, 0x03, 0x00, 0x00, 0x00, // Repetition levels: 3 values with bit width 1
-					0x01, 0x02, 0x03, // Data values
-				}
+				// A field that is not repeated has no repetition levels; the middle value is null.
+				page.RawData = append(levels([]int32{1, 0, 1}), 1, 0, 0, 0, 3, 0, 0, 0)
 				return page
 			},
-			expectError: false,
+			expectedValues: 3,
+			expectedRows:   3,
 		},
 		{
 			name: "repeated_field_with_multiple_repetition_levels",
@@ -331,18 +339,16 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 					DefinitionLevelEncoding: format.Encoding_RLE,
 					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
-				page.Path = []string{"parquet_go_root", "repeated_field"}
+				page.Path = []string{"Parquet_go_root", "Repeated_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
-				// RLE encoded repetition and definition levels
-				page.RawData = []byte{
-					0x01, 0x04, 0x00, 0x00, 0x00, 0xAA, // Repetition levels: alternating 0,1,0,1
-					0x01, 0x04, 0x00, 0x00, 0x00, 0xFF, // Definition levels: all 1s
-					0x01, 0x02, 0x03, 0x04, // Data values
-				}
+				// Two rows of two values each: repetition levels come first, then definition levels.
+				page.RawData = append(levels([]int32{0, 1, 0, 1}), levels([]int32{1, 1, 1, 1})...)
+				page.RawData = append(page.RawData, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0)
 				return page
 			},
-			expectError: false,
+			expectedValues: 4,
+			expectedRows:   2,
 		},
 		{
 			name: "data_page_v2_with_empty_levels",
@@ -357,14 +363,15 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 					DefinitionLevelsByteLength: 0, // No definition levels
 					RepetitionLevelsByteLength: 0, // No repetition levels
 				}
-				page.Path = []string{"parquet_go_root", "required_field"}
+				page.Path = []string{"Parquet_go_root", "Required_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 				// Only data, no level data
 				page.RawData = []byte{0x01, 0x02, 0x03, 0x04}
 				return page
 			},
-			expectError: false,
+			expectedValues: 2,
+			expectedRows:   2,
 		},
 		{
 			name: "data_page_with_truncated_levels",
@@ -372,23 +379,20 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 				page := NewDataPage()
 				page.Header.Type = format.PageType_DATA_PAGE
 				page.Header.DataPageHeader = &format.DataPageHeader{
-					NumValues:               10, // More values than actual data
+					NumValues:               3,
 					Encoding:                format.Encoding_PLAIN,
 					DefinitionLevelEncoding: format.Encoding_RLE,
 					RepetitionLevelEncoding: format.Encoding_RLE,
 				}
-				page.Path = []string{"parquet_go_root", "optional_field"}
+				page.Path = []string{"Parquet_go_root", "Optional_field"}
 				page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
-				// RLE data that would provide more values than numValues
-				page.RawData = []byte{
-					0x01, 0x05, 0x00, 0x00, 0x00, 0xFF, // Definition levels: 5 values
-					0x01, 0x05, 0x00, 0x00, 0x00, 0x00, // Repetition levels: 5 values
-					0x01, 0x02, 0x03, 0x04, 0x05, // Data values
-				}
+				// The level stream holds five levels, but only the page's three values are read.
+				page.RawData = append(levels([]int32{1, 1, 1, 1, 1}), 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0)
 				return page
 			},
-			expectError: false, // Should truncate to numValues
+			expectedValues: 3,
+			expectedRows:   3,
 		},
 	}
 
@@ -403,10 +407,8 @@ func TestGetRLDLFromRawDataComplexScenarios(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-
-			// Basic validation
-			require.GreaterOrEqual(t, numValues, int64(0))
-			require.GreaterOrEqual(t, numRows, int64(0))
+			require.Equal(t, tt.expectedValues, numValues)
+			require.Equal(t, tt.expectedRows, numRows)
 
 			// Verify DataTable was created
 			require.NotNil(t, page.DataTable)
@@ -567,12 +569,15 @@ func TestGetRLDLFromRawData_V2InvalidLevels(t *testing.T) {
 		NumValues:                  1,
 		DefinitionLevelsByteLength: -1,
 	}
-	page.Path = []string{"parquet_go_root", "col"}
+	page.Path = []string{"Parquet_go_root", "Col"}
 	page.CompressType = format.CompressionCodec_UNCOMPRESSED
 
 	_, _, err := page.GetRLDLFromRawData(schemaHandler)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "extract v2 level buffers")
+	require.ErrorContains(t, err, "extract v2 level buffers")
+
+	page.Path = []string{"Parquet_go_root", "Missing"}
+	_, _, err = page.GetRLDLFromRawData(schemaHandler)
+	require.EqualError(t, err, "column Parquet_go_root.Missing is not in the schema")
 }
 
 func TestDecodeDataPageLevels_DefinitionLevelError(t *testing.T) {

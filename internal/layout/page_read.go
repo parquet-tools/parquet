@@ -9,6 +9,7 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -126,9 +127,11 @@ func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *sch
 	page.Path = make([]string, 0)
 	page.Path = append(page.Path, schemaHandler.GetRootInName())
 	page.Path = append(page.Path, colMetaData.GetPathInSchema()...)
-	pathIndex := schemaHandler.MapIndex[common.PathToStr(page.Path)]
-	schema := schemaHandler.SchemaElements[pathIndex]
-	page.Schema = schema
+	se, err := columnElement(schemaHandler, common.PathToStr(page.Path))
+	if err != nil {
+		return nil, err
+	}
+	page.Schema = se
 	if opt.Decryptor != nil && (pageHeader.GetType() == format.PageType_DATA_PAGE || pageHeader.GetType() == format.PageType_DATA_PAGE_V2) {
 		opt.Decryptor.PageOrdinal++
 	}
@@ -231,11 +234,14 @@ func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.Sch
 	path = append(path, schemaHandler.GetRootInName())
 	path = append(path, colMetaData.GetPathInSchema()...)
 	name := common.PathToStr(path)
+	// Check the column before reading and decompressing the page body for it.
+	_, maxRepetitionLevel, maxDefinitionLevel, err := columnLevels(schemaHandler, path)
+	if err != nil {
+		return nil, 0, 0, err
+	}
 
 	var buf, values []byte
 	if pageHeader.GetType() == format.PageType_DATA_PAGE_V2 {
-		maxDefinitionLevel, _ := schemaHandler.MaxDefinitionLevel(path)
-		maxRepetitionLevel, _ := schemaHandler.MaxRepetitionLevel(path)
 		buf, values, err = readPageV2Data(thriftReader, pageHeader, colMetaData, opt.Compressor, opt, maxRepetitionLevel, maxDefinitionLevel)
 	} else {
 		buf, err = readPageV1Data(thriftReader, pageHeader, colMetaData, opt.Compressor, opt)
@@ -265,4 +271,34 @@ func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.Sch
 	default:
 		return nil, 0, 0, fmt.Errorf("error page type %v", pageHeader.GetType())
 	}
+}
+
+// columnElement returns the leaf schema element at an internal column path, which a missing path must not alias to the root.
+func columnElement(sh *schema.SchemaHandler, path string) (*format.SchemaElement, error) {
+	idx, ok := sh.MapIndex[path]
+	if !ok || idx < 0 || int(idx) >= len(sh.SchemaElements) || sh.SchemaElements[idx] == nil {
+		return nil, fmt.Errorf("column %s is not in the schema", columnpath.FromInternal(sh.InPathToExPath, path))
+	}
+	// A group has no physical type, and GetType would read it as BOOLEAN.
+	if sh.SchemaElements[idx].Type == nil {
+		return nil, fmt.Errorf("column %s is not a leaf in the schema", columnpath.FromInternal(sh.InPathToExPath, path))
+	}
+	return sh.SchemaElements[idx], nil
+}
+
+// columnLevels returns the leaf schema element at an internal column path and its maximum repetition and definition levels.
+func columnLevels(sh *schema.SchemaHandler, path []string) (*format.SchemaElement, int32, int32, error) {
+	se, err := columnElement(sh, common.PathToStr(path))
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	maxRL, err := sh.MaxRepetitionLevel(path)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	maxDL, err := sh.MaxDefinitionLevel(path)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	return se, maxRL, maxDL, nil
 }
