@@ -750,7 +750,7 @@ A timestamp the column cannot hold fails the write rather than being stored as a
 | `OPTIONAL` | `V1 *int32` with tag `parquet:"name=v1, type=INT32"` | Use a pointer for optional fields |
 | `REPEATED` | `V1 []int32` with tag `parquet:"name=v1, type=INT32, repetitiontype=REPEATED"` | Use a slice with `repetitiontype=REPEATED` |
 
-An `OPTIONAL` field must be a pointer, including `[]byte`, LIST, MAP, and struct fields; that is the only way the writer can tell a present value from a null. The one exception is a `VARIANT` column, which may also be an interface such as `any`. A writer created from a Go struct rejects any other `OPTIONAL` field. A writer created from a JSON schema, a `*parquet.SchemaHandler`, or a `[]*format.SchemaElement` has no Go type to check, so structs written through it must follow the same rule themselves. Readers still accept non-pointer `OPTIONAL` fields and read a null as the zero value.
+An `OPTIONAL` field must be a pointer, including `[]byte`, LIST, MAP, and struct fields; that is the only way the writer can tell a present value from a null. The one exception is a `VARIANT` column, which may also be an interface such as `any`. A writer created from a Go struct rejects any other `OPTIONAL` field. A writer created from a JSON schema, a `*parquet.SchemaHandler`, or a `[]*format.SchemaElement` has no Go type to check, so it writes a non-pointer field as present, never as a null. Readers still accept non-pointer `OPTIONAL` fields and read a null as the zero value.
 
 LIST and REPEATED are different in the Parquet format. Prefer LIST for list data. Standard and non-standard LIST/MAP layouts are both supported.
 

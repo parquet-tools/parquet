@@ -45,11 +45,16 @@ func TestRowEncoderPlanHelpers(t *testing.T) {
 		LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32, IsSigned: true}},
 	}))
 
-	// classifyFastField fallback when type doesn't match.
-	cn := &compiledNode{elem: &format.SchemaElement{Type: &tInt32}, plainDirectInt: true}
+	// classifyFastField falls back when the type, or a pointer for the repetition, doesn't match.
+	cn := &compiledNode{elem: &format.SchemaElement{Type: &tInt32}, plainDirectInt: true, isRequired: true}
 	require.Equal(t, fkGeneric, classifyFastField(cn, reflect.TypeFor[int64]()))
 	require.Equal(t, fkInt32, classifyFastField(cn, reflect.TypeFor[int32]()))
+	require.Equal(t, fkGeneric, classifyFastField(cn, reflect.TypeFor[*int32]()))
+	cn.isRequired = false
 	require.Equal(t, fkPtrInt32, classifyFastField(cn, reflect.TypeFor[*int32]()))
+	require.Equal(t, fkGeneric, classifyFastField(cn, reflect.TypeFor[int32]()))
+	cn.isRepeated = true
+	require.Equal(t, fkGeneric, classifyFastField(cn, reflect.TypeFor[*int32]()))
 }
 
 func TestRowEncoderRejectsInconsistentPaths(t *testing.T) {

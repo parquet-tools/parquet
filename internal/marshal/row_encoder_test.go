@@ -436,3 +436,90 @@ func TestRowEncoderTextRollback(t *testing.T) {
 		require.Len(t, tbl.Values, 1)
 	}
 }
+
+func TestRowEncoderDefinitionLevels(t *testing.T) {
+	// A present value raises an OPTIONAL level once; pointers and interfaces around it add none.
+	one, two := int32(1), int32(2)
+	onePtr, nilPtr := &one, (*int32)(nil)
+	repeatedJSON := `{"Tag":"name=root","Fields":[{"Tag":"name=v, type=INT32, repetitiontype=REPEATED"}]}`
+	groupJSON := `{"Tag":"name=root","Fields":[{"Tag":"name=v, repetitiontype=REPEATED","Fields":[{"Tag":"name=a, type=INT32"}]}]}`
+	optionalGroupJSON := `{"Tag":"name=root","Fields":[{"Tag":"name=v, repetitiontype=REPEATED","Fields":[{"Tag":"name=a, type=INT32, repetitiontype=OPTIONAL"}]}]}`
+	repeatedMap := new(struct {
+		V []map[string]int32 `parquet:"name=v, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32, repetitiontype=REPEATED"`
+	})
+	testCases := map[string]struct {
+		schema any
+		row    any
+		values []any
+		dls    []int32
+	}{
+		"repeated-pointers": {
+			schema: new(struct {
+				V []*int32 `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+			}),
+			row: struct{ V []*int32 }{V: []*int32{&one, &two}}, values: []any{one, two}, dls: []int32{1, 1},
+		},
+		"repeated-group": {
+			schema: groupJSON, row: struct{ V []struct{ A int32 } }{V: []struct{ A int32 }{{A: one}, {A: two}}},
+			values: []any{one, two}, dls: []int32{1, 1},
+		},
+		"repeated-group-empty-map-element": {
+			schema: optionalGroupJSON, row: map[string]any{"V": []any{map[string]any{}, map[string]any{"A": one}}},
+			values: []any{nil, one}, dls: []int32{1, 2},
+		},
+		"repeated-map-empty-element": {
+			schema: repeatedMap, row: struct{ V []map[string]int32 }{V: []map[string]int32{{}, {"a": two}}},
+			values: []any{nil, two}, dls: []int32{1, 2},
+		},
+		"repeated-map-row": {
+			schema: repeatedJSON, row: map[string]any{"V": []any{one}}, values: []any{one}, dls: []int32{1},
+		},
+		"optional-double-pointer": {
+			schema: new(struct {
+				V **int32 `parquet:"name=v, type=INT32, repetitiontype=OPTIONAL"`
+			}),
+			row: struct{ V **int32 }{V: &onePtr}, values: []any{one}, dls: []int32{1},
+		},
+		"optional-double-pointer-inner-nil": {
+			schema: new(struct {
+				V **int32 `parquet:"name=v, type=INT32, repetitiontype=OPTIONAL"`
+			}),
+			row: struct{ V **int32 }{V: &nilPtr}, values: []any{nil}, dls: []int32{0},
+		},
+		"list-map-row": {
+			schema: `{"Tag":"name=root","Fields":[{"Tag":"name=l, type=LIST, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=element, type=INT32, repetitiontype=OPTIONAL"}]}]}`,
+			row:    map[string]any{"L": []any{one, nil}}, values: []any{one, nil}, dls: []int32{3, 2},
+		},
+		"map-map-row": {
+			schema: `{"Tag":"name=root","Fields":[{"Tag":"name=m, type=MAP, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=key, type=BYTE_ARRAY, convertedtype=UTF8"},{"Tag":"name=value, type=INT32, repetitiontype=OPTIONAL"}]}]}`,
+			row:    map[string]any{"M": map[string]any{"a": two}}, values: []any{two}, dls: []int32{3},
+		},
+		"optional-without-pointer": {
+			schema: `{"Tag":"name=root","Fields":[{"Tag":"name=v, inname=V, type=INT32, repetitiontype=OPTIONAL"}]}`,
+			row:    struct{ V int32 }{V: two}, values: []any{two}, dls: []int32{1},
+		},
+		"list-struct-without-pointer": {
+			schema: `{"Tag":"name=root","Fields":[{"Tag":"name=l, type=LIST, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=element, type=INT32"}]}]}`,
+			row:    struct{ L []int32 }{L: []int32{one}}, values: []any{one}, dls: []int32{2},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			var sh *schema.SchemaHandler
+			var err error
+			if js, ok := tc.schema.(string); ok {
+				sh, err = schema.NewSchemaHandlerFromJSON(js)
+			} else {
+				sh, err = schema.NewSchemaHandlerFromStruct(tc.schema)
+			}
+			require.NoError(t, err)
+			re, err := NewRowEncoder(sh)
+			require.NoError(t, err)
+			require.NoError(t, re.Append(tc.row))
+			// The last leaf is the one each case checks: the only one, or a MAP's value.
+			tbl := re.Tables()[sh.ValueColumns[len(sh.ValueColumns)-1]]
+			require.Equal(t, tc.values, tbl.Values)
+			require.Equal(t, tc.dls, tbl.DefinitionLevels)
+		})
+	}
+}

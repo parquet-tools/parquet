@@ -287,6 +287,10 @@ func classifyFastField(cn *compiledNode, ft reflect.Type) fastFieldKind {
 		return fkGeneric
 	}
 	isPtr := ft.Kind() == reflect.Pointer
+	// The fast paths write a pointer at its OPTIONAL level and any other value as REQUIRED.
+	if cn.isRepeated || isPtr == cn.isRequired {
+		return fkGeneric
+	}
 	if isPtr {
 		ft = ft.Elem()
 	}
@@ -320,4 +324,12 @@ func classifyFastField(cn *compiledNode, ft reflect.Type) fastFieldKind {
 		}
 	}
 	return fkGeneric
+}
+
+// presentDL is the level a present value reaches at cn: only an OPTIONAL node adds one.
+func (cn *compiledNode) presentDL(dl int32) int32 {
+	if cn.isRequired || cn.isRepeated {
+		return dl
+	}
+	return dl + 1
 }

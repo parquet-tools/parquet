@@ -102,14 +102,10 @@ func (re *RowEncoder) encodeMapStruct(cn *compiledNode, val reflect.Value, dl, r
 			}
 			continue
 		}
-		childDL := dl
 		if mv.Kind() == reflect.Interface {
 			mv = mv.Elem()
-			if mv.IsValid() && !child.isVariant && !child.isRequired {
-				childDL++
-			}
 		}
-		if err := re.encodeValue(child, mv, childDL, rl, guard); err != nil {
+		if err := re.encodeValue(child, mv, dl, rl, guard); err != nil {
 			return err
 		}
 	}

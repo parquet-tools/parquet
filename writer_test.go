@@ -3,6 +3,7 @@ package parquet_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"math"
@@ -726,4 +727,54 @@ func TestCloseAfterRecoveredPanic(t *testing.T) {
 	require.ErrorIs(t, w.Close(), parquet.ErrIncompleteFile)
 	_, err = parquet.NewReader[testRow](t.Context(), bytes.NewReader(dst.buf.Bytes()), int64(dst.buf.Len()))
 	require.Error(t, err)
+}
+
+func TestWriterPointerAndInterfaceLevels(t *testing.T) {
+	// A value raises an OPTIONAL level once, so pointer elements, pointer chains and map rows read back.
+	ctx := context.Background()
+	t.Run("struct", func(t *testing.T) {
+		type row struct {
+			V []*int32  `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+			S []*string `parquet:"name=s, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=REPEATED"`
+			P **int32   `parquet:"name=p, type=INT32, repetitiontype=OPTIONAL"`
+		}
+		one, two, a := int32(1), int32(2), "a"
+		onePtr, nilPtr := &one, (*int32)(nil)
+		first := row{V: []*int32{&one, &two}, S: []*string{&a}, P: &onePtr}
+		var out bytes.Buffer
+		require.NoError(t, writeAll(ctx, &out, []row{first, {P: &nilPtr}}))
+		r, err := parquet.NewReader[row](ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, r.Close()) }()
+		var got []row
+		for v, err := range r.Rows(ctx) {
+			require.NoError(t, err)
+			got = append(got, v)
+		}
+		require.Equal(t, []row{first, {}}, got)
+	})
+	t.Run("map-rows", func(t *testing.T) {
+		jsonSchema := `{"Tag":"name=root","Fields":[
+			{"Tag":"name=r, type=INT32, repetitiontype=REPEATED"},
+			{"Tag":"name=l, type=LIST, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=element, type=INT32, repetitiontype=OPTIONAL"}]},
+			{"Tag":"name=m, type=MAP, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=key, type=BYTE_ARRAY, convertedtype=UTF8"},{"Tag":"name=value, type=INT32, repetitiontype=OPTIONAL"}]},
+			{"Tag":"name=g, repetitiontype=REPEATED","Fields":[{"Tag":"name=a, type=INT32, repetitiontype=OPTIONAL"}]}]}`
+		rows := []any{map[string]any{
+			"R": []any{int32(1), int32(2)}, "L": []any{int32(3), nil}, "M": map[string]any{"a": int32(4)},
+			"G": []any{map[string]any{}, map[string]any{"A": int32(5)}},
+		}}
+		var out bytes.Buffer
+		require.NoError(t, writeAll(ctx, &out, rows, parquet.WithSchema(jsonSchema)))
+		r, err := parquet.NewReader[any](ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, r.Close()) }()
+		var got []any
+		for v, err := range r.Rows(ctx) {
+			require.NoError(t, err)
+			got = append(got, v)
+		}
+		data, err := json.Marshal(got)
+		require.NoError(t, err)
+		require.JSONEq(t, `[{"r":[1,2],"l":[3,null],"m":{"a":4},"g":[{"a":null},{"a":5}]}]`, string(data))
+	})
 }
