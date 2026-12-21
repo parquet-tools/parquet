@@ -196,11 +196,36 @@ func (s *unmarshalState) handleStruct(po reflect.Value, tc *tableContext, index 
 		}
 		s.prevFieldIndex = f.Index
 	}
-	po = po.FieldByIndex(s.prevFieldIndex)
+	po, err := fieldByIndex(po, s.prevFieldIndex, true)
+	if err != nil {
+		return po, index, false, fmt.Errorf("field %q: %w", name, err)
+	}
 	if !po.IsValid() {
 		return po, index, false, fmt.Errorf("field access resulted in invalid value for field %q", name)
 	}
 	return po, index, false, nil
+}
+
+// fieldByIndex is reflect.Value.FieldByIndex, but with alloc it allocates a nil embedded struct pointer as encoding/json does.
+func fieldByIndex(v reflect.Value, index []int, alloc bool) (reflect.Value, error) {
+	for i, x := range index {
+		if i > 0 && v.Kind() == reflect.Pointer {
+			if v.IsNil() && !alloc {
+				// The field is unreachable, so it already holds its zero value.
+				return reflect.Value{}, nil
+			}
+			if v.IsNil() {
+				// An unexported embedded type cannot be allocated through reflection.
+				if !v.CanSet() {
+					return reflect.Value{}, fmt.Errorf("cannot set embedded pointer to unexported struct %v", v.Type().Elem())
+				}
+				v.Set(reflect.New(v.Type().Elem()))
+			}
+			v = v.Elem()
+		}
+		v = v.Field(x)
+	}
+	return v, nil
 }
 
 // storesUnsignedBits reports whether the unsigned annotation spans the physical integer.

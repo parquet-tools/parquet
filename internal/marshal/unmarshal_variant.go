@@ -52,9 +52,13 @@ func leaveVariantAbsent(root reflect.Value, path []string, pathLevels []int32, d
 	for pathLevels[i] <= dl {
 		i++
 	}
-	target, err := navigateToVariantTarget(root, path[:i+1], types.Variant{}, rowIdx, sliceRecords)
+	target, err := navigateToVariantTarget(root, path[:i+1], types.Variant{}, rowIdx, sliceRecords, true)
 	if err != nil {
 		return false, fmt.Errorf("navigate variant target: %w", err)
+	}
+	// A nil embedded pointer stays nil when the field promoted through it is absent.
+	if !target.IsValid() {
+		return true, nil
 	}
 	if i < len(path)-1 || isVariantPointer(target) || target.Kind() == reflect.Interface {
 		target.SetZero()
@@ -162,7 +166,8 @@ func variantSliceRow(rows reflect.Value, rowIdx, pathIndex int, sliceRecords map
 	return rows, fmt.Errorf("row index %d out of bounds for slice at path index %d", rowIdx, pathIndex)
 }
 
-func navigateToVariantTarget(root reflect.Value, path []string, variant types.Variant, rowIdx int, sliceRecords map[any]*SliceRecord) (reflect.Value, error) {
+// navigateToVariantTarget walks to the field at the end of path; when absent, it returns an invalid value instead of allocating an embedded pointer to that field.
+func navigateToVariantTarget(root reflect.Value, path []string, variant types.Variant, rowIdx int, sliceRecords map[any]*SliceRecord, absent bool) (reflect.Value, error) {
 	po := root
 	for i := 1; i < len(path); i++ {
 		if !po.IsValid() {
@@ -188,9 +193,9 @@ func navigateToVariantTarget(root reflect.Value, path []string, variant types.Va
 			continue
 
 		case reflect.Struct:
-			field := po.FieldByName(path[i])
-			if !field.IsValid() {
-				return po, fmt.Errorf("field %q not found at path index %d", path[i], i)
+			field, err := variantStructField(po, path, i, absent)
+			if err != nil || !field.IsValid() {
+				return field, err
 			}
 			po = field
 
@@ -217,9 +222,22 @@ func navigateToVariantTarget(root reflect.Value, path []string, variant types.Va
 	return po, nil
 }
 
+// variantStructField returns the field of po named path[i], or an invalid value for an absent last field behind a nil embedded pointer.
+func variantStructField(po reflect.Value, path []string, i int, absent bool) (reflect.Value, error) {
+	f, ok := po.Type().FieldByName(path[i])
+	if !ok {
+		return po, fmt.Errorf("field %q not found at path index %d", path[i], i)
+	}
+	field, err := fieldByIndex(po, f.Index, !absent || i < len(path)-1)
+	if err != nil {
+		return po, fmt.Errorf("field %q: %w", path[i], err)
+	}
+	return field, nil
+}
+
 // setVariantValue navigates the struct path and sets a variant value at the specified location.
 func setVariantValue(root reflect.Value, path []string, variant types.Variant, rowIdx int, sliceRecords map[any]*SliceRecord) error {
-	po, err := navigateToVariantTarget(root, path, variant, rowIdx, sliceRecords)
+	po, err := navigateToVariantTarget(root, path, variant, rowIdx, sliceRecords, false)
 	if err != nil {
 		return fmt.Errorf("navigate variant target: %w", err)
 	}
