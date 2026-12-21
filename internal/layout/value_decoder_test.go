@@ -111,6 +111,30 @@ func TestValueDecoderInvalid(t *testing.T) {
 		_, err := newValueDecoder(bytes.NewReader(tt.data), tt.method, tt.typ, tt.count, 0)
 		require.Error(t, err)
 	}
+	// Each encoding decodes only the types it can hold, even on an all-null page; the stream is never read.
+	for _, tt := range []struct {
+		method format.Encoding
+		typ    format.Type
+		errMsg string
+	}{
+		{format.Encoding(-1), format.Type_INT32, "unknown Encoding method: <UNSET>"},
+		{format.Encoding_DELTA_BINARY_PACKED, format.Type_FLOAT, "DELTA_BINARY_PACKED requires INT32 or INT64, not FLOAT"},
+		{format.Encoding_BYTE_STREAM_SPLIT, format.Type_BOOLEAN, "BYTE_STREAM_SPLIT requires FLOAT, DOUBLE, INT32, INT64 or FIXED_LEN_BYTE_ARRAY, not BOOLEAN"},
+		{format.Encoding_RLE, format.Type_FLOAT, "RLE requires BOOLEAN, INT32 or INT64, not FLOAT"},
+		{format.Encoding_RLE, format.Type_DOUBLE, "RLE requires BOOLEAN, INT32 or INT64, not DOUBLE"},
+		{format.Encoding_RLE, format.Type_BYTE_ARRAY, "RLE requires BOOLEAN, INT32 or INT64, not BYTE_ARRAY"},
+		{format.Encoding_BIT_PACKED, format.Type_FIXED_LEN_BYTE_ARRAY, "BIT_PACKED requires BOOLEAN, INT32 or INT64, not FIXED_LEN_BYTE_ARRAY"},
+		{format.Encoding_BIT_PACKED, format.Type_INT96, "BIT_PACKED requires BOOLEAN, INT32 or INT64, not INT96"},
+		{format.Encoding_DELTA_BYTE_ARRAY, format.Type_INT32, "DELTA_BYTE_ARRAY requires BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY, not INT32"},
+		{format.Encoding_DELTA_BYTE_ARRAY, format.Type_BOOLEAN, "DELTA_BYTE_ARRAY requires BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY, not BOOLEAN"},
+		{format.Encoding_DELTA_LENGTH_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY, "DELTA_LENGTH_BYTE_ARRAY requires BYTE_ARRAY, not FIXED_LEN_BYTE_ARRAY"},
+		{format.Encoding_DELTA_LENGTH_BYTE_ARRAY, format.Type_INT64, "DELTA_LENGTH_BYTE_ARRAY requires BYTE_ARRAY, not INT64"},
+	} {
+		for _, count := range []uint64{0, 1} {
+			_, err := newValueDecoder(bytes.NewReader([]byte{0, 0, 0, 0}), tt.method, tt.typ, count, 4)
+			require.EqualError(t, err, tt.errMsg)
+		}
+	}
 	d, err := newValueDecoder(bytes.NewReader(nil), format.Encoding_PLAIN, format.Type_INT32, 1, 0)
 	require.NoError(t, err)
 	_, err = d.next()
