@@ -33,6 +33,10 @@ type valueDecoder struct {
 }
 
 func newValueDecoder(reader *bytes.Reader, method format.Encoding, dataType format.Type, count, width uint64) (*valueDecoder, error) {
+	// An all-null page opens no stream, but its encoding must still fit the column.
+	if err := checkValueEncoding(method, dataType); err != nil {
+		return nil, err
+	}
 	d := &valueDecoder{reader: reader, method: method, dataType: dataType, count: count, width: width, limit: DefaultMaxDecodedBatchBytes, budget: DefaultMaxDecodedBatchBytes}
 	if count == 0 {
 		return d, nil
@@ -52,9 +56,6 @@ func newValueDecoder(reader *bytes.Reader, method format.Encoding, dataType form
 			d.ints, err = encoding.NewIntDecoder(reader, 1, count, false, false)
 		}
 	case format.Encoding_DELTA_BINARY_PACKED:
-		if dataType != format.Type_INT32 && dataType != format.Type_INT64 {
-			return nil, fmt.Errorf("DELTA_BINARY_PACKED requires INT32 or INT64")
-		}
 		d.delta, err = encoding.NewDeltaDecoder(reader, count, dataType == format.Type_INT32)
 	case format.Encoding_DELTA_BYTE_ARRAY:
 		d.prefixes, err = openDeltaSection(reader, count)
@@ -69,22 +70,56 @@ func newValueDecoder(reader *bytes.Reader, method format.Encoding, dataType form
 			d.width = 4
 		case format.Type_DOUBLE, format.Type_INT64:
 			d.width = 8
-		case format.Type_FIXED_LEN_BYTE_ARRAY:
-		default:
-			return nil, fmt.Errorf("unsupported BYTE_STREAM_SPLIT type %v", dataType)
 		}
 		if d.width == 0 || count > uint64(reader.Len())/d.width {
 			return nil, io.ErrUnexpectedEOF
 		}
 		d.split = make([]byte, count*d.width)
 		_, err = io.ReadFull(reader, d.split)
-	default:
-		return nil, fmt.Errorf("unknown Encoding method: %v", method)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return d, nil
+}
+
+// checkValueEncoding rejects an encoding that cannot carry values of the column's physical type.
+func checkValueEncoding(method format.Encoding, dataType format.Type) error {
+	var want string
+	switch method {
+	case format.Encoding_PLAIN, format.Encoding_PLAIN_DICTIONARY, format.Encoding_RLE_DICTIONARY:
+		return nil
+	case format.Encoding_RLE, format.Encoding_BIT_PACKED:
+		// Any other type would decode as zero-width integers, such as a FLOAT page of zeros.
+		if defaultBitWidth(dataType) != 0 {
+			return nil
+		}
+		want = "BOOLEAN, INT32 or INT64"
+	case format.Encoding_DELTA_BINARY_PACKED:
+		if dataType == format.Type_INT32 || dataType == format.Type_INT64 {
+			return nil
+		}
+		want = "INT32 or INT64"
+	case format.Encoding_DELTA_BYTE_ARRAY:
+		if dataType == format.Type_BYTE_ARRAY || dataType == format.Type_FIXED_LEN_BYTE_ARRAY {
+			return nil
+		}
+		want = "BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY"
+	case format.Encoding_DELTA_LENGTH_BYTE_ARRAY:
+		if dataType == format.Type_BYTE_ARRAY {
+			return nil
+		}
+		want = "BYTE_ARRAY"
+	case format.Encoding_BYTE_STREAM_SPLIT:
+		switch dataType {
+		case format.Type_FLOAT, format.Type_DOUBLE, format.Type_INT32, format.Type_INT64, format.Type_FIXED_LEN_BYTE_ARRAY:
+			return nil
+		}
+		want = "FLOAT, DOUBLE, INT32, INT64 or FIXED_LEN_BYTE_ARRAY"
+	default:
+		return fmt.Errorf("unknown Encoding method: %v", method)
+	}
+	return fmt.Errorf("%v requires %s, not %v", method, want, dataType)
 }
 
 func openDeltaSection(reader *bytes.Reader, count uint64) (*encoding.DeltaDecoder, error) {
