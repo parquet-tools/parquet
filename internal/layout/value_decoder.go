@@ -193,6 +193,10 @@ func (d *valueDecoder) skip(count uint64) error {
 	if count > d.count-d.index {
 		return io.ErrUnexpectedEOF
 	}
+	// A decoder for a page without values, such as an all-null one, opens no stream to advance.
+	if count == 0 {
+		return nil
+	}
 	if d.ints != nil {
 		if err := d.ints.Skip(count); err != nil {
 			return err

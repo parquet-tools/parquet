@@ -2,6 +2,7 @@ package encoding
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 )
@@ -17,17 +18,17 @@ type deltaHeader struct {
 // readDeltaHeader parses and validates a delta header holding at most maxValues values.
 func readDeltaHeader(bytesReader *bytes.Reader, maxValues uint64) (deltaHeader, error) {
 	var h deltaHeader
-	blockSize, err := ReadUnsignedVarInt(bytesReader)
+	blockSize, err := binary.ReadUvarint(bytesReader)
 	if err != nil {
 		return h, err
 	}
-	if h.numMiniblocks, err = ReadUnsignedVarInt(bytesReader); err != nil {
+	if h.numMiniblocks, err = binary.ReadUvarint(bytesReader); err != nil {
 		return h, err
 	}
-	if h.numValues, err = ReadUnsignedVarInt(bytesReader); err != nil {
+	if h.numValues, err = binary.ReadUvarint(bytesReader); err != nil {
 		return h, err
 	}
-	if h.firstValueZigZag, err = ReadUnsignedVarInt(bytesReader); err != nil {
+	if h.firstValueZigZag, err = binary.ReadUvarint(bytesReader); err != nil {
 		return h, err
 	}
 	if h.numMiniblocks == 0 {

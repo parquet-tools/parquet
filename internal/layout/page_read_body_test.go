@@ -151,9 +151,48 @@ func TestPrefixV2Levels_WithRll(t *testing.T) {
 }
 
 func TestPrefixV2Levels_NoLevels(t *testing.T) {
+	// A page without values carries empty sections, which keep their zero-length prefixes.
 	res, err := prefixV2Levels(0, 0, nil, nil, 1, 1)
 	require.NoError(t, err)
-	require.Empty(t, res)
+	require.Equal(t, make([]byte, 8), res)
+}
+
+func TestReadEmptyV2Page(t *testing.T) {
+	for _, repetition := range []format.FieldRepetitionType{
+		format.FieldRepetitionType_REQUIRED,
+		format.FieldRepetitionType_OPTIONAL,
+		format.FieldRepetitionType_REPEATED,
+	} {
+		t.Run(repetition.String(), func(t *testing.T) {
+			sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+				{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+				{Name: "col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(repetition)},
+			})
+			require.NoError(t, err)
+			path, name := leafPathName(sh, "Col")
+			maxRL, _ := sh.MaxRepetitionLevel(path)
+			maxDL, _ := sh.MaxDefinitionLevel(path)
+			header := &format.PageHeader{
+				Type:             format.PageType_DATA_PAGE_V2,
+				DataPageHeaderV2: &format.DataPageHeaderV2{Encoding: format.Encoding_PLAIN},
+			}
+			colMetaData := &format.ColumnMetaData{Type: format.Type_INT32, Codec: format.CompressionCodec_UNCOMPRESSED}
+
+			// Both the decoding read and the raw read a skip uses take a page with no values.
+			levels, values, err := readPageV2Data(thrift.NewTBufferedTransport(thrift.NewTMemoryBuffer(), 1024), header, colMetaData, nil, PageReadOptions{}, maxRL, maxDL)
+			require.NoError(t, err)
+			_, count, rows, err := readDataPageBody(header, levels, values, path, name, sh, colMetaData, 0)
+			require.NoError(t, err)
+			require.Zero(t, count)
+			require.Zero(t, rows)
+
+			page := &Page{Header: header, Path: path, CompressType: format.CompressionCodec_UNCOMPRESSED}
+			count, rows, err = page.GetRLDLFromRawData(sh)
+			require.NoError(t, err)
+			require.Zero(t, count)
+			require.Zero(t, rows)
+		})
+	}
 }
 
 func TestValidateV2LevelSections(t *testing.T) {
