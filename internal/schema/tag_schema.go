@@ -97,28 +97,9 @@ func (b builder) element(info *Tag) (*format.SchemaElement, error) {
 		}
 	}
 
-	if info.convertedType != "" {
-		if ct, err := format.ConvertedTypeFromString(info.convertedType); err == nil {
-			schema.ConvertedType = &ct
-		} else {
-			return nil, fmt.Errorf("field [%s] with convertedtype [%s]: %w", info.InName, info.convertedType, err)
-		}
+	if err := annotate(schema, info); err != nil {
+		return nil, err
 	}
-
-	var logicalType *format.LogicalType
-	var err error
-	if len(info.logicalTypeFields) > 0 {
-		logicalType, err = newLogicalTypeFromFieldsMap(info.logicalTypeFields)
-		if err != nil {
-			return nil, fmt.Errorf("create logicaltype from field map: %w", err)
-		}
-	} else {
-		logicalType = newLogicalTypeFromConvertedType(schema, info)
-	}
-
-	schema.LogicalType = logicalType
-	syncConvertedType(schema)
-
 	applyFixedTypeLength(schema, info)
 
 	if b.forRead {
@@ -128,5 +109,46 @@ func (b builder) element(info *Tag) (*format.SchemaElement, error) {
 		return nil, fmt.Errorf("validate schema element [%s]: %w", info.ExName, err)
 	}
 
+	return schema, nil
+}
+
+// annotate sets the converted and logical types that info names on schema.
+func annotate(schema *format.SchemaElement, info *Tag) error {
+	if info.convertedType != "" {
+		ct, err := format.ConvertedTypeFromString(info.convertedType)
+		if err != nil {
+			return fmt.Errorf("field [%s] with convertedtype [%s]: %w", info.InName, info.convertedType, err)
+		}
+		schema.ConvertedType = &ct
+	}
+	if len(info.logicalTypeFields) > 0 {
+		logicalType, err := newLogicalTypeFromFieldsMap(info.logicalTypeFields)
+		if err != nil {
+			return fmt.Errorf("create logicaltype from field map: %w", err)
+		}
+		schema.LogicalType = logicalType
+	} else {
+		schema.LogicalType = newLogicalTypeFromConvertedType(schema, info)
+	}
+	syncConvertedType(schema)
+	return nil
+}
+
+// group builds the element of a group field, keeping the LIST or MAP annotation its tag names.
+func (b builder) group(info *Tag, numChildren int32) (*format.SchemaElement, error) {
+	schema := format.NewSchemaElement()
+	schema.Name = info.InName
+	rt := info.RepetitionType
+	schema.RepetitionType = &rt
+	schema.NumChildren = &numChildren
+	if err := annotate(schema, info); err != nil {
+		return nil, err
+	}
+	if b.forRead {
+		discardIncompatibleAnnotation(schema)
+	}
+	if err := ValidateSchemaElement(schema); err != nil {
+		return nil, fmt.Errorf("validate schema element [%s]: %w", info.ExName, err)
+	}
 	return schema, nil
 }

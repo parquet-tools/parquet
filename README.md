@@ -317,6 +317,14 @@ jsonSchema := `{
 }`
 ```
 
+A field without a `type` is a group. It keeps the `convertedtype` or `logicaltype` its tag names, so a LIST or MAP can be spelled out level by level, while `type=LIST` and `type=MAP` build the levels for you. An annotation that does not fit a group, such as `convertedtype=UTF8`, fails the schema. Group annotations used to be dropped.
+
+A spelled-out LIST or MAP takes JSON rows shaped the way it reads back:
+
+- A three-level LIST takes an array of elements, and a MAP with a key and a value takes an object.
+- A two-level LIST, such as one whose repeated group is named `array`, takes an array of its repeated field's values.
+- A MAP without a value takes an object holding its repeated group, such as `{"m":{"entries":[{"k":1}]}}`.
+
 A `Writer[any]` created without a schema takes one from `SetSchemaFromJSON` before its first row. A schema the writer rejects, such as a BOOLEAN column with dictionary encoding, leaves its current schema in place, and the schema cannot change once rows are written. `WithColumnEncrypted` paths are resolved against each new schema, which must contain them.
 
 On a `Reader[any]`, `SetSchemaFromJSON` makes later rows an anonymous struct type inferred from the new schema, even when that schema matches every field of a named struct. To keep receiving a named type, read with `Reader[T]` for that struct; its rows stay `T` across schema replacements.
@@ -773,6 +781,12 @@ The reader recognizes LIST and MAP groups by their annotation and structure.
 - A MAP's repeated group and its two fields can have any names. The first field is the key and the second the value, whatever they are called. For example, Impala names the repeated group `map`, and some writers use `entries`. Such a file reads into a Go map declared with `type=MAP`. Without a schema it infers as a map, where it used to infer as a struct holding the repeated group.
 - A group annotated `MAP_KEY_VALUE` that is not inside a MAP reads as a MAP. Some old writers used that annotation in place of `MAP`, and the spec's backward-compatibility rules accept it.
 - A MAP may omit its value. Go has no map type for keys alone, so such a MAP reads as a struct holding its repeated group. PyArrow and Polars read it as a list of keys.
+
+Writers always use the spec's MAP layout, whatever schema they are given:
+
+- The repeated group and its fields are named `key_value`, `key` and `value`, or just `key_value` and `key` in a MAP without a value. A JSON schema, `*parquet.SchemaHandler` or `[]*format.SchemaElement` that names them otherwise, such as a schema copied from an Impala file, used to keep its names. LIST levels still keep theirs.
+- A MAP annotated `MAP_KEY_VALUE` is written as `MAP`.
+- `WithColumnEncrypted` paths use these names too, so a key column is `parquet.PathToStr([]string{"m", "key_value", "key"})`.
 
 ## Encoding Support
 

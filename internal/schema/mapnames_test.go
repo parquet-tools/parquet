@@ -149,6 +149,20 @@ func TestNewSchemaHandlerFromJSONMapNames(t *testing.T) {
 			inPath: []string{"Root", "M", "Key_value", "Value"},
 			exPath: []string{"root", "m", "key_value", "v"},
 		},
+		"spelled_out": {
+			schema: `{"Tag":"name=root","Fields":[{"Tag":"name=m, convertedtype=MAP","Fields":[
+				{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[
+				{"Tag":"name=k, type=INT32"},{"Tag":"name=v, type=INT32, repetitiontype=OPTIONAL"}]}]}]}`,
+			inPath: []string{"Root", "M", "Key_value", "Value"},
+			exPath: []string{"root", "m", "entries", "v"},
+		},
+		"logical_type": {
+			schema: `{"Tag":"name=root","Fields":[{"Tag":"name=m, logicaltype=MAP","Fields":[
+				{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[
+				{"Tag":"name=k, type=INT32"},{"Tag":"name=v, type=INT32, repetitiontype=OPTIONAL"}]}]}]}`,
+			inPath: []string{"Root", "M", "Key_value", "Value"},
+			exPath: []string{"root", "m", "entries", "v"},
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -158,6 +172,37 @@ func TestNewSchemaHandlerFromJSONMapNames(t *testing.T) {
 			got, err := sh.GetType(common.PathToStr([]string{"Root", "M"}))
 			require.NoError(t, err)
 			require.Equal(t, reflect.TypeFor[map[int32]*int32](), got)
+		})
+	}
+}
+
+func TestUseSpecMapNames(t *testing.T) {
+	legacy := mapSchema("map", "key", "value")
+	legacy[1].ConvertedType = common.ToPtr(format.ConvertedType_MAP_KEY_VALUE)
+	tests := map[string]struct {
+		schema []*format.SchemaElement
+		inPath []string // of the second field
+		exPath []string
+	}{
+		"custom_names":  {schema: mapSchema("entries", "k", "v"), inPath: []string{"Root", "M", "Key_value", "Value"}, exPath: []string{"root", "m", "key_value", "value"}},
+		"swapped_names": {schema: mapSchema("key_value", "value", "key"), inPath: []string{"Root", "M", "Key_value", "Value"}, exPath: []string{"root", "m", "key_value", "value"}},
+		"legacy_map":    {schema: legacy, inPath: []string{"Root", "M", "Key_value", "Value"}, exPath: []string{"root", "m", "key_value", "value"}},
+		"not_a_map":     {schema: mapSchema("entries", "k", "v", "w"), inPath: []string{"Root", "M", "Entries", "V"}, exPath: []string{"root", "m", "entries", "v"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			original := common.CloneMetadata(tt.schema)
+			sh, err := NewSchemaHandlerFromSchemaList(tt.schema)
+			require.NoError(t, err)
+			// A handler without a cached children map builds one.
+			sh.childrenMap = nil
+			UseSpecMapNames(sh)
+			require.Equal(t, common.PathToStr(tt.inPath), sh.ExPathToInPath[common.PathToStr(tt.exPath)])
+			require.Equal(t, format.ConvertedType_MAP, sh.SchemaElements[1].GetConvertedType())
+			lt := sh.SchemaElements[1].LogicalType
+			require.Equal(t, name == "legacy_map", lt != nil && lt.IsSetMAP())
+			// The caller's elements keep the legacy annotation.
+			require.Equal(t, original, tt.schema)
 		})
 	}
 }
@@ -214,6 +259,10 @@ func TestKeyOnlyMap(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, reflect.Struct, got.Kind())
 			require.False(t, ReadsAsMap(sh, 1))
+
+			UseSpecMapNames(sh)
+			require.Equal(t, keyPath, sh.ExPathToInPath[common.PathToStr([]string{"root", "m", "key_value", "key"})])
+			require.Equal(t, format.ConvertedType_MAP, sh.SchemaElements[1].GetConvertedType())
 		})
 	}
 }

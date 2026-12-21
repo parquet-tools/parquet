@@ -918,6 +918,34 @@ func TestNewSchemaHandlerFromSchemaListListWrapperNames(t *testing.T) {
 	}
 }
 
+func TestNewSchemaHandlerFromJSONListWrapperNames(t *testing.T) {
+	list := func(parent, wrapper string) string {
+		return `{"Tag":"name=root","Fields":[{"Tag":"` + parent + `, convertedtype=LIST","Fields":[
+			{"Tag":"name=` + wrapper + `, repetitiontype=REPEATED","Fields":[{"Tag":"name=x, type=INT32"}]}]}]}`
+	}
+	tests := map[string]struct {
+		schema      string
+		wantWrapper bool
+		inPath      []string
+		exPath      []string
+	}{
+		// The spec's legacy rules compare the names in the file, not the internal ones.
+		"legacy_array":       {schema: list("name=v", "array"), inPath: []string{"Root", "V", "Array", "X"}, exPath: []string{"root", "v", "array", "x"}},
+		"legacy_tuple":       {schema: list("name=v, inname=Vee", "v_tuple"), inPath: []string{"Root", "Vee", "V_tuple", "X"}, exPath: []string{"root", "v", "v_tuple", "x"}},
+		"three_level_bag":    {schema: list("name=v", "bag"), wantWrapper: true, inPath: []string{"Root", "V", "List", "Element"}, exPath: []string{"root", "v", "bag", "x"}},
+		"three_level_inname": {schema: list("name=v, inname=Vee", "vee_tuple"), wantWrapper: true, inPath: []string{"Root", "Vee", "List", "Element"}, exPath: []string{"root", "v", "vee_tuple", "x"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			sh, err := NewSchemaHandlerFromJSON(tt.schema)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantWrapper, sh.IsListWrapper(2))
+			require.Equal(t, tt.wantWrapper, ReadsAsList(sh, 1))
+			require.Equal(t, common.PathToStr(tt.inPath), sh.ExPathToInPath[common.PathToStr(tt.exPath)])
+		})
+	}
+}
+
 func TestIsListWrapper(t *testing.T) {
 	sh, err := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{{Name: "root"}})
 	require.NoError(t, err)

@@ -230,6 +230,8 @@ func (pw *ParquetWriter) start() error {
 // initSchema configures the footer and writer options that depend on the schema.
 func (pw *ParquetWriter) initSchema() error {
 	if pw.SchemaHandler != nil {
+		// The handler is the writer's own copy, so options resolve against the names the file gets.
+		schema.UseSpecMapNames(pw.SchemaHandler)
 		// Keep the old schema intact until replacement succeeds.
 		pw.Footer.Schema = slices.Clone(pw.SchemaHandler.SchemaElements)
 	}
