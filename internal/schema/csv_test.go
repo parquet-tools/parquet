@@ -229,6 +229,15 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			metadata:          []string{},
 			expectedNumFields: func() *int { n := 1; return &n }(), // just root
 		},
+		{
+			name:     "explicit_inname",
+			metadata: []string{"name=foo, inname=bar, type=INT32"},
+			validateSchema: func(t *testing.T, schema *SchemaHandler) {
+				requirePathsMatchInfos(t, schema)
+				inPath := common.PathToStr([]string{common.ParGoRootInName, "Bar"})
+				require.Equal(t, common.PathToStr([]string{common.ParGoRootExName, "foo"}), schema.InPathToExPath[inPath])
+			},
+		},
 		// Error Cases - Schema Element Errors
 		{
 			name: "invalid_scale_value",
