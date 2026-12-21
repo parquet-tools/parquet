@@ -489,6 +489,19 @@ func TestReadPlain(t *testing.T) {
 				count:       1,
 				expectError: true,
 			},
+			{
+				name:        "short_second_value",
+				input:       []byte("helloworldabcdefghijk"),
+				count:       2,
+				expectError: true,
+			},
+			{
+				// Checked against the input before a slice of this many values is allocated.
+				name:        "count_far_past_data",
+				input:       []byte("helloworldab"),
+				count:       maxAllowedCount,
+				expectError: true,
+			},
 		}
 
 		for _, tc := range testCases {
@@ -588,4 +601,16 @@ func TestReadPlain(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestReadPlainBOOLEANReadsPackedBytes(t *testing.T) {
+	// Three values take one byte, leaving the next for its reader; nine need two.
+	reader := bytes.NewReader([]byte{0x05, 0xAA})
+	values, err := ReadPlainBOOLEAN(reader, 3)
+	require.NoError(t, err)
+	require.Equal(t, []any{true, false, true}, values)
+	require.Equal(t, 1, reader.Len())
+
+	_, err = ReadPlainBOOLEAN(bytes.NewReader([]byte{0xFF}), 9)
+	require.ErrorContains(t, err, "9 values need 2 bytes but 1 remain")
 }

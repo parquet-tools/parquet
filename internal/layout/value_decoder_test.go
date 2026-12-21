@@ -121,6 +121,31 @@ func TestValueDecoderInvalid(t *testing.T) {
 	require.ErrorIs(t, err, io.EOF)
 }
 
+func TestValueDecoderNoValues(t *testing.T) {
+	// An all-null page decodes no values, and its batch still skips zero of them first.
+	for _, tt := range []struct {
+		method format.Encoding
+		typ    format.Type
+	}{
+		{format.Encoding_PLAIN, format.Type_INT96},
+		{format.Encoding_RLE_DICTIONARY, format.Type_INT32},
+		{format.Encoding_DELTA_BINARY_PACKED, format.Type_INT32},
+		{format.Encoding_DELTA_BINARY_PACKED, format.Type_INT64},
+		{format.Encoding_DELTA_LENGTH_BYTE_ARRAY, format.Type_BYTE_ARRAY},
+		{format.Encoding_DELTA_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY},
+		{format.Encoding_BYTE_STREAM_SPLIT, format.Type_DOUBLE},
+	} {
+		t.Run(tt.method.String()+"/"+tt.typ.String(), func(t *testing.T) {
+			d, err := newValueDecoder(bytes.NewReader(nil), tt.method, tt.typ, 0, 4)
+			require.NoError(t, err)
+			require.NoError(t, d.skip(0))
+			require.ErrorIs(t, d.skip(1), io.ErrUnexpectedEOF)
+			_, err = d.next()
+			require.ErrorIs(t, err, io.EOF)
+		})
+	}
+}
+
 func TestValueDecoderMalformedStreams(t *testing.T) {
 	oneLength := func(n int64) []byte { return encoding.WriteDeltaINT64([]any{n}) }
 	cases := []struct {

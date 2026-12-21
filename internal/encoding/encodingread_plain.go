@@ -33,28 +33,22 @@ func ReadPlain(bytesReader *bytes.Reader, dataType format.Type, cnt, bitWidth ui
 }
 
 func ReadPlainBOOLEAN(bytesReader *bytes.Reader, cnt uint64) ([]any, error) {
-	var (
-		res []any
-		err error
-	)
-
 	if err := validateCount(cnt); err != nil {
 		return nil, fmt.Errorf("ReadPlainBOOLEAN: %w", err)
 	}
-	res = make([]any, cnt)
-	resInt, err := ReadBitPacked(bytesReader, uint64(cnt<<1), 1)
-	if err != nil {
-		return res, err
+	// Values are packed eight to a byte, least significant bit first.
+	size := (cnt + 7) / 8
+	if remaining := uint64(bytesReader.Len()); size > remaining {
+		return nil, fmt.Errorf("ReadPlainBOOLEAN: %d values need %d bytes but %d remain", cnt, size, remaining)
 	}
-
-	for i := range int(cnt) {
-		if resInt[i].(int64) > 0 {
-			res[i] = true
-		} else {
-			res[i] = false
-		}
+	packed := make([]byte, size)
+	// The size was checked against the bytes.Reader above.
+	_, _ = bytesReader.Read(packed)
+	res := make([]any, cnt)
+	for i := range res {
+		res[i] = packed[i/8]>>(i%8)&1 == 1
 	}
-	return res, err
+	return res, nil
 }
 
 func ReadPlainINT32(bytesReader *bytes.Reader, cnt uint64) ([]any, error) {
@@ -81,16 +75,19 @@ func ReadPlainINT96(bytesReader *bytes.Reader, cnt uint64) ([]any, error) {
 	if err := validateCount(cnt); err != nil {
 		return nil, fmt.Errorf("ReadPlainINT96: %w", err)
 	}
-	var err error
-	res := make([]any, cnt)
-	cur := make([]byte, 12)
-	for i := range int(cnt) {
-		if _, err = bytesReader.Read(cur); err != nil {
-			break
-		}
-		res[i] = string(cur[:12])
+	// A short value is corrupt, not one to pad with zeros, and the count is checked before allocating.
+	size := cnt * 12
+	if remaining := uint64(bytesReader.Len()); size > remaining {
+		return nil, fmt.Errorf("ReadPlainINT96: %d values need %d bytes but %d remain: %w", cnt, size, remaining, io.ErrUnexpectedEOF)
 	}
-	return res, err
+	data := make([]byte, size)
+	// The size was checked against the bytes.Reader above.
+	_, _ = bytesReader.Read(data)
+	res := make([]any, cnt)
+	for i := range res {
+		res[i] = string(data[i*12 : i*12+12])
+	}
+	return res, nil
 }
 
 func ReadPlainFLOAT(bytesReader *bytes.Reader, cnt uint64) ([]any, error) {

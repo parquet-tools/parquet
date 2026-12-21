@@ -105,10 +105,10 @@ func validateV2LevelSections(rll, dll, maxRepetitionLevel, maxDefinitionLevel, n
 
 // prefixV2Levels prefixes V2 level sections with their lengths; values stay in their own buffer to avoid copying the page.
 func prefixV2Levels(rll, dll int32, repBuf, defBuf []byte, maxRepetitionLevel, maxDefinitionLevel int32) ([]byte, error) {
-	// Included only where the schema says those levels exist, matching what
-	// readDataPageBody reads back; writers pad the byte length even at level 0.
+	// The level decoder reads a section wherever the schema has those levels, even an empty one in a
+	// page without values; at max level 0 some writers still give a nonzero length that holds no levels.
 	buf := make([]byte, 0)
-	if rll > 0 && maxRepetitionLevel > 0 {
+	if maxRepetitionLevel > 0 {
 		tmpBuf, err := encoding.WritePlainINT32([]any{int32(rll)})
 		if err != nil {
 			return nil, fmt.Errorf("encode repetition level length: %w", err)
@@ -116,7 +116,7 @@ func prefixV2Levels(rll, dll int32, repBuf, defBuf []byte, maxRepetitionLevel, m
 		buf = append(buf, tmpBuf...)
 		buf = append(buf, repBuf...)
 	}
-	if dll > 0 && maxDefinitionLevel > 0 {
+	if maxDefinitionLevel > 0 {
 		tmpBuf, err := encoding.WritePlainINT32([]any{int32(dll)})
 		if err != nil {
 			return nil, fmt.Errorf("encode definition level length: %w", err)

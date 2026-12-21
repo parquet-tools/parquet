@@ -47,6 +47,30 @@ func TestNumericDecoderBits(t *testing.T) {
 	}
 }
 
+func TestNumericDecoderShortValue(t *testing.T) {
+	// The last PLAIN value is one byte short; it must fail rather than decode zero-padded.
+	for _, tt := range []struct {
+		typ   format.Type
+		size  int
+		width uint64
+	}{
+		{format.Type_INT32, 4, 0},
+		{format.Type_INT64, 8, 0},
+		{format.Type_INT96, 12, 0},
+		{format.Type_DOUBLE, 8, 0},
+		{format.Type_FIXED_LEN_BYTE_ARRAY, 3, 3},
+	} {
+		t.Run(tt.typ.String(), func(t *testing.T) {
+			d, err := newValueDecoder(bytes.NewReader(make([]byte, 2*tt.size-1)), format.Encoding_PLAIN, tt.typ, 2, tt.width)
+			require.NoError(t, err)
+			_, err = d.next()
+			require.NoError(t, err)
+			_, err = d.next()
+			require.Error(t, err)
+		})
+	}
+}
+
 var benchmarkNumericValue any
 
 func BenchmarkValueDecoderNumeric(b *testing.B) {

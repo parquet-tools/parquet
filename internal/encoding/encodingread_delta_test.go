@@ -184,6 +184,7 @@ func TestReadDeltaBinaryPacked_AllocationBounds(t *testing.T) {
 		// The spec requires the last used miniblock to be fully padded.
 		"unpadded-wide-miniblock": {deltaStream(1<<30, 1, 3, 20, 0, 1, 0b110), 3, nil, "remain"},
 		"block-size-zero":         {deltaStream(0, 1, 2, 0, 0, 0), 2, nil, "block size 0"},
+		"overflowing-block-size":  {append(bytes.Repeat([]byte{0x80}, 10), 0x01), 1, nil, "overflows a 64-bit integer"},
 		"block-size-not-128x":     {deltaStream(100, 1, 2, 0, 0, 0), 2, nil, "block size 100"},
 		"tiny-miniblocks":         {deltaStream(8, 4, 2, 0, 0, 0, 0, 0, 0), 2, nil, "block size 8"},
 		"miniblock-not-32x":       {deltaStream(128, 8, 2, 0), 2, nil, "values per miniblock"},
