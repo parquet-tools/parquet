@@ -221,7 +221,8 @@ func newSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHand
 	}
 	schemaHandler.childrenMap = schemaHandler.buildChildrenMap()
 	schemaHandler.normalizeListWrapperNames()
-	// The normalized List and Element fields are each an only child, so their names stay reserved.
+	schemaHandler.normalizeMapNames()
+	// Normalized fields are an only child or a MAP's key and value, so their names stay reserved.
 	for _, siblings := range schemaHandler.childrenMap {
 		schemaHandler.disambiguateSiblingNames(siblings)
 	}
@@ -238,8 +239,9 @@ func newSchemaHandlerFromTags(schemas []*format.SchemaElement, infos []*Tag) *Sc
 	}
 	sh := &SchemaHandler{SchemaElements: schemas, Infos: infos}
 	sh.childrenMap = sh.buildChildrenMap()
-	// LIST wrappers take the internal names List and Element, as when the file is read back.
+	// LIST and MAP levels take the internal names they get when the file is read back.
 	sh.normalizeListWrapperNames()
+	sh.normalizeMapNames()
 	// As in a struct schema, elements carry internal names until the writer renames them.
 	for i, info := range infos {
 		schemas[i].Name = info.InName
@@ -340,21 +342,33 @@ func (sh *SchemaHandler) normalizeListWrapperNames() {
 
 // IsListWrapper reports whether the element at idx is the repeated group of a three-level LIST.
 func (sh *SchemaHandler) IsListWrapper(idx int32) bool {
-	if idx <= 0 || int(idx) >= len(sh.SchemaElements) {
+	parentIdx, children, ok := sh.parentOf(idx)
+	if !ok {
 		return false
+	}
+	wrapperIdx, ok := sh.listWrapperIndex(parentIdx, children)
+	return ok && wrapperIdx == idx
+}
+
+// parentOf returns the parent of the element at idx and the children map to look it up in.
+func (sh *SchemaHandler) parentOf(idx int32) (int32, [][]int32, bool) {
+	if idx <= 0 || int(idx) >= len(sh.SchemaElements) {
+		return 0, nil, false
 	}
 	path := common.StrToPath(sh.IndexMap[idx])
 	parentIdx, ok := sh.MapIndex[common.PathToStr(path[:len(path)-1])]
 	if !ok {
-		return false
+		return 0, nil, false
 	}
-	// Building locally keeps this safe for concurrent readers when no map is cached.
-	children := sh.childrenMap
-	if children == nil {
-		children = sh.buildChildrenMap()
+	return parentIdx, sh.children(), true
+}
+
+// children returns the cached children map, or builds one, which keeps concurrent readers safe when none is cached.
+func (sh *SchemaHandler) children() [][]int32 {
+	if sh.childrenMap != nil {
+		return sh.childrenMap
 	}
-	wrapperIdx, ok := sh.listWrapperIndex(parentIdx, children)
-	return ok && wrapperIdx == idx
+	return sh.buildChildrenMap()
 }
 
 // listWrapperIndex returns the repeated wrapper of the LIST group at idx, if the group has one.

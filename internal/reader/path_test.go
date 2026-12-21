@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -363,6 +364,99 @@ func footerSchemaHandler(t *testing.T, data []byte) *schema.SchemaHandler {
 	return pr.fileSchemaHandler()
 }
 
+type mapNamesItem struct {
+	M map[string]int32 `parquet:"name=m, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
+}
+
+type mapNamesRecord struct {
+	M map[string]*int32 `parquet:"name=m, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32, valuerepetitiontype=OPTIONAL"`
+	L []mapNamesItem    `parquet:"name=l, type=LIST"`
+}
+
+// writeMapNamesParquet writes rows and applies mutate to the footer.
+func writeMapNamesParquet(t *testing.T, rows []mapNamesRecord, mutate func(*format.FileMetaData)) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, new(mapNamesRecord), writer.WithNP(1))
+	require.NoError(t, err)
+	for _, row := range rows {
+		require.NoError(t, pw.Write(context.Background(), row))
+	}
+	require.NoError(t, pw.WriteStop(context.Background()))
+	return rewriteFooter(t, buf.Bytes(), mutate)
+}
+
+// legacyMaps annotates every MAP the way some old writers did, with MAP_KEY_VALUE on the outer group only.
+func legacyMaps(footer *format.FileMetaData) {
+	for _, element := range footer.Schema {
+		switch element.GetConvertedType() {
+		case format.ConvertedType_MAP:
+			element.ConvertedType, element.LogicalType = common.ToPtr(format.ConvertedType_MAP_KEY_VALUE), nil
+		case format.ConvertedType_MAP_KEY_VALUE:
+			element.ConvertedType = nil
+		}
+	}
+}
+
+func TestReadMapWithAlternateNames(t *testing.T) {
+	rows := []mapNamesRecord{
+		{M: map[string]*int32{"a": common.ToPtr(int32(1)), "b": nil}, L: []mapNamesItem{{M: map[string]int32{"x": 2}}, {M: map[string]int32{}}}},
+		{M: map[string]*int32{}, L: []mapNamesItem{}},
+	}
+	rename := func(names map[string]string) func(*format.FileMetaData) {
+		return func(footer *format.FileMetaData) { renameFooterNames(footer, names, true) }
+	}
+
+	tests := []struct {
+		name            string
+		mutate          func(*format.FileMetaData)
+		caseInsensitive bool
+	}{
+		{name: "impala_names", mutate: rename(map[string]string{"key_value": "map"})},
+		{name: "custom_names", mutate: rename(map[string]string{"key_value": "entries", "key": "k", "value": "v"})},
+		{name: "swapped_names", mutate: rename(map[string]string{"key": "value", "value": "key"})},
+		{name: "custom_names_case_insensitive", mutate: rename(map[string]string{"key_value": "Entries", "key": "K", "value": "V", "m": "M"}), caseInsensitive: true},
+		{
+			name: "legacy_map_key_value",
+			mutate: func(footer *format.FileMetaData) {
+				renameFooterNames(footer, map[string]string{"key_value": "map"}, true)
+				legacyMaps(footer)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		data := writeMapNamesParquet(t, rows, tt.mutate)
+
+		t.Run(tt.name+"/typed", func(t *testing.T) {
+			pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(mapNamesRecord), WithNP(1), WithCaseInsensitive(tt.caseInsensitive))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+
+			got := make([]mapNamesRecord, len(rows))
+			require.NoError(t, pr.Read(context.Background(), &got))
+			require.Equal(t, rows, got)
+
+			internalFooter, err := pr.InternalFooter()
+			require.NoError(t, err)
+			require.Equal(t, []string{"M", "Key_value", "Value"}, internalFooter.RowGroups[0].Columns[1].MetaData.GetPathInSchema())
+		})
+
+		t.Run(tt.name+"/inferred", func(t *testing.T) {
+			pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), nil, WithNP(1))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+
+			got, err := pr.ReadByNumber(context.Background(), len(rows))
+			require.NoError(t, err)
+			jsonBytes, err := json.Marshal(got)
+			require.NoError(t, err)
+			require.JSONEq(t, `[{"m":{"a":1,"b":null},"l":[{"m":{"x":2}},{"m":{}}]},{"m":{},"l":[]}]`, strings.ToLower(string(jsonBytes)))
+		})
+	}
+}
+
 // TestReadLegacyListElementGroup covers a legacy layout whose repeated group is the element itself.
 func TestReadLegacyListElementGroup(t *testing.T) {
 	rows := []listWrapperRecord{{V: []int32{4, 5}, N: []listWrapperItem{}}}
@@ -479,9 +573,124 @@ func TestColumnResolverListAlias(t *testing.T) {
 			rootInName, _ := schemaRootInName(tt.handler)
 			rootExName, _ := schemaRootExName(tt.handler)
 			resolver := newColumnResolver(tt.handler, func() *schema.SchemaHandler { return tt.fileSH }, tt.caseInsensitive, false)
-			got, ok := resolver.listAlias(rootInName, rootExName, tt.path)
+			got, ok := resolver.collectionAlias(rootInName, rootExName, tt.path)
 			require.Equal(t, tt.wantOK, ok)
 			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestMapFieldInPath(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromStruct(new(mapNamesRecord))
+	require.NoError(t, err)
+	inPath := func(names ...string) string {
+		return common.PathToStr(append([]string{common.ParGoRootInName}, names...))
+	}
+	got, ok := mapFieldInPath(sh, inPath("M"), 1)
+	require.True(t, ok)
+	require.Equal(t, inPath("M", "Key_value", "Value"), got)
+	for _, path := range []string{inPath("Missing"), inPath("L"), inPath("M", "Key_value")} {
+		_, ok = mapFieldInPath(sh, path, 0)
+		require.False(t, ok, path)
+	}
+}
+
+func TestListElementInPath(t *testing.T) {
+	group := func(name string, numChildren int32, repetition format.FieldRepetitionType) *format.SchemaElement {
+		return &format.SchemaElement{Name: name, NumChildren: common.ToPtr(numChildren), RepetitionType: common.ToPtr(repetition)}
+	}
+	leaf := func(name string, repetition format.FieldRepetitionType) *format.SchemaElement {
+		return &format.SchemaElement{Name: name, Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(repetition)}
+	}
+	three, two := group("three", 1, format.FieldRepetitionType_REQUIRED), group("two", 1, format.FieldRepetitionType_REQUIRED)
+	three.ConvertedType, two.ConvertedType = common.ToPtr(format.ConvertedType_LIST), common.ToPtr(format.ConvertedType_LIST)
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+		{Name: common.ParGoRootExName, NumChildren: common.ToPtr(int32(2))},
+		three, group("list", 1, format.FieldRepetitionType_REPEATED), leaf("element", format.FieldRepetitionType_REQUIRED),
+		two, leaf("e", format.FieldRepetitionType_REPEATED),
+	})
+	require.NoError(t, err)
+	inPath := func(names ...string) string {
+		return common.PathToStr(append([]string{common.ParGoRootInName}, names...))
+	}
+	got, ok := listElementInPath(sh, inPath("Three"))
+	require.True(t, ok)
+	require.Equal(t, inPath("Three", "List", "Element"), got)
+	for _, path := range []string{inPath("Missing"), inPath("Two"), inPath("Three", "List")} {
+		_, ok = listElementInPath(sh, path)
+		require.False(t, ok, path)
+	}
+}
+
+func TestColumnResolverMapAlias(t *testing.T) {
+	handler, err := schema.NewSchemaHandlerFromStruct(new(mapNamesRecord))
+	require.NoError(t, err)
+	type mirroredEntry struct {
+		K string `parquet:"name=k, type=BYTE_ARRAY, convertedtype=UTF8"`
+		V *int32 `parquet:"name=v, type=INT32"`
+	}
+	type mirrored struct {
+		M struct {
+			Entries []mirroredEntry `parquet:"name=entries, repetitiontype=REPEATED"`
+		} `parquet:"name=m"`
+	}
+	mirroredHandler, err := schema.NewSchemaHandlerFromStruct(new(mirrored))
+	require.NoError(t, err)
+	type other struct {
+		X int32 `parquet:"name=x, type=INT32"`
+	}
+	otherHandler, err := schema.NewSchemaHandlerFromStruct(new(other))
+	require.NoError(t, err)
+
+	rows := []mapNamesRecord{{M: map[string]*int32{"a": nil}}}
+	fileOf := func(names map[string]string) *schema.SchemaHandler {
+		return footerSchemaHandler(t, writeMapNamesParquet(t, rows, func(footer *format.FileMetaData) { renameFooterNames(footer, names, true) }))
+	}
+	specFile := fileOf(nil)
+	customFile := fileOf(map[string]string{"key_value": "entries", "key": "k", "value": "v"})
+	swappedFile := fileOf(map[string]string{"key": "value", "value": "key"})
+	inPath := func(names ...string) string {
+		return common.PathToStr(append([]string{common.ParGoRootInName}, names...))
+	}
+	keyOnly := func(middle, key string) *schema.SchemaHandler {
+		sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+			{Name: common.ParGoRootExName, NumChildren: common.ToPtr(int32(1))},
+			{Name: "m", RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED), NumChildren: common.ToPtr(int32(1)), ConvertedType: common.ToPtr(format.ConvertedType_MAP)},
+			{Name: middle, RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), NumChildren: common.ToPtr(int32(1))},
+			{Name: key, Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+		})
+		require.NoError(t, err)
+		return sh
+	}
+
+	tests := []struct {
+		name          string
+		handler       *schema.SchemaHandler
+		fileSH        *schema.SchemaHandler
+		path          []string
+		internalFirst bool
+		want          string
+		wantMatch     pathMatch
+	}{
+		{name: "spec_names", handler: handler, fileSH: specFile, path: []string{"m", "key_value", "key"}, want: inPath("M", "Key_value", "Key"), wantMatch: matchPrimary},
+		{name: "spec_names_internal_first", handler: handler, fileSH: specFile, path: []string{"m", "key_value", "key"}, internalFirst: true, want: inPath("M", "Key_value", "Key"), wantMatch: matchSecondary},
+		{name: "custom_names", handler: handler, fileSH: customFile, path: []string{"m", "entries", "v"}, want: inPath("M", "Key_value", "Value"), wantMatch: matchLoose},
+		{name: "swapped_names", handler: handler, fileSH: swappedFile, path: []string{"m", "key_value", "key"}, want: inPath("M", "Key_value", "Value"), wantMatch: matchLoose},
+		{name: "mirrored_layout", handler: mirroredHandler, fileSH: customFile, path: []string{"m", "entries", "k"}, want: inPath("M", "Entries", "K"), wantMatch: matchPrimary},
+		{name: "missing_map_field", handler: handler, fileSH: customFile, path: []string{"m", "entries", "w"}, want: inPath("m", "entries", "w"), wantMatch: matchNone},
+		{name: "missing_map", handler: otherHandler, fileSH: customFile, path: []string{"m", "entries", "k"}, want: inPath("m", "entries", "k"), wantMatch: matchNone},
+		{name: "key_only", handler: keyOnly("key_value", "key"), fileSH: keyOnly("entries", "k"), path: []string{"m", "entries", "k"}, want: inPath("M", "Key_value", "Key"), wantMatch: matchLoose},
+		{name: "no_file_schema", handler: handler, path: []string{"m", "key_value", "key"}, want: inPath("M", "Key_value", "Key"), wantMatch: matchPrimary},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var fileSchema func() *schema.SchemaHandler
+			if tt.fileSH != nil {
+				fileSchema = func() *schema.SchemaHandler { return tt.fileSH }
+			}
+			got, match := newColumnResolver(tt.handler, fileSchema, false, tt.internalFirst).resolve(tt.path)
+			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.wantMatch, match)
 		})
 	}
 }
