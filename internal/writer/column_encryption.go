@@ -89,6 +89,11 @@ func WithColumnEncrypted(path string, opts ...ColumnEncryptionOption) WriterOpti
 		case 0:
 			spec = columnEncryptionSpec{kind: columnKindFooterKey}
 		case 1:
+			// Falling back to the footer key would encrypt with a key the caller never chose.
+			if opts[0] == nil {
+				pw.recordOptionError(fmt.Errorf("WithColumnEncrypted %s: option must not be nil", columnpath.Format(common.StrToPath(path))))
+				return
+			}
 			spec = opts[0].columnEncryption()
 		default:
 			pw.recordOptionError(fmt.Errorf("WithColumnEncrypted %s: at most one sub-option allowed, got %d", columnpath.Format(common.StrToPath(path)), len(opts)))

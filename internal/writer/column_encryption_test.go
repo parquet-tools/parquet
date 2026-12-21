@@ -133,6 +133,15 @@ func TestWithColumnEncryptedMultipleSubOptions(t *testing.T) {
 	require.ErrorContains(t, errs[0], "at most one sub-option allowed, got 2")
 }
 
+func TestWithColumnEncryptedNilOption(t *testing.T) {
+	t.Parallel()
+
+	cfg, errs := applyOptionsForTest(WithColumnEncrypted("name", nil))
+	require.Len(t, errs, 1)
+	require.EqualError(t, errs[0], "WithColumnEncrypted name: option must not be nil")
+	require.Empty(t, cfg.ColumnKeys)
+}
+
 func TestWithColumnEncryptedLastCallWins(t *testing.T) {
 	t.Parallel()
 
