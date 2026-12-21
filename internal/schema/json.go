@@ -55,13 +55,12 @@ func (b builder) fromJSON(str string) (*SchemaHandler, error) {
 		}
 		var newInfo *Tag
 		switch info.Type {
-		case "": // struct
-			schema := format.NewSchemaElement()
-			schema.Name = info.InName
-			rt := info.RepetitionType
-			schema.RepetitionType = &rt
+		case "": // group, spelled out when it carries a LIST or MAP annotation
 			numField := int32(len(item.Fields))
-			schema.NumChildren = &numField
+			schema, err := b.group(info, numField)
+			if err != nil {
+				return nil, fmt.Errorf("create schema from tag map: %w", err)
+			}
 			schemaElements = append(schemaElements, schema)
 
 			newInfo = &Tag{}

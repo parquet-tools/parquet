@@ -371,6 +371,14 @@ func (sh *SchemaHandler) children() [][]int32 {
 	return sh.buildChildrenMap()
 }
 
+// fileName returns the element's name in the file, which a handler built from tags keeps only in its tag.
+func (sh *SchemaHandler) fileName(idx int32) string {
+	if int(idx) < len(sh.Infos) && sh.Infos[idx] != nil {
+		return sh.Infos[idx].ExName
+	}
+	return sh.SchemaElements[idx].GetName()
+}
+
 // listWrapperIndex returns the repeated wrapper of the LIST group at idx, if the group has one.
 func (sh *SchemaHandler) listWrapperIndex(idx int32, children [][]int32) (int32, bool) {
 	elem := sh.SchemaElements[idx]
@@ -385,7 +393,7 @@ func (sh *SchemaHandler) listWrapperIndex(idx int32, children [][]int32) (int32,
 	// The spec's backward-compatibility rules make the repeated group the element
 	// itself when its only field is repeated or when it is named array or <list>_tuple.
 	if sh.SchemaElements[children[wrapperIdx][0]].GetRepetitionType() == format.FieldRepetitionType_REPEATED ||
-		wrapper.GetName() == "array" || wrapper.GetName() == elem.GetName()+"_tuple" {
+		sh.fileName(wrapperIdx) == "array" || sh.fileName(wrapperIdx) == sh.fileName(idx)+"_tuple" {
 		return 0, false
 	}
 	return wrapperIdx, true

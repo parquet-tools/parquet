@@ -277,3 +277,76 @@ func TestWriterAnnotationPairs(t *testing.T) {
 	require.Nil(t, fields[2].ConvertedType)
 	require.Equal(t, format.ConvertedType_INT_32, fields[3].GetConvertedType())
 }
+
+func TestNewParquetWriterMapNames(t *testing.T) {
+	required, optional, repeated := format.FieldRepetitionType_REQUIRED, format.FieldRepetitionType_OPTIONAL, format.FieldRepetitionType_REPEATED
+	footerSchema := func(outer format.ConvertedType, middle, key, value string) []*format.SchemaElement {
+		return []*format.SchemaElement{
+			{Name: "root", NumChildren: common.ToPtr(int32(1))},
+			{Name: "m", RepetitionType: &required, ConvertedType: &outer, NumChildren: common.ToPtr(int32(1))},
+			{Name: middle, RepetitionType: &repeated, NumChildren: common.ToPtr(int32(2))},
+			{Name: key, RepetitionType: &required, Type: common.ToPtr(format.Type_INT32)},
+			{Name: value, RepetitionType: &optional, Type: common.ToPtr(format.Type_INT32)},
+		}
+	}
+	customHandler, err := schema.NewSchemaHandlerFromSchemaList(footerSchema(format.ConvertedType_MAP, "entries", "k", "v"))
+	require.NoError(t, err)
+	const customJSON = `{"Tag":"name=root","Fields":[{"Tag":"name=m, convertedtype=MAP","Fields":[
+		{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[
+		{"Tag":"name=k, type=INT32"},{"Tag":"name=v, type=INT32, repetitiontype=OPTIONAL"}]}]}]}`
+
+	tests := map[string]struct {
+		obj     any
+		setJSON string
+	}{
+		"json_map_type": {obj: `{"Tag":"name=root","Fields":[{"Tag":"name=m, type=MAP","Fields":[
+			{"Tag":"name=k, type=INT32"},{"Tag":"name=v, type=INT32, repetitiontype=OPTIONAL"}]}]}`},
+		"json_group":     {obj: customJSON},
+		"set_json":       {setJSON: customJSON},
+		"impala_footer":  {obj: footerSchema(format.ConvertedType_MAP, "map", "key", "value")},
+		"legacy_footer":  {obj: footerSchema(format.ConvertedType_MAP_KEY_VALUE, "map", "key", "value")},
+		"custom_handler": {obj: customHandler},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			pw, err := NewParquetWriter(context.Background(), &buf, tt.obj, WithNP(1),
+				WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(common.PathToStr([]string{"m", "key_value", "value"})))
+			require.NoError(t, err)
+			if tt.setJSON != "" {
+				require.NoError(t, pw.SetSchemaHandlerFromJSON(tt.setJSON))
+			}
+			require.NoError(t, pw.Write(context.Background(), map[string]any{"M": map[int32]any{1: int32(2), 3: nil}}))
+			require.NoError(t, pw.WriteStop(context.Background()))
+
+			type row struct {
+				M map[int32]*int32 `parquet:"name=m, type=MAP, keytype=INT32, valuetype=INT32, valuerepetitiontype=OPTIONAL"`
+			}
+			pf := bytes.NewReader(buf.Bytes())
+			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), new(row), reader.WithNP(1),
+				reader.WithFooterKey([]byte("0123456789abcdef")))
+			require.NoError(t, err)
+			defer func() { _ = pr.ReadStop(context.Background()) }()
+			m := pr.Footer.Schema[1]
+			require.Equal(t, format.ConvertedType_MAP, m.GetConvertedType())
+			require.True(t, m.LogicalType.IsSetMAP())
+			var names []string
+			for _, element := range pr.Footer.Schema[2:] {
+				names = append(names, element.GetName())
+			}
+			require.Equal(t, []string{"key_value", "key", "value"}, names)
+			rows, err := pr.ReadByNumber(context.Background(), 1)
+			require.NoError(t, err)
+			require.Equal(t, []any{row{M: map[int32]*int32{1: common.ToPtr(int32(2)), 3: nil}}}, rows)
+		})
+	}
+
+	// The writer renames its own copy, so the caller's handler keeps its names.
+	require.Equal(t, "entries", customHandler.Infos[2].ExName)
+	require.Equal(t, "entries", customHandler.SchemaElements[2].GetName())
+	require.Contains(t, customHandler.ExPathToInPath, common.PathToStr([]string{"root", "m", "entries", "v"}))
+	// Options name the columns as the file will.
+	_, err = NewParquetWriter(context.Background(), new(bytes.Buffer), customJSON,
+		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(common.PathToStr([]string{"m", "entries", "v"})))
+	require.ErrorContains(t, err, "path m.entries.v does not match any schema column")
+}

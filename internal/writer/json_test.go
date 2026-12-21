@@ -1059,6 +1059,85 @@ func TestJSONWriterScalarMapKeyRoundTrip(t *testing.T) {
 	}
 }
 
+func TestJSONWriterSpelledOutCollections(t *testing.T) {
+	group := func(tag string, fields ...string) string {
+		return `{"Tag":"` + tag + `","Fields":[` + strings.Join(fields, ",") + `]}`
+	}
+	leaf := func(tag string) string { return `{"Tag":"` + tag + `"}` }
+	root := func(field string) string { return group("name=root", field) }
+	tests := map[string]struct {
+		schema string
+		rows   []string
+		want   []string // read back, when it differs from rows
+		errMsg string
+	}{
+		"key_only_map": {
+			schema: root(group("name=m, convertedtype=MAP", group("name=entries, repetitiontype=REPEATED", leaf("name=k, type=INT32")))),
+			rows:   []string{`{"m":{"entries":[{"k":1},{"k":2}]}}`, `{"m":{"entries":[]}}`},
+			// The writer gives the levels the spec's names.
+			want: []string{`{"m":{"key_value":[{"key":1},{"key":2}]}}`, `{"m":{"key_value":[]}}`},
+		},
+		"three_field_map": {
+			schema: root(group("name=m, convertedtype=MAP", group("name=entries, repetitiontype=REPEATED",
+				leaf("name=k, type=INT32"), leaf("name=v, type=INT32"), leaf("name=w, type=INT32")))),
+			rows: []string{`{"m":{"entries":[{"k":1,"v":2,"w":3}]}}`},
+		},
+		"two_level_list": {
+			schema: root(group("name=v, repetitiontype=OPTIONAL, convertedtype=LIST", leaf("name=e, type=INT32, repetitiontype=REPEATED"))),
+			rows:   []string{`{"v":[1,2]}`, `{"v":[]}`, `{"v":null}`},
+		},
+		"legacy_array_list": {
+			schema: root(group("name=v, convertedtype=LIST", group("name=array, repetitiontype=REPEATED", leaf("name=x, type=INT32")))),
+			rows:   []string{`{"v":[{"x":4},{"x":5}]}`},
+		},
+		"list_object": {
+			schema: root(group("name=v, convertedtype=LIST", leaf("name=e, type=INT32, repetitiontype=REPEATED"))),
+			rows:   []string{`{"v":{"e":[1]}}`},
+			errMsg: "column v is a LIST and cannot take a JSON object",
+		},
+		"list_without_repeated_field": {
+			schema: root(group("name=v, convertedtype=LIST", leaf("name=x, type=INT32"))),
+			rows:   []string{`{"v":[1]}`},
+			errMsg: "column v is not repeated and cannot take a JSON array",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			w, err := NewJSONWriter(context.Background(), tt.schema, &buf)
+			require.NoError(t, err)
+			for _, row := range tt.rows {
+				if err = w.Write(context.Background(), row); err != nil {
+					break
+				}
+			}
+			if tt.errMsg != "" {
+				require.ErrorContains(t, err, tt.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, w.WriteStop(context.Background()))
+
+			r, err := reader.NewParquetReader(t.Context(), bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.ReadStop(t.Context())) }()
+			rows, err := r.ReadByNumber(t.Context(), len(tt.rows))
+			require.NoError(t, err)
+			want := tt.want
+			if want == nil {
+				want = tt.rows
+			}
+			for i, row := range rows {
+				got, err := reader.ConvertToJSONFriendly(row, r.SchemaHandler)
+				require.NoError(t, err)
+				data, err := json.Marshal(got)
+				require.NoError(t, err)
+				require.JSONEq(t, want[i], string(data))
+			}
+		})
+	}
+}
+
 func TestJSONWriterNumericMapKeyGrammar(t *testing.T) {
 	const schemaTemplate = `{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key, type=%s"},{"Tag":"name=value, type=INT32"}]}]}`
 	for _, mode := range []types.ValueMode{types.ValueModeInterpreted, types.ValueModeRaw} {
