@@ -733,14 +733,18 @@ func TestWriterPointerAndInterfaceLevels(t *testing.T) {
 	// A value raises an OPTIONAL level once, so pointer elements, pointer chains and map rows read back.
 	ctx := context.Background()
 	t.Run("struct", func(t *testing.T) {
+		type elem struct {
+			A int32 `parquet:"name=a, type=INT32"`
+		}
 		type row struct {
 			V []*int32  `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
 			S []*string `parquet:"name=s, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=REPEATED"`
+			E []*elem   `parquet:"name=e, repetitiontype=REPEATED"`
 			P **int32   `parquet:"name=p, type=INT32, repetitiontype=OPTIONAL"`
 		}
 		one, two, a := int32(1), int32(2), "a"
 		onePtr, nilPtr := &one, (*int32)(nil)
-		first := row{V: []*int32{&one, &two}, S: []*string{&a}, P: &onePtr}
+		first := row{V: []*int32{&one, &two}, S: []*string{&a}, E: []*elem{{A: 1}, {A: 2}}, P: &onePtr}
 		var out bytes.Buffer
 		require.NoError(t, writeAll(ctx, &out, []row{first, {P: &nilPtr}}))
 		r, err := parquet.NewReader[row](ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))

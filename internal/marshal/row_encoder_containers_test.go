@@ -25,7 +25,7 @@ func TestRowEncoderMissingStructFieldsAndCyclicSlice(t *testing.T) {
 	require.ErrorContains(t, enc.Append(struct {
 		ID    int64
 		Items []any
-	}{Items: items}), "cycle")
+	}{Items: items}), "a REPEATED field takes one level of elements")
 	require.NoError(t, enc.Append(struct{ ID int64 }{ID: 4}))
 	require.Equal(t, int64(1), enc.NumRows())
 	tag := enc.Tables()[sh.ValueColumns[1]]

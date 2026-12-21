@@ -2,6 +2,7 @@ package schema
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -553,7 +554,7 @@ func TestNewSchemaHandlerFromStruct_RecursiveType(t *testing.T) {
 		}), "recursive type schema.recursiveSlice"},
 		"named repeated slice": {new(struct {
 			R recursiveRepeatedSet `parquet:"name=r, type=INT32, repetitiontype=REPEATED"`
-		}), "recursive type schema.recursiveRepeatedSet"},
+		}), "a REPEATED field takes one level of elements, not schema.recursiveRepeatedSet"},
 		"indirect through LIST and MAP": {new(indirectListA), "field [Value]: recursive type schema.indirectListA"},
 		"indirect named slices": {new(struct {
 			T indirectSliceA `parquet:"name=t, type=LIST"`
@@ -673,6 +674,96 @@ func TestNewSchemaHandlerFromStruct_ByteArraySlice(t *testing.T) {
 	require.Equal(t, 2, len(sh.SchemaElements))
 	require.Equal(t, int32(0), sh.SchemaElements[1].GetNumChildren())
 	require.Equal(t, format.Type_BYTE_ARRAY, *sh.SchemaElements[1].Type)
+}
+
+// repeatedSelfPointer is a REPEATED element type that unwrapping never gets past.
+type repeatedSelfPointer *repeatedSelfPointer
+
+func TestNewSchemaHandlerFromStruct_RepeatedElements(t *testing.T) {
+	type elem struct {
+		A int32 `parquet:"name=a, type=INT32"`
+	}
+	repeated := format.FieldRepetitionType_REPEATED
+	testCases := map[string]struct {
+		obj    any
+		paths  map[string]format.FieldRepetitionType
+		errMsg string
+	}{
+		"pointer": {obj: new(struct {
+			V []*int32 `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+		}), paths: map[string]format.FieldRepetitionType{"V": repeated}},
+		"pointer-chain": {obj: new(struct {
+			V []**string `parquet:"name=v, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=REPEATED"`
+		}), paths: map[string]format.FieldRepetitionType{"V": repeated}},
+		"struct-pointer": {obj: new(struct {
+			V []*elem `parquet:"name=v, repetitiontype=REPEATED"`
+		}), paths: map[string]format.FieldRepetitionType{"V": repeated, "V.A": format.FieldRepetitionType_REQUIRED}},
+		"byte-slices": {obj: new(struct {
+			V [][]byte `parquet:"name=v, type=BYTE_ARRAY, repetitiontype=REPEATED"`
+		}), paths: map[string]format.FieldRepetitionType{"V": repeated}},
+		"byte-slice-pointers": {obj: new(struct {
+			V []*[]byte `parquet:"name=v, type=FIXED_LEN_BYTE_ARRAY, length=2, repetitiontype=REPEATED"`
+		}), paths: map[string]format.FieldRepetitionType{"V": repeated}},
+		"bytes": {obj: new(struct {
+			V []byte `parquet:"name=v, type=BYTE_ARRAY, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: []byte is one value, but a REPEATED field takes a slice of values"},
+		"nested-slices": {obj: new(struct {
+			V [][]int32 `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: a REPEATED field takes one level of elements, not [][]int32"},
+		"nested-byte-slices-not-binary": {obj: new(struct {
+			V [][]byte `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: a REPEATED field takes one level of elements, not [][]uint8"},
+		"pointer-to-slice": {obj: new(struct {
+			V []*[]int32 `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: a REPEATED field takes one level of elements, not []*[]int32"},
+		"self-pointer": {obj: new(struct {
+			V []repeatedSelfPointer `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: schema.repeatedSelfPointer points to itself"},
+		"pointer-field": {obj: new(struct {
+			V *[]int32 `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: a REPEATED field takes a slice, not *[]int32"},
+		"pointer-struct-field": {obj: new(struct {
+			V *[]elem `parquet:"name=v, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: a REPEATED field takes a slice, not *[]schema.elem"},
+		"scalar-field": {obj: new(struct {
+			V int32 `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: a REPEATED field takes a slice, not int32"},
+		"struct-field": {obj: new(struct {
+			V elem `parquet:"name=v, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: a REPEATED field takes a slice, not schema.elem"},
+		"array-field": {obj: new(struct {
+			V [2]int32 `parquet:"name=v, type=INT32, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: a REPEATED field takes a slice, not [2]int32"},
+		"map-field": {obj: new(struct {
+			V map[string]int32 `parquet:"name=v, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32, repetitiontype=REPEATED"`
+		}), errMsg: "field [V]: a REPEATED field takes a slice, not map[string]int32"},
+		"repeated-map": {obj: new(struct {
+			V []map[string]int32 `parquet:"name=v, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32, repetitiontype=REPEATED"`
+		}), paths: map[string]format.FieldRepetitionType{"V": repeated, "V.Key_value": repeated}},
+		"integer-pointers": {obj: new(struct {
+			V []*uint8 `parquet:"name=v, type=INT32, convertedtype=UINT_8, repetitiontype=REPEATED"`
+		}), paths: map[string]format.FieldRepetitionType{"V": repeated}},
+		"pointer-field-in-variant-struct": {obj: new(struct {
+			V struct {
+				W *int32 `parquet:"name=w, type=INT32, repetitiontype=REPEATED"`
+			} `parquet:"name=v, type=VARIANT"`
+		}), errMsg: "field [W]: a REPEATED field takes a slice, not *int32"},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			sh, err := NewSchemaHandlerFromStruct(tc.obj)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			for path, rt := range tc.paths {
+				idx, ok := sh.MapIndex[common.PathToStr(append([]string{"Parquet_go_root"}, strings.Split(path, ".")...))]
+				require.True(t, ok, path)
+				require.Equal(t, rt, sh.SchemaElements[idx].GetRepetitionType(), path)
+			}
+		})
+	}
 }
 
 func TestNewSchemaHandlerFromStruct_Int96ByteSlice(t *testing.T) {

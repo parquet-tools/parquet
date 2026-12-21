@@ -501,7 +501,7 @@ Each VARIANT, whether a field, a LIST element or a MAP value, reads into one of 
 | `any` or `*any` | The decoded value: an array as `[]any`, an object as `map[string]any` |
 | `parquet.Variant` or `*parquet.Variant` | The encoded metadata and value bytes |
 
-A directly REPEATED VARIANT reads into a slice of one of them, such as `[]any`. Reading returns an error for:
+A directly REPEATED VARIANT reads into, and writes from, a slice of one of them, such as `[]any`; writing a single value without the slice fails. Reading returns an error for:
 
 - a slice in place of one VARIANT, such as the elements of a `[][]any` LIST of VARIANTs;
 - a REPEATED VARIANT read into anything but a slice;
@@ -751,6 +751,13 @@ A timestamp the column cannot hold fails the write rather than being stored as a
 | `REPEATED` | `V1 []int32` with tag `parquet:"name=v1, type=INT32, repetitiontype=REPEATED"` | Use a slice with `repetitiontype=REPEATED` |
 
 An `OPTIONAL` field must be a pointer, including `[]byte`, LIST, MAP, and struct fields; that is the only way the writer can tell a present value from a null. The one exception is a `VARIANT` column, which may also be an interface such as `any`. A writer created from a Go struct rejects any other `OPTIONAL` field. A writer created from a JSON schema, a `*parquet.SchemaHandler`, or a `[]*format.SchemaElement` has no Go type to check, so it writes a non-pointer field as present, never as a null. Readers still accept non-pointer `OPTIONAL` fields and read a null as the zero value.
+
+A `REPEATED` field is a slice holding one level of elements, and neither the field nor an element can be null:
+
+- The field must be a slice, not a single value or a pointer to one; an empty or nil slice writes no elements.
+- An element may be a pointer, such as `[]*int32` or `[]*Struct`, but a nil element fails the write.
+- `[]byte` is one value, so a repeated byte array is `[][]byte`.
+- A slice of slices such as `[][]int32` needs a LIST.
 
 LIST and REPEATED are different in the Parquet format. Prefer LIST for list data. Standard and non-standard LIST/MAP layouts are both supported.
 

@@ -25,10 +25,14 @@ func expandsGoType(item *Item) bool {
 	case reflect.Struct, reflect.Map:
 		return true
 	case reflect.Slice:
-		binary := item.Info.Type == "BYTE_ARRAY" || item.Info.Type == "FIXED_LEN_BYTE_ARRAY" || item.Info.Type == "INT96"
-		return item.Info.RepetitionType == format.FieldRepetitionType_REPEATED || !binary
+		return item.Info.RepetitionType == format.FieldRepetitionType_REPEATED || !isByteArrayTag(item.Info)
 	}
 	return false
+}
+
+// isByteArrayTag reports a tag whose type takes a []byte as one value.
+func isByteArrayTag(info *Tag) bool {
+	return info.Type == "BYTE_ARRAY" || info.Type == "FIXED_LEN_BYTE_ARRAY" || info.Type == "INT96"
 }
 
 func NewItem() *Item {
@@ -78,10 +82,7 @@ func (b builder) expandItem(item *Item, stack *[]*Item, schemaElements *[]*forma
 	case item.GoType.Kind() == reflect.Map:
 		createMapSchema(item, stack, schemaElements, infos)
 	case item.Info.RepetitionType == format.FieldRepetitionType_REPEATED:
-		newItem := NewItem()
-		newItem.Info = item.Info
-		newItem.GoType = item.GoType.Elem()
-		*stack = append(*stack, newItem)
+		return b.expandRepeated(item, stack, schemaElements, infos, binaryStrings)
 	default:
 		createListSchema(item, stack, schemaElements, infos)
 	}
@@ -142,15 +143,47 @@ func ValidateIntegerKind(kind reflect.Kind) error {
 	return nil
 }
 
+// expandRepeated adds the element of a REPEATED field, which holds one level of non-null values.
+func (b builder) expandRepeated(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag, binaryStrings *[]int32) error {
+	// The encoder writes a []uint8 as one byte array, but each *uint8 of a []*uint8 as its own value.
+	if item.GoType.Elem().Kind() == reflect.Uint8 {
+		return fmt.Errorf("field [%s]: []byte is one value, but a REPEATED field takes a slice of values", item.Info.InName)
+	}
+	// An element is never null, so a pointer element stands for the value it points to.
+	elem, err := pointee(item.Info.InName, item.GoType.Elem())
+	if err != nil {
+		return err
+	}
+	newItem := &Item{GoType: elem, Info: item.Info}
+	if elem.Kind() != reflect.Slice {
+		*stack = append(*stack, newItem)
+		return nil
+	}
+	if elem.Elem().Kind() != reflect.Uint8 || !isByteArrayTag(item.Info) {
+		return fmt.Errorf("field [%s]: a REPEATED field takes one level of elements, not %v", item.Info.InName, item.GoType)
+	}
+	// Each []byte is one byte-array value rather than another REPEATED level.
+	return b.createLeafSchema(newItem, schemaElements, infos, binaryStrings)
+}
+
+// pointee returns the type t points to through any number of pointers.
+func pointee(name string, t reflect.Type) (reflect.Type, error) {
+	// type P *P never stops being a pointer.
+	for seen := map[reflect.Type]bool{}; t.Kind() == reflect.Pointer; t = t.Elem() {
+		if seen[t] {
+			return nil, fmt.Errorf("field [%s]: %v points to itself", name, t)
+		}
+		seen[t] = true
+	}
+	return t, nil
+}
+
 // createLeafSchema adds a primitive column.
 func (b builder) createLeafSchema(item *Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag, binaryStrings *[]int32) error {
-	// A repeated field's elements reach here still behind their pointer, and type P *P never stops being one.
-	leaf := item.GoType
-	for seen := map[reflect.Type]bool{}; leaf.Kind() == reflect.Pointer; leaf = leaf.Elem() {
-		if seen[leaf] {
-			return fmt.Errorf("field [%s]: %v points to itself", item.Info.InName, item.GoType)
-		}
-		seen[leaf] = true
+	// A pointer chain such as **int32 reaches here still behind a pointer.
+	leaf, err := pointee(item.Info.InName, item.GoType)
+	if err != nil {
+		return err
 	}
 	if err := ValidateIntegerKind(leaf.Kind()); err != nil {
 		return fmt.Errorf("field [%s]: %w", item.Info.InName, err)
