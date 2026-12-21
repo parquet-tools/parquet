@@ -84,8 +84,8 @@ func validateOptionalFields(t reflect.Type, path []string) error {
 }
 
 func validateOptionalFieldsWithin(t reflect.Type, path []string, enclosing []reflect.Type) error {
-	// Marshal raises the definition level only through a pointer, or an interface for VARIANT,
-	// so other OPTIONAL fields would always write null; readers need no check.
+	// Marshal writes an OPTIONAL field as null only for a nil pointer, or a nil VARIANT interface,
+	// so any other field could never hold a null; readers need no check.
 	for {
 		// The schema rejects any other recursion, so a type met again is written whole, as a VARIANT.
 		if slices.Contains(enclosing, t) {

@@ -192,6 +192,10 @@ func (re *RowEncoder) encodeValue(cn *compiledNode, val reflect.Value, dl, rl in
 	if !val.IsValid() {
 		return re.appendNil(cn, dl, rl)
 	}
+	if k := val.Kind(); k != reflect.Pointer && k != reflect.Interface {
+		// A present value reaches an OPTIONAL node's own level; pointers and interfaces around it add none.
+		dl = cn.presentDL(dl)
+	}
 
 	if cn.isGroup {
 		return re.encodeGroup(cn, val, dl, rl, guard)
@@ -209,7 +213,7 @@ func (re *RowEncoder) encodeGroup(cn *compiledNode, val reflect.Value, dl, rl in
 			return err
 		}
 		defer guard.Leave(val)
-		return re.encodeValue(cn, val.Elem(), dl+1, rl, guard)
+		return re.encodeValue(cn, val.Elem(), dl, rl, guard)
 	case reflect.Interface:
 		if val.IsNil() {
 			return re.appendNil(cn, dl, rl)
@@ -242,7 +246,7 @@ func (re *RowEncoder) encodeLeaf(cn *compiledNode, val reflect.Value, dl, rl int
 			return err
 		}
 		defer guard.Leave(val)
-		return re.encodeValue(cn, val.Elem(), dl+1, rl, guard)
+		return re.encodeValue(cn, val.Elem(), dl, rl, guard)
 	case reflect.Interface:
 		if val.IsNil() {
 			return re.appendNil(cn, dl, rl)
