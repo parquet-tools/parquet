@@ -3,6 +3,7 @@ package parquet_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"path/filepath"
@@ -137,4 +138,47 @@ func TestJSONWriterRejectsRowAndContinues(t *testing.T) {
 	require.NoError(t, w.Write(ctx, `{"id":2,"name":"last"}`))
 	require.NoError(t, w.Close())
 	require.Equal(t, []testRow{{ID: 1, Name: "first"}, {ID: 2, Name: "last"}}, readTestRows(t, out.Bytes()))
+}
+
+func TestJSONWriterListElementNames(t *testing.T) {
+	// The footer keeps the schema's element name, and both a struct and the JSON schema read it back.
+	type listRow struct {
+		Tags []int32 `parquet:"name=tags, type=LIST, valuetype=INT32"`
+	}
+	for _, element := range []string{"element", "item", "array_element"} {
+		t.Run(element, func(t *testing.T) {
+			ctx := context.Background()
+			jsonSchema := `{"Tag":"name=root","Fields":[{"Tag":"name=tags, type=LIST","Fields":[{"Tag":"name=` + element + `, type=INT32"}]}]}`
+			var out bytes.Buffer
+			w, err := parquet.NewJSONWriter(ctx, jsonSchema, &out)
+			require.NoError(t, err)
+			require.NoError(t, w.Write(ctx, `{"tags":[1,2]}`))
+			require.NoError(t, w.Write(ctx, `{"tags":[]}`))
+			require.NoError(t, w.Close())
+
+			r, err := parquet.NewReader[listRow](ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.Close()) }()
+			require.Equal(t, []string{"tags", "list", element}, r.Footer().RowGroups[0].Columns[0].MetaData.PathInSchema)
+			var rows []listRow
+			for row, err := range r.Rows(ctx) {
+				require.NoError(t, err)
+				rows = append(rows, row)
+			}
+			require.Equal(t, []listRow{{Tags: []int32{1, 2}}, {Tags: []int32{}}}, rows)
+
+			jr, err := parquet.NewReader[any](ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, jr.Close()) }()
+			require.NoError(t, jr.SetSchemaFromJSON(jsonSchema))
+			var values []any
+			for row, err := range jr.Rows(ctx) {
+				require.NoError(t, err)
+				values = append(values, row)
+			}
+			got, err := json.Marshal(values)
+			require.NoError(t, err)
+			require.JSONEq(t, `[{"tags":[1,2]},{"tags":[]}]`, string(got))
+		})
+	}
 }

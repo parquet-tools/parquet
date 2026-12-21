@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 func TestNewSchemaHandlerFromJSON(t *testing.T) {
@@ -227,5 +229,70 @@ func TestNewSchemaHandlerFromJSON(t *testing.T) {
 				require.Equal(t, 3, *handler.Infos[3].CompressionLevel)
 			}
 		})
+	}
+}
+
+func TestNewSchemaHandlerFromJSONPaths(t *testing.T) {
+	// LIST elements take the internal name Element, as when the file is read back.
+	testCases := map[string]struct {
+		field  string
+		inPath []string
+		exPath []string
+	}{
+		"list-element": {
+			`{"Tag":"name=tags, type=LIST","Fields":[{"Tag":"name=element, type=INT32"}]}`,
+			[]string{"Root", "Tags", "List", "Element"},
+			[]string{"root", "tags", "list", "element"},
+		},
+		"list-item": {
+			`{"Tag":"name=tags, type=LIST","Fields":[{"Tag":"name=item, type=INT32"}]}`,
+			[]string{"Root", "Tags", "List", "Element"},
+			[]string{"root", "tags", "list", "item"},
+		},
+		"list-array-element": {
+			`{"Tag":"name=tags, type=LIST","Fields":[{"Tag":"name=array_element, inname=Array_element, type=INT32"}]}`,
+			[]string{"Root", "Tags", "List", "Element"},
+			[]string{"root", "tags", "list", "array_element"},
+		},
+		"nested-list": {
+			`{"Tag":"name=tags, type=LIST","Fields":[{"Tag":"name=item, type=LIST","Fields":[{"Tag":"name=item, type=INT32"}]}]}`,
+			[]string{"Root", "Tags", "List", "Element", "List", "Element"},
+			[]string{"root", "tags", "list", "item", "list", "item"},
+		},
+		"lowercase-inname": {
+			`{"Tag":"name=foo, inname=bar, type=INT32"}`,
+			[]string{"Root", "Bar"},
+			[]string{"root", "foo"},
+		},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			sh, err := NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[` + tc.field + `]}`)
+			require.NoError(t, err)
+			requirePathsMatchInfos(t, sh)
+			inPath := common.PathToStr(tc.inPath)
+			require.Equal(t, []string{inPath}, sh.ValueColumns)
+			require.Equal(t, common.PathToStr(tc.exPath), sh.InPathToExPath[inPath])
+			// reflect.StructOf panics on an unexported field name such as a raw inname=bar.
+			require.NotNil(t, sh.GetTypes()[0])
+		})
+	}
+}
+
+// requirePathsMatchInfos checks that elements and every path map name each field as its Infos entry does.
+func requirePathsMatchInfos(t *testing.T, sh *SchemaHandler) {
+	t.Helper()
+	require.Len(t, sh.MapIndex, len(sh.SchemaElements))
+	for idx, info := range sh.Infos {
+		require.Equal(t, info.InName, sh.SchemaElements[idx].Name)
+		inPath := sh.IndexMap[int32(idx)]
+		require.Equal(t, int32(idx), sh.MapIndex[inPath])
+		inNames := common.StrToPath(inPath)
+		require.Equal(t, info.InName, inNames[len(inNames)-1])
+		exPath, ok := sh.InPathToExPath[inPath]
+		require.True(t, ok, "no external path for %q", inPath)
+		exNames := common.StrToPath(exPath)
+		require.Equal(t, info.ExName, exNames[len(exNames)-1])
+		require.Equal(t, inPath, sh.ExPathToInPath[exPath])
 	}
 }

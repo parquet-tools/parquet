@@ -120,49 +120,13 @@ func (b builder) newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, er
 		}
 	}
 
-	res := &SchemaHandler{
-		SchemaElements: schemaElements,
-		Infos:          infos,
-		MapIndex:       make(map[string]int32),
-		IndexMap:       make(map[int32]string),
-		InPathToExPath: make(map[string]string),
-		ExPathToInPath: make(map[string]string),
-	}
-
-	// use DFS get path of schema
-	ln := int32(len(schemaElements))
-	var pos int32 = 0
-	stack2 := make([][2]int32, 0) // stack item[0]: index of schemas; item[1]: numChildren
-	for pos < ln || len(stack2) > 0 {
-		if len(stack2) == 0 || stack2[len(stack2)-1][1] > 0 {
-			if len(stack2) > 0 {
-				stack2[len(stack2)-1][1]--
-			}
-			item := [2]int32{pos, schemaElements[pos].GetNumChildren()}
-			stack2 = append(stack2, item)
-			pos++
-		} else {
-			path := make([]string, 0)
-			for i := range len(stack2) {
-				inname := res.Infos[stack2[i][0]].InName
-				path = append(path, inname)
-			}
-			topPos := stack2[len(stack2)-1][0]
-			res.MapIndex[common.PathToStr(path)] = topPos
-			res.IndexMap[topPos] = common.PathToStr(path)
-			stack2 = stack2[:len(stack2)-1]
-		}
-	}
-	res.setPathMap()
-	res.setValueColumns()
-	res.indexGroups()
+	res := &SchemaHandler{SchemaElements: schemaElements, Infos: infos}
+	res.setPaths()
 	for _, idx := range binaryStrings {
 		if IsBinaryValue(res, idx) {
 			return nil, fmt.Errorf("field [%s]: %s does not accept string, use []byte", infos[idx].InName, schemaElements[idx].GetType())
 		}
 	}
-
-	res.CreateInExMap()
 	if err := res.ValidateUniqueNames(); err != nil {
 		return nil, fmt.Errorf("validate column names: %w", err)
 	}
@@ -214,12 +178,7 @@ func NewSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) (*SchemaHan
 }
 
 func newSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHandler {
-	schemaHandler := new(SchemaHandler)
-	schemaHandler.MapIndex = make(map[string]int32)
-	schemaHandler.IndexMap = make(map[int32]string)
-	schemaHandler.SchemaElements = schemas
-
-	schemaHandler.Infos = make([]*Tag, len(schemas))
+	schemaHandler := &SchemaHandler{SchemaElements: schemas, Infos: make([]*Tag, len(schemas))}
 	for i, element := range schemas {
 		name := element.GetName()
 		schemaHandler.Infos[i] = &Tag{
@@ -233,10 +192,35 @@ func newSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHand
 	for _, siblings := range schemaHandler.childrenMap {
 		schemaHandler.disambiguateSiblingNames(siblings)
 	}
-	schemaHandler.CreateInExMap()
+	schemaHandler.setPaths()
+	return schemaHandler
+}
 
+// newSchemaHandlerFromTags builds a handler whose paths all follow the given tags.
+func newSchemaHandlerFromTags(schemas []*format.SchemaElement, infos []*Tag) *SchemaHandler {
+	// JSON rows match keys, and GetTypes names exported struct fields, in StringToVariableName
+	// form, so an explicit inname in a JSON or CSV schema takes that form too.
+	for _, info := range infos {
+		info.InName = StringToVariableName(info.InName)
+	}
+	sh := &SchemaHandler{SchemaElements: schemas, Infos: infos}
+	sh.childrenMap = sh.buildChildrenMap()
+	// LIST wrappers take the internal names List and Element, as when the file is read back.
+	sh.normalizeListWrapperNames()
+	// As in a struct schema, elements carry internal names until the writer renames them.
+	for i, info := range infos {
+		schemas[i].Name = info.InName
+	}
+	sh.setPaths()
+	return sh
+}
+
+// setPaths derives the path maps, value columns and groups from Infos.
+func (sh *SchemaHandler) setPaths() {
+	sh.MapIndex = make(map[string]int32)
+	sh.IndexMap = make(map[int32]string)
 	// use DFS get path of schema
-	ln := int32(len(schemas))
+	ln := int32(len(sh.SchemaElements))
 	var pos int32 = 0
 	stack := make([][2]int32, 0) // stack item[0]: index of schemas; item[1]: numChildren
 	for pos < ln || len(stack) > 0 {
@@ -246,26 +230,24 @@ func newSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHand
 			if len(stack) > 0 {
 				stack[len(stack)-1][1]--
 			}
-			item := [2]int32{pos, schemas[pos].GetNumChildren()}
+			item := [2]int32{pos, sh.SchemaElements[pos].GetNumChildren()}
 			stack = append(stack, item)
 			pos++
 		} else {
 			path := make([]string, 0)
 			for i := range len(stack) {
-				inname := schemaHandler.Infos[stack[i][0]].InName
-				path = append(path, inname)
+				path = append(path, sh.Infos[stack[i][0]].InName)
 			}
 			topPos := stack[len(stack)-1][0]
-			schemaHandler.MapIndex[common.PathToStr(path)] = topPos
-			schemaHandler.IndexMap[topPos] = common.PathToStr(path)
+			sh.MapIndex[common.PathToStr(path)] = topPos
+			sh.IndexMap[topPos] = common.PathToStr(path)
 			stack = stack[:len(stack)-1]
 		}
 	}
-	schemaHandler.setPathMap()
-	schemaHandler.setValueColumns()
-	schemaHandler.indexGroups()
-
-	return schemaHandler
+	sh.setPathMap()
+	sh.setValueColumns()
+	sh.indexGroups()
+	sh.CreateInExMap()
 }
 
 // disambiguateSiblingNames reserves existing field names before assigning suffixes to collisions.

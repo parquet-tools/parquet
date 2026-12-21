@@ -45,47 +45,14 @@ func Snapshot(sh *SchemaHandler) *SchemaHandler {
 }
 
 func newSchemaHandlerFromSchemaHandler(sh *SchemaHandler) *SchemaHandler {
-	schemaHandler := new(SchemaHandler)
-	schemaHandler.MapIndex = make(map[string]int32)
-	schemaHandler.IndexMap = make(map[int32]string)
-	schemaHandler.InPathToExPath = make(map[string]string)
-	schemaHandler.ExPathToInPath = make(map[string]string)
-	schemaHandler.SchemaElements = common.CloneMetadata(sh.SchemaElements)
-
-	schemaHandler.Infos = make([]*Tag, len(sh.SchemaElements))
+	schemaHandler := &SchemaHandler{
+		SchemaElements: common.CloneMetadata(sh.SchemaElements),
+		Infos:          make([]*Tag, len(sh.SchemaElements)),
+	}
 	for i := range len(sh.SchemaElements) {
 		schemaHandler.Infos[i] = new(Tag)
 		DeepCopy(sh.Infos[i], schemaHandler.Infos[i])
 	}
-	schemaHandler.CreateInExMap()
-
-	// use DFS get path of schema
-	ln := int32(len(sh.SchemaElements))
-	var pos int32 = 0
-	stack := make([][2]int32, 0) // stack item[0]: index of schemas; item[1]: numChildren
-	for pos < ln || len(stack) > 0 {
-		if len(stack) == 0 || stack[len(stack)-1][1] > 0 {
-			if len(stack) > 0 {
-				stack[len(stack)-1][1]--
-			}
-			item := [2]int32{pos, sh.SchemaElements[pos].GetNumChildren()}
-			stack = append(stack, item)
-			pos++
-		} else {
-			path := make([]string, 0)
-			for i := range len(stack) {
-				inname := schemaHandler.Infos[stack[i][0]].InName
-				path = append(path, inname)
-			}
-			topPos := stack[len(stack)-1][0]
-			schemaHandler.MapIndex[common.PathToStr(path)] = topPos
-			schemaHandler.IndexMap[topPos] = common.PathToStr(path)
-			stack = stack[:len(stack)-1]
-		}
-	}
-	schemaHandler.setPathMap()
-	schemaHandler.setValueColumns()
-	schemaHandler.indexGroups()
-
+	schemaHandler.setPaths()
 	return schemaHandler
 }

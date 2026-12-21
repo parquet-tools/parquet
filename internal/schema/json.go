@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 type JSONSchemaItemType struct {
@@ -208,12 +207,7 @@ func (b builder) fromJSON(str string) (*SchemaHandler, error) {
 			infos = append(infos, newInfo)
 		}
 	}
-	res, err := NewSchemaHandlerFromSchemaList(schemaElements)
-	if err != nil {
-		return nil, perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
-	}
-	res.Infos = infos
-	res.CreateInExMap()
+	res := newSchemaHandlerFromTags(schemaElements, infos)
 	if err := res.ValidateUniqueNames(); err != nil {
 		return nil, fmt.Errorf("validate column names: %w", err)
 	}

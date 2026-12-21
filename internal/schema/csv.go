@@ -5,7 +5,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 // NewSchemaHandlerFromMetadata builds a schema handler from CSV metadata.
@@ -44,12 +43,7 @@ func (b builder) fromMetadata(mds []string) (*SchemaHandler, error) {
 		// schema.RepetitionType = parquet.FieldRepetitionTypePtr(parquet.FieldRepetitionType_OPTIONAL)
 		schemaList = append(schemaList, schema)
 	}
-	res, err := NewSchemaHandlerFromSchemaList(schemaList)
-	if err != nil {
-		return nil, perr.Errorf(perr.ErrSchemaMismatch, "build schema handler: %w", err)
-	}
-	res.Infos = infos
-	res.CreateInExMap()
+	res := newSchemaHandlerFromTags(schemaList, infos)
 	if err := res.ValidateUniqueNames(); err != nil {
 		return nil, fmt.Errorf("validate column names: %w", err)
 	}
