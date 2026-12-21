@@ -165,8 +165,8 @@ func (sh *SchemaHandler) GetVariantSchemaInfo(path string) *VariantSchemaInfo {
 func (sh *SchemaHandler) GetRepetitionType(path []string) (format.FieldRepetitionType, error) {
 	pathStr := common.PathToStr(path)
 	if index, ok := sh.MapIndex[pathStr]; ok {
-		if sh.SchemaElements[index] == nil {
-			return 0, fmt.Errorf("schema element at index %d is nil", index)
+		if index < 0 || int(index) >= len(sh.SchemaElements) || sh.SchemaElements[index] == nil {
+			return 0, fmt.Errorf("no schema element at index %d", index)
 		}
 		return sh.SchemaElements[index].GetRepetitionType(), nil
 	}

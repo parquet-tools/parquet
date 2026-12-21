@@ -6,7 +6,6 @@ import (
 	"math/bits"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
@@ -59,10 +58,10 @@ func (p *Page) initDecoder(buf, values []byte, sh *schema.SchemaHandler, chunkVa
 	if chunkValues > 0 && int64(count) > chunkValues {
 		return fmt.Errorf("data page value count %d exceeds column chunk total %d", count, chunkValues)
 	}
-	name := common.PathToStr(p.Path)
-	se := sh.SchemaElements[sh.MapIndex[name]]
-	maxRL, _ := sh.MaxRepetitionLevel(p.Path)
-	maxDL, _ := sh.MaxDefinitionLevel(p.Path)
+	se, maxRL, maxDL, err := columnLevels(sh, p.Path)
+	if err != nil {
+		return err
+	}
 	reader := bytes.NewReader(buf)
 	rl, err := newLevelDecoder(reader, maxRL, uint64(count))
 	if err != nil {

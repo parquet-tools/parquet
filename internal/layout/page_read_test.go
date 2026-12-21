@@ -190,7 +190,7 @@ func TestReadPage(t *testing.T) {
 	colMetaData := &format.ColumnMetaData{
 		Type:         format.Type_INT32,
 		Codec:        format.CompressionCodec_UNCOMPRESSED,
-		PathInSchema: []string{"test_col"},
+		PathInSchema: []string{"Test_col"},
 	}
 
 	// Helper function to create a valid dictionary page
@@ -393,7 +393,7 @@ func TestReadPage_NilOptsUsesDefaults(t *testing.T) {
 	colMetaData := &format.ColumnMetaData{
 		Type:         format.Type_INT32,
 		Codec:        format.CompressionCodec_UNCOMPRESSED,
-		PathInSchema: []string{"test_col"},
+		PathInSchema: []string{"Test_col"},
 	}
 
 	// Build a small valid data page (CompressedPageSize=8)
@@ -471,7 +471,7 @@ func TestReadPageRawData_NilOptsUsesDefaults(t *testing.T) {
 	colMetaData := &format.ColumnMetaData{
 		Type:         format.Type_INT32,
 		Codec:        format.CompressionCodec_UNCOMPRESSED,
-		PathInSchema: []string{"test_col"},
+		PathInSchema: []string{"Test_col"},
 	}
 
 	// Build a small valid data page (CompressedPageSize=8)
@@ -541,7 +541,7 @@ func TestReadPageV2IsCompressedFalse(t *testing.T) {
 	colMetaData := &format.ColumnMetaData{
 		Type:         format.Type_INT32,
 		Codec:        format.CompressionCodec_SNAPPY,
-		PathInSchema: []string{"test_col"},
+		PathInSchema: []string{"Test_col"},
 	}
 
 	// Create DATA_PAGE_V2 with is_compressed=false and uncompressed INT32 data
@@ -602,7 +602,7 @@ func TestReadPageErrorCases(t *testing.T) {
 	colMetaDataCompressed := &format.ColumnMetaData{
 		Type:         format.Type_INT32,
 		Codec:        format.CompressionCodec_UNCOMPRESSED,
-		PathInSchema: []string{"test_col"},
+		PathInSchema: []string{"Test_col"},
 	}
 
 	// Helper function to create invalid page with index type
@@ -829,6 +829,54 @@ func TestReadPage_DataBodyError(t *testing.T) {
 	require.Contains(t, err.Error(), "data page body")
 }
 
+func TestReadPage_ColumnNotInSchema(t *testing.T) {
+	// The column is checked before the body is read, so these pages need no body bytes.
+	nested := func(t *testing.T) *schema.SchemaHandler {
+		sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+			{Name: "parquet_go_root", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+			{Name: "group", NumChildren: common.ToPtr(int32(1)), RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
+			{Name: "leaf", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+		})
+		require.NoError(t, err)
+		return sh
+	}
+	testCases := map[string]struct {
+		schema func(t *testing.T) *schema.SchemaHandler
+		path   []string
+		errMsg string
+	}{
+		"missing": {schema: nested, path: []string{"Missing"}, errMsg: "column Parquet_go_root.Missing is not in the schema"},
+		"group":   {schema: nested, path: []string{"Group"}, errMsg: "column group is not a leaf in the schema"},
+		"root":    {schema: nested, errMsg: "column parquet_go_root is not a leaf in the schema"},
+		"ancestor-out-of-range": {
+			schema: func(t *testing.T) *schema.SchemaHandler {
+				sh := nested(t)
+				sh.MapIndex[common.PathToStr([]string{"Parquet_go_root", "Group"})] = 99
+				return sh
+			},
+			path:   []string{"Group", "Leaf"},
+			errMsg: "no schema element at index 99",
+		},
+	}
+	for name, tc := range testCases {
+		for _, pageType := range []format.PageType{format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2, format.PageType_DICTIONARY_PAGE} {
+			t.Run(name+"/"+pageType.String(), func(t *testing.T) {
+				header := &format.PageHeader{
+					Type:                 pageType,
+					CompressedPageSize:   4,
+					UncompressedPageSize: 4,
+					DataPageHeader:       &format.DataPageHeader{NumValues: 1},
+					DataPageHeaderV2:     &format.DataPageHeaderV2{NumValues: 1, NumRows: 1},
+					DictionaryPageHeader: &format.DictionaryPageHeader{NumValues: 1},
+				}
+				cmd := &format.ColumnMetaData{Type: format.Type_INT32, PathInSchema: tc.path}
+				_, _, _, err := ReadPage(bufferedTransportFrom(serializePageHeader(t, header)), tc.schema(t), cmd, nil)
+				require.ErrorContains(t, err, tc.errMsg)
+			})
+		}
+	}
+}
+
 func TestReadPageHeader(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -941,6 +989,47 @@ func TestReadPageRawData(t *testing.T) {
 	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
 	require.NoError(t, schemaHandlerErr)
 
+	validPage := func() []byte {
+		// Create a data page header
+		header := &format.PageHeader{
+			Type:                 format.PageType_DATA_PAGE,
+			UncompressedPageSize: 16, // 4 int32 values = 16 bytes
+			CompressedPageSize:   16,
+			DataPageHeader: &format.DataPageHeader{
+				NumValues:               int32(4),
+				Encoding:                format.Encoding_PLAIN,
+				DefinitionLevelEncoding: format.Encoding_RLE,
+				RepetitionLevelEncoding: format.Encoding_RLE,
+			},
+		}
+
+		// Serialize header
+		transport := thrift.NewTMemoryBufferLen(1024)
+		protocol := thrift.NewTCompactProtocolConf(transport, nil)
+		if err := header.Write(context.Background(), protocol); err != nil {
+			return nil
+		}
+		if err := protocol.Flush(context.Background()); err != nil {
+			return nil
+		}
+
+		headerBytes := transport.Bytes()
+
+		// Create raw page data (simple int32 values)
+		pageData := []byte{
+			0x01, 0x00, 0x00, 0x00, // int32(1)
+			0x02, 0x00, 0x00, 0x00, // int32(2)
+			0x03, 0x00, 0x00, 0x00, // int32(3)
+			0x04, 0x00, 0x00, 0x00, // int32(4)
+		}
+
+		// Combine header and data
+		result := make([]byte, len(headerBytes)+len(pageData))
+		copy(result, headerBytes)
+		copy(result[len(headerBytes):], pageData)
+		return result
+	}
+
 	testCases := []struct {
 		name        string
 		setupData   func() []byte
@@ -948,53 +1037,24 @@ func TestReadPageRawData(t *testing.T) {
 		errMsg      string
 	}{
 		{
-			name: "valid_data_page",
-			setupData: func() []byte {
-				// Create a data page header
-				header := &format.PageHeader{
-					Type:                 format.PageType_DATA_PAGE,
-					UncompressedPageSize: 16, // 4 int32 values = 16 bytes
-					CompressedPageSize:   16,
-					DataPageHeader: &format.DataPageHeader{
-						NumValues:               int32(4),
-						Encoding:                format.Encoding_PLAIN,
-						DefinitionLevelEncoding: format.Encoding_RLE,
-						RepetitionLevelEncoding: format.Encoding_RLE,
-					},
-				}
-
-				// Serialize header
-				transport := thrift.NewTMemoryBufferLen(1024)
-				protocol := thrift.NewTCompactProtocolConf(transport, nil)
-				if err := header.Write(context.Background(), protocol); err != nil {
-					return nil
-				}
-				if err := protocol.Flush(context.Background()); err != nil {
-					return nil
-				}
-
-				headerBytes := transport.Bytes()
-
-				// Create raw page data (simple int32 values)
-				pageData := []byte{
-					0x01, 0x00, 0x00, 0x00, // int32(1)
-					0x02, 0x00, 0x00, 0x00, // int32(2)
-					0x03, 0x00, 0x00, 0x00, // int32(3)
-					0x04, 0x00, 0x00, 0x00, // int32(4)
-				}
-
-				// Combine header and data
-				result := make([]byte, len(headerBytes)+len(pageData))
-				copy(result, headerBytes)
-				copy(result[len(headerBytes):], pageData)
-				return result
-			},
+			name:      "valid_data_page",
+			setupData: validPage,
 			colMetadata: &format.ColumnMetaData{
 				Type:         format.Type_INT32,
 				Encodings:    []format.Encoding{format.Encoding_PLAIN},
+				PathInSchema: []string{"Test_col"},
+				Codec:        format.CompressionCodec_UNCOMPRESSED,
+			},
+		},
+		{
+			name:      "path_not_in_schema",
+			setupData: validPage,
+			colMetadata: &format.ColumnMetaData{
+				Type:         format.Type_INT32,
 				PathInSchema: []string{"test_col"},
 				Codec:        format.CompressionCodec_UNCOMPRESSED,
 			},
+			errMsg: "column Parquet_go_root.test_col is not in the schema",
 		},
 		{
 			name: "empty_transport",
@@ -1004,7 +1064,7 @@ func TestReadPageRawData(t *testing.T) {
 			colMetadata: &format.ColumnMetaData{
 				Type:         format.Type_INT32,
 				Encodings:    []format.Encoding{format.Encoding_PLAIN},
-				PathInSchema: []string{"test_col"},
+				PathInSchema: []string{"Test_col"},
 				Codec:        format.CompressionCodec_UNCOMPRESSED,
 			},
 			errMsg: "EOF",
@@ -1506,4 +1566,35 @@ func TestReadPageGrowingDeltaByteArrayOverDefaultBudget(t *testing.T) {
 	require.NoError(t, err)
 	_, _, _, err = ReadPage(thrift.NewTBufferedTransport(mem, 1024), sh, meta, nil)
 	require.ErrorContains(t, err, "batch budget")
+}
+
+func TestColumnElement(t *testing.T) {
+	col := &format.SchemaElement{Name: "col", Type: common.ToPtr(format.Type_INT32)}
+	sh := &schema.SchemaHandler{
+		SchemaElements: []*format.SchemaElement{{Name: "root"}, col, nil},
+		MapIndex:       map[string]int32{"Root": 0, "Root\x01Col": 1, "Root\x01Nil": 2, "Root\x01Far": 3, "Root\x01Neg": -1},
+		InPathToExPath: map[string]string{"Root\x01Col": "root\x01col"},
+	}
+	testCases := map[string]struct {
+		path   string
+		errMsg string
+	}{
+		"present":      {path: "Root\x01Col"},
+		"missing":      {path: "Root\x01Gone", errMsg: "column Root.Gone is not in the schema"},
+		"nil-element":  {path: "Root\x01Nil", errMsg: "column Root.Nil is not in the schema"},
+		"out-of-range": {path: "Root\x01Far", errMsg: "column Root.Far is not in the schema"},
+		"negative":     {path: "Root\x01Neg", errMsg: "column Root.Neg is not in the schema"},
+		"group":        {path: "Root", errMsg: "column Root is not a leaf in the schema"},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			se, err := columnElement(sh, tc.path)
+			if tc.errMsg != "" {
+				require.EqualError(t, err, tc.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			require.Same(t, col, se)
+		})
+	}
 }

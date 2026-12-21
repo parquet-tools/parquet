@@ -408,8 +408,18 @@ func TestGetRepetitionType(t *testing.T) {
 		}
 
 		_, err := sh.GetRepetitionType([]string{"test", "path"})
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "schema element at index 0 is nil")
+		require.EqualError(t, err, "no schema element at index 0")
+	})
+
+	t.Run("index out of range", func(t *testing.T) {
+		sh := &SchemaHandler{
+			SchemaElements: []*format.SchemaElement{{Name: "root"}},
+			MapIndex:       map[string]int32{"Root": 0, common.PathToStr([]string{"Root", "Far"}): 1, common.PathToStr([]string{"Root", "Neg"}): -1},
+		}
+		_, err := sh.GetRepetitionType([]string{"Root", "Far"})
+		require.EqualError(t, err, "no schema element at index 1")
+		_, err = sh.GetRepetitionType([]string{"Root", "Neg"})
+		require.EqualError(t, err, "no schema element at index -1")
 	})
 }
 

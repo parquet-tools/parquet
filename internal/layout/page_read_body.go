@@ -154,9 +154,13 @@ func readDictionaryPageBody(pageHeader *format.PageHeader, buf []byte, path []st
 	page.Header = pageHeader
 	table := new(Table)
 	table.Path = path
-	bitWidth, idx := 0, schemaHandler.MapIndex[name]
+	se, err := columnElement(schemaHandler, name)
+	if err != nil {
+		return nil, err
+	}
+	bitWidth := 0
 	if colMetaData.GetType() == format.Type_FIXED_LEN_BYTE_ARRAY {
-		bitWidth = int(schemaHandler.SchemaElements[idx].GetTypeLength())
+		bitWidth = int(se.GetTypeLength())
 	}
 	if pageHeader.DictionaryPageHeader == nil {
 		return nil, fmt.Errorf("dictionary page missing DictionaryPageHeader")
@@ -168,7 +172,6 @@ func readDictionaryPageBody(pageHeader *format.PageHeader, buf []byte, path []st
 		return nil, fmt.Errorf("dictionary page value count %d exceeds column chunk total %d",
 			pageHeader.DictionaryPageHeader.GetNumValues(), chunkValues)
 	}
-	var err error
 	table.Values, err = ReadDictionaryValues(bytes.NewReader(buf), colMetaData.GetType(),
 		pageHeader.DictionaryPageHeader.GetNumValues(), uint64(bitWidth))
 	if err != nil {
