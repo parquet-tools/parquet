@@ -452,6 +452,7 @@ func TestRowEncoderDefinitionLevels(t *testing.T) {
 		row    any
 		values []any
 		dls    []int32
+		errMsg string
 	}{
 		"repeated-pointers": {
 			schema: new(struct {
@@ -459,17 +460,58 @@ func TestRowEncoderDefinitionLevels(t *testing.T) {
 			}),
 			row: struct{ V []*int32 }{V: []*int32{&one, &two}}, values: []any{one, two}, dls: []int32{1, 1},
 		},
+		"repeated-nil-pointer": {
+			schema: repeatedJSON, row: struct{ V []*int32 }{V: []*int32{nil}},
+			errMsg: "nil element encountered for REPEATED field",
+		},
+		"repeated-nil-interface": {
+			schema: repeatedJSON, row: map[string]any{"V": []any{nil}},
+			errMsg: "nil element encountered for REPEATED field",
+		},
+		"repeated-nested": {
+			schema: repeatedJSON, row: map[string]any{"V": []any{[]any{one}}},
+			errMsg: "a REPEATED field takes one level of elements, got []interface {} inside one",
+		},
+		"repeated-bytes": {
+			schema: `{"Tag":"name=root","Fields":[{"Tag":"name=v, type=BYTE_ARRAY, repetitiontype=REPEATED"}]}`,
+			row:    struct{ V []byte }{V: []byte("hi")},
+			errMsg: "[]uint8 is one value, but a REPEATED field takes a slice of values",
+		},
+		"repeated-scalar": {
+			schema: repeatedJSON, row: map[string]any{"V": one},
+			errMsg: "int32 is one value, but a REPEATED field takes a slice of values",
+		},
 		"repeated-group": {
 			schema: groupJSON, row: struct{ V []struct{ A int32 } }{V: []struct{ A int32 }{{A: one}, {A: two}}},
 			values: []any{one, two}, dls: []int32{1, 1},
+		},
+		"repeated-group-single-struct": {
+			schema: groupJSON, row: struct{ V struct{ A int32 } }{V: struct{ A int32 }{A: one}},
+			errMsg: "struct { A int32 } is one value, but a REPEATED field takes a slice of values",
+		},
+		"repeated-group-single-map": {
+			schema: groupJSON, row: map[string]any{"V": map[string]any{"A": one}},
+			errMsg: "map[string]interface {} is one value, but a REPEATED field takes a slice of values",
 		},
 		"repeated-group-empty-map-element": {
 			schema: optionalGroupJSON, row: map[string]any{"V": []any{map[string]any{}, map[string]any{"A": one}}},
 			values: []any{nil, one}, dls: []int32{1, 2},
 		},
+		"repeated-group-nil-element": {
+			schema: optionalGroupJSON, row: map[string]any{"V": []any{nil}},
+			errMsg: "nil element encountered for REPEATED field",
+		},
+		"repeated-group-nil-pointer": {
+			schema: optionalGroupJSON, row: struct{ V []*struct{ A *int32 } }{V: []*struct{ A *int32 }{nil}},
+			errMsg: "nil element encountered for REPEATED field",
+		},
 		"repeated-map-empty-element": {
 			schema: repeatedMap, row: struct{ V []map[string]int32 }{V: []map[string]int32{{}, {"a": two}}},
 			values: []any{nil, two}, dls: []int32{1, 2},
+		},
+		"repeated-map-single-map": {
+			schema: repeatedMap, row: struct{ V map[string]int32 }{V: map[string]int32{"a": two}},
+			errMsg: "map[string]int32 is one value, but a REPEATED field takes a slice of values",
 		},
 		"repeated-map-row": {
 			schema: repeatedJSON, row: map[string]any{"V": []any{one}}, values: []any{one}, dls: []int32{1},
@@ -515,11 +557,63 @@ func TestRowEncoderDefinitionLevels(t *testing.T) {
 			require.NoError(t, err)
 			re, err := NewRowEncoder(sh)
 			require.NoError(t, err)
-			require.NoError(t, re.Append(tc.row))
+			err = re.Append(tc.row)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				return
+			}
+			require.NoError(t, err)
 			// The last leaf is the one each case checks: the only one, or a MAP's value.
 			tbl := re.Tables()[sh.ValueColumns[len(sh.ValueColumns)-1]]
 			require.Equal(t, tc.values, tbl.Values)
 			require.Equal(t, tc.dls, tbl.DefinitionLevels)
+		})
+	}
+}
+
+func TestRowEncoderRepeatedVariant(t *testing.T) {
+	// The field takes a slice, while each element may be any VARIANT value, including an array or a null.
+	sh, err := schema.NewSchemaHandlerFromStruct(new(struct {
+		V []any `parquet:"name=v, type=VARIANT, repetitiontype=REPEATED"`
+	}))
+	require.NoError(t, err)
+	seven := int32(7)
+	elems := []any{int32(1), nil, []any{int32(2)}, map[string]any{"k": "v"}}
+	type selfPtr *selfPtr
+	var cyclic selfPtr
+	cyclic = &cyclic
+	testCases := map[string]struct {
+		row    any
+		dls    []int32
+		errMsg string
+	}{
+		"elements":       {row: struct{ V []any }{V: elems}, dls: []int32{1, 1, 1, 1}},
+		"map-row":        {row: map[string]any{"V": elems}, dls: []int32{1, 1, 1, 1}},
+		"interface":      {row: struct{ V any }{V: elems}, dls: []int32{1, 1, 1, 1}},
+		"pointer":        {row: struct{ V *[]any }{V: &elems}, dls: []int32{1, 1, 1, 1}},
+		"empty":          {row: struct{ V []any }{V: []any{}}, dls: []int32{0}},
+		"nil-slice":      {row: struct{ V []any }{}, dls: []int32{0}},
+		"nil-map-value":  {row: map[string]any{"V": nil}, dls: []int32{0}},
+		"nil-pointer":    {row: struct{ V *[]any }{}, dls: []int32{0}},
+		"scalar":         {row: map[string]any{"V": seven}, errMsg: "column [v]: int32 is one value, but a REPEATED field takes a slice of values"},
+		"scalar-pointer": {row: struct{ V *int32 }{V: &seven}, errMsg: "int32 is one value"},
+		"object":         {row: map[string]any{"V": map[string]any{"k": "v"}}, errMsg: "map[string]interface {} is one value"},
+		"bytes":          {row: map[string]any{"V": []byte("hi")}, errMsg: "[]uint8 is one value"},
+		"pointer-cycle":  {row: struct{ V selfPtr }{V: cyclic}, errMsg: "cycle"},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			re, err := NewRowEncoder(sh)
+			require.NoError(t, err)
+			err = re.Append(tc.row)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			tbl := re.Tables()[sh.ValueColumns[len(sh.ValueColumns)-1]]
+			require.Equal(t, tc.dls, tbl.DefinitionLevels)
+			require.Len(t, tbl.Values, len(tc.dls))
 		})
 	}
 }

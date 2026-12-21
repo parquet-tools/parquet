@@ -165,6 +165,15 @@ func (re *RowEncoder) appendLeaf(leafIdx int, val any, dl, rl int32, valBytes in
 	re.bufferedBytes += valBytes + levelPairOverhead
 }
 
+// appendNull writes a nil value, which an element of a REPEATED field cannot be.
+func (re *RowEncoder) appendNull(cn *compiledNode, dl, rl int32) error {
+	if cn.isRepeated && dl >= cn.maxDL {
+		return fmt.Errorf("column [%s]: nil element encountered for REPEATED field", cn.exPath)
+	}
+	return re.appendNil(cn, dl, rl)
+}
+
+// appendNil writes that nothing is defined below level dl, as for a nil, empty or missing value.
 func (re *RowEncoder) appendNil(cn *compiledNode, dl, rl int32) error {
 	for _, leafIdx := range cn.childLeaves {
 		tbl := re.tables[leafIdx]
@@ -190,9 +199,13 @@ func (re *RowEncoder) encodeValue(cn *compiledNode, val reflect.Value, dl, rl in
 		return re.encodeUnknown(cn, val, dl, rl)
 	}
 	if !val.IsValid() {
-		return re.appendNil(cn, dl, rl)
+		return re.appendNull(cn, dl, rl)
 	}
 	if k := val.Kind(); k != reflect.Pointer && k != reflect.Interface {
+		// Below a REPEATED node's level, only a slice of its elements is valid; []byte is one value.
+		if cn.isRepeated && dl < cn.maxDL && (k != reflect.Slice || val.Type().Elem().Kind() == reflect.Uint8) {
+			return fmt.Errorf("column [%s]: %s is one value, but a REPEATED field takes a slice of values", cn.exPath, val.Type())
+		}
 		// A present value reaches an OPTIONAL node's own level; pointers and interfaces around it add none.
 		dl = cn.presentDL(dl)
 	}
@@ -207,7 +220,7 @@ func (re *RowEncoder) encodeGroup(cn *compiledNode, val reflect.Value, dl, rl in
 	switch val.Kind() {
 	case reflect.Pointer:
 		if val.IsNil() {
-			return re.appendNil(cn, dl, rl)
+			return re.appendNull(cn, dl, rl)
 		}
 		if err := guard.Enter(val); err != nil {
 			return err
@@ -216,7 +229,7 @@ func (re *RowEncoder) encodeGroup(cn *compiledNode, val reflect.Value, dl, rl in
 		return re.encodeValue(cn, val.Elem(), dl, rl, guard)
 	case reflect.Interface:
 		if val.IsNil() {
-			return re.appendNil(cn, dl, rl)
+			return re.appendNull(cn, dl, rl)
 		}
 		return re.encodeValue(cn, val.Elem(), dl, rl, guard)
 	case reflect.Struct:
@@ -240,7 +253,7 @@ func (re *RowEncoder) encodeLeaf(cn *compiledNode, val reflect.Value, dl, rl int
 	switch val.Kind() {
 	case reflect.Pointer:
 		if val.IsNil() {
-			return re.appendNil(cn, dl, rl)
+			return re.appendNull(cn, dl, rl)
 		}
 		if err := guard.Enter(val); err != nil {
 			return err
@@ -249,7 +262,7 @@ func (re *RowEncoder) encodeLeaf(cn *compiledNode, val reflect.Value, dl, rl int
 		return re.encodeValue(cn, val.Elem(), dl, rl, guard)
 	case reflect.Interface:
 		if val.IsNil() {
-			return re.appendNil(cn, dl, rl)
+			return re.appendNull(cn, dl, rl)
 		}
 		return re.encodeValue(cn, val.Elem(), dl, rl, guard)
 	case reflect.Slice:
@@ -276,11 +289,8 @@ func (re *RowEncoder) encodeUnknown(cn *compiledNode, val reflect.Value, dl, rl 
 }
 
 func (re *RowEncoder) encodeVariant(cn *compiledNode, val reflect.Value, dl, rl int32, guard *cycle.Guard) error {
-	if cn.isRepeated && dl < cn.maxDL && val.IsValid() && val.Kind() == reflect.Slice {
-		if val.Len() == 0 {
-			return re.appendNil(cn, dl, rl)
-		}
-		return re.encodeSlice(cn, val, dl, rl, guard)
+	if cn.isRepeated && dl < cn.maxDL {
+		return re.encodeRepeatedVariant(cn, val, dl, rl, guard)
 	}
 	if dl < cn.maxDL && nilVariantField(val) {
 		return re.appendNil(cn, dl, rl)
@@ -304,6 +314,35 @@ func (re *RowEncoder) encodeVariant(cn *compiledNode, val reflect.Value, dl, rl 
 	re.appendLeaf(cn.variantMetaLeaf, metaStr, cn.maxDL, rl, int64(len(metaStr))+4)
 	re.appendLeaf(cn.variantValLeaf, valStr, cn.maxDL, rl, int64(len(valStr))+4)
 	return nil
+}
+
+// encodeRepeatedVariant writes a whole REPEATED VARIANT field, which takes a slice of elements.
+func (re *RowEncoder) encodeRepeatedVariant(cn *compiledNode, val reflect.Value, dl, rl int32, guard *cycle.Guard) error {
+	switch val.Kind() {
+	case reflect.Invalid:
+		return re.appendNil(cn, dl, rl)
+	case reflect.Pointer, reflect.Interface:
+		if val.IsNil() {
+			return re.appendNil(cn, dl, rl)
+		}
+		if val.Kind() == reflect.Pointer {
+			if err := guard.Enter(val); err != nil {
+				return err
+			}
+			defer guard.Leave(val)
+		}
+		return re.encodeRepeatedVariant(cn, val.Elem(), dl, rl, guard)
+	case reflect.Slice:
+		// As at any REPEATED node, a []byte is one value rather than a slice of elements.
+		if val.Type().Elem().Kind() == reflect.Uint8 {
+			break
+		}
+		if val.Len() == 0 {
+			return re.appendNil(cn, dl, rl)
+		}
+		return re.encodeSlice(cn, val, dl, rl, guard)
+	}
+	return fmt.Errorf("column [%s]: %s is one value, but a REPEATED field takes a slice of values", cn.exPath, val.Type())
 }
 
 func (re *RowEncoder) encodePrimitive(cn *compiledNode, val reflect.Value, dl, rl int32) error {

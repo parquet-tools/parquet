@@ -72,16 +72,9 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 				continue
 			}
 
-			newItem := NewItem()
-			var err error
-			newItem.Info, err = parseStructFieldTag(tagStr, f.Name)
+			newItem, err := fieldItem(f, tagStr)
 			if err != nil {
-				return fmt.Errorf("parse tag for field %s: %w", f.Name, err)
-			}
-			newItem.GoType = f.Type
-			if f.Type.Kind() == reflect.Pointer {
-				newItem.GoType = f.Type.Elem()
-				newItem.Info.RepetitionType = format.FieldRepetitionType_OPTIONAL
+				return err
 			}
 			*stack = append(*stack, newItem)
 		}
@@ -136,20 +129,31 @@ func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Sc
 			continue
 		}
 
-		newItem := NewItem()
-		var err error
-		newItem.Info, err = parseStructFieldTag(tagStr, f.Name)
+		newItem, err := fieldItem(f, tagStr)
 		if err != nil {
-			return fmt.Errorf("parse tag for field %s: %w", f.Name, err)
-		}
-		newItem.GoType = f.Type
-		if f.Type.Kind() == reflect.Pointer {
-			newItem.GoType = f.Type.Elem()
-			newItem.Info.RepetitionType = format.FieldRepetitionType_OPTIONAL
+			return err
 		}
 		*stack = append(*stack, newItem)
 	}
 	return nil
+}
+
+// fieldItem is the schema item of a tagged struct field, which a pointer makes OPTIONAL.
+func fieldItem(f reflect.StructField, tagStr string) (*Item, error) {
+	info, err := parseStructFieldTag(tagStr, f.Name)
+	if err != nil {
+		return nil, fmt.Errorf("parse tag for field %s: %w", f.Name, err)
+	}
+	item := &Item{GoType: f.Type, Info: info}
+	switch {
+	case info.RepetitionType == format.FieldRepetitionType_REPEATED && f.Type.Kind() != reflect.Slice:
+		// Not even a pointer to one: a REPEATED field is never null, it has no elements instead.
+		return nil, fmt.Errorf("field [%s]: a REPEATED field takes a slice, not %v", info.InName, f.Type)
+	case f.Type.Kind() == reflect.Pointer:
+		item.GoType = f.Type.Elem()
+		item.Info.RepetitionType = format.FieldRepetitionType_OPTIONAL
+	}
+	return item, nil
 }
 
 func createListSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) {

@@ -122,14 +122,15 @@ func (re *RowEncoder) encodeSlice(cn *compiledNode, val reflect.Value, dl, rl in
 		elemNode = cn.listElem
 		rlNow = cn.listElemRL
 	}
+	// An element of a REPEATED field already holds its one repeated level. Any other
+	// slice descends a schema level, so a slice that holds itself runs out of schema.
+	if cn.isRepeated && dl >= cn.maxDL {
+		return fmt.Errorf("column [%s]: a REPEATED field takes one level of elements, got %s inside one", cn.exPath, val.Type())
+	}
 	ln := val.Len()
 	if ln == 0 {
 		return re.appendNil(cn, dl, rl)
 	}
-	if err := guard.Enter(val); err != nil {
-		return err
-	}
-	defer guard.Leave(val)
 	for j := range ln {
 		ev := val.Index(j)
 		if ev.Kind() == reflect.Interface {
