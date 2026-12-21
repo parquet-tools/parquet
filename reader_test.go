@@ -525,6 +525,80 @@ func TestReaderWithSchema(t *testing.T) {
 	}
 }
 
+// readRows reads every row of data as T.
+func readRows[T any](ctx context.Context, data []byte, opts ...parquet.ReaderOption) ([]T, error) {
+	r, err := parquet.NewReader[T](ctx, bytes.NewReader(data), int64(len(data)), opts...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+	var rows []T
+	for v, err := range r.Rows(ctx) {
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, v)
+	}
+	return rows, nil
+}
+
+func TestReaderPromotedFields(t *testing.T) {
+	// A schema can name a field promoted through a nil embedded pointer, which the reader allocates as encoding/json does.
+	ctx := context.Background()
+	type flat struct {
+		A int32  `parquet:"name=a, type=INT32"`
+		B *int32 `parquet:"name=b, type=INT32"`
+		V any    `parquet:"name=v, type=VARIANT, repetitiontype=OPTIONAL"`
+	}
+	two := int32(2)
+	var buf bytes.Buffer
+	require.NoError(t, writeAll(ctx, &buf, []flat{{A: 1, B: &two, V: "x"}, {A: 3}}))
+	data := buf.Bytes()
+	var nullBuf bytes.Buffer
+	require.NoError(t, writeAll(ctx, &nullBuf, []flat{{A: 3}}))
+	plainSchema := `{"Tag":"name=root","Fields":[{"Tag":"name=a, inname=A, type=INT32"},{"Tag":"name=b, inname=B, type=INT32, repetitiontype=OPTIONAL"}]}`
+	variantSchema := `{"Tag":"name=root","Fields":[{"Tag":"name=a, inname=A, type=INT32"},
+		{"Tag":"name=v, inname=V, type=VARIANT, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=metadata, inname=Metadata, type=BYTE_ARRAY"},{"Tag":"name=value, inname=Value, type=BYTE_ARRAY"}]}]}`
+
+	type Inner struct {
+		B *int32
+		V any
+	}
+	type row struct {
+		A int32
+		*Inner
+	}
+	type hidden struct {
+		B *int32
+		V any
+	}
+	type hiddenRow struct {
+		A int32
+		*hidden
+	}
+	t.Run("plain", func(t *testing.T) {
+		got, err := readRows[row](ctx, data, parquet.WithSchema(plainSchema))
+		require.NoError(t, err)
+		// A null field leaves the embedded pointer nil.
+		require.Equal(t, []row{{A: 1, Inner: &Inner{B: &two}}, {A: 3}}, got)
+	})
+	t.Run("variant", func(t *testing.T) {
+		got, err := readRows[row](ctx, data, parquet.WithSchema(variantSchema))
+		require.NoError(t, err)
+		require.Equal(t, []row{{A: 1, Inner: &Inner{V: "x"}}, {A: 3}}, got)
+	})
+	for name, schema := range map[string]string{"unexported-plain": plainSchema, "unexported-variant": variantSchema} {
+		t.Run(name, func(t *testing.T) {
+			_, err := readRows[hiddenRow](ctx, data, parquet.WithSchema(schema))
+			require.ErrorContains(t, err, "cannot set embedded pointer to unexported struct")
+			// Rows that leave the field null never need the pointer.
+			got, err := readRows[hiddenRow](ctx, nullBuf.Bytes(), parquet.WithSchema(schema))
+			require.NoError(t, err)
+			require.Equal(t, []hiddenRow{{A: 3}}, got)
+		})
+	}
+}
+
 func TestConvertToJSONFriendlyValueMode(t *testing.T) {
 	type priced struct {
 		Price int32 `parquet:"name=price, type=INT32, convertedtype=DECIMAL, scale=2, precision=9"`

@@ -381,3 +381,72 @@ func TestNamedByteElements(t *testing.T) {
 	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&legacy).Elem(), "abc", false))
 	require.Equal(t, []binaryValue{{97, 98, 99}}, legacy.Array)
 }
+
+type EmbeddedLeaf struct{ B int32 }
+
+type embeddedHidden struct{ C int32 }
+
+type embeddedOuter struct {
+	A int32
+	*EmbeddedLeaf
+	*embeddedHidden
+}
+
+func TestFieldByIndex(t *testing.T) {
+	outerType := reflect.TypeFor[embeddedOuter]()
+	index := func(name string) []int {
+		f, ok := outerType.FieldByName(name)
+		require.True(t, ok)
+		return f.Index
+	}
+	t.Run("direct", func(t *testing.T) {
+		var o embeddedOuter
+		v, err := fieldByIndex(reflect.ValueOf(&o).Elem(), index("A"), true)
+		require.NoError(t, err)
+		v.SetInt(1)
+		require.Equal(t, int32(1), o.A)
+	})
+	t.Run("allocates-nil-embedded-pointer", func(t *testing.T) {
+		var o embeddedOuter
+		v, err := fieldByIndex(reflect.ValueOf(&o).Elem(), index("B"), true)
+		require.NoError(t, err)
+		v.SetInt(2)
+		require.Equal(t, &EmbeddedLeaf{B: 2}, o.EmbeddedLeaf)
+	})
+	t.Run("keeps-set-embedded-pointer", func(t *testing.T) {
+		leaf := &EmbeddedLeaf{B: 5}
+		o := embeddedOuter{EmbeddedLeaf: leaf}
+		v, err := fieldByIndex(reflect.ValueOf(&o).Elem(), index("B"), true)
+		require.NoError(t, err)
+		v.SetInt(3)
+		require.Same(t, leaf, o.EmbeddedLeaf)
+		require.Equal(t, int32(3), leaf.B)
+	})
+	t.Run("unexported-embedded-pointer", func(t *testing.T) {
+		var o embeddedOuter
+		_, err := fieldByIndex(reflect.ValueOf(&o).Elem(), index("C"), true)
+		require.EqualError(t, err, "cannot set embedded pointer to unexported struct marshal.embeddedHidden")
+		require.Nil(t, o.embeddedHidden)
+	})
+	t.Run("no-alloc", func(t *testing.T) {
+		var o embeddedOuter
+		for _, name := range []string{"B", "C"} {
+			v, err := fieldByIndex(reflect.ValueOf(&o).Elem(), index(name), false)
+			require.NoError(t, err)
+			require.False(t, v.IsValid())
+		}
+		require.Equal(t, embeddedOuter{}, o)
+		o.EmbeddedLeaf = &EmbeddedLeaf{B: 4}
+		v, err := fieldByIndex(reflect.ValueOf(&o).Elem(), index("B"), false)
+		require.NoError(t, err)
+		require.Equal(t, int64(4), v.Int())
+	})
+}
+
+func TestHandleStructUnexportedEmbeddedPointer(t *testing.T) {
+	var o embeddedOuter
+	s := &unmarshalState{}
+	tc := &tableContext{path: []string{"Root", "C"}, definitionLevels: []int32{0, 0}}
+	_, _, _, err := s.handleStruct(reflect.ValueOf(&o).Elem(), tc, 0, 0)
+	require.EqualError(t, err, `field "C": cannot set embedded pointer to unexported struct marshal.embeddedHidden`)
+}

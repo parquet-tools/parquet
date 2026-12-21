@@ -321,6 +321,8 @@ A `Writer[any]` created without a schema takes one from `SetSchemaFromJSON` befo
 
 On a `Reader[any]`, `SetSchemaFromJSON` makes later rows an anonymous struct type inferred from the new schema, even when that schema matches every field of a named struct. To keep receiving a named type, read with `Reader[T]` for that struct; its rows stay `T` across schema replacements.
 
+A `Reader[T]` given a schema also fills fields promoted from embedded structs. It allocates a nil embedded pointer when a row has a value for a field promoted through it, and otherwise leaves it nil. It cannot allocate a pointer to an unexported struct type, so a row that needs one fails the read.
+
 ### CSV Metadata
 
 ```go

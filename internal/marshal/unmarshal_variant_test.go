@@ -454,7 +454,7 @@ func TestNavigateToVariantTarget_Coverage(t *testing.T) {
 		var i any
 		root := reflect.ValueOf(&i).Elem()
 		variant := types.Variant{Value: []byte{0x01}}
-		res, err := navigateToVariantTarget(root, []string{"Root", "Var"}, variant, 0, nil)
+		res, err := navigateToVariantTarget(root, []string{"Root", "Var"}, variant, 0, nil, false)
 		require.NoError(t, err)
 		require.Equal(t, variant, i)
 		require.Equal(t, variant, res.Interface())
@@ -464,7 +464,7 @@ func TestNavigateToVariantTarget_Coverage(t *testing.T) {
 		var i any
 		root := reflect.ValueOf(&i).Elem()
 		variant := types.Variant{Value: []byte{0x01}}
-		_, err := navigateToVariantTarget(root, []string{"Root", "Child", "Leaf"}, variant, 0, nil)
+		_, err := navigateToVariantTarget(root, []string{"Root", "Child", "Leaf"}, variant, 0, nil, false)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "cannot navigate through nil interface")
 	})
@@ -475,8 +475,45 @@ func TestNavigateToVariantTarget_Coverage(t *testing.T) {
 		root := reflect.ValueOf(&i).Elem()
 		variant := types.Variant{Value: []byte{0x01}}
 		// Note: navigateToVariantTarget on interface elem unwraps the interface and walks the struct.
-		_, err := navigateToVariantTarget(root, []string{"Root", "Missing", "Var"}, variant, 0, nil)
+		_, err := navigateToVariantTarget(root, []string{"Root", "Missing", "Var"}, variant, 0, nil, false)
 		require.Error(t, err)
+	})
+
+	t.Run("embedded_pointers", func(t *testing.T) {
+		type Inner struct{ Var types.Variant }
+		type hidden struct{ Hid types.Variant }
+		type outer struct {
+			*Inner
+			*hidden
+		}
+		var o outer
+		root := reflect.ValueOf(&o).Elem()
+		variant := types.Variant{Value: []byte{0x01}}
+		target, err := navigateToVariantTarget(root, []string{"Root", "Var"}, variant, 0, nil, false)
+		require.NoError(t, err)
+		target.Set(reflect.ValueOf(variant))
+		require.Equal(t, variant, o.Var)
+		_, err = navigateToVariantTarget(root, []string{"Root", "Hid"}, variant, 0, nil, false)
+		require.ErrorContains(t, err, `field "Hid": cannot set embedded pointer to unexported struct`)
+	})
+
+	t.Run("absent_behind_nil_embedded_pointer", func(t *testing.T) {
+		type Inner struct{ Var *types.Variant }
+		type Group struct{ *Inner }
+		type hidden struct{ Hid any }
+		type outer struct {
+			G *Group
+			*hidden
+		}
+		var o outer
+		root := reflect.ValueOf(&o).Elem()
+		// Fields before the absent one are present, so G is allocated, but not the pointers embedded in it.
+		for _, path := range [][]string{{"Root", "G", "Var"}, {"Root", "Hid"}} {
+			target, err := navigateToVariantTarget(root, path, types.Variant{}, 0, nil, true)
+			require.NoError(t, err)
+			require.False(t, target.IsValid())
+		}
+		require.Equal(t, outer{G: &Group{}}, o)
 	})
 }
 
