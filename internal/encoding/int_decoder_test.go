@@ -173,3 +173,17 @@ func TestIntDecoderConsumesPaddedRun(t *testing.T) {
 		}
 	}
 }
+
+// decodeInts reads count values from a hybrid stream through IntDecoder.
+func decodeInts(t *testing.T, data []byte, width, count uint64, prefixed bool) []any {
+	t.Helper()
+	d, err := NewIntDecoder(bytes.NewReader(data), width, count, true, prefixed)
+	require.NoError(t, err)
+	res := make([]any, count)
+	for i := range res {
+		v, err := d.Next()
+		require.NoError(t, err)
+		res[i] = v
+	}
+	return res
+}

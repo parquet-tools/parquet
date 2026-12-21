@@ -1,8 +1,11 @@
 package encoding
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -503,6 +506,14 @@ func TestWriteUnsignedVarInt(t *testing.T) {
 	}
 
 	require.Equal(t, string(resBuf), string(testRes))
+
+	// A sign-extended INT32 takes the full ten bytes.
+	negative := int32(-1570499385)
+	for _, num := range []uint64{0, 1, 1570499385, uint64(negative), math.MaxUint64} {
+		got, err := binary.ReadUvarint(bytes.NewReader(WriteUnsignedVarInt(num)))
+		require.NoError(t, err)
+		require.Equal(t, num, got)
+	}
 }
 
 func BenchmarkWritePlainBYTE_ARRAY(b *testing.B) {

@@ -1,2 +1,5 @@
 go test fuzz v1
 []byte("00\x01000\x000")
+uint(0)
+uint(1)
+uint(0)

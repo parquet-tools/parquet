@@ -1,3 +1,6 @@
 go test fuzz v1
 []byte("\xaf\xd9\xd9{\xbbY")
 uint(0)
+uint(56)
+bool(true)
+bool(false)
