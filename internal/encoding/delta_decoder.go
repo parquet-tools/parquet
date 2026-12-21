@@ -7,6 +7,62 @@ import (
 	"io"
 )
 
+// deltaHeader holds the fields that open a DELTA_BINARY_PACKED stream.
+type deltaHeader struct {
+	numMiniblocks        uint64
+	numValues            uint64
+	numValuesInMiniblock uint64
+	firstValueZigZag     uint64
+}
+
+// readDeltaHeader parses and validates a delta header holding at most maxValues values.
+func readDeltaHeader(bytesReader *bytes.Reader, maxValues uint64) (deltaHeader, error) {
+	var h deltaHeader
+	blockSize, err := binary.ReadUvarint(bytesReader)
+	if err != nil {
+		return h, err
+	}
+	if h.numMiniblocks, err = binary.ReadUvarint(bytesReader); err != nil {
+		return h, err
+	}
+	if h.numValues, err = binary.ReadUvarint(bytesReader); err != nil {
+		return h, err
+	}
+	if h.firstValueZigZag, err = binary.ReadUvarint(bytesReader); err != nil {
+		return h, err
+	}
+	if h.numMiniblocks == 0 {
+		return h, fmt.Errorf("numMiniblocksInBlock is zero")
+	}
+	// Spec-required multiples guarantee each miniblock holds values, so decoding progresses.
+	if blockSize == 0 || blockSize%128 != 0 {
+		return h, fmt.Errorf("block size %d is not a positive multiple of 128", blockSize)
+	}
+	if err := validateCount(blockSize); err != nil {
+		return h, err
+	}
+	if blockSize%h.numMiniblocks != 0 || (blockSize/h.numMiniblocks)%32 != 0 {
+		return h, fmt.Errorf("values per miniblock (block size %d / %d miniblocks) is not a multiple of 32", blockSize, h.numMiniblocks)
+	}
+	if h.numValues > maxValues {
+		return h, fmt.Errorf("value count %d exceeds expected %d", h.numValues, maxValues)
+	}
+	h.numValuesInMiniblock = blockSize / h.numMiniblocks
+	return h, nil
+}
+
+// readBitWidths reads a block's miniblock widths, checking the input holds them before allocating.
+func readBitWidths(bytesReader *bytes.Reader, numMiniblocks uint64) ([]byte, error) {
+	if remaining := uint64(bytesReader.Len()); numMiniblocks > remaining {
+		return nil, fmt.Errorf("miniblock count %d exceeds remaining data %d", numMiniblocks, remaining)
+	}
+	bitWidths := make([]byte, numMiniblocks)
+	if _, err := io.ReadFull(bytesReader, bitWidths); err != nil {
+		return nil, err
+	}
+	return bitWidths, nil
+}
+
 // DeltaDecoder decodes a delta stream while retaining only the current miniblock.
 type DeltaDecoder struct {
 	reader    *bytes.Reader

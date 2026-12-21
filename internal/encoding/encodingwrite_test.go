@@ -1,7 +1,6 @@
 package encoding
 
 import (
-	"bytes"
 	"fmt"
 	"math/bits"
 	"math/rand"
@@ -56,9 +55,7 @@ func TestWriteBitPacked(t *testing.T) {
 					vals[i] = tc.vals[i]
 				}
 				encoded := WriteBitPacked(vals, int64(tc.bitWidth), true)
-				decoded, err := ReadBitPacked(bytes.NewReader(encoded[1:]), uint64(encoded[0]), tc.bitWidth)
-				require.NoError(t, err)
-				require.Equal(t, vals, decoded)
+				require.Equal(t, vals, decodeInts(t, encoded, tc.bitWidth, uint64(len(vals)), false))
 			})
 		}
 	})
@@ -121,13 +118,11 @@ func TestWriteRLEHybridRunSelection(t *testing.T) {
 			require.Equal(t, tc.expected, res)
 			require.Equal(t, tc.expected, WriteRLEInt32(tc.vals, tc.bitWidth))
 
-			decoded, err := ReadRLEBitPackedHybrid(bytes.NewReader(res), uint64(tc.bitWidth), uint64(len(res)), tc.valueCount)
-			require.NoError(t, err)
 			expectedDecoded := make([]any, len(tc.vals))
 			for i := range tc.vals {
 				expectedDecoded[i] = int64(tc.vals[i])
 			}
-			require.Equal(t, expectedDecoded, decoded[:tc.valueCount])
+			require.Equal(t, expectedDecoded, decodeInts(t, res, uint64(tc.bitWidth), tc.valueCount, false))
 		})
 	}
 }
@@ -167,14 +162,7 @@ func TestWriteRLEHybridRoundTripRandomized(t *testing.T) {
 				int32Encoded := WriteRLEInt32(vals, bitWidth)
 				require.Equal(t, genericEncoded, int32Encoded)
 
-				decoded, err := ReadRLEBitPackedHybrid(
-					bytes.NewReader(genericEncoded),
-					bitWidth,
-					uint64(len(genericEncoded)),
-					uint64(len(vals)),
-				)
-				require.NoError(t, err, "case %d", testCase)
-				require.Equal(t, expected, decoded, "case %d", testCase)
+				require.Equal(t, expected, decodeInts(t, genericEncoded, bitWidth, uint64(len(vals)), false), "case %d", testCase)
 			}
 		})
 	}
@@ -200,6 +188,25 @@ func differentInt32(previous int32, random *rand.Rand) int32 {
 		val++
 	}
 	return val
+}
+
+// hybridInt64s returns values as IntDecoder reads them back.
+func hybridInt64s(vals []any) []any {
+	res := make([]any, len(vals))
+	for i, v := range vals {
+		switch v := v.(type) {
+		case bool:
+			res[i] = int64(0)
+			if v {
+				res[i] = int64(1)
+			}
+		case int32:
+			res[i] = int64(v)
+		default:
+			res[i] = v
+		}
+	}
+	return res
 }
 
 func TestWriteRLE(t *testing.T) {
@@ -273,9 +280,7 @@ func TestWriteRLE(t *testing.T) {
 					return
 				}
 				require.NoError(t, err)
-
-				// Result should have at least 4 bytes for the length header
-				require.GreaterOrEqual(t, len(result), 4)
+				require.Equal(t, hybridInt64s(tc.vals), decodeInts(t, result, uint64(tc.bitWidths), uint64(len(tc.vals)), true))
 			})
 		}
 	})

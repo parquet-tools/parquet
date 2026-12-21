@@ -231,6 +231,22 @@ func TestValueDecoderFixedLenByteArrayDeltaWidth(t *testing.T) {
 	}
 }
 
+func TestValueDecoderDeltaByteArrayPaddedPrefixes(t *testing.T) {
+	// Prefix lengths 0, 1, 1 at width 1: four miniblock widths, then one 32-value miniblock in 4 bytes.
+	prefixes := []byte{0x80, 0x01, 4, 3, 0, 0, 1, 0, 0, 0, 0b001, 0, 0, 0}
+	suffixes, err := encoding.WriteDeltaLengthByteArray([]any{"a", "b", "c"})
+	require.NoError(t, err)
+	d, err := newValueDecoder(bytes.NewReader(append(prefixes, suffixes...)), format.Encoding_DELTA_BYTE_ARRAY, format.Type_BYTE_ARRAY, 3, 0)
+	require.NoError(t, err)
+	var values []any
+	for range 3 {
+		v, err := d.next()
+		require.NoError(t, err)
+		values = append(values, v)
+	}
+	require.Equal(t, []any{"a", "ab", "ac"}, values)
+}
+
 func TestDefaultBitWidth(t *testing.T) {
 	testCases := []struct {
 		name     string

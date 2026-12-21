@@ -133,11 +133,6 @@ func TestWriteDeltaSignedBoundaries(t *testing.T) {
 				src[i] = v
 			}
 			data := WriteDeltaINT32(src)
-
-			got, err := ReadDeltaBinaryPackedINT32(bytes.NewReader(data), uint64(len(vals)))
-			require.NoError(t, err)
-			require.Equal(t, src, got)
-
 			d, err := NewDeltaDecoder(bytes.NewReader(data), uint64(len(vals)), true)
 			require.NoError(t, err)
 			for _, want := range vals {
@@ -162,11 +157,6 @@ func TestWriteDeltaSignedBoundaries(t *testing.T) {
 				src[i] = v
 			}
 			data := WriteDeltaINT64(src)
-
-			got, err := ReadDeltaBinaryPackedINT64(bytes.NewReader(data), uint64(len(vals)))
-			require.NoError(t, err)
-			require.Equal(t, src, got)
-
 			d, err := NewDeltaDecoder(bytes.NewReader(data), uint64(len(vals)), false)
 			require.NoError(t, err)
 			for _, want := range vals {
@@ -266,8 +256,4 @@ func TestWriteDeltaByteArrayValueTypes(t *testing.T) {
 			require.ErrorContains(t, err, "is not a string or []byte")
 		})
 	}
-
-	got, err := ReadDeltaByteArray(bytes.NewReader(mustWriteDeltaByteArray(t, asBytes)), uint64(len(strs)))
-	require.NoError(t, err)
-	require.Equal(t, asString, got)
 }
