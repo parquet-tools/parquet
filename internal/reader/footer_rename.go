@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/apache/thrift/lib/go/thrift"
 
@@ -170,94 +169,12 @@ func schemaParents(elements []*format.SchemaElement) ([]int, error) {
 	return parents, nil
 }
 
-// Markers stand in for a LIST's wrapper and element names, which writers choose freely.
-const (
-	listWrapperMarker = "\x00list"
-	listElementMarker = "\x00element"
-)
-
 // footerPathResolver maps a rootless file path to the reader's internal path, reporting whether it matched.
 func footerPathResolver(sh, fileSH *schema.SchemaHandler, caseInsensitive bool) func([]string) (string, bool) {
-	exPaths, listPaths := newPathLookup(caseInsensitive), newPathLookup(caseInsensitive)
-	// Only leaves are indexed, so a file leaf never takes a reader group's name.
-	for _, inPath := range sh.ValueColumns {
-		exPaths.add(sh.InPathToExPath[inPath], inPath)
-		listPaths.add(readerListKey(sh, inPath), inPath)
-	}
-	rootExName := sh.GetRootExName()
+	// Reads resolve each LIST and MAP level on its own, and the footer must name the columns they read.
+	resolver := newColumnResolver(sh, func() *schema.SchemaHandler { return fileSH }, caseInsensitive, false)
 	return func(path []string) (string, bool) {
-		inPath, settled := exPaths.find(common.PathToStr(append([]string{rootExName}, path...)))
-		if !settled {
-			inPath, _ = listPaths.find(common.PathToStr(append([]string{rootExName}, fileListPath(fileSH, path)...)))
-		}
-		return inPath, inPath != ""
+		inPath, match := resolver.resolve(path)
+		return inPath, match != matchNone
 	}
-}
-
-// pathLookup matches a key exactly, then case-folded when no exact key exists.
-type pathLookup struct {
-	// "" marks a key that several paths share, so map order never picks one.
-	exact, folded map[string]string
-}
-
-func newPathLookup(caseInsensitive bool) pathLookup {
-	lookup := pathLookup{exact: make(map[string]string)}
-	if caseInsensitive {
-		lookup.folded = make(map[string]string)
-	}
-	return lookup
-}
-
-func (l pathLookup) add(key, inPath string) {
-	addUniquePath(l.exact, key, inPath)
-	if l.folded != nil {
-		addUniquePath(l.folded, strings.ToLower(key), inPath)
-	}
-}
-
-// find returns the path for key, "" when none or several match, and whether any did.
-func (l pathLookup) find(key string) (string, bool) {
-	if inPath, ok := l.exact[key]; ok {
-		return inPath, true
-	}
-	if l.folded == nil {
-		return "", false
-	}
-	inPath, ok := l.folded[strings.ToLower(key)]
-	return inPath, ok
-}
-
-// addUniquePath maps key to inPath, or to "" once another path shares key.
-func addUniquePath(paths map[string]string, key, inPath string) {
-	if prev, ok := paths[key]; ok && prev != inPath {
-		inPath = ""
-	}
-	paths[key] = inPath
-}
-
-// readerListKey returns the external path of inPath with each LIST's wrapper and element names as markers.
-func readerListKey(sh *schema.SchemaHandler, inPath string) string {
-	in, ex := common.StrToPath(inPath), common.StrToPath(sh.InPathToExPath[inPath])
-	for k := 0; k+2 < min(len(in), len(ex)); k++ {
-		if _, ok := listElementInPath(sh, common.PathToStr(in[:k+1])); ok {
-			ex[k+1], ex[k+2] = listWrapperMarker, listElementMarker
-			k++ // the element may itself be a LIST
-		}
-	}
-	return common.PathToStr(ex)
-}
-
-// fileListPath returns path with each file LIST's wrapper and element names as markers.
-func fileListPath(fileSH *schema.SchemaHandler, path []string) []string {
-	path = slices.Clone(path)
-	exPath := fileSH.GetRootExName()
-	for k := 0; k+1 < len(path); k++ {
-		exPath += common.ParGoPathDelimiter + path[k]
-		if isFileListWrapper(&schemaPaths{sh: fileSH}, exPath, false) {
-			exPath += common.ParGoPathDelimiter + path[k+1]
-			path[k], path[k+1] = listWrapperMarker, listElementMarker
-			k++
-		}
-	}
-	return path
 }

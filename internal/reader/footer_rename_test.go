@@ -358,6 +358,148 @@ type footerCodeAsLabelRecord struct {
 	Label string `parquet:"name=code, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
+// unannotateMaps strips every MAP annotation, leaving plain groups with the spec's names.
+func unannotateMaps(footer *format.FileMetaData) {
+	for _, element := range footer.Schema {
+		if element.GetNumChildren() > 0 {
+			element.ConvertedType, element.LogicalType = nil, nil
+		}
+	}
+}
+
+func TestFooterConversionMapNames(t *testing.T) {
+	type mirroredEntry struct {
+		K string `parquet:"name=k, type=BYTE_ARRAY, convertedtype=UTF8"`
+		V *int32 `parquet:"name=v, type=INT32"`
+	}
+	type mirroredCustom struct {
+		M struct {
+			Entries []mirroredEntry `parquet:"name=entries, repetitiontype=REPEATED"`
+		} `parquet:"name=m"`
+	}
+	type specEntry struct {
+		Key   string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
+		Value *int32 `parquet:"name=value, type=INT32"`
+	}
+	type mirroredSpec struct {
+		M struct {
+			KeyValue []specEntry `parquet:"name=key_value, repetitiontype=REPEATED"`
+		} `parquet:"name=m"`
+	}
+	type mapOnly struct {
+		M map[string]*int32 `parquet:"name=m, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32, valuerepetitiontype=OPTIONAL"`
+	}
+	rows := []mapNamesRecord{{M: map[string]*int32{"a": common.ToPtr(int32(1))}, L: []mapNamesItem{}}}
+	custom := func(footer *format.FileMetaData) {
+		renameFooterNames(footer, map[string]string{"key_value": "entries", "key": "k", "value": "v"}, true)
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*format.FileMetaData)
+		obj    any
+		want   []string // the internal path of m's value column
+	}{
+		{name: "map_into_map", mutate: custom, obj: new(mapOnly), want: []string{"M", "Key_value", "Value"}},
+		{name: "custom_map_into_struct", mutate: custom, obj: new(mirroredCustom), want: []string{"M", "Entries", "V"}},
+		{name: "spec_map_into_struct", mutate: func(*format.FileMetaData) {}, obj: new(mirroredSpec), want: []string{"M", "KeyValue", "Value"}},
+		{name: "group_into_map", mutate: unannotateMaps, obj: new(mapOnly), want: []string{"M", "Key_value", "Value"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := writeMapNamesParquet(t, rows, tt.mutate)
+			pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), tt.obj, WithNP(1))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+
+			internalFooter, err := pr.InternalFooter()
+			require.NoError(t, err)
+			require.Equal(t, tt.want, internalFooter.RowGroups[0].Columns[1].MetaData.GetPathInSchema())
+			require.Equal(t, tt.want[len(tt.want)-1], internalFooter.Schema[4].GetName())
+		})
+	}
+}
+
+// internalLeafPaths opens data with obj and returns the leaf paths of its internal footer.
+func internalLeafPaths(t *testing.T, data []byte, obj any) [][]string {
+	t.Helper()
+	pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), obj, WithNP(1))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+	internalFooter, err := pr.InternalFooter()
+	require.NoError(t, err)
+	var paths [][]string
+	for _, column := range internalFooter.RowGroups[0].Columns {
+		paths = append(paths, column.MetaData.GetPathInSchema())
+	}
+	return paths
+}
+
+func TestFooterConversionNestedMapNames(t *testing.T) {
+	type inner struct {
+		I map[string]int32 `parquet:"name=i, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
+	}
+	type nested struct {
+		O map[string]inner `parquet:"name=o, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8"`
+	}
+	// The outer MAP reads into a struct that mirrors its names, and the inner one into a Go map.
+	type mirroredOuter struct {
+		O struct {
+			KeyValue []struct {
+				Key   string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
+				Value inner  `parquet:"name=value"`
+			} `parquet:"name=key_value, repetitiontype=REPEATED"`
+		} `parquet:"name=o"`
+	}
+	row := nested{O: map[string]inner{"a": {I: map[string]int32{"b": 1}}}}
+	data := rewriteFooter(t, writeFooterTestParquet(t, new(nested), row), func(footer *format.FileMetaData) {
+		// Only the inner MAP's levels take other names.
+		for i, name := range map[int]string{6: "entries", 7: "k", 8: "v"} {
+			footer.Schema[i].Name = name
+		}
+		for _, column := range footer.RowGroups[0].Columns[1:] {
+			column.MetaData.PathInSchema[4] = "entries"
+			column.MetaData.PathInSchema[5] = map[string]string{"key": "k", "value": "v"}[column.MetaData.PathInSchema[5]]
+		}
+	})
+
+	require.Equal(t, [][]string{
+		{"O", "KeyValue", "Key"},
+		{"O", "KeyValue", "Value", "I", "Key_value", "Key"},
+		{"O", "KeyValue", "Value", "I", "Key_value", "Value"},
+	}, internalLeafPaths(t, data, new(mirroredOuter)))
+}
+
+func TestFooterConversionSwappedMapFields(t *testing.T) {
+	type wideKey struct {
+		A int32 `parquet:"name=a, type=INT32"`
+		X int32 `parquet:"name=x, type=INT32"`
+	}
+	type narrowValue struct {
+		X int32 `parquet:"name=x, type=INT32"`
+	}
+	type written struct {
+		M map[wideKey]narrowValue `parquet:"name=m, type=MAP"`
+	}
+	type projected struct {
+		M map[struct {
+			A int32 `parquet:"name=a, type=INT32"`
+		}]narrowValue `parquet:"name=m, type=MAP"`
+	}
+	// The file's key is named value and its value key; position decides, so the unread
+	// key column x must not match the reader's value x by name.
+	row := written{M: map[wideKey]narrowValue{{A: 1, X: 2}: {X: 3}}}
+	data := rewriteFooter(t, writeFooterTestParquet(t, new(written), row), func(footer *format.FileMetaData) {
+		renameFooterNames(footer, map[string]string{"key": "value", "value": "key"}, true)
+	})
+
+	require.Equal(t, [][]string{
+		{"M", "Key_value", "Key", "A"},
+		{"M", "Key_value", "Key", "x"},
+		{"M", "Key_value", "Value", "X"},
+	}, internalLeafPaths(t, data, new(projected)))
+}
+
 func TestFooterConversionProjectedSchema(t *testing.T) {
 	codeLabel := writeFooterTestParquet(t, new(footerCodeLabelRecord), footerCodeLabelRecord{Code: []byte("C001"), Label: "first"})
 	lists := writeListWrapperParquet(t, []listWrapperRecord{{V: []int32{1}, N: []listWrapperItem{{X: []int32{2}}}}}, renameListWrappers)

@@ -761,7 +761,7 @@ A `REPEATED` field is a slice holding one level of elements, and neither the fie
 - `[]byte` is one value, so a repeated byte array is `[][]byte`.
 - A slice of slices such as `[][]int32` needs a LIST.
 
-LIST and REPEATED are different in the Parquet format. Prefer LIST for list data. Standard and non-standard LIST/MAP layouts are both supported.
+LIST and REPEATED are different in the Parquet format. Prefer LIST for list data.
 
 The reader uses the logical type when present and falls back to the converted type only when the logical type is absent. The writer emits both annotations when a mapping exists. Nanosecond timestamps have only a logical type, and `INTERVAL` has only a converted type.
 
@@ -770,6 +770,9 @@ The reader recognizes LIST and MAP groups by their annotation and structure.
 - For example, a group with logical type `LIST` and converted type `MAP` is read as a LIST.
 - A three-level LIST can use any names for its repeated group and element. For example, Athena writes `bag` and `array_element` instead of `list` and `element`. Such a file reads into a Go slice declared with `type=LIST`. Without a schema, it infers as a slice.
 - Some repeated groups are the list element itself, not a wrapper, whatever they are named. This applies when the group's only field is itself repeated, or when the group is named `array` or `<list>_tuple`. This is the Parquet spec's legacy rule, and a typed read never skips such a group as a wrapper. The same goes for a repeated field directly under the LIST, whether a leaf or a group of several fields. Without a schema these infer as a struct holding the repeated field, and `parquet.ConvertToJSONFriendly` renders them as a list of that element, so `[{"element":[1,2]},{"element":[3]}]` for a `list` group around a repeated `element`.
+- A MAP's repeated group and its two fields can have any names. The first field is the key and the second the value, whatever they are called. For example, Impala names the repeated group `map`, and some writers use `entries`. Such a file reads into a Go map declared with `type=MAP`. Without a schema it infers as a map, where it used to infer as a struct holding the repeated group.
+- A group annotated `MAP_KEY_VALUE` that is not inside a MAP reads as a MAP. Some old writers used that annotation in place of `MAP`, and the spec's backward-compatibility rules accept it.
+- A MAP may omit its value. Go has no map type for keys alone, so such a MAP reads as a struct holding its repeated group. PyArrow and Polars read it as a list of keys.
 
 ## Encoding Support
 
@@ -985,7 +988,7 @@ rows = rows[:n]
 
 Each selected column must exist in the file. Its physical type, fixed byte-array length (for `FIXED_LEN_BYTE_ARRAY`), and repetition type (`REQUIRED`, `OPTIONAL`, or `REPEATED`) at each level of its path must match. Reader initialization names the column when any of these checks fails. A file without row groups has no data to misread, so readers skip these checks for it and read no rows.
 
-Each selected field reads the file column whose path matches the names in its Parquet tags. A tag that omits `name` uses the Go field name. For example, a field named `Value` tagged `name=amount` requires a column named `amount`. With `parquet.WithCaseInsensitive(true)`, a path that differs only in case also matches, as long as the match is unique. A column that fits several fields that way is read by none of them. When several columns fit one field that way, or as LISTs whose wrappers have other names, reader initialization fails and names those columns.
+Each selected field reads the file column whose path matches the names in its Parquet tags. A tag that omits `name` uses the Go field name. For example, a field named `Value` tagged `name=amount` requires a column named `amount`. With `parquet.WithCaseInsensitive(true)`, a path that differs only in case also matches, as long as the match is unique. A column that fits several fields that way is read by none of them. When several columns fit one field that way, or as LISTs or MAPs whose levels have other names, reader initialization fails and names those columns.
 
 ## File Sources
 

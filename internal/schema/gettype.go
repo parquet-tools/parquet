@@ -215,13 +215,22 @@ func IsMapAnnotated(elem *format.SchemaElement) bool {
 	return elem.GetConvertedType() == format.ConvertedType_MAP
 }
 
+// ReadsAsMap reports whether the group of sh at idx reads as a Go map.
+func ReadsAsMap(sh *SchemaHandler, idx int32) bool {
+	return idx >= 0 && int(idx) < len(sh.SchemaElements) && sh.isMapSchema(idx, sh.children())
+}
+
+// ReadsAsList reports whether the group of sh at idx reads as a Go slice through a three-level LIST.
+func ReadsAsList(sh *SchemaHandler, idx int32) bool {
+	return idx >= 0 && int(idx) < len(sh.SchemaElements) && sh.isListSchema(idx, sh.children())
+}
+
 func (sh *SchemaHandler) isMapSchema(idx int32, elements [][]int32) bool {
-	return IsMapAnnotated(sh.SchemaElements[idx]) &&
-		len(elements[idx]) == 1 &&
-		sh.Infos[elements[idx][0]].InName == "Key_value" &&
-		len(elements[elements[idx][0]]) == 2 &&
-		sh.Infos[elements[elements[idx][0]][0]].InName == "Key" &&
-		sh.Infos[elements[elements[idx][0]][1]].InName == "Value"
+	// As for LIST, structure decides and unmarshaling walks the internal names; a key alone has no Go map type.
+	kvIdx, ok := sh.mapKeyValueIndex(idx, elements)
+	return ok && len(elements[kvIdx]) == 2 && sh.Infos[kvIdx].InName == "Key_value" &&
+		sh.Infos[elements[kvIdx][0]].InName == "Key" &&
+		sh.Infos[elements[kvIdx][1]].InName == "Value"
 }
 
 func (sh *SchemaHandler) resolveStructType(idx int32, elements [][]int32, elementTypes []reflect.Type, rT *format.FieldRepetitionType) reflect.Type {
