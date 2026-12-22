@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 )
 
 func TestCreateVariantSchema_StructBacked(t *testing.T) {
@@ -55,4 +56,67 @@ func TestCreateVariantSchema_StructBacked(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "parse tag")
 	})
+}
+
+func TestCreateStructSchemaAnnotation(t *testing.T) {
+	type entry struct {
+		K int32 `parquet:"name=k, type=INT32"`
+	}
+	type mapRow struct {
+		M struct {
+			Entries []entry `parquet:"name=entries, repetitiontype=REPEATED"`
+		} `parquet:"name=m, convertedtype=MAP"`
+	}
+	type listRow struct {
+		L struct {
+			Bag []entry `parquet:"name=bag, repetitiontype=REPEATED"`
+		} `parquet:"name=l, logicaltype=LIST"`
+	}
+	type textRow struct {
+		S struct {
+			X int32 `parquet:"name=x, type=INT32"`
+		} `parquet:"name=s, convertedtype=UTF8"`
+	}
+	type bogusRow struct {
+		S struct {
+			X int32 `parquet:"name=x, type=INT32"`
+		} `parquet:"name=s, convertedtype=BOGUS"`
+	}
+	tests := map[string]struct {
+		obj       any
+		converted *format.ConvertedType
+		logical   func(*format.LogicalType) bool
+		errMsg    string
+		readErr   bool // the tag does not parse, so NewReadSchema fails before any annotation is dropped
+	}{
+		"map":       {obj: new(mapRow), converted: common.ToPtr(format.ConvertedType_MAP), logical: (*format.LogicalType).IsSetMAP},
+		"list":      {obj: new(listRow), converted: common.ToPtr(format.ConvertedType_LIST), logical: (*format.LogicalType).IsSetLIST},
+		"not_group": {obj: new(textRow), errMsg: "does not match group or primitive field"},
+		"unknown":   {obj: new(bogusRow), errMsg: "convertedtype [BOGUS]", readErr: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			sh, err := NewSchemaHandlerFromStruct(tt.obj)
+			if tt.errMsg != "" {
+				require.ErrorContains(t, err, tt.errMsg)
+				read, err := NewReadSchema(tt.obj)
+				if tt.readErr {
+					require.Error(t, err)
+					return
+				}
+				// A reader projection drops an annotation the group cannot carry.
+				require.NoError(t, err)
+				require.Nil(t, read.SchemaElements[1].ConvertedType)
+				require.Nil(t, read.SchemaElements[1].LogicalType)
+				return
+			}
+			require.NoError(t, err)
+			group := sh.SchemaElements[1]
+			require.Equal(t, tt.converted, group.ConvertedType)
+			require.True(t, tt.logical(group.LogicalType))
+			// The struct keeps its Go names; only the writer gives the levels the spec's names.
+			require.Equal(t, int32(1), group.GetNumChildren())
+			require.Equal(t, "K", sh.SchemaElements[3].GetName())
+		})
+	}
 }

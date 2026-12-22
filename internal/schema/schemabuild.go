@@ -76,7 +76,7 @@ func (b builder) expandItem(item *Item, stack *[]*Item, schemaElements *[]*forma
 	case !expandsGoType(item):
 		return b.createLeafSchema(item, schemaElements, infos, binaryStrings)
 	case item.GoType.Kind() == reflect.Struct:
-		if err := createStructSchema(item, stack, schemaElements, infos); err != nil {
+		if err := b.createStructSchema(item, stack, schemaElements, infos); err != nil {
 			return fmt.Errorf("create struct schema for %s: %w", item.Info.InName, err)
 		}
 	case item.GoType.Kind() == reflect.Map:

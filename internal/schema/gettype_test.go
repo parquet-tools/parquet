@@ -1992,6 +1992,26 @@ func listElement(name string, repetition format.FieldRepetitionType, converted *
 	return elem
 }
 
+func TestListElement(t *testing.T) {
+	optional, repeated := format.FieldRepetitionType_OPTIONAL, format.FieldRepetitionType_REPEATED
+	list := common.ToPtr(format.ConvertedType_LIST)
+	root := &format.SchemaElement{Name: "root", NumChildren: common.ToPtr(int32(1))}
+	threeLevel, err := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{root, listElement("l", optional, list, 1), listElement("bag", repeated, nil, 1), listElement("x", optional, nil, 0)})
+	require.NoError(t, err)
+	got, ok := ListElement(threeLevel, 1)
+	require.True(t, ok)
+	require.Equal(t, int32(3), got)
+	for _, idx := range []int32{-1, 0, 2, 3, 4} {
+		_, ok := ListElement(threeLevel, idx)
+		require.False(t, ok, "index %d", idx)
+	}
+
+	legacy, err := NewSchemaHandlerFromSchemaList([]*format.SchemaElement{root, listElement("l", optional, list, 1), listElement("array", repeated, nil, 1), listElement("x", optional, nil, 0)})
+	require.NoError(t, err)
+	_, ok = ListElement(legacy, 1)
+	require.False(t, ok)
+}
+
 func TestLegacyListElement(t *testing.T) {
 	required, optional, repeated := format.FieldRepetitionType_REQUIRED, format.FieldRepetitionType_OPTIONAL, format.FieldRepetitionType_REPEATED
 	list := common.ToPtr(format.ConvertedType_LIST)

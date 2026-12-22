@@ -442,3 +442,116 @@ func TestNewParquetWriterRejectsLegacyLists(t *testing.T) {
 		})
 	}
 }
+
+type spelledEntry struct {
+	K string `parquet:"name=k, type=BYTE_ARRAY, convertedtype=UTF8"`
+	V *int32 `parquet:"name=v, type=INT32"`
+}
+
+type spelledMapRow struct {
+	M struct {
+		Entries []spelledEntry `parquet:"name=entries, repetitiontype=REPEATED"`
+	} `parquet:"name=m, convertedtype=MAP"`
+}
+
+type spelledListRow struct {
+	L struct {
+		Bag []struct {
+			Element *int32 `parquet:"name=array_element, type=INT32"`
+		} `parquet:"name=bag, repetitiontype=REPEATED"`
+	} `parquet:"name=l, convertedtype=LIST"`
+}
+
+// writeStructRows writes rows of T and returns the file.
+func writeStructRows[T any](t *testing.T, rows ...T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	pw, err := NewParquetWriter(context.Background(), &buf, new(T), WithNP(1))
+	require.NoError(t, err)
+	for _, row := range rows {
+		require.NoError(t, pw.Write(context.Background(), row))
+	}
+	require.NoError(t, pw.WriteStop(context.Background()))
+	return buf.Bytes()
+}
+
+// readStructRows reads every row of data into obj's type, or without a schema when obj is nil.
+func readStructRows(t *testing.T, data []byte, obj any) ([]any, []*format.SchemaElement) {
+	t.Helper()
+	pf := bytes.NewReader(data)
+	pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), obj, reader.WithNP(1))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
+	require.NoError(t, err)
+	return rows, pr.Footer.Schema
+}
+
+func TestNewParquetWriterStructMap(t *testing.T) {
+	var row spelledMapRow
+	row.M.Entries = []spelledEntry{{K: "a", V: common.ToPtr(int32(1))}, {K: "b"}}
+	data := writeStructRows(t, row)
+
+	rows, footer := readStructRows(t, data, new(spelledMapRow))
+	require.Equal(t, []any{row}, rows)
+	require.Equal(t, format.ConvertedType_MAP, footer[1].GetConvertedType())
+	require.True(t, footer[1].LogicalType.IsSetMAP())
+	require.Equal(t, []string{"key_value", "key", "value"}, []string{footer[2].GetName(), footer[3].GetName(), footer[4].GetName()})
+
+	// The file's levels are named key_value, key and value, and both structs match them by position.
+	type mapRow struct {
+		M map[string]*int32 `parquet:"name=m, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
+	}
+	rows, _ = readStructRows(t, data, new(mapRow))
+	require.Equal(t, []any{mapRow{M: map[string]*int32{"a": common.ToPtr(int32(1)), "b": nil}}}, rows)
+}
+
+func TestNewParquetWriterStructList(t *testing.T) {
+	var row spelledListRow
+	row.L.Bag = []struct {
+		Element *int32 `parquet:"name=array_element, type=INT32"`
+	}{{Element: common.ToPtr(int32(1))}, {}}
+	data := writeStructRows(t, row)
+
+	rows, footer := readStructRows(t, data, new(spelledListRow))
+	require.Equal(t, []any{row}, rows)
+	require.Equal(t, format.ConvertedType_LIST, footer[1].GetConvertedType())
+	require.Equal(t, []string{"list", "element"}, []string{footer[2].GetName(), footer[3].GetName()})
+
+	type listRow struct {
+		L []*int32 `parquet:"name=l, type=LIST, valuetype=INT32"`
+	}
+	rows, _ = readStructRows(t, data, new(listRow))
+	require.Equal(t, []any{listRow{L: []*int32{common.ToPtr(int32(1)), nil}}}, rows)
+}
+
+func TestNewParquetWriterStructCollectionLayout(t *testing.T) {
+	type repeatedFieldRow struct {
+		L struct {
+			Bag []struct {
+				X []int32 `parquet:"name=x, type=INT32, repetitiontype=REPEATED"`
+			} `parquet:"name=bag, repetitiontype=REPEATED"`
+		} `parquet:"name=l, convertedtype=LIST"`
+	}
+	type optionalKeyRow struct {
+		M struct {
+			Entries []struct {
+				K *int32 `parquet:"name=k, type=INT32"`
+				V int32  `parquet:"name=v, type=INT32"`
+			} `parquet:"name=entries, repetitiontype=REPEATED"`
+		} `parquet:"name=m, convertedtype=MAP"`
+	}
+	tests := map[string]struct {
+		obj    any
+		errMsg string
+	}{
+		"repeated_field": {obj: new(repeatedFieldRow), errMsg: "column [l]: a LIST must be three-level"},
+		"optional_key":   {obj: new(optionalKeyRow), errMsg: "column [m]: a MAP key must be REQUIRED"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := NewParquetWriter(context.Background(), new(bytes.Buffer), tt.obj)
+			require.ErrorContains(t, err, tt.errMsg)
+		})
+	}
+}
