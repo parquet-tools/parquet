@@ -877,6 +877,91 @@ func TestRead_OldListStructure(t *testing.T) {
 	require.JSONEq(t, `[{"a":[[1,2],[3,4]]}]`, string(raw))
 }
 
+// A two-level LIST inside another LIST reads every value and empty inner list, whatever the levels are named.
+func TestRead_NestedTwoLevelList(t *testing.T) {
+	ctx := context.Background()
+	// Each file is written plain and then annotated, as writers no longer produce legacy LISTs.
+	write := func(t *testing.T, obj any, rows ...any) []byte {
+		var buf bytes.Buffer
+		pw, err := writer.NewParquetWriter(ctx, &buf, obj, writer.WithNP(1))
+		require.NoError(t, err)
+		for _, r := range rows {
+			require.NoError(t, pw.Write(ctx, r))
+		}
+		require.NoError(t, pw.WriteStop(ctx))
+		return buf.Bytes()
+	}
+	readJSON := func(t *testing.T, data []byte) string {
+		pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), nil, WithNP(1))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+		got, err := pr.ReadByNumber(ctx, int(pr.GetNumRows()))
+		require.NoError(t, err)
+		friendly, err := ConvertToJSONFriendly(got, pr.SchemaHandler)
+		require.NoError(t, err)
+		raw, err := json.Marshal(friendly)
+		require.NoError(t, err)
+		return string(raw)
+	}
+	annotate := func(footer *format.FileMetaData, indexes ...int) {
+		for _, i := range indexes {
+			footer.Schema[i].ConvertedType = common.ToPtr(format.ConvertedType_LIST)
+		}
+	}
+
+	type inner struct {
+		E []int32 `parquet:"name=e, type=INT32, repetitiontype=REPEATED"`
+	}
+	type outer struct {
+		Inner []inner `parquet:"name=inner, repetitiontype=REPEATED"`
+	}
+	type row struct {
+		L *outer `parquet:"name=l"`
+	}
+	legacy := write(t, new(row),
+		row{L: &outer{Inner: []inner{{E: []int32{1}}, {E: []int32{2}}}}},
+		row{L: &outer{Inner: []inner{{}, {E: []int32{4}}}}},
+		row{},
+		row{L: &outer{}},
+		row{L: &outer{Inner: []inner{{E: []int32{1, 2}}, {E: []int32{3}}}}},
+	)
+	for name, levels := range map[string][2]string{
+		"any_names":    {"inner", "e"},
+		"parquet_avro": {"array", "array"},
+		"thrift_tuple": {"l_tuple", "l_tuple_tuple"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := rewriteFooter(t, legacy, func(footer *format.FileMetaData) {
+				renameFooterNames(footer, map[string]string{"inner": levels[0], "e": levels[1]}, true)
+				annotate(footer, 1, 2)
+			})
+			require.JSONEq(t, `[{"l":[[1],[2]]},{"l":[[],[4]]},{"l":null},{"l":[]},{"l":[[1,2],[3]]}]`, readJSON(t, data))
+		})
+	}
+
+	// A three-level LIST around a two-level one switches layouts within one column and keeps null and empty elements apart.
+	t.Run("three_level_outer", func(t *testing.T) {
+		type wrapper struct {
+			Element *inner `parquet:"name=element"`
+		}
+		type list struct {
+			List []wrapper `parquet:"name=list, repetitiontype=REPEATED"`
+		}
+		type threeRow struct {
+			L *list `parquet:"name=l"`
+		}
+		data := write(t, new(threeRow),
+			threeRow{L: &list{List: []wrapper{{&inner{E: []int32{1, 2}}}, {}, {&inner{}}, {&inner{E: []int32{3}}}}}},
+			threeRow{},
+			threeRow{L: &list{}},
+		)
+		data = rewriteFooter(t, data, func(footer *format.FileMetaData) {
+			annotate(footer, 1, 3)
+		})
+		require.JSONEq(t, `[{"l":[[1,2],null,[],[3]]},{"l":null},{"l":[]}]`, readJSON(t, data))
+	})
+}
+
 // Written by testdata/pyarrow_flba_delta_byte_array.py: DELTA_BYTE_ARRAY on every column, with data
 // page versions 1.0 and 2.0.
 const pyarrowFLBADeltaByteArrayV1 = "" +

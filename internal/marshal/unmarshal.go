@@ -49,9 +49,9 @@ func valueIdentity(v reflect.Value) any {
 
 type tableContext struct {
 	path             []string
-	schemaIndexs     []int
 	repetitionLevels []int32
 	definitionLevels []int32
+	lists            []bool // the element at each depth is a three-level LIST, which a Go slice spans
 	unsignedBits     bool
 	binaryValue      bool
 	repeatedLeaf     bool // the path ends in a REPEATED element, so its values fill the slice there
@@ -107,13 +107,15 @@ func identifyVariants(schemaHandler *schema.SchemaHandler, tableNeeds map[string
 func buildTableContext(path []string, sh *schema.SchemaHandler) (tableContext, error) {
 	tc := tableContext{
 		path:             path,
-		schemaIndexs:     make([]int, len(path)),
 		repetitionLevels: make([]int32, len(path)),
 		definitionLevels: make([]int32, len(path)),
+		lists:            make([]bool, len(path)),
 	}
+	var idx int32
 	for i := range path {
 		curPathStr := common.PathToStr(path[:i+1])
-		tc.schemaIndexs[i] = int(sh.MapIndex[curPathStr])
+		idx = sh.MapIndex[curPathStr]
+		tc.lists[i] = schema.ReadsAsList(sh, idx)
 		var err error
 		if tc.repetitionLevels[i], err = sh.MaxRepetitionLevel(path[:i+1]); err != nil {
 			return tc, fmt.Errorf("max repetition level for %s: %w", columnpath.FromInternal(sh.InPathToExPath, curPathStr), err)
@@ -122,10 +124,10 @@ func buildTableContext(path []string, sh *schema.SchemaHandler) (tableContext, e
 			return tc, fmt.Errorf("max definition level for %s: %w", columnpath.FromInternal(sh.InPathToExPath, curPathStr), err)
 		}
 	}
-	if n := len(path); n > 0 {
-		leaf := sh.SchemaElements[tc.schemaIndexs[n-1]]
+	if len(path) > 0 {
+		leaf := sh.SchemaElements[idx]
 		tc.unsignedBits = storesUnsignedBits(leaf)
-		tc.binaryValue = schema.IsBinaryValue(sh, int32(tc.schemaIndexs[n-1]))
+		tc.binaryValue = schema.IsBinaryValue(sh, idx)
 		tc.repeatedLeaf = leaf.GetRepetitionType() == format.FieldRepetitionType_REPEATED
 	}
 	return tc, nil
