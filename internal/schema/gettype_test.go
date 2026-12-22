@@ -1309,6 +1309,28 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 				require.Equal(t, reflect.TypeFor[[]byte](), types[3])
 			},
 		},
+		{
+			name: "variant_group_follows_its_repetition",
+			setupHandler: func() *SchemaHandler {
+				type testStruct struct {
+					R []any `parquet:"name=r, type=VARIANT, repetitiontype=REPEATED"`
+					O *any  `parquet:"name=o, type=VARIANT"`
+					V any   `parquet:"name=v, type=VARIANT, repetitiontype=REQUIRED"`
+				}
+				sh, err := NewSchemaHandlerFromStruct(new(testStruct))
+				if err != nil {
+					panic(err)
+				}
+				return sh
+			},
+			expectedCount: 10,
+			validateTypes: func(t *testing.T, types []reflect.Type) {
+				// A REPEATED VARIANT is a slice of values, as a REPEATED primitive or group is.
+				require.Equal(t, reflect.TypeFor[[]any](), types[1])
+				require.Equal(t, reflect.TypeFor[*any](), types[4])
+				require.Equal(t, reflect.TypeFor[any](), types[7])
+			},
+		},
 	}
 
 	for _, tt := range tests {

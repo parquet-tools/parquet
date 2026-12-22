@@ -3,6 +3,7 @@ package parquet_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -540,6 +541,34 @@ func readRows[T any](ctx context.Context, data []byte, opts ...parquet.ReaderOpt
 		rows = append(rows, v)
 	}
 	return rows, nil
+}
+
+func TestReaderAnyRepeatedVariant(t *testing.T) {
+	// Reader[any] infers a REPEATED VARIANT as a slice, as it does any other REPEATED field.
+	ctx := context.Background()
+	type inner struct {
+		W []any `parquet:"name=w, type=VARIANT, repetitiontype=REPEATED"`
+	}
+	type row struct {
+		ID int32   `parquet:"name=id, type=INT32"`
+		V  []any   `parquet:"name=v, type=VARIANT, repetitiontype=REPEATED"`
+		G  []inner `parquet:"name=g, repetitiontype=REPEATED"`
+	}
+	var buf bytes.Buffer
+	require.NoError(t, writeAll(ctx, &buf, []row{
+		{ID: 1, V: []any{"a", int64(2), nil, []any{int64(3)}}, G: []inner{{W: []any{true, int64(7)}}, {}, {W: []any{"b", nil}}}},
+		{ID: 2},
+		{ID: 3, V: []any{int64(4)}, G: []inner{{W: []any{int64(5)}}}},
+	}))
+	got, err := readRows[any](ctx, buf.Bytes())
+	require.NoError(t, err)
+	out, err := json.Marshal(got)
+	require.NoError(t, err)
+	require.JSONEq(t, `[
+		{"id":1,"v":["a",2,null,[3]],"g":[{"w":[true,7]},{"w":null},{"w":["b",null]}]},
+		{"id":2,"v":null,"g":null},
+		{"id":3,"v":[4],"g":[{"w":[5]}]}
+	]`, string(out))
 }
 
 func TestReaderPromotedFields(t *testing.T) {

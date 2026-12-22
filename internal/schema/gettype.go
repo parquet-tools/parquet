@@ -300,6 +300,10 @@ func (sh *SchemaHandler) resolveGroupType(idx int32, elements [][]int32, element
 		return applyRepetition(reflect.MapOf(key, typeOrAny(elementTypes[vIdx])), rT)
 
 	case sh.isValidVariantSchema(idx, elements[idx]):
+		// Each value of a REPEATED VARIANT is one element, as for any other REPEATED field.
+		if rT != nil && *rT == format.FieldRepetitionType_REPEATED {
+			return reflect.SliceOf(anyType)
+		}
 		return applyRepetition(anyType, rT)
 
 	default:

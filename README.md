@@ -529,7 +529,7 @@ Each VARIANT, whether a field, a LIST element or a MAP value, reads into one of 
 | `any` or `*any` | The decoded value: an array as `[]any`, an object as `map[string]any` |
 | `parquet.Variant` or `*parquet.Variant` | The encoded metadata and value bytes |
 
-A directly REPEATED VARIANT reads into, and writes from, a slice of one of them, such as `[]any`; writing a single value without the slice fails. Reading returns an error for:
+A directly REPEATED VARIANT reads into, and writes from, a slice of one of them, such as `[]any`, which is what `Reader[any]` infers for it; writing a single value without the slice fails. Reading returns an error for:
 
 - a slice in place of one VARIANT, such as the elements of a `[][]any` LIST of VARIANTs;
 - a REPEATED VARIANT read into anything but a slice;
