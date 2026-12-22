@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 )
 
 // mapKeyValueIndex returns the repeated key_value group of the MAP at idx, found by position; the value may be omitted.
@@ -66,35 +65,11 @@ func (sh *SchemaHandler) normalizeMapNames() {
 	// alone reads as its group, whose names JSON rows and inferred structs use, so it keeps them.
 	for idx := range sh.SchemaElements {
 		if kvIdx, ok := sh.mapKeyValueIndex(int32(idx), sh.childrenMap); ok && len(sh.childrenMap[kvIdx]) == 2 {
-			for i, info := range mapLevels(sh.Infos, kvIdx, sh.childrenMap[kvIdx]) {
-				info.InName = mapInNames[i]
+			for i, level := range append([]int32{kvIdx}, sh.childrenMap[kvIdx]...) {
+				sh.Infos[level].InName = mapInNames[i]
 			}
 		}
 	}
-}
-
-// UseSpecMapNames gives each MAP in sh the file names key_value, key and value and a MAP annotation, as writers must.
-func UseSpecMapNames(sh *SchemaHandler) {
-	children := sh.children()
-	// The slice may be the caller's, so it is copied before an element is replaced.
-	elements := slices.Clone(sh.SchemaElements)
-	for idx, elem := range elements {
-		kvIdx, ok := sh.mapKeyValueIndex(int32(idx), children)
-		if !ok {
-			continue
-		}
-		if isLegacyMap(elem) {
-			annotated := *elem
-			annotated.ConvertedType = common.ToPtr(format.ConvertedType_MAP)
-			annotated.LogicalType = &format.LogicalType{MAP: format.NewMapType()}
-			elements[idx] = &annotated
-		}
-		for i, info := range mapLevels(sh.Infos, kvIdx, children[kvIdx]) {
-			info.ExName = mapExNames[i]
-		}
-	}
-	sh.SchemaElements = elements
-	sh.CreateInExMap()
 }
 
 // The internal and spec names of a MAP's key_value group, key and value.
@@ -102,12 +77,3 @@ var (
 	mapInNames = []string{"Key_value", "Key", "Value"}
 	mapExNames = []string{"key_value", "key", "value"}
 )
-
-// mapLevels returns the infos of a MAP's key_value group, its key and, when present, its value.
-func mapLevels(infos []*Tag, kvIdx int32, fields []int32) []*Tag {
-	levels := []*Tag{infos[kvIdx]}
-	for _, idx := range fields {
-		levels = append(levels, infos[idx])
-	}
-	return levels
-}
