@@ -333,7 +333,7 @@ A field without a `type` is a group. It keeps the `convertedtype` or `logicaltyp
 A spelled-out LIST or MAP takes JSON rows shaped the way it reads back:
 
 - A LIST takes an array of elements, and a MAP with a key and a value takes an object.
-- A MAP without a value takes an object holding its repeated group, such as `{"m":{"entries":[{"k":1}]}}`.
+- A MAP without a value takes an array of its keys, such as `{"m":[1,2]}`, as [MAPs without a value](#maps-without-a-value) describes.
 
 A `Writer[any]` created without a schema takes one from `SetSchemaFromJSON` before its first row. A schema the writer rejects, such as a BOOLEAN column with dictionary encoding, leaves its current schema in place, and the schema cannot change once rows are written. `WithColumnEncrypted` paths are resolved against each new schema, which must contain them.
 
@@ -798,7 +798,7 @@ The reader recognizes LIST and MAP groups by their annotation and structure.
 - Some repeated groups are the list element itself, not a wrapper, whatever they are named. This applies when the group's only field is itself repeated, or when the group is named `array` or `<list>_tuple`. This is the Parquet spec's legacy rule, and a typed read never skips such a group as a wrapper. It matches the file's repeated field by position when its own schema has one too, so a field read as `l_tuple` can read a file's `array`. The same goes for a repeated field directly under the LIST, whether a leaf or a group of several fields. Without a schema these infer as a struct holding the repeated field, and `parquet.ConvertToJSONFriendly` renders them as a list of that element, so `[{"element":[1,2]},{"element":[3]}]` for a `list` group around a repeated `element`.
 - A MAP's repeated group and its two fields can have any names. The first field is the key and the second the value, whatever they are called. For example, Impala names the repeated group `map`, and some writers use `entries`. Such a file reads into a Go map declared with `type=MAP`. Without a schema it infers as a map, where it used to infer as a struct holding the repeated group.
 - A group annotated `MAP_KEY_VALUE` that is not inside a MAP reads as a MAP. Some old writers used that annotation in place of `MAP`, and the spec's backward-compatibility rules accept it.
-- A MAP may omit its value. Go has no map type for keys alone, so such a MAP reads as a struct holding its repeated group. PyArrow and Polars read it as a list of keys.
+- A MAP may omit its value, as [MAPs without a value](#maps-without-a-value) describes.
 
 Writers always use the spec's LIST and MAP level names, whatever schema they are given:
 
@@ -808,6 +808,27 @@ Writers always use the spec's LIST and MAP level names, whatever schema they are
 - A JSON schema, `*parquet.SchemaHandler` or `[]*format.SchemaElement` with other names used to keep them. Examples are a schema copied from an Athena or Impala file, and a JSON `type=LIST` field whose element has another name.
 - A MAP annotated `MAP_KEY_VALUE` is written as `MAP`.
 - `WithColumnEncrypted` paths use these names too, so a MAP key column is `parquet.PathToStr([]string{"m", "key_value", "key"})` and a LIST element column is `parquet.PathToStr([]string{"l", "list", "element"})`.
+
+#### MAPs without a value
+
+The spec lets a MAP leave out its value. Go has no map type for keys alone, so:
+
+- Such a MAP reads as a struct holding its repeated group of keys. A struct that spells out the levels, tagged `convertedtype=MAP`, reads and writes one, matching a file's levels by position whatever their names.
+- `parquet.ConvertToJSONFriendly` renders it as an array of its keys, such as `{"tags":["a","b"]}`, as PyArrow and Polars read it. `JSONWriter` takes the same array, so its rows round-trip whatever names the schema gives the levels.
+- DuckDB and Spark reject such files, and hyparquet reads them as a group of `key_value` structs.
+- It used to render as, and `JSONWriter` used to take, an object holding the repeated group.
+
+This struct reads and writes a MAP of string keys named `tags`:
+
+```go
+type Row struct {
+    Tags struct {
+        KeyValue []struct {
+            Key string `parquet:"name=key, type=BYTE_ARRAY, logicaltype=STRING"`
+        } `parquet:"name=key_value, repetitiontype=REPEATED"`
+    } `parquet:"name=tags, convertedtype=MAP"`
+}
+```
 
 ## Encoding Support
 

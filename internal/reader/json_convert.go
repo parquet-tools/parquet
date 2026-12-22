@@ -203,6 +203,15 @@ func convertStructToJSONFriendly(val reflect.Value, schemaHandler *schema.Schema
 		return decoded, nil
 	}
 
+	// A MAP without a value renders as its keys, as PyArrow and Polars read it.
+	keys, ok, err := keyOnlyMapKeys(val, schemaHandler, pathPrefix, converter)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return keys, nil
+	}
+
 	// A two-level list group renders as its values, not as an object wrapping them.
 	oldList, err := isOldListStruct(val, schemaHandler, pathPrefix, converter)
 	if err != nil {

@@ -85,6 +85,64 @@ func lookupSchemaElement(schemaHandler *schema.SchemaHandler, path string, conve
 	return element, nil
 }
 
+// keyOnlyMapKeys converts the keys of a struct holding a MAP without a value, found by position in the schema.
+func keyOnlyMapKeys(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) ([]any, bool, error) {
+	if schemaHandler == nil {
+		return nil, false, nil
+	}
+	idx, ok := schemaHandler.MapIndex[pathPrefix]
+	if !ok {
+		return nil, false, nil
+	}
+	keyIdx, ok := schema.KeyOnlyMapKey(schemaHandler, idx)
+	if !ok {
+		return nil, false, nil
+	}
+	keyPath, ok := schemaHandler.IndexMap[keyIdx]
+	if !ok {
+		return nil, true, inconsistentKeyPath(schemaHandler, pathPrefix, keyIdx)
+	}
+	names := common.StrToPath(keyPath)
+	if len(names) < 2 {
+		return nil, true, inconsistentKeyPath(schemaHandler, pathPrefix, keyIdx)
+	}
+	entries := val.FieldByName(names[len(names)-2])
+	// A value that does not hold the schema's levels renders as the struct it is.
+	if !entries.IsValid() || entries.Kind() != reflect.Slice {
+		return nil, false, nil
+	}
+	entryType := entries.Type().Elem()
+	if entryType.Kind() == reflect.Pointer {
+		entryType = entryType.Elem()
+	}
+	if entryType.Kind() != reflect.Struct {
+		return nil, false, nil
+	}
+	if _, ok := entryType.FieldByName(names[len(names)-1]); !ok {
+		return nil, false, nil
+	}
+	keys := make([]any, entries.Len())
+	for i := range entries.Len() {
+		// A nil entry renders as null, as a nil element of any list does.
+		entry := reflect.Indirect(entries.Index(i))
+		if !entry.IsValid() {
+			continue
+		}
+		converted, err := convertValueToJSONFriendlyWithContext(entry.FieldByName(names[len(names)-1]), schemaHandler, keyPath, converter)
+		if err != nil {
+			return nil, true, fmt.Errorf("convert map key %d: %w", i, err)
+		}
+		keys[i] = converted
+	}
+	return keys, true, nil
+}
+
+// inconsistentKeyPath reports a MAP key that the handler gives no usable path.
+func inconsistentKeyPath(schemaHandler *schema.SchemaHandler, pathPrefix string, keyIdx int32) error {
+	return fmt.Errorf("schema handler is inconsistent: the key of MAP %q, element %d, has no path",
+		columnpath.FromInternal(schemaHandler.InPathToExPath, pathPrefix), keyIdx)
+}
+
 // isOldListStruct reports whether a struct is a LIST-annotated group whose repeated field is the element itself.
 func isOldListStruct(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (bool, error) {
 	if pathPrefix == "" || val.NumField() != 1 || val.Type().Field(0).Type.Kind() != reflect.Slice {

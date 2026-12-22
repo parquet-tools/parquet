@@ -278,6 +278,126 @@ func TestConvertToJSONFriendly_LegacyListElement(t *testing.T) {
 	}
 }
 
+func TestConvertToJSONFriendlyKeyOnlyMap(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=m, repetitiontype=OPTIONAL, convertedtype=MAP","Fields":[
+		{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[{"Tag":"name=k, type=BYTE_ARRAY, convertedtype=BSON"}]}]}]}`)
+	require.NoError(t, err)
+	type entry struct {
+		K string `json:"k"`
+	}
+	doc := string([]byte{5, 0, 0, 0, 0})
+	tests := map[string]struct {
+		row    any
+		want   string
+		errMsg string
+	}{
+		"keys": {row: struct {
+			M *struct {
+				Entries []entry `json:"entries"`
+			} `json:"m"`
+		}{M: &struct {
+			Entries []entry `json:"entries"`
+		}{Entries: []entry{{K: doc}, {K: doc}}}}, want: `{"m":["{}","{}"]}`},
+		"pointer_entries": {row: struct {
+			M struct {
+				Entries []*entry `json:"entries"`
+			} `json:"m"`
+		}{M: struct {
+			Entries []*entry `json:"entries"`
+		}{Entries: []*entry{nil, {K: doc}}}}, want: `{"m":[null,"{}"]}`},
+		"null": {row: struct {
+			M *struct {
+				Entries []entry `json:"entries"`
+			} `json:"m"`
+		}{}, want: `{"m":null}`},
+		// A value that does not hold the schema's levels renders as the struct it is.
+		"no_entries_field": {row: struct {
+			M struct {
+				Other []entry `json:"other"`
+			} `json:"m"`
+		}{}, want: `{"m":{"other":[]}}`},
+		"entries_not_slice": {row: struct {
+			M struct {
+				Entries entry `json:"entries"`
+			} `json:"m"`
+		}{M: struct {
+			Entries entry `json:"entries"`
+		}{Entries: entry{K: doc}}}, want: `{"m":{"entries":{"k":"{}"}}}`},
+		"entries_not_structs": {row: struct {
+			M struct {
+				Entries []string `json:"entries"`
+			} `json:"m"`
+		}{}, want: `{"m":{"entries":[]}}`},
+		"no_key_field": {row: struct {
+			M struct {
+				Entries []struct {
+					Other string `json:"other"`
+				} `json:"entries"`
+			} `json:"m"`
+		}{}, want: `{"m":{"entries":[]}}`},
+		"bad_key": {row: struct {
+			M struct {
+				Entries []entry `json:"entries"`
+			} `json:"m"`
+		}{M: struct {
+			Entries []entry `json:"entries"`
+		}{Entries: []entry{{K: "not-a-bson-document"}}}}, errMsg: "convert map key 0"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := ConvertToJSONFriendly(tt.row, sh)
+			if tt.errMsg != "" {
+				require.ErrorContains(t, err, tt.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			data, err := json.Marshal(got)
+			require.NoError(t, err)
+			require.JSONEq(t, tt.want, string(data))
+		})
+	}
+
+	// Writers must make the key REQUIRED, but a file from one that did not reads a missing key as null.
+	optional, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=m, convertedtype=MAP","Fields":[
+		{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[{"Tag":"name=k, type=INT32, repetitiontype=OPTIONAL"}]}]}]}`)
+	require.NoError(t, err)
+	type optionalEntry struct {
+		K *int32 `json:"k"`
+	}
+	got, err := ConvertToJSONFriendly(struct {
+		M struct {
+			Entries []optionalEntry `json:"entries"`
+		} `json:"m"`
+	}{M: struct {
+		Entries []optionalEntry `json:"entries"`
+	}{Entries: []optionalEntry{{}, {K: common.ToPtr(int32(1))}}}}, optional)
+	require.NoError(t, err)
+	data, err := json.Marshal(got)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"m":[null,1]}`, string(data))
+
+	// A nil handler describes no MAP, so the struct renders as itself.
+	got, err = ConvertToJSONFriendly(struct{}{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{}, got)
+
+	// A key missing from IndexMap is a handler mutated out of step, which no lookup can trust.
+	stale, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=m, convertedtype=MAP","Fields":[
+		{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[{"Tag":"name=k, type=INT32"}]}]}]}`)
+	require.NoError(t, err)
+	staleRow := struct {
+		M struct {
+			Entries []entry `json:"entries"`
+		} `json:"m"`
+	}{}
+	stale.IndexMap[3] = "K"
+	_, err = ConvertToJSONFriendly(staleRow, stale)
+	require.ErrorContains(t, err, `schema handler is inconsistent: the key of MAP "m", element 3, has no path`)
+	delete(stale.IndexMap, 3)
+	_, err = ConvertToJSONFriendly(staleRow, stale)
+	require.ErrorContains(t, err, `schema handler is inconsistent: the key of MAP "m", element 3, has no path`)
+}
+
 func TestConvertToJSONFriendly_UnexportedFields(t *testing.T) {
 	type MixedStruct struct {
 		Public  string `json:"public"`

@@ -1071,11 +1071,21 @@ func TestJSONWriterSpelledOutCollections(t *testing.T) {
 		want   []string // read back, when it differs from rows
 		errMsg string
 	}{
+		// A MAP without a value takes and renders its keys, so its level names, which the writer
+		// changes to the spec's, never reach the rows.
 		"key_only_map": {
 			schema: root(group("name=m, convertedtype=MAP", group("name=entries, repetitiontype=REPEATED", leaf("name=k, type=INT32")))),
-			rows:   []string{`{"m":{"entries":[{"k":1},{"k":2}]}}`, `{"m":{"entries":[]}}`},
-			// The writer gives the levels the spec's names.
-			want: []string{`{"m":{"key_value":[{"key":1},{"key":2}]}}`, `{"m":{"key_value":[]}}`},
+			rows:   []string{`{"m":[1,2]}`, `{"m":[]}`},
+		},
+		"optional_key_only_map": {
+			schema: root(group("name=m, repetitiontype=OPTIONAL, convertedtype=MAP", group("name=entries, repetitiontype=REPEATED",
+				group("name=k", leaf("name=a, type=INT32"), leaf("name=b, type=BYTE_ARRAY, logicaltype=STRING, repetitiontype=OPTIONAL"))))),
+			rows: []string{`{"m":[{"a":1,"b":"x"},{"a":2,"b":null}]}`, `{"m":null}`, `{"m":[]}`},
+		},
+		"key_only_map_object": {
+			schema: root(group("name=m, convertedtype=MAP", group("name=entries, repetitiontype=REPEATED", leaf("name=k, type=INT32")))),
+			rows:   []string{`{"m":{"entries":[{"k":1}]}}`},
+			errMsg: "column m is a MAP without a value and takes a JSON array of its keys",
 		},
 		// The writer rejects levels that do not form the LIST or MAP they are annotated as.
 		"three_field_map": {
