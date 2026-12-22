@@ -107,10 +107,8 @@ func ValidateSchema(obj any) error {
 	if err := sh.ValidateUniqueNames(); err != nil {
 		return perr.Errorf(perr.ErrSchemaMismatch, "validate column names: %w", err)
 	}
-	for _, se := range sh.SchemaElements {
-		if err := ValidateSchemaElement(se); err != nil {
-			return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: %w", se.Name, err)
-		}
+	if idx, err := ValidateElements(sh); err != nil {
+		return perr.Errorf(perr.ErrSchemaMismatch, "field [%s]: %w", sh.SchemaElements[idx].Name, err)
 	}
 	return nil
 }

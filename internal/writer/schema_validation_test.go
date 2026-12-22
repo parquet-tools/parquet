@@ -197,6 +197,16 @@ func TestValidateSchemaForWrite_SetSchemaHandlerFromJSON(t *testing.T) {
 	}
 }
 
+func TestValidateSchemaForWrite_AnnotatedRoot(t *testing.T) {
+	fields := []*format.SchemaElement{
+		{Name: "root", NumChildren: common.ToPtr(int32(1)), LogicalType: &format.LogicalType{MAP: format.NewMapType()}},
+		{Name: "key_value", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), NumChildren: common.ToPtr(int32(1))},
+		{Name: "key", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+	}
+	_, err := NewParquetWriter(t.Context(), new(bytes.Buffer), fields)
+	require.ErrorContains(t, err, "the root cannot carry an annotation")
+}
+
 func TestValidateSchemaForWrite_NoSchemaHandler(t *testing.T) {
 	pw := new(ParquetWriter)
 	require.NoError(t, pw.validateSchemaForWrite())

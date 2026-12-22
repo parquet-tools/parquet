@@ -1077,39 +1077,40 @@ func TestJSONWriterSpelledOutCollections(t *testing.T) {
 			// The writer gives the levels the spec's names.
 			want: []string{`{"m":{"key_value":[{"key":1},{"key":2}]}}`, `{"m":{"key_value":[]}}`},
 		},
+		// The writer rejects levels that do not form the LIST or MAP they are annotated as.
 		"three_field_map": {
 			schema: root(group("name=m, convertedtype=MAP", group("name=entries, repetitiontype=REPEATED",
 				leaf("name=k, type=INT32"), leaf("name=v, type=INT32"), leaf("name=w, type=INT32")))),
-			rows: []string{`{"m":{"entries":[{"k":1,"v":2,"w":3}]}}`},
+			errMsg: "column [m]: a MAP must hold one REPEATED group of a key and possibly a value",
 		},
+		"optional_key_map": {
+			schema: root(group("name=m, convertedtype=MAP", group("name=entries, repetitiontype=REPEATED",
+				leaf("name=k, type=INT32, repetitiontype=OPTIONAL"), leaf("name=v, type=INT32")))),
+			errMsg: "column [m]: a MAP key must be REQUIRED",
+		},
+		// Readers take the spec's legacy LIST layouts, but writers must not produce them.
 		"two_level_list": {
 			schema: root(group("name=v, repetitiontype=OPTIONAL, convertedtype=LIST", leaf("name=e, type=INT32, repetitiontype=REPEATED"))),
-			rows:   []string{`{"v":[1,2]}`, `{"v":[]}`, `{"v":null}`},
+			errMsg: "column [v]: a LIST must be three-level",
 		},
 		"legacy_array_list": {
 			schema: root(group("name=v, convertedtype=LIST", group("name=array, repetitiontype=REPEATED", leaf("name=x, type=INT32")))),
-			rows:   []string{`{"v":[{"x":4},{"x":5}]}`},
-		},
-		"list_object": {
-			schema: root(group("name=v, convertedtype=LIST", leaf("name=e, type=INT32, repetitiontype=REPEATED"))),
-			rows:   []string{`{"v":{"e":[1]}}`},
-			errMsg: "column v is a LIST and cannot take a JSON object",
+			errMsg: "column [v]: a LIST must be three-level",
 		},
 		"list_without_repeated_field": {
 			schema: root(group("name=v, convertedtype=LIST", leaf("name=x, type=INT32"))),
-			rows:   []string{`{"v":[1]}`},
-			errMsg: "column v is not repeated and cannot take a JSON array",
+			errMsg: "column [v]: a LIST must be three-level",
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
 			w, err := NewJSONWriter(context.Background(), tt.schema, &buf)
-			require.NoError(t, err)
 			for _, row := range tt.rows {
-				if err = w.Write(context.Background(), row); err != nil {
+				if err != nil {
 					break
 				}
+				err = w.Write(context.Background(), row)
 			}
 			if tt.errMsg != "" {
 				require.ErrorContains(t, err, tt.errMsg)

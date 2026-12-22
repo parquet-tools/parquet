@@ -317,12 +317,15 @@ jsonSchema := `{
 }`
 ```
 
-A field without a `type` is a group. It keeps the `convertedtype` or `logicaltype` its tag names, so a LIST or MAP can be spelled out level by level, while `type=LIST` and `type=MAP` build the levels for you. An annotation that does not fit a group, such as `convertedtype=UTF8`, fails the schema. Group annotations used to be dropped.
+A field without a `type` is a group. It keeps the `convertedtype` or `logicaltype` its tag names:
+
+- A LIST or MAP can be spelled out level by level, while `type=LIST` and `type=MAP` build the levels for you. Writers reject levels that do not form the LIST or MAP, as [Logical Types](#logical-types) describes.
+- An annotation that does not fit a group, such as `convertedtype=UTF8`, fails the schema.
+- Group annotations used to be dropped.
 
 A spelled-out LIST or MAP takes JSON rows shaped the way it reads back:
 
-- A three-level LIST takes an array of elements, and a MAP with a key and a value takes an object.
-- A two-level LIST, such as one whose repeated group is named `array`, takes an array of its repeated field's values.
+- A LIST takes an array of elements, and a MAP with a key and a value takes an object.
 - A MAP without a value takes an object holding its repeated group, such as `{"m":{"entries":[{"k":1}]}}`.
 
 A `Writer[any]` created without a schema takes one from `SetSchemaFromJSON` before its first row. A schema the writer rejects, such as a BOOLEAN column with dictionary encoding, leaves its current schema in place, and the schema cannot change once rows are written. `WithColumnEncrypted` paths are resolved against each new schema, which must contain them.
@@ -415,6 +418,14 @@ for _, schema := range []any{
 ```
 
 Writers reject incompatible annotations before emitting a header or accepting a replacement schema.
+
+Writers and `ValidateSchema` also reject a LIST or MAP group whose levels do not form one, or an annotated root, however the schema is given:
+
+- A LIST is OPTIONAL or REQUIRED and three-level: one REPEATED group, not named `array` or `<list>_tuple`, holding one OPTIONAL or REQUIRED element. The spec's legacy layouts are only for reading old files, and readers disagree on some of them.
+- A MAP is OPTIONAL or REQUIRED and holds one REPEATED group of a REQUIRED key and an optional value that is not REPEATED. A `MAP_KEY_VALUE` group outside a MAP counts as a MAP.
+- The root carries no annotation.
+
+Such schemas used to be written as given. Readers accept all of them, in files and in read schemas.
 
 Readers can recover data even when `ValidateSchema` reports an incompatible annotation. For [unsupported annotations](https://github.com/apache/parquet-format/blob/master/LogicalTypes.md#unsupported-logical-types) in the file or a requested schema, readers use the physical type alone. For example, a field declared `INT32` with logical type `STRING` and converted type `UINT_32` is read as `int32`. For groups with children, readers ignore an extraneous physical type and retain compatible group annotations. The original schema remains in the footer. The reader ignores column indexes and min/max bounds with unreliable ordering. A request for an actual text column with physical type `BYTE_ARRAY` still fails against `INT32`. Malformed schema trees and unreadable data can also prevent recovery.
 
@@ -786,7 +797,7 @@ Writers always use the spec's LIST and MAP level names, whatever schema they are
 
 - A three-level LIST's repeated group and element are named `list` and `element`.
 - A MAP's repeated group and its fields are named `key_value`, `key` and `value`, or just `key_value` and `key` in a MAP without a value.
-- A legacy LIST whose repeated field is the element itself keeps that layout. A group named `array` keeps its name. A `<list>_tuple` group whose only field is not repeated is the element only because of its name, so it is renamed with its LIST, such as `value_tuple` for a MAP value. The original schema still reads the file.
+- A legacy LIST, such as a two-level one or one whose repeated group is named `array` or `<list>_tuple`, is rejected, as [Logical Types](#logical-types) describes. Such LISTs used to be written as given.
 - A JSON schema, `*parquet.SchemaHandler` or `[]*format.SchemaElement` with other names used to keep them. Examples are a schema copied from an Athena or Impala file, and a JSON `type=LIST` field whose element has another name.
 - A MAP annotated `MAP_KEY_VALUE` is written as `MAP`.
 - `WithColumnEncrypted` paths use these names too, so a MAP key column is `parquet.PathToStr([]string{"m", "key_value", "key"})` and a LIST element column is `parquet.PathToStr([]string{"l", "list", "element"})`.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -419,22 +420,25 @@ func TestNewParquetWriterListNames(t *testing.T) {
 	require.ErrorContains(t, err, "path l.bag.array_element does not match any schema column")
 }
 
-func TestNewParquetWriterKeepsLegacyListNames(t *testing.T) {
-	// The repeated group is the element itself when it is named array or <list>_tuple, so it keeps its name.
-	for _, wrapper := range []string{"array", "l_tuple"} {
-		t.Run(wrapper, func(t *testing.T) {
-			jsonSchema := `{"Tag":"name=root","Fields":[{"Tag":"name=l, convertedtype=LIST","Fields":[
-				{"Tag":"name=` + wrapper + `, repetitiontype=REPEATED","Fields":[{"Tag":"name=x, type=INT32"}]}]}]}`
-			var buf bytes.Buffer
-			pw, err := NewParquetWriter(context.Background(), &buf, jsonSchema, WithNP(1))
-			require.NoError(t, err)
-			require.NoError(t, pw.WriteStop(context.Background()))
-			pf := bytes.NewReader(buf.Bytes())
-			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
-			require.NoError(t, err)
-			defer func() { _ = pr.ReadStop(context.Background()) }()
-			require.Equal(t, wrapper, pr.Footer.Schema[2].GetName())
-			require.Equal(t, "x", pr.Footer.Schema[3].GetName())
+func TestNewParquetWriterRejectsLegacyLists(t *testing.T) {
+	group := func(tag string, fields ...string) string {
+		return `{"Tag":"` + tag + `","Fields":[` + strings.Join(fields, ",") + `]}`
+	}
+	x := `{"Tag":"name=x, type=INT32"}`
+	tests := map[string]struct{ list, column string }{
+		"array": {list: group("name=l, convertedtype=LIST", group("name=array, repetitiontype=REPEATED", x)), column: "l"},
+		"tuple": {list: group("name=l, convertedtype=LIST", group("name=l_tuple, repetitiontype=REPEATED", x)), column: "l"},
+		// The inner group stays its LIST's tuple when the writer renames the outer LIST's levels.
+		"nested_tuple": {
+			list: group("name=l, convertedtype=LIST", group("name=bag, repetitiontype=REPEATED",
+				group("name=inner, convertedtype=LIST", group("name=inner_tuple, repetitiontype=REPEATED", x)))),
+			column: "l.list.element",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := NewParquetWriter(context.Background(), new(bytes.Buffer), group("name=root", tt.list))
+			require.ErrorContains(t, err, "column ["+tt.column+"]: a LIST must be three-level")
 		})
 	}
 }

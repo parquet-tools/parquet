@@ -1154,7 +1154,6 @@ func TestMarshalJSON_ListRejectsObject(t *testing.T) {
 
 func TestMarshalJSONSpelledOutCollections(t *testing.T) {
 	root := func(field string) string { return `{"Tag":"name=parquet_go_root","Fields":[` + field + `]}` }
-	twoLevel := root(`{"Tag":"name=v, convertedtype=LIST","Fields":[{"Tag":"name=e, type=INT32, repetitiontype=REPEATED"}]}`)
 	keyOnly := root(`{"Tag":"name=m, convertedtype=MAP","Fields":[{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[{"Tag":"name=k, type=INT32"}]}]}`)
 	tests := map[string]struct {
 		schema string
@@ -1163,11 +1162,8 @@ func TestMarshalJSONSpelledOutCollections(t *testing.T) {
 		values []any
 		errMsg string
 	}{
-		"two_level_list":       {schema: twoLevel, row: `{"v":[1,2]}`, column: []string{"V", "E"}, values: []any{int32(1), int32(2)}},
-		"two_level_list_empty": {schema: twoLevel, row: `{"v":[]}`, column: []string{"V", "E"}, values: []any{nil}},
-		"two_level_object":     {schema: twoLevel, row: `{"v":{"e":[1]}}`, errMsg: "column v is a LIST and cannot take a JSON object"},
-		"key_only_map":         {schema: keyOnly, row: `{"m":{"entries":[{"k":3},{"k":4}]}}`, column: []string{"M", "Entries", "K"}, values: []any{int32(3), int32(4)}},
-		"key_only_map_array":   {schema: keyOnly, row: `{"m":[{"k":3}]}`, errMsg: "column m is not repeated and cannot take a JSON array"},
+		"key_only_map":       {schema: keyOnly, row: `{"m":{"entries":[{"k":3},{"k":4}]}}`, column: []string{"M", "Entries", "K"}, values: []any{int32(3), int32(4)}},
+		"key_only_map_array": {schema: keyOnly, row: `{"m":[{"k":3}]}`, errMsg: "column m is not repeated and cannot take a JSON array"},
 		"list_without_repeated_field": {
 			schema: root(`{"Tag":"name=v, convertedtype=LIST","Fields":[{"Tag":"name=x, type=INT32"}]}`),
 			row:    `{"v":[1]}`,

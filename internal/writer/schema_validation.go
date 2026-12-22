@@ -24,23 +24,8 @@ func (pw *ParquetWriter) validateSchemaForWrite() error {
 	if err := pw.validateValueEncodings(); err != nil {
 		return err
 	}
-	return pw.validateColumnTypes(pw.SchemaHandler.SchemaElements)
-}
-
-func (pw *ParquetWriter) validateColumnTypes(elements []*format.SchemaElement) error {
-	for idx, se := range elements {
-		if err := schema.ValidateAnnotation(se); err != nil {
-			return fmt.Errorf("column [%s]: %w", pw.columnPath(idx), err)
-		}
-		if se.Type == nil || *se.Type != format.Type_FIXED_LEN_BYTE_ARRAY {
-			continue
-		}
-		// A zero-width column reads back every value empty, so the declaration is a
-		// mistake.
-		if se.GetTypeLength() <= 0 {
-			return fmt.Errorf("column [%s]: FIXED_LEN_BYTE_ARRAY requires a positive length, got %d",
-				pw.columnPath(idx), se.GetTypeLength())
-		}
+	if idx, err := schema.ValidateElements(pw.SchemaHandler); err != nil {
+		return fmt.Errorf("column [%s]: %w", pw.columnPath(int(idx)), err)
 	}
 	return nil
 }
