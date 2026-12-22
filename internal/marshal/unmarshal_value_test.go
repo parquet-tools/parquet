@@ -10,41 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
-
-func TestHandleOldListLeaf_Coverage(t *testing.T) {
-	type OldList struct {
-		Array []int32 `json:"array"`
-	}
-
-	// Test direct call to handleOldListLeaf
-	ol := OldList{Array: []int32{}}
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&ol).Elem(), int32(42), false))
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&ol).Elem(), -3.0, false))
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&ol).Elem(), 1.9, false))
-	require.ErrorContains(t, handleOldListLeaf(reflect.ValueOf(&ol).Elem(), 1e10, false), "out of range")
-	require.Equal(t, []int32{42, -3, 1}, ol.Array)
-
-	// A UINT_32 element is the unsigned number in a wider slice, as a scalar field's value is
-	type WideList struct {
-		Array []uint64
-	}
-	wl := WideList{}
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&wl).Elem(), int32(-1), true))
-	require.ErrorContains(t, handleOldListLeaf(reflect.ValueOf(&wl).Elem(), -1.0, false), "out of range")
-	require.Equal(t, []uint64{4294967295}, wl.Array)
-
-	// A platform-sized element reads as a scalar field does
-	type IntList struct {
-		Array []int
-	}
-	il := IntList{}
-	require.ErrorContains(t, handleOldListLeaf(reflect.ValueOf(&il).Elem(), int32(1), false), "fixed-width integer")
-	require.Empty(t, il.Array)
-}
 
 func TestSetPrimitiveValue_ComplexTypes(t *testing.T) {
 	type FixedLenStruct struct {
@@ -71,44 +39,6 @@ func TestSetByteSliceValue_Error(t *testing.T) {
 	done, err := setByteSliceValue(po, 123) // int is not assignable to []byte
 	require.False(t, done)
 	require.Error(t, err)
-}
-
-func TestHandleOldListLeaf_EdgeCases(t *testing.T) {
-	// Not a struct
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(123), 456, false))
-
-	// Struct with 2 fields
-	type TwoFields struct {
-		Array []int32
-		Other int
-	}
-	tf := TwoFields{}
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&tf).Elem(), int32(1), false))
-	require.Empty(t, tf.Array)
-
-	// Struct with wrong field name
-	type WrongName struct {
-		NotArray []int32
-	}
-	wn := WrongName{}
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&wn).Elem(), int32(1), false))
-	require.Empty(t, wn.NotArray)
-
-	// Struct with non-slice array field
-	type NotSlice struct {
-		Array int
-	}
-	ns := NotSlice{}
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&ns).Elem(), int32(1), false))
-	require.Equal(t, 0, ns.Array)
-
-	// An element the field cannot hold is reported, not appended
-	type StringList struct {
-		Array []string
-	}
-	sl := StringList{}
-	require.ErrorContains(t, handleOldListLeaf(reflect.ValueOf(&sl).Elem(), true, false), "cannot convert value of type bool to type string")
-	require.Empty(t, sl.Array)
 }
 
 func TestSetPrimitiveValue_Errors(t *testing.T) {
@@ -167,37 +97,6 @@ func TestUnsignedValue(t *testing.T) {
 	// An interface keeps the stored value.
 	require.Equal(t, int32(-1), unsignedValue(int32(-1), reflect.Interface))
 	require.Equal(t, uint64(1<<64-1), unsignedValue(int64(-1), reflect.Uint64))
-}
-
-func TestIsOldListFormat(t *testing.T) {
-	listGroup := &format.SchemaElement{Name: "array", ConvertedType: common.ToPtr(format.ConvertedType_LIST)}
-	logicalGroup := &format.SchemaElement{Name: "array", LogicalType: &format.LogicalType{LIST: format.NewListType()}}
-	plainGroup := &format.SchemaElement{Name: "array"}
-	leaf := &format.SchemaElement{Name: "array", Type: common.ToPtr(format.Type_INT32)}
-	path := []string{common.ParGoRootInName, "array", "array"}
-
-	testCases := map[string]struct {
-		path     []string
-		index    int
-		elements []*format.SchemaElement
-		expected bool
-	}{
-		"list-annotated":   {path, 2, []*format.SchemaElement{{}, listGroup, leaf}, true},
-		"logical-type":     {path, 2, []*format.SchemaElement{{}, logicalGroup, leaf}, true},
-		"no-annotation":    {path, 2, []*format.SchemaElement{{}, plainGroup, leaf}, false},
-		"inner-not-leaf":   {path, 2, []*format.SchemaElement{{}, listGroup, plainGroup}, false},
-		"other-names":      {[]string{common.ParGoRootInName, "array", "item"}, 2, []*format.SchemaElement{{}, listGroup, leaf}, false},
-		"case-insensitive": {[]string{common.ParGoRootInName, "Array", "ARRAY"}, 2, []*format.SchemaElement{{}, listGroup, leaf}, true},
-		"index-zero":       {path, 0, []*format.SchemaElement{{}, listGroup, leaf}, false},
-		"index-past-path":  {path, 3, []*format.SchemaElement{{}, listGroup, leaf}, false},
-	}
-
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			sh := &schema.SchemaHandler{SchemaElements: tc.elements}
-			require.Equal(t, tc.expected, isOldListFormat(tc.path, tc.index, []int{0, 1, 2}, sh))
-		})
-	}
 }
 
 func TestFloatFitsIntegerBounds(t *testing.T) {
@@ -377,9 +276,6 @@ func TestNamedByteElements(t *testing.T) {
 	done, err = setByteSliceValue(dst, nil)
 	require.NoError(t, err)
 	require.True(t, done)
-	var legacy struct{ Array []binaryValue }
-	require.NoError(t, handleOldListLeaf(reflect.ValueOf(&legacy).Elem(), "abc", false))
-	require.Equal(t, []binaryValue{{97, 98, 99}}, legacy.Array)
 }
 
 type EmbeddedLeaf struct{ B int32 }

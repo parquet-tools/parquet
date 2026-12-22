@@ -30,46 +30,6 @@ func setByteSliceValue(po reflect.Value, val any) (bool, error) {
 	return true, nil
 }
 
-// isOldListFormat reports a parquet-mr two-level list: a LIST-annotated "array" group holding a repeated "array" leaf.
-func isOldListFormat(path []string, index int, schemaIndexs []int, sh *schema.SchemaHandler) bool {
-	if index <= 0 || index >= len(path) || index >= len(schemaIndexs) {
-		return false
-	}
-	if !strings.EqualFold(path[index], "array") || !strings.EqualFold(path[index-1], "array") {
-		return false
-	}
-	// Without the LIST annotation this is just a nested repeated field that happens to be named array.
-	parent, leaf := sh.SchemaElements[schemaIndexs[index-1]], sh.SchemaElements[schemaIndexs[index]]
-	return schema.IsListAnnotated(parent) && leaf.Type != nil
-}
-
-func shouldIncrementSlice(isOldList bool, sliceRec *SliceRecord, rl, repetitionLevel int32) bool {
-	if isOldList {
-		return sliceRec.Index < 0 || rl <= 1
-	}
-	return rl == repetitionLevel || sliceRec.Index < 0
-}
-
-// handleOldListLeaf appends a two-level list's element, converted as a scalar field's value is.
-func handleOldListLeaf(po reflect.Value, val any, unsignedBits bool) error {
-	if !po.IsValid() || po.Kind() != reflect.Struct || po.NumField() != 1 {
-		return nil
-	}
-	if !strings.EqualFold(po.Type().Field(0).Name, "array") || po.Type().Field(0).Type.Kind() != reflect.Slice {
-		return nil
-	}
-	arrayField := po.Field(0)
-	elem := reflect.New(arrayField.Type().Elem()).Elem()
-	if unsignedBits {
-		val = unsignedValue(val, elem.Kind())
-	}
-	if err := setPrimitiveValue(elem, val); err != nil {
-		return err
-	}
-	arrayField.Set(reflect.Append(arrayField, elem))
-	return nil
-}
-
 func (s *unmarshalState) getSliceRecord(po reflect.Value) *SliceRecord {
 	key := valueIdentity(po)
 	if s.prevSlicePo != nil && s.prevSlicePo == key {
@@ -88,7 +48,8 @@ func (s *unmarshalState) getSliceRecord(po reflect.Value) *SliceRecord {
 
 func (s *unmarshalState) handleSlice(po reflect.Value, tc *tableContext, index int, rl, dl int32, val any) (reflect.Value, int, bool, error) {
 	poType := po.Type()
-	isList := schema.IsListAnnotated(s.schemaHandler.SchemaElements[tc.schemaIndexs[index]])
+	// A legacy LIST reads as a struct, so a slice under its annotation is a REPEATED field's own.
+	isList := tc.lists[index]
 	if poType.Elem().Kind() == reflect.Uint8 && !isList {
 		done, err := setByteSliceValue(po, val)
 		return po, index, done, err
@@ -107,8 +68,7 @@ func (s *unmarshalState) handleSlice(po reflect.Value, tc *tableContext, index i
 		}
 	}
 
-	isOldList := isOldListFormat(tc.path, index, tc.schemaIndexs, s.schemaHandler)
-	if shouldIncrementSlice(isOldList, sliceRec, rl, tc.repetitionLevels[index]) {
+	if rl == tc.repetitionLevels[index] || sliceRec.Index < 0 {
 		sliceRec.Index++
 	}
 
@@ -116,12 +76,6 @@ func (s *unmarshalState) handleSlice(po reflect.Value, tc *tableContext, index i
 		sliceRec.Values = append(sliceRec.Values, reflect.New(poType.Elem()).Elem())
 	}
 	po = sliceRec.Values[sliceRec.Index]
-
-	if isOldList {
-		if err := handleOldListLeaf(po, val, tc.unsignedBits); err != nil {
-			return po, index, false, err
-		}
-	}
 
 	if isList {
 		index++

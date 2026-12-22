@@ -2,7 +2,6 @@ package marshal
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -392,45 +391,6 @@ func TestValueIdentity(t *testing.T) {
 	})
 }
 
-// Test helper types and functions for old list format testing
-type TestTarget [][]int32
-
-type OldListTestStruct struct {
-	Array []int32 `json:"array"`
-}
-
-// createOldListSchema creates the standard old list schema pattern used across tests
-func createOldListSchema(t *testing.T) *schema.SchemaHandler {
-	t.Helper()
-	schemaElements := []*format.SchemaElement{
-		{Name: common.ParGoRootInName, RepetitionType: nil, NumChildren: common.ToPtr(int32(1))},
-		{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
-		{Name: "array", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), Type: common.ToPtr(format.Type_INT32)},
-	}
-
-	schemaHandler, schemaHandlerErr := schema.NewSchemaHandlerFromSchemaList(schemaElements)
-	require.NoError(t, schemaHandlerErr)
-	// Set up the critical MapIndex entries for old list detection
-	schemaHandler.MapIndex[common.ParGoRootInName] = 1
-	schemaHandler.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+"array"] = 1
-	schemaHandler.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+"array"+common.ParGoPathDelimiter+"array"] = 2
-
-	return schemaHandler
-}
-
-// createOldListTable creates a table map for old list testing
-func createOldListTable(path []string, values []any, repetitionLevels, definitionLevels []int32) *map[string]*layout.Table {
-	pathKey := common.ParGoRootInName + common.ParGoPathDelimiter + strings.Join(path, common.ParGoPathDelimiter)
-	return &map[string]*layout.Table{
-		pathKey: {
-			Path:             path,
-			Values:           values,
-			RepetitionLevels: repetitionLevels,
-			DefinitionLevels: definitionLevels,
-		},
-	}
-}
-
 func TestUnmarshal_MapPathMissingKeyValueComponent(t *testing.T) {
 	// Test that a malformed path missing key/value component after map returns an error
 	// instead of panicking with index out of bounds
@@ -458,34 +418,72 @@ func TestUnmarshal_MapPathMissingKeyValueComponent(t *testing.T) {
 	require.Contains(t, err.Error(), "missing key/value component after map")
 }
 
-// Test_OldStyleList targets test old style list
-func TestOldStyleList(t *testing.T) {
-	t.Run("unmarshal_old_list_multi_inner_segments", func(t *testing.T) {
-		schemaHandler := createOldListSchema(t)
+// A legacy LIST whose element is itself a legacy LIST reads as the nested repeated fields it is built from.
+func TestUnmarshal_NestedTwoLevelList(t *testing.T) {
+	type inner struct {
+		E []int32 `parquet:"name=e, type=INT32, repetitiontype=REPEATED"`
+	}
+	type outer struct {
+		Inner []inner `parquet:"name=inner, repetitiontype=REPEATED"`
+	}
+	type row struct {
+		L *outer `parquet:"name=l"`
+	}
+	src := []any{
+		row{L: &outer{Inner: []inner{{E: []int32{1}}, {E: []int32{2}}}}},
+		row{L: &outer{Inner: []inner{{}, {E: []int32{4}}}}},
+		row{},
+		row{L: &outer{}},
+		row{L: &outer{Inner: []inner{{E: []int32{1, 2}}, {E: []int32{3}}}}},
+	}
+	annotations := map[string]func(*format.SchemaElement){
+		"converted_type": func(se *format.SchemaElement) { se.ConvertedType = common.ToPtr(format.ConvertedType_LIST) },
+		"logical_type":   func(se *format.SchemaElement) { se.LogicalType = &format.LogicalType{LIST: format.NewListType()} },
+	}
+	for name, annotate := range annotations {
+		t.Run(name, func(t *testing.T) {
+			sh, err := schema.NewSchemaHandlerFromStruct(new(row))
+			require.NoError(t, err)
+			tmap, err := encodeRows(src, sh)
+			require.NoError(t, err)
+			// Both groups become LISTs whose repeated field is the element, as the spec's legacy rules read them.
+			for _, path := range []string{"L", "L" + common.ParGoPathDelimiter + "Inner"} {
+				idx := sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+path]
+				annotate(sh.SchemaElements[idx])
+				_, ok := schema.LegacyListElement(sh, idx)
+				require.True(t, ok, path)
+			}
 
-		values := []any{int32(1), int32(2), int32(3), int32(4), int32(5), int32(6), int32(7), int32(8)}
-		repetitionLevels := []int32{0, 2, 1, 2, 0, 2, 1, 2, 0, 2, 1, 2}
-		definitionLevels := []int32{2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2}
-		tableMap := createOldListTable([]string{common.ParGoRootInName, "array", "array"}, values, repetitionLevels, definitionLevels)
+			dst := []row{}
+			require.NoError(t, Unmarshal(tmap, 0, len(src), &dst, sh))
+			want := make([]row, len(src))
+			for i, r := range src {
+				want[i] = r.(row)
+			}
+			require.Equal(t, want, dst)
+		})
+	}
+}
 
-		result := make([]TestTarget, 0)
-		require.NoError(t, Unmarshal(tableMap, 0, 3, &result, schemaHandler))
-		require.Len(t, result, 3)
-	})
+func TestUnmarshal_NilOptionalValue(t *testing.T) {
+	type TestStruct struct {
+		Value *int32 `parquet:"name=value, type=INT32, repetitiontype=OPTIONAL"`
+	}
+	schemaHandler, err := schema.NewSchemaHandlerFromStruct(new(TestStruct))
+	require.NoError(t, err)
 
-	t.Run("unmarshal_nil_value_handling", func(t *testing.T) {
-		type TestStruct struct {
-			Value *int32 `parquet:"name=value, type=INT32, repetitiontype=OPTIONAL"`
-		}
-
-		schemaHandler, err := schema.NewSchemaHandlerFromStruct(new(TestStruct))
-		require.NoError(t, err)
-
-		tableMap := createOldListTable([]string{"value"}, []interface{}{nil}, []int32{0}, []int32{0})
-		result := make([]TestStruct, 0)
-		err = Unmarshal(tableMap, 0, 1, &result, schemaHandler)
-		require.NoError(t, err)
-	})
+	path := []string{common.ParGoRootInName, "Value"}
+	tableMap := &map[string]*layout.Table{
+		common.PathToStr(path): {
+			Path:             path,
+			Values:           []any{nil, int32(7), nil},
+			RepetitionLevels: []int32{0, 0, 0},
+			DefinitionLevels: []int32{0, 1, 0},
+		},
+	}
+	result := make([]TestStruct, 0)
+	require.NoError(t, Unmarshal(tableMap, 0, 3, &result, schemaHandler))
+	require.Equal(t, []TestStruct{{}, {Value: common.ToPtr(int32(7))}, {}}, result)
 }
 
 func TestUnmarshal_ErrorHandling_TypeConversion(t *testing.T) {
