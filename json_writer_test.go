@@ -140,6 +140,31 @@ func TestJSONWriterRejectsRowAndContinues(t *testing.T) {
 	require.Equal(t, []testRow{{ID: 1, Name: "first"}, {ID: 2, Name: "last"}}, readTestRows(t, out.Bytes()))
 }
 
+func TestJSONWriterRepeatedTakesOneArray(t *testing.T) {
+	type row struct {
+		ID int64   `parquet:"name=id, type=INT64"`
+		R  []int64 `parquet:"name=r, type=INT64, repetitiontype=REPEATED"`
+	}
+	ctx := context.Background()
+	var out bytes.Buffer
+	w, err := parquet.NewJSONWriter(ctx, `{"Tag":"name=root","Fields":[{"Tag":"name=id, type=INT64"},{"Tag":"name=r, type=INT64, repetitiontype=REPEATED"}]}`, &out)
+	require.NoError(t, err)
+	require.NoError(t, w.Write(ctx, `{"id":1,"r":[1,2]}`))
+	// A bare value used to be written as an empty field, and an array inside the array crashed Close.
+	require.ErrorContains(t, w.Write(ctx, `{"id":2,"r":3}`), "column r is REPEATED and takes a JSON array of its elements")
+	require.ErrorContains(t, w.Write(ctx, `{"id":3,"r":[[4]]}`), "not an array inside its array")
+	require.NoError(t, w.Write(ctx, `{"id":4,"r":[]}`))
+	require.NoError(t, w.Close())
+
+	r, err := parquet.NewReader[row](ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	got := make([]row, 3)
+	n, err := r.Read(ctx, got)
+	require.ErrorIs(t, err, io.EOF)
+	require.Equal(t, []row{{ID: 1, R: []int64{1, 2}}, {ID: 4}}, got[:n])
+}
+
 func TestJSONWriterListElementNames(t *testing.T) {
 	// The footer takes the spec's names whatever the schema calls the element, and both a struct
 	// and the JSON schema read it back.

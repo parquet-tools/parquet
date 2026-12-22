@@ -1056,8 +1056,7 @@ func TestEncodeJSON_NodePoolReset(t *testing.T) {
 	}
 }
 
-// TestEncodeJSON_ShapeMustMatchColumn checks every value shape against every column kind; a
-// repeated column also takes a bare value as one element.
+// TestEncodeJSON_ShapeMustMatchColumn checks every value shape against every column kind.
 func TestEncodeJSON_ShapeMustMatchColumn(t *testing.T) {
 	columns := []struct {
 		name    string
@@ -1113,9 +1112,9 @@ func TestEncodeJSON_ShapeMustMatchColumn(t *testing.T) {
 	// so only a REPEATED one takes null, as no elements.
 	accepts := map[string]map[string]bool{
 		"primitive":          {"scalar": true},
-		"repeated primitive": {"scalar": true, "array": true, "null": true},
+		"repeated primitive": {"array": true, "null": true},
 		"group":              {"object": true},
-		"repeated group":     {"object": true, "array": true, "null": true},
+		"repeated group":     {"array": true, "null": true},
 		"LIST":               {"array": true},
 		"MAP":                {"object": true},
 	}
@@ -1138,6 +1137,54 @@ func TestEncodeJSON_ShapeMustMatchColumn(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestEncodeJSONRepeatedTakesOneArray pins that a REPEATED field takes exactly one array of its elements.
+func TestEncodeJSONRepeatedTakesOneArray(t *testing.T) {
+	type inner struct {
+		X int32   `parquet:"name=x, type=INT32"`
+		N []int32 `parquet:"name=n, type=INT32, repetitiontype=REPEATED"`
+	}
+	type row struct {
+		R []int32 `parquet:"name=r, type=INT32, repetitiontype=REPEATED"`
+		G []inner `parquet:"name=g, repetitiontype=REPEATED"`
+		V []any   `parquet:"name=v, type=VARIANT, repetitiontype=REPEATED"`
+	}
+	sch, err := schema.NewSchemaHandlerFromStruct(new(row))
+	require.NoError(t, err)
+	const bare, nested = "is REPEATED and takes a JSON array of its elements", "is REPEATED and takes one level of elements, not an array inside its array"
+	for _, tc := range []struct {
+		row, errMsg string
+	}{
+		{`{"r":42}`, "column r " + bare},
+		{`{"g":{"x":7}}`, "column g " + bare},
+		{`{"v":5}`, "column v " + bare},
+		{`{"v":{"a":1}}`, "column v " + bare},
+		{`{"g":[{"x":1}],"r":[[1]]}`, "column r " + nested},
+		{`{"g":[[{"x":1}]]}`, "column g " + nested},
+		{`{"g":[{"x":1,"n":[1]},{"x":2,"n":3}]}`, "column g.n " + bare},
+		{`{"g":[{"x":1,"n":[1]},{"x":2,"n":[[3]]}]}`, "column g.n " + nested},
+	} {
+		t.Run(tc.row, func(t *testing.T) {
+			_, err := encodeJSONRows([]any{tc.row}, sch)
+			require.ErrorContains(t, err, tc.errMsg)
+		})
+	}
+
+	// A REPEATED field inside a REPEATED group repeats at both levels, and a VARIANT element can be an array.
+	tables, err := encodeJSONRows([]any{`{"r":[1],"g":[{"x":1,"n":[1,2]},{"x":2,"n":[3]}],"v":[[1],{"a":[2]}]}`}, sch)
+	require.NoError(t, err)
+	n := (*tables)[common.PathToStr([]string{sch.GetRootInName(), "G", "N"})]
+	require.Equal(t, []any{int32(1), int32(2), int32(3)}, n.Values)
+	require.Equal(t, []int32{2, 2, 2}, n.DefinitionLevels)
+	require.Equal(t, []int32{0, 2, 1}, n.RepetitionLevels)
+	var got []row
+	require.NoError(t, Unmarshal(tables, 0, 1, &got, sch))
+	require.Equal(t, []row{{
+		R: []int32{1},
+		G: []inner{{X: 1, N: []int32{1, 2}}, {X: 2, N: []int32{3}}},
+		V: []any{[]any{int64(1)}, map[string]any{"a": []any{int64(2)}}},
+	}}, got)
 }
 
 // TestEncodeJSON_ListRejectsObject pins the row a LIST used to swallow into a null list.
