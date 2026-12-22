@@ -919,7 +919,18 @@ Reader types:
 | `Reader[T]` | Read rows into Go structs or inferred schemas |
 | `ColumnReader` | Read raw column values with repetition and definition levels |
 
-`Reader[T]` and `Writer[T]` take a struct, a pointer to a struct, or `any` as `T`; their constructors reject any other type. A struct `T` supplies the schema through its tags unless `WithSchema` replaces it with a JSON schema string, a `*SchemaHandler`, a `[]*format.SchemaElement`, or a pointer to another tagged struct. `Writer[any]` takes its schema from `WithSchema` or a later `SetSchemaFromJSON` and writes any row that schema can marshal: a struct, a pointer to one, or a `map[string]any` keyed by the schema's Go field names (`inname`), not its column names. `Reader[any]` without `WithSchema` returns rows of a struct type inferred from the file; `ConvertToJSONFriendly` turns them into `map[string]any` values. `map[string]any` is not a valid `T`: write maps through `Writer[any]` and read them through `ConvertToJSONFriendly`.
+`Reader[T]` and `Writer[T]` take a struct, a pointer to a struct, or `any` as `T`; their constructors reject any other type:
+
+- A struct `T` supplies the schema through its tags unless `WithSchema` replaces it with a JSON schema string, a `*SchemaHandler`, a `[]*format.SchemaElement`, or a pointer to another tagged struct.
+- `Writer[any]` takes its schema from `WithSchema` or a later `SetSchemaFromJSON` and writes any row that schema can marshal: a struct, a pointer to one, or a `map[string]any`.
+- `Reader[any]` without `WithSchema` returns rows of a struct type inferred from the file; `ConvertToJSONFriendly` turns them into `map[string]any` values.
+- `map[string]any` is not a valid `T`: write maps through `Writer[any]` and read them through `ConvertToJSONFriendly`.
+
+A `map[string]any` row, and a map for a group inside one, is keyed by the schema's Go field names (`inname`), not its column names:
+
+- A key that names no field fails the write, and the error reports that key even when it leaves a REQUIRED field missing. When the key is one field's column name, or differs from one field's Go name only in case, the error names that Go field.
+- Such a key used to be ignored, leaving its field null or failing it as missing.
+- `JSONWriter` takes column names and still ignores properties that name no field.
 
 When a reader infers its schema or a writer takes `[]*format.SchemaElement`, each sibling column gets a distinct Go field name. If multiple file names map to the same Go name, a unique exact spelling keeps it. Otherwise, the first sibling in schema order keeps it. The others get the first available numeric suffix starting at `_1`. For example, `foo` and `Foo` become `Foo_1` and `Foo`, while `a-b` and `a45b` in that order become `A45b` and `A45b_1`.
 
