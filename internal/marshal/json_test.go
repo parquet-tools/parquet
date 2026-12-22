@@ -1162,8 +1162,10 @@ func TestMarshalJSONSpelledOutCollections(t *testing.T) {
 		values []any
 		errMsg string
 	}{
-		"key_only_map":       {schema: keyOnly, row: `{"m":{"entries":[{"k":3},{"k":4}]}}`, column: []string{"M", "Entries", "K"}, values: []any{int32(3), int32(4)}},
-		"key_only_map_array": {schema: keyOnly, row: `{"m":[{"k":3}]}`, errMsg: "column m is not repeated and cannot take a JSON array"},
+		"key_only_map":        {schema: keyOnly, row: `{"m":[3,4]}`, column: []string{"M", "Entries", "K"}, values: []any{int32(3), int32(4)}},
+		"key_only_map_empty":  {schema: keyOnly, row: `{"m":[]}`, column: []string{"M", "Entries", "K"}, values: []any{nil}},
+		"key_only_map_null":   {schema: keyOnly, row: `{"m":[3,null]}`, errMsg: "column m.entries.k is REQUIRED and cannot take a JSON null"},
+		"key_only_map_object": {schema: keyOnly, row: `{"m":{"entries":[{"k":3}]}}`, errMsg: "column m is a MAP without a value and takes a JSON array of its keys"},
 		"list_without_repeated_field": {
 			schema: root(`{"Tag":"name=v, convertedtype=LIST","Fields":[{"Tag":"name=x, type=INT32"}]}`),
 			row:    `{"v":[1]}`,

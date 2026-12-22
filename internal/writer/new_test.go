@@ -3,6 +3,7 @@ package writer
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"strconv"
 	"strings"
@@ -504,6 +505,63 @@ func TestNewParquetWriterStructMap(t *testing.T) {
 	}
 	rows, _ = readStructRows(t, data, new(mapRow))
 	require.Equal(t, []any{mapRow{M: map[string]*int32{"a": common.ToPtr(int32(1)), "b": nil}}}, rows)
+}
+
+type keyOnlyRow struct {
+	M struct {
+		Entries []struct {
+			K string `parquet:"name=k, type=BYTE_ARRAY, logicaltype=STRING"`
+		} `parquet:"name=entries, repetitiontype=REPEATED"`
+	} `parquet:"name=m, convertedtype=MAP"`
+}
+
+// readJSONRows reads every row of data into obj's type, or without a schema when obj is nil, rendered as JSON.
+func readJSONRows(t *testing.T, data []byte, obj any) ([]any, *schema.SchemaHandler, string) {
+	t.Helper()
+	pf := bytes.NewReader(data)
+	pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), obj, reader.WithNP(1))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
+	rows, err := pr.ReadByNumber(context.Background(), int(pr.GetNumRows()))
+	require.NoError(t, err)
+	converted, err := reader.ConvertToJSONFriendly(rows, pr.SchemaHandler)
+	require.NoError(t, err)
+	out, err := json.Marshal(converted)
+	require.NoError(t, err)
+	return rows, pr.SchemaHandler, string(out)
+}
+
+func TestNewParquetWriterStructKeyOnlyMap(t *testing.T) {
+	var row keyOnlyRow
+	row.M.Entries = append(row.M.Entries, struct {
+		K string `parquet:"name=k, type=BYTE_ARRAY, logicaltype=STRING"`
+	}{K: "a"}, struct {
+		K string `parquet:"name=k, type=BYTE_ARRAY, logicaltype=STRING"`
+	}{K: "b"})
+	data := writeStructRows(t, row, keyOnlyRow{})
+	const want = `[{"m":["a","b"]},{"m":[]}]`
+
+	// The struct reads its file back, matching by position the levels the writer named key_value and key.
+	rows, footer := readStructRows(t, data, new(keyOnlyRow))
+	require.Equal(t, []any{row, keyOnlyRow{}}, rows)
+	require.Equal(t, format.ConvertedType_MAP, footer[1].GetConvertedType())
+	require.Equal(t, []string{"key_value", "key"}, []string{footer[2].GetName(), footer[3].GetName()})
+	// Without json tags, struct fields render under their Go names.
+	_, _, got := readJSONRows(t, data, new(keyOnlyRow))
+	require.JSONEq(t, `[{"M":["a","b"]},{"M":[]}]`, got)
+
+	// Rows read without a schema render the same, and write the same file back with the schema they were read with.
+	inferred, sh, got := readJSONRows(t, data, nil)
+	require.JSONEq(t, want, got)
+	var buf bytes.Buffer
+	pw, err := NewParquetWriter(context.Background(), &buf, sh, WithNP(1))
+	require.NoError(t, err)
+	for _, r := range inferred {
+		require.NoError(t, pw.Write(context.Background(), r))
+	}
+	require.NoError(t, pw.WriteStop(context.Background()))
+	_, _, got = readJSONRows(t, buf.Bytes(), nil)
+	require.JSONEq(t, want, got)
 }
 
 func TestNewParquetWriterStructList(t *testing.T) {

@@ -236,6 +236,22 @@ func TestKeyOnlyMap(t *testing.T) {
 	}
 }
 
+func TestKeyOnlyMapKey(t *testing.T) {
+	keyOnly, err := NewSchemaHandlerFromSchemaList(mapSchema("entries", "k"))
+	require.NoError(t, err)
+	key, ok := KeyOnlyMapKey(keyOnly, 1)
+	require.True(t, ok)
+	require.Equal(t, int32(3), key)
+	for _, idx := range []int32{-1, 0, 2, 3, 4} {
+		_, ok := KeyOnlyMapKey(keyOnly, idx)
+		require.False(t, ok, "index %d", idx)
+	}
+	withValue, err := NewSchemaHandlerFromSchemaList(mapSchema("entries", "k", "v"))
+	require.NoError(t, err)
+	_, ok = KeyOnlyMapKey(withValue, 1)
+	require.False(t, ok)
+}
+
 func TestMapFieldLookups(t *testing.T) {
 	sh, err := NewSchemaHandlerFromSchemaList(mapSchema("entries", "k", "v"))
 	require.NoError(t, err)

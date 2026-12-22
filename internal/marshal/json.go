@@ -144,9 +144,15 @@ func marshalJSONStruct(node *Node, res map[string]*layout.Table, schemaHandler *
 	return stack, nil
 }
 
-func marshalJSONList(node *Node, pathStr string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node) []*Node {
+func isKeyOnlyMap(sh *schema.SchemaHandler, idx int32) bool {
+	_, ok := schema.KeyOnlyMapKey(sh, idx)
+	return ok
+}
+
+// marshalJSONList writes an array into the group's repeated level and the element it holds, named wrapper and element.
+func marshalJSONList(node *Node, pathStr, wrapper, element string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node) []*Node {
 	ln := node.Val.Len()
-	pathStr = pathStr + common.ParGoPathDelimiter + "List" + common.ParGoPathDelimiter + "Element"
+	pathStr = pathStr + common.ParGoPathDelimiter + wrapper + common.ParGoPathDelimiter + element
 	if ln <= 0 {
 		appendNilToChildTables(node.PathMap.Path, node, res)
 		return stack
@@ -154,7 +160,7 @@ func marshalJSONList(node *Node, pathStr string, res map[string]*layout.Table, s
 	rlNow, _ := schemaHandler.MaxRepetitionLevel(common.StrToPath(pathStr))
 	for j := ln - 1; j >= 0; j-- {
 		newNode := nodeBuf.GetNode()
-		newNode.PathMap = node.PathMap.Children["List"].Children["Element"]
+		newNode.PathMap = node.PathMap.Children[wrapper].Children[element]
 		newNode.Val = node.Val.Index(j).Elem()
 		if j == 0 {
 			newNode.RL = node.RL
@@ -249,13 +255,15 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 	// cannot vanish into a primitive column.
 	switch node.Val.Type().Kind() {
 	case reflect.Map:
-		// An object fills a group's fields or a MAP's entries, never a LIST's elements. As on
-		// reads, structure decides, so a MAP without a key and a value takes the object's fields.
+		// An object fills a group's fields or a MAP's entries, never a LIST's elements or the
+		// keys of a MAP without a value, which take an array.
 		switch {
 		case schema.ReadsAsMap(schemaHandler, schemaIndex):
 			return d.marshalJSONRealMap(node, pathStr, res, schemaHandler, nodeBuf, stack, opts)
 		case schema.ReadsAsList(schemaHandler, schemaIndex):
 			return nil, fmt.Errorf("column %s is a LIST and cannot take a JSON object", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
+		case isKeyOnlyMap(schemaHandler, schemaIndex):
+			return nil, fmt.Errorf("column %s is a MAP without a value and takes a JSON array of its keys", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		case isGroup(schemaHandler, schemaIndex):
 			return marshalJSONStruct(node, res, schemaHandler, nodeBuf, stack)
 		case se.LogicalType != nil && (se.LogicalType.IsSetGEOMETRY() || se.LogicalType.IsSetGEOGRAPHY()):
@@ -268,17 +276,19 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 			return nil, fmt.Errorf("column %s is primitive and cannot take a JSON object", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		}
 	case reflect.Slice:
-		switch {
-		case schema.ReadsAsList(schemaHandler, schemaIndex):
-			stack = marshalJSONList(node, pathStr, res, schemaHandler, nodeBuf, stack)
-		case se.GetRepetitionType() == format.FieldRepetitionType_REPEATED:
-			var err error
-			if stack, err = marshalJSONRepeated(node, pathStr, res, schemaHandler, nodeBuf, stack); err != nil {
-				return nil, err
-			}
-		default:
+		if schema.ReadsAsList(schemaHandler, schemaIndex) {
+			return marshalJSONList(node, pathStr, "List", "Element", res, schemaHandler, nodeBuf, stack), nil
+		}
+		// A MAP without a value renders its keys as an array, as PyArrow and Polars read them, so an
+		// array writes them back. The writer builds or rebuilds its handlers, so the key has a path.
+		if keyIdx, ok := schema.KeyOnlyMapKey(schemaHandler, schemaIndex); ok {
+			keyPath := common.StrToPath(schemaHandler.IndexMap[keyIdx])
+			return marshalJSONList(node, pathStr, keyPath[len(keyPath)-2], keyPath[len(keyPath)-1], res, schemaHandler, nodeBuf, stack), nil
+		}
+		if se.GetRepetitionType() != format.FieldRepetitionType_REPEATED {
 			return nil, fmt.Errorf("column %s is not repeated and cannot take a JSON array", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		}
+		return marshalJSONRepeated(node, pathStr, res, schemaHandler, nodeBuf, stack)
 	default:
 		if err := marshalJSONPrimitive(node, se, res, opts); err != nil {
 			return nil, fmt.Errorf("marshal JSON primitive for %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr), err)
