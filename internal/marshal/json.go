@@ -140,6 +140,10 @@ func marshalJSONStruct(node *jsonNode, res map[string]*layout.Table, schemaHandl
 		if newSchema.GetRepetitionType() == format.FieldRepetitionType_OPTIONAL && newNode.Val.IsValid() {
 			newNode.DL++
 		}
+		// A REPEATED field's elements come in an array; a bare value has no element level to take.
+		if newSchema.GetRepetitionType() == format.FieldRepetitionType_REPEATED && newNode.Val.IsValid() && newNode.Val.Kind() != reflect.Slice {
+			return nil, fmt.Errorf("column %s is REPEATED and takes a JSON array of its elements", columnpath.FromInternal(schemaHandler.InPathToExPath, newNode.PathMap.Path))
+		}
 		stack = append(stack, newNode)
 	}
 	return stack, nil
@@ -193,6 +197,10 @@ func marshalJSONRepeated(node *jsonNode, pathStr string, se *format.SchemaElemen
 		value := node.Val.Index(j).Elem()
 		if !value.IsValid() && !variant {
 			return nil, fmt.Errorf("column %s is REPEATED and cannot take a JSON null element", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
+		}
+		// Only a VARIANT element can be an array; any other would need a level the column lacks.
+		if value.Kind() == reflect.Slice && !variant {
+			return nil, fmt.Errorf("column %s is REPEATED and takes one level of elements, not an array inside its array", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		}
 		newNode := nodeBuf.get()
 		newNode.PathMap = node.PathMap

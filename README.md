@@ -635,6 +635,13 @@ The rule holds however the value arrives. CSV and JSON writers use the same scan
 
 A JSON `null` writes a null wherever the column is `OPTIONAL`, whether a field, a LIST element or a MAP value, and in an `UNKNOWN` column. A null for a whole `REPEATED` field writes it with no elements. A `VARIANT` takes a null in every position: an `OPTIONAL` one becomes a column null, while a `REQUIRED` one or an element of a `REPEATED` one stores the VARIANT null value. Anywhere else the column cannot hold a null, so the write fails instead of storing an empty value: a null `REQUIRED` field, element or value, including a LIST, MAP or group, fails with `REQUIRED and cannot take a JSON null`, and a null element of any other `REPEATED` field fails with `REPEATED and cannot take a JSON null element`. A `null` row fails with `cannot write a null JSON row`, just as a nil row fails with `cannot write nil row`. A missing property follows the same rule: an `OPTIONAL` field becomes a null and a `REPEATED` one has no elements, while a missing `REQUIRED` field, including a LIST, MAP or group, fails with `REQUIRED and missing from the JSON object` instead of being written empty. To store an empty LIST or MAP, or a group whose fields are all null, write `[]` or `{}`.
 
+A `REPEATED` field takes a JSON array of its elements, as a Go row takes a slice:
+
+- A bare value fails with `REPEATED and takes a JSON array of its elements`, and so does an object for a `REPEATED` group.
+- An array inside that array fails with `not an array inside its array`, except in a `VARIANT`, whose elements are whole VARIANTs and can be arrays.
+- A bare value used to be written as an empty field, losing it, or in a `VARIANT` as the field's one element.
+- An array inside the array used to crash the writer at `Close`.
+
 Both spellings of an integer annotation behave identically, which matters because a schema built from a tag carries both while a schema built from raw `format.SchemaElement` values may carry only the converted type. An annotation the physical type cannot hold, such as `INT_8` on an `INT64` column, is not applied at all: the column's own range decides, since that is what the read path renders. When a schema element carries a logical type, that alone decides, as it does on read: a converted `INT_8` under a logical `DATE` is not applied either.
 
 An 8- or 16-bit annotation is checked in raw mode as well, since every value it can hold fits the physical `INT32` and the two ranges therefore cannot disagree. `UINT_32` and `UINT_64` are the exception: raw mode carries the upper half of their range as a negative physical value, so the physical number is the whole story and there is nothing further to check.
