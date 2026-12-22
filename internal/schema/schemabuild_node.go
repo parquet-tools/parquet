@@ -3,6 +3,7 @@ package schema
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/parquet-tools/parquet/format"
 )
@@ -107,25 +108,14 @@ func createVariantSchema(item *Item, stack *[]*Item, schemaElements *[]*format.S
 	return nil
 }
 
-func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) error {
-	schema := format.NewSchemaElement()
-	schema.Name = item.Info.InName
-	schema.RepetitionType = &item.Info.RepetitionType
-	numField := int32(item.GoType.NumField())
-	schema.NumChildren = &numField
-	*schemaElements = append(*schemaElements, schema)
-
-	newInfo := &Tag{}
-	DeepCopy(item.Info, newInfo)
-	*infos = append(*infos, newInfo)
-
-	for i := int(numField - 1); i >= 0; i-- {
+func (b builder) createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.SchemaElement, infos *[]*Tag) error {
+	var fields []*Item
+	for i := range item.GoType.NumField() {
 		f := item.GoType.Field(i)
 		tagStr := f.Tag.Get("parquet")
 
 		// ignore item without parquet tag
 		if len(tagStr) <= 0 {
-			numField--
 			continue
 		}
 
@@ -133,8 +123,21 @@ func createStructSchema(item *Item, stack *[]*Item, schemaElements *[]*format.Sc
 		if err != nil {
 			return err
 		}
-		*stack = append(*stack, newItem)
+		fields = append(fields, newItem)
 	}
+	// The group keeps the LIST or MAP annotation its tag names, as a JSON group does.
+	schema, err := b.group(item.Info, int32(len(fields)))
+	if err != nil {
+		return err
+	}
+	*schemaElements = append(*schemaElements, schema)
+
+	newInfo := &Tag{}
+	DeepCopy(item.Info, newInfo)
+	*infos = append(*infos, newInfo)
+	// The stack pops from the end, so the fields go on it last first.
+	slices.Reverse(fields)
+	*stack = append(*stack, fields...)
 	return nil
 }
 

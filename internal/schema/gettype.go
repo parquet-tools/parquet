@@ -225,6 +225,19 @@ func ReadsAsList(sh *SchemaHandler, idx int32) bool {
 	return idx >= 0 && int(idx) < len(sh.SchemaElements) && sh.isListSchema(idx, sh.children())
 }
 
+// ListElement returns the element a repeated wrapper holds in the LIST group of sh at idx; legacy layouts have none.
+func ListElement(sh *SchemaHandler, idx int32) (int32, bool) {
+	if idx < 0 || int(idx) >= len(sh.SchemaElements) {
+		return 0, false
+	}
+	children := sh.children()
+	wrapperIdx, ok := sh.listWrapperIndex(idx, children)
+	if !ok {
+		return 0, false
+	}
+	return children[wrapperIdx][0], true
+}
+
 // LegacyListElement returns the repeated field of the LIST group of sh at idx when that field is the element itself.
 func LegacyListElement(sh *SchemaHandler, idx int32) (int32, bool) {
 	if idx < 0 || int(idx) >= len(sh.SchemaElements) || !IsListAnnotated(sh.SchemaElements[idx]) {

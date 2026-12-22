@@ -280,21 +280,18 @@ func isFileListWrapper(file *schemaPaths, exPath string, caseInsensitive bool) b
 	return ok && file.sh.IsListWrapper(file.sh.MapIndex[inPath])
 }
 
-// listElementInPath returns the element path of the LIST group at inPath, if it is one.
+// listElementInPath returns the element path of the three-level LIST group at inPath, if it is one.
 func listElementInPath(sh *schema.SchemaHandler, inPath string) (string, bool) {
+	// A struct that spells out the levels keeps its own names, so the element is found by position.
 	idx, ok := sh.MapIndex[inPath]
-	if !ok || int(idx) >= len(sh.SchemaElements) || sh.SchemaElements[idx] == nil {
+	if !ok {
 		return "", false
 	}
-	// converted_type is optional, so a LIST may carry only the logical annotation.
-	if !schema.IsListAnnotated(sh.SchemaElements[idx]) {
+	elemIdx, ok := schema.ListElement(sh, idx)
+	if !ok {
 		return "", false
 	}
-	elementPath := common.PathToStr([]string{inPath, "List", "Element"})
-	if _, ok := sh.MapIndex[elementPath]; !ok {
-		return "", false
-	}
-	return elementPath, true
+	return sh.IndexMap[elemIdx], true
 }
 
 // columnMetaDataForRead returns a copy of meta whose path is inPath without its root, as pages decode by that path.

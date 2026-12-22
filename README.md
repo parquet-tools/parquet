@@ -305,6 +305,13 @@ Fields without a `parquet` tag are not written. A type that contains itself thro
 
 A type written whole as one VARIANT is not expanded, so it may contain itself. So may a struct that refers to itself only through untagged fields, such as a `Parent *Node` without a tag.
 
+A struct field is a group, and it keeps the `convertedtype` or `logicaltype` its tag names, as a JSON group does:
+
+- A struct can spell out a LIST or MAP level by level, such as a `convertedtype=MAP` struct holding a repeated `entries` struct. The writer gives the levels the spec's names and rejects levels that do not form the LIST or MAP, as [Logical Types](#logical-types) describes.
+- Reading the file back into the same struct matches the levels by position.
+- An annotation that does not fit a group, such as `convertedtype=UTF8`, fails the schema. A reader drops it.
+- Struct annotations used to be dropped, so such a struct wrote a plain group.
+
 ### JSON Schema
 
 ```go
