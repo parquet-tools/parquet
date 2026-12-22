@@ -338,7 +338,6 @@ func TestWrite_CopiesOnlySchemaFields(t *testing.T) {
 			&record{ID: 1, Items: []item{{V: 2}}, ByKey: map[string]item{"k": {V: 3}}},
 		},
 		"json-schema": {jsonSchema, untyped{ID: 1, Meta: cyclic}, &idOnly{ID: 1}},
-		"map-row":     {jsonSchema, map[string]any{"ID": int64(1), "Meta": cyclic}, &idOnly{ID: 1}},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
@@ -356,6 +355,12 @@ func TestWrite_CopiesOnlySchemaFields(t *testing.T) {
 			require.Equal(t, reflect.ValueOf(tc.want).Elem().Interface(), got.Elem().Index(0).Interface())
 		})
 	}
+
+	// A map row's keys name its fields, so one outside the schema is rejected, without walking its value.
+	pw, _, err := createTestParquetWriter(jsonSchema, WithNP(1))
+	require.NoError(t, err)
+	require.ErrorContains(t, pw.Write(context.Background(), map[string]any{"ID": int64(1), "Meta": cyclic}),
+		`map key "Meta" names no field; keys are Go field names`)
 }
 
 // A flush must drop the rows it wrote, which may be large copies, rather than keep them

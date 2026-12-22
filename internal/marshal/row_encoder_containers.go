@@ -3,6 +3,8 @@ package marshal
 import (
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/parquet-tools/parquet/internal/cycle"
 )
@@ -90,6 +92,7 @@ func (re *RowEncoder) encodeMapStruct(cn *compiledNode, val reflect.Value, dl, r
 	if keyType.Kind() != reflect.String {
 		return fmt.Errorf("expected string-keyed map for %s, got %s", cn.exPath, val.Type())
 	}
+	matched := 0
 	for _, child := range cn.childrenList {
 		kv := child.inNameVal
 		if keyType != stringReflectType {
@@ -98,10 +101,15 @@ func (re *RowEncoder) encodeMapStruct(cn *compiledNode, val reflect.Value, dl, r
 		mv := val.MapIndex(kv)
 		if !mv.IsValid() {
 			if err := re.appendNil(child, dl, rl); err != nil {
+				// A REQUIRED field may be missing because its key names no field.
+				if keyErr := re.unknownMapKey(cn, val); keyErr != nil {
+					return keyErr
+				}
 				return err
 			}
 			continue
 		}
+		matched++
 		if mv.Kind() == reflect.Interface {
 			mv = mv.Elem()
 		}
@@ -109,7 +117,59 @@ func (re *RowEncoder) encodeMapStruct(cn *compiledNode, val reflect.Value, dl, r
 			return err
 		}
 	}
+	// A key naming no field, such as a column name, would otherwise leave its field null.
+	// matched counts the keys that name one, so a shortfall always has a key to report.
+	if matched < val.Len() {
+		return re.unknownMapKey(cn, val)
+	}
 	return nil
+}
+
+// unknownMapKey reports a key of a map row that names no field of cn, preferring one that resembles a field, or nil if none.
+func (re *RowEncoder) unknownMapKey(cn *compiledNode, val reflect.Value) error {
+	var keys []string
+	for _, k := range val.MapKeys() {
+		if _, ok := cn.children[k.String()]; !ok {
+			keys = append(keys, k.String())
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	slices.Sort(keys)
+	// A write error already names the row, so only a group below it adds its column.
+	var where string
+	if cn != re.root {
+		where = "column [" + cn.exPath + "]: "
+	}
+	for _, key := range keys {
+		if name, ok := re.goNameFor(cn, key); ok {
+			return fmt.Errorf("%smap key %q names no field; did you mean the Go field name %q?", where, key, name)
+		}
+	}
+	return fmt.Errorf("%smap key %q names no field; keys are Go field names", where, keys[0])
+}
+
+// goNameFor returns the Go name of the one field of cn whose column name is key, else whose Go name matches it but for case.
+func (re *RowEncoder) goNameFor(cn *compiledNode, key string) (string, bool) {
+	var exact, folded []string
+	for _, child := range cn.childrenList {
+		if key == re.sh.Infos[child.idx].ExName {
+			exact = append(exact, child.inName)
+		}
+		if strings.EqualFold(key, child.inName) {
+			folded = append(folded, child.inName)
+		}
+	}
+	// Deduplicated siblings, such as Foo and Foo_1 for columns Foo and foo, can share either
+	// spelling, so only a single match is worth suggesting.
+	switch {
+	case len(exact) == 1:
+		return exact[0], true
+	case len(exact) == 0 && len(folded) == 1:
+		return folded[0], true
+	}
+	return "", false
 }
 
 func (re *RowEncoder) encodeSlice(cn *compiledNode, val reflect.Value, dl, rl int32, guard *cycle.Guard) error {
