@@ -17,7 +17,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
-func TestMarshalJSONDuplicateMapKeys(t *testing.T) {
+func TestEncodeJSONDuplicateMapKeys(t *testing.T) {
 	const mapSchema = `{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[%s,{"Tag":"name=value, type=INT32"}]}]}`
 	const pointKey = `{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"},{"Tag":"name=y, type=INT64, repetitiontype=OPTIONAL"}]}`
 	const listFieldKey = `{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"},{"Tag":"name=tags, type=LIST","Fields":[{"Tag":"name=element, type=INT64"}]}]}`
@@ -61,7 +61,7 @@ func TestMarshalJSONDuplicateMapKeys(t *testing.T) {
 				sch, err := schema.NewSchemaHandlerFromJSON(fmt.Sprintf(mapSchema, tc.key))
 				require.NoError(t, err)
 				row := fmt.Sprintf(`{"entries":{%q:1,%q:2}}`, tc.a, tc.b)
-				_, err = MarshalJSON([]any{row}, sch, types.WithValueMode(mode))
+				_, err = encodeJSONRows([]any{row}, sch, types.WithValueMode(mode))
 				if !tc.duplicate {
 					require.NoError(t, err)
 					return
@@ -72,7 +72,7 @@ func TestMarshalJSONDuplicateMapKeys(t *testing.T) {
 	}
 }
 
-func TestMarshalJSONDuplicateMapKeysWithMapField(t *testing.T) {
+func TestEncodeJSONDuplicateMapKeysWithMapField(t *testing.T) {
 	const mapSchema = `{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[%s,{"Tag":"name=value, type=INT32"}]}]}`
 	const mapFieldKey = `{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"},{"Tag":"name=m, type=MAP","Fields":[{"Tag":"name=key, type=DOUBLE"},{"Tag":"name=value, type=INT64"}]}]}`
 	const listOfMapsKey = `{"Tag":"name=key","Fields":[{"Tag":"name=l, type=LIST","Fields":[{"Tag":"name=element, type=MAP","Fields":[{"Tag":"name=key, type=INT64"},{"Tag":"name=value, type=INT64"}]}]}]}`
@@ -93,7 +93,7 @@ func TestMarshalJSONDuplicateMapKeysWithMapField(t *testing.T) {
 			row := fmt.Sprintf(`{"entries":{%q:1,%q:2}}`, tc.a, tc.b)
 			// Go map order differs from one map to the next, so every attempt must agree.
 			for range 50 {
-				_, err := MarshalJSON([]any{row}, sch)
+				_, err := encodeJSONRows([]any{row}, sch)
 				if !tc.duplicate {
 					require.NoError(t, err)
 					continue
@@ -105,12 +105,12 @@ func TestMarshalJSONDuplicateMapKeysWithMapField(t *testing.T) {
 	t.Run("duplicate inside the MAP field", func(t *testing.T) {
 		sch, err := schema.NewSchemaHandlerFromJSON(fmt.Sprintf(mapSchema, mapFieldKey))
 		require.NoError(t, err)
-		_, err = MarshalJSON([]any{fmt.Sprintf(`{"entries":{%q:1}}`, `{"x":1,"m":{"1":1,"1.0":2}}`)}, sch)
+		_, err = encodeJSONRows([]any{fmt.Sprintf(`{"entries":{%q:1}}`, `{"x":1,"m":{"1":1,"1.0":2}}`)}, sch)
 		require.ErrorContains(t, err, `duplicate MAP key: "1" and "1.0"`)
 	})
 }
 
-func TestMarshalJSONNestedMapKeysStayPaired(t *testing.T) {
+func TestEncodeJSONNestedMapKeysStayPaired(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=m, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=t, type=LIST","Fields":[{"Tag":"name=element, type=INT64"}]}]},{"Tag":"name=value, type=INT64"}]}]},{"Tag":"name=value, type=INT32"}]}]}`)
 	require.NoError(t, err)
 	row := fmt.Sprintf(`{"entries":{%q:1}}`, `{"m":{"{\"t\":[2,2]}":22,"{\"t\":[1]}":1,"{\"t\":[]}":0,"{\"t\":[3,1,3]}":313}}`)
@@ -119,7 +119,7 @@ func TestMarshalJSONNestedMapKeysStayPaired(t *testing.T) {
 	}
 	var first []int64
 	for range 20 {
-		res, err := MarshalJSON([]any{row}, sch)
+		res, err := encodeJSONRows([]any{row}, sch)
 		require.NoError(t, err)
 		elements, values := column(*res, "Key", "T", "List", "Element"), column(*res, "Value")
 		require.Equal(t, []int32{0, 2, 2, 2}, values.RepetitionLevels)
@@ -151,16 +151,16 @@ func TestMarshalJSONNestedMapKeysStayPaired(t *testing.T) {
 	}
 }
 
-func TestMarshalJSONMapKeysRepeatAcrossMaps(t *testing.T) {
+func TestEncodeJSONMapKeysRepeatAcrossMaps(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=maps, type=LIST","Fields":[{"Tag":"name=element, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"},{"Tag":"name=y, type=INT64"}]},{"Tag":"name=value, type=INT32"}]}]}]}`)
 	require.NoError(t, err)
 	const entries = `{"{\"x\":1,\"y\":1}":1,"{\"x\":2,\"y\":2}":2}`
-	_, err = MarshalJSON([]any{`{"maps":[` + entries + `,` + entries + `]}`, `{"maps":[` + entries + `]}`}, sch)
+	_, err = encodeJSONRows([]any{`{"maps":[` + entries + `,` + entries + `]}`, `{"maps":[` + entries + `]}`}, sch)
 	require.NoError(t, err)
-	_, err = MarshalJSON([]any{`{"maps":[` + entries + `,{"{\"x\":1,\"y\":1}":1,"{\"y\":1,\"x\":1}":2}]}`}, sch)
+	_, err = encodeJSONRows([]any{`{"maps":[` + entries + `,{"{\"x\":1,\"y\":1}":1,"{\"y\":1,\"x\":1}":2}]}`}, sch)
 	require.ErrorContains(t, err, "duplicate MAP key")
 
-	// A large MAP leaves nothing behind for the small ones after it, whether scalar or struct keyed.
+	// A large MAP leaves nothing behind for the small ones after it in its row, whether scalar or struct keyed.
 	for _, tc := range []struct {
 		key  string
 		name func(int) string
@@ -168,18 +168,19 @@ func TestMarshalJSONMapKeysRepeatAcrossMaps(t *testing.T) {
 		{`{"Tag":"name=key, type=DOUBLE"}`, func(i int) string { return fmt.Sprint(i) }},
 		{`{"Tag":"name=key","Fields":[{"Tag":"name=x, type=DOUBLE"},{"Tag":"name=y, type=INT64, repetitiontype=OPTIONAL"}]}`, func(i int) string { return fmt.Sprintf(`{"x":%d}`, i) }},
 	} {
-		sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[` + tc.key + `,{"Tag":"name=value, type=INT32"}]}]}`)
+		sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=maps, type=LIST","Fields":[{"Tag":"name=element, type=MAP","Fields":[` + tc.key + `,{"Tag":"name=value, type=INT32"}]}]}]}`)
 		require.NoError(t, err)
 		name := tc.name
 		large := make([]string, 20)
 		for i := range large {
 			large[i] = fmt.Sprintf("%q:%d", name(i), i)
 		}
-		small := fmt.Sprintf(`{"entries":{%q:1,%q:2}}`, name(0), name(1))
-		rows := []any{`{"entries":{` + strings.Join(large, ",") + `}}`, small, small}
-		_, err = MarshalJSON(rows, sch)
+		small := fmt.Sprintf(`{%q:1,%q:2}`, name(0), name(1))
+		maps := []string{`{` + strings.Join(large, ",") + `}`, small, small}
+		row := func(maps []string) []any { return []any{`{"maps":[` + strings.Join(maps, ",") + `]}`} }
+		_, err = encodeJSONRows(row(maps), sch)
 		require.NoError(t, err)
-		_, err = MarshalJSON(append(rows, fmt.Sprintf(`{"entries":{%q:1,%q:2}}`, name(3), strings.Replace(name(3), "3", "3.0", 1))), sch)
+		_, err = encodeJSONRows(row(append(maps, fmt.Sprintf(`{%q:1,%q:2}`, name(3), strings.Replace(name(3), "3", "3.0", 1)))), sch)
 		require.ErrorContains(t, err, "duplicate MAP key")
 	}
 }
@@ -223,27 +224,27 @@ func TestResetKeyMap(t *testing.T) {
 	}
 }
 
-func TestMarshalJSONInvalidMapKeyField(t *testing.T) {
+func TestEncodeJSONInvalidMapKeyField(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"}]},{"Tag":"name=value, type=INT32"}]}]}`)
 	require.NoError(t, err)
-	_, single := MarshalJSON([]any{`{"entries":{"{\"x\":true}":2}}`}, sch)
+	_, single := encodeJSONRows([]any{`{"entries":{"{\"x\":true}":2}}`}, sch)
 	require.ErrorContains(t, single, "marshal JSON primitive for entries.key_value.key.x")
 	require.Equal(t, 1, strings.Count(single.Error(), "entries.key_value.key"))
-	_, err = MarshalJSON([]any{`{"entries":{"{\"x\":1}":1,"{\"x\":true}":2}}`}, sch)
+	_, err = encodeJSONRows([]any{`{"entries":{"{\"x\":1}":1,"{\"x\":true}":2}}`}, sch)
 	require.EqualError(t, err, single.Error())
 
 	// A MAP inside a key reads its keys once to order them, and that read reports the same error.
 	sch, err = schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=m, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"}]},{"Tag":"name=value, type=INT64"}]}]},{"Tag":"name=value, type=INT32"}]}]}`)
 	require.NoError(t, err)
-	_, err = MarshalJSON([]any{fmt.Sprintf(`{"entries":{%q:1}}`, `{"m":{"{\"x\":1}":1,"{\"x\":true}":2}}`)}, sch)
+	_, err = encodeJSONRows([]any{fmt.Sprintf(`{"entries":{%q:1}}`, `{"m":{"{\"x\":1}":1,"{\"x\":true}":2}}`)}, sch)
 	require.ErrorContains(t, err, "marshal JSON primitive for entries.key_value.key.m.key_value.key.x")
 	require.Equal(t, 1, strings.Count(err.Error(), "entries.key_value.key"))
 }
 
-func TestMarshalJSONMapKeysStayPaired(t *testing.T) {
+func TestEncodeJSONMapKeysStayPaired(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"},{"Tag":"name=tags, type=LIST","Fields":[{"Tag":"name=element, type=INT64"}]}]},{"Tag":"name=value, type=INT64"}]}]}`)
 	require.NoError(t, err)
-	res, err := MarshalJSON([]any{`{"entries":{"{\"x\":1,\"tags\":[]}":10,"{\"x\":2,\"tags\":[2]}":20,"{\"x\":3,\"tags\":[3,3]}":30}}`}, sch)
+	res, err := encodeJSONRows([]any{`{"entries":{"{\"x\":1,\"tags\":[]}":10,"{\"x\":2,\"tags\":[2]}":20,"{\"x\":3,\"tags\":[3,3]}":30}}`}, sch)
 	require.NoError(t, err)
 	column := func(names ...string) *layout.Table {
 		return (*res)[common.PathToStr(append([]string{"Root", "Entries", "Key_value"}, names...))]
@@ -285,9 +286,9 @@ func TestAppendKeyValue(t *testing.T) {
 	}
 }
 
-// BenchmarkMarshalJSONMapKeys writes 100 rows of a 50-entry MAP per key kind, nestedN keys holding
-// MAPs N deep. Compare commits with -run '^$' -bench MarshalJSONMapKeys -count 5.
-func BenchmarkMarshalJSONMapKeys(b *testing.B) {
+// BenchmarkEncodeJSONMapKeys writes 100 rows of a 50-entry MAP per key kind, nestedN keys holding
+// MAPs N deep. Compare commits with -run '^$' -bench EncodeJSONMapKeys -count 5.
+func BenchmarkEncodeJSONMapKeys(b *testing.B) {
 	for _, tc := range []struct {
 		name, key string
 		format    func(int) string
@@ -305,28 +306,36 @@ func BenchmarkMarshalJSONMapKeys(b *testing.B) {
 			for i := range entries {
 				entries[i] = fmt.Sprintf("%q:%d", tc.format(i), i)
 			}
-			rows := slices.Repeat([]any{`{"entries":{` + strings.Join(entries, ",") + `}}`}, 100)
+			row := `{"entries":{` + strings.Join(entries, ",") + `}}`
+			re, err := NewRowEncoder(sch)
+			require.NoError(b, err)
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := MarshalJSON(rows, sch); err != nil {
-					b.Fatal(err)
+				for range 100 {
+					if err := re.AppendJSON(row); err != nil {
+						b.Fatal(err)
+					}
 				}
+				re.Reset()
 			}
 		})
 	}
 }
 
-// BenchmarkMarshalJSONMapKeysAfterLargeMap writes 10000 two-entry MAPs after one 10000-entry MAP
-// (abrupt), or after MAPs that shrink from 10000 entries by about 3x each (gradual).
-func BenchmarkMarshalJSONMapKeysAfterLargeMap(b *testing.B) {
-	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key, type=BYTE_ARRAY, convertedtype=UTF8"},{"Tag":"name=value, type=INT32"}]}]}`)
+// BenchmarkEncodeJSONMapKeysAfterLargeMap writes 10000 two-entry MAPs after one 10000-entry MAP (abrupt),
+// or after MAPs that shrink from 10000 entries by about 3x each (gradual), as one row or a row each.
+func BenchmarkEncodeJSONMapKeysAfterLargeMap(b *testing.B) {
+	const entry = `{"Tag":"name=key, type=BYTE_ARRAY, convertedtype=UTF8"},{"Tag":"name=value, type=INT32"}`
+	oneRow, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=maps, type=LIST","Fields":[{"Tag":"name=element, type=MAP","Fields":[` + entry + `]}]}]}`)
 	require.NoError(b, err)
-	mapRow := func(n int) any {
+	rowEach, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[` + entry + `]}]}`)
+	require.NoError(b, err)
+	mapObject := func(n int) string {
 		entries := make([]string, n)
 		for i := range entries {
 			entries[i] = fmt.Sprintf(`"key%d":%d`, i, i)
 		}
-		return `{"entries":{` + strings.Join(entries, ",") + `}}`
+		return `{` + strings.Join(entries, ",") + `}`
 	}
 	for _, tc := range []struct {
 		name  string
@@ -335,19 +344,37 @@ func BenchmarkMarshalJSONMapKeysAfterLargeMap(b *testing.B) {
 		{"abrupt", []int{10000}},
 		{"gradual", []int{10000, 3000, 1000, 300, 100, 30, 10, 3}},
 	} {
-		b.Run(tc.name, func(b *testing.B) {
-			var rows []any
-			for _, n := range tc.sizes {
-				rows = append(rows, mapRow(n))
-			}
-			rows = append(rows, slices.Repeat([]any{mapRow(2)}, 10000)...)
-			b.ReportAllocs()
-			for b.Loop() {
-				if _, err := MarshalJSON(rows, sch); err != nil {
-					b.Fatal(err)
+		var maps []string
+		for _, n := range tc.sizes {
+			maps = append(maps, mapObject(n))
+		}
+		maps = append(maps, slices.Repeat([]string{mapObject(2)}, 10000)...)
+		rows := make([]string, len(maps))
+		for i, m := range maps {
+			rows[i] = `{"entries":` + m + `}`
+		}
+		for _, layout := range []struct {
+			name string
+			sch  *schema.SchemaHandler
+			rows []string
+		}{
+			{"one_row", oneRow, []string{`{"maps":[` + strings.Join(maps, ",") + `]}`}},
+			{"row_each", rowEach, rows},
+		} {
+			b.Run(tc.name+"/"+layout.name, func(b *testing.B) {
+				re, err := NewRowEncoder(layout.sch)
+				require.NoError(b, err)
+				b.ReportAllocs()
+				for b.Loop() {
+					for _, row := range layout.rows {
+						if err := re.AppendJSON(row); err != nil {
+							b.Fatal(err)
+						}
+					}
+					re.Reset()
 				}
-			}
-		})
+			})
+		}
 	}
 }
 

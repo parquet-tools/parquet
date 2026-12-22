@@ -106,15 +106,10 @@ func (re *RowEncoder) AppendJSON(src any, opts ...types.ValueOption) error {
 	}
 	prevBytes := re.saveMarks()
 	if re.jsonNodeBuf == nil {
-		re.jsonNodeBuf = NewNodeBuf(16)
+		re.jsonNodeBuf = newNodePool(16)
 	}
-	defer func() {
-		// The reusable nodes must release this row, including on conversion errors.
-		for _, n := range re.jsonNodeBuf.Buf[:re.jsonNodeBuf.Index] {
-			n.Val = reflect.Value{}
-		}
-		re.jsonNodeBuf.Reset()
-	}()
+	// The reusable nodes must release this row, including on conversion errors.
+	defer re.jsonNodeBuf.reset()
 	re.jsonStack = re.jsonStack[:0]
 
 	decoder := jsonRowDecoder{enforceUTF8: types.NewValueConfig(opts...).EnforceUTF8}
@@ -124,7 +119,7 @@ func (re *RowEncoder) AppendJSON(src any, opts ...types.ValueOption) error {
 		return fmt.Errorf("decode JSON row: %w", err)
 	}
 
-	node := re.jsonNodeBuf.GetNode()
+	node := re.jsonNodeBuf.get()
 	node.Val = reflect.ValueOf(ui)
 	node.PathMap = re.sh.PathMap
 	node.DL = 0

@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/types"
 
 	"github.com/stretchr/testify/require"
@@ -23,6 +25,30 @@ type benchFlatRow struct {
 type benchNestedMeta struct {
 	Key string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
 	Val int32  `parquet:"name=val, type=INT32"`
+}
+
+// encodeRows builds column tables from Go rows with the row encoder, as writers do.
+func encodeRows(rows []any, sh *schema.SchemaHandler) (*map[string]*layout.Table, error) {
+	return encodeRowsWith(rows, sh, (*RowEncoder).Append)
+}
+
+// encodeJSONRows builds column tables from JSON rows with the row encoder, as JSONWriter does.
+func encodeJSONRows(rows []any, sh *schema.SchemaHandler, opts ...types.ValueOption) (*map[string]*layout.Table, error) {
+	return encodeRowsWith(rows, sh, func(enc *RowEncoder, row any) error { return enc.AppendJSON(row, opts...) })
+}
+
+func encodeRowsWith(rows []any, sh *schema.SchemaHandler, add func(*RowEncoder, any) error) (*map[string]*layout.Table, error) {
+	enc, err := NewRowEncoder(sh)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if err := add(enc, row); err != nil {
+			return nil, err
+		}
+	}
+	tables := enc.Tables()
+	return &tables, nil
 }
 
 func makeFlatRows(n int) []benchFlatRow {
@@ -44,19 +70,11 @@ func makeFlatRows(n int) []benchFlatRow {
 	return rows
 }
 
-func TestRowEncoderMatchesBatchMarshal(t *testing.T) {
+func TestRowEncoderFlatRows(t *testing.T) {
 	sh, err := schema.NewSchemaHandlerFromStruct(new(benchFlatRow))
 	require.NoError(t, err)
 
 	rows := makeFlatRows(25)
-	anyRows := make([]any, len(rows))
-	for i := range rows {
-		anyRows[i] = rows[i]
-	}
-
-	want, err := Marshal(anyRows, sh)
-	require.NoError(t, err)
-
 	re, err := NewRowEncoder(sh)
 	require.NoError(t, err)
 	for i := range rows {
@@ -65,15 +83,34 @@ func TestRowEncoderMatchesBatchMarshal(t *testing.T) {
 	require.Equal(t, int64(len(rows)), re.NumRows())
 	require.Greater(t, re.BufferedBytes(), int64(0))
 
-	got, n := re.Tables(), re.NumRows()
-	require.Equal(t, int64(len(rows)), n)
-
-	for path, wantTbl := range *want {
-		gotTbl := got[path]
-		require.NotNil(t, gotTbl, "missing path %s", path)
-		require.Equal(t, wantTbl.Values, gotTbl.Values, "values mismatch for %s", path)
-		require.Equal(t, wantTbl.DefinitionLevels, gotTbl.DefinitionLevels, "DL mismatch for %s", path)
-		require.Equal(t, wantTbl.RepetitionLevels, gotTbl.RepetitionLevels, "RL mismatch for %s", path)
+	want := map[string][]any{}
+	var ageDL []int32
+	for _, row := range rows {
+		want["ID"] = append(want["ID"], row.ID)
+		want["Name"] = append(want["Name"], row.Name)
+		want["Score"] = append(want["Score"], row.Score)
+		want["Active"] = append(want["Active"], row.Active)
+		if row.Age == nil {
+			want["Age"] = append(want["Age"], nil)
+			ageDL = append(ageDL, 0)
+		} else {
+			want["Age"] = append(want["Age"], *row.Age)
+			ageDL = append(ageDL, 1)
+		}
+	}
+	got := re.Tables()
+	require.Len(t, got, len(want))
+	zeros := make([]int32, len(rows))
+	for name, values := range want {
+		tbl := got[sh.GetRootInName()+common.ParGoPathDelimiter+name]
+		require.NotNil(t, tbl, "missing column %s", name)
+		require.Equal(t, values, tbl.Values, "values of %s", name)
+		require.Equal(t, zeros, tbl.RepetitionLevels, "RL of %s", name)
+		if name == "Age" {
+			require.Equal(t, ageDL, tbl.DefinitionLevels)
+		} else {
+			require.Equal(t, zeros, tbl.DefinitionLevels, "DL of %s", name)
+		}
 	}
 }
 
@@ -202,6 +239,9 @@ func TestRowEncoderAllTypesContainersAndErrors(t *testing.T) {
 	require.Error(t, mre.Append([]byte("not-a-group")))
 	require.Error(t, mre.Append(123))
 	require.Error(t, mre.Append(map[string]any{"Id": "bad-int"}))
+	// A slice needs a LIST or REPEATED column, and a Go map needs a MAP column or an unannotated group.
+	require.ErrorContains(t, mre.Append(map[string]any{"Id": []any{int32(1)}}), "unexpected slice for column id")
+	require.ErrorContains(t, mre.Append(map[string]any{"Id": int32(1), "List": map[string]any{"a": 1}}), "unexpected map for column list")
 
 	// Zero-column schema.
 	type empty struct{}
@@ -280,39 +320,6 @@ func TestRowEncoderAllTypesContainersAndErrors(t *testing.T) {
 	require.Equal(t, int64(8), physicalValueSize(struct{}{}))
 }
 
-func BenchmarkMarshalBatch_Flat(b *testing.B) {
-	sh, err := schema.NewSchemaHandlerFromStruct(new(benchFlatRow))
-	require.NoError(b, err)
-	rows := makeFlatRows(1000)
-	anyRows := make([]any, len(rows))
-	for i := range rows {
-		anyRows[i] = rows[i]
-	}
-	b.ResetTimer()
-	for range b.N {
-		_, err := Marshal(anyRows, sh)
-		if err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkMarshalSingleRow_Flat(b *testing.B) {
-	sh, err := schema.NewSchemaHandlerFromStruct(new(benchFlatRow))
-	require.NoError(b, err)
-	rows := makeFlatRows(1000)
-	one := make([]any, 1)
-	b.ResetTimer()
-	for range b.N {
-		for i := range rows {
-			one[0] = rows[i]
-			if _, err := Marshal(one, sh); err != nil {
-				b.Fatal(err)
-			}
-		}
-	}
-}
-
 func BenchmarkRowEncoderPerRow_Flat(b *testing.B) {
 	sh, err := schema.NewSchemaHandlerFromStruct(new(benchFlatRow))
 	require.NoError(b, err)
@@ -344,40 +351,6 @@ func BenchmarkRowEncoderTyped_Flat(b *testing.B) {
 			}
 		}
 		re.Reset()
-	}
-}
-
-func BenchmarkMarshalBatch_Nested(b *testing.B) {
-	type nested struct {
-		ID     int64             `parquet:"name=id, type=INT64"`
-		Name   string            `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
-		Scores []int32           `parquet:"name=scores, type=INT32, repetitiontype=REPEATED"`
-		Meta   *benchNestedMeta  `parquet:"name=meta"`
-		Attrs  map[string]string `parquet:"name=attrs, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
-	}
-	sh, err := schema.NewSchemaHandlerFromStruct(new(nested))
-	require.NoError(b, err)
-	rows := make([]nested, 1000)
-	anyRows := make([]any, 1000)
-	for i := range rows {
-		var meta *benchNestedMeta
-		if i%2 == 0 {
-			meta = &benchNestedMeta{Key: "k", Val: int32(i)}
-		}
-		rows[i] = nested{
-			ID:     int64(i),
-			Name:   fmt.Sprintf("nested-%05d", i),
-			Scores: []int32{int32(i), int32(i + 1)},
-			Meta:   meta,
-			Attrs:  map[string]string{"env": "prod", "region": "us"},
-		}
-		anyRows[i] = rows[i]
-	}
-	b.ResetTimer()
-	for range b.N {
-		if _, err := Marshal(anyRows, sh); err != nil {
-			b.Fatal(err)
-		}
 	}
 }
 
@@ -616,4 +589,353 @@ func TestRowEncoderRepeatedVariant(t *testing.T) {
 			require.Len(t, tbl.Values, len(tc.dls))
 		})
 	}
+}
+
+func TestRowEncoderMissingNestedGroupKey(t *testing.T) {
+	// A record omitting a nested group key must still get nils across that
+	// subtree, otherwise its columns fall short and later rows misalign.
+	schemaString := `{
+		"Tag": "name=parquet_go_root",
+		"Fields": [
+			{"Tag": "name=id, type=INT64", "Type": "int64"},
+			{"Tag": "name=info, repetitiontype=OPTIONAL", "Fields": [
+				{"Tag": "name=city, type=BYTE_ARRAY, convertedtype=UTF8", "Type": "string"},
+				{"Tag": "name=zip, type=INT32", "Type": "int32"}
+			]}
+		]
+	}`
+
+	sch, err := schema.NewSchemaHandlerFromJSON(schemaString)
+	require.NoError(t, err)
+
+	data := []any{
+		map[string]any{"Id": int64(1), "Info": map[string]any{"City": "NYC", "Zip": int32(10001)}},
+		map[string]any{"Id": int64(2)}, // omits the whole "Info" group
+		map[string]any{"Id": int64(3), "Info": map[string]any{"City": "LA", "Zip": int32(90001)}},
+	}
+
+	res, err := encodeRows(data, sch)
+	require.NoError(t, err)
+
+	root := common.ParGoRootInName + common.ParGoPathDelimiter
+	idTable := (*res)[root+"Id"]
+	cityTable := (*res)[root+"Info"+common.ParGoPathDelimiter+"City"]
+	zipTable := (*res)[root+"Info"+common.ParGoPathDelimiter+"Zip"]
+	require.NotNil(t, idTable)
+	require.NotNil(t, cityTable)
+	require.NotNil(t, zipTable)
+
+	// Every column holds one entry per record; the missing group is
+	// back-filled with nils at the parent definition level.
+	require.Equal(t, []any{int64(1), int64(2), int64(3)}, idTable.Values)
+	require.Equal(t, []any{"NYC", nil, "LA"}, cityTable.Values)
+	require.Equal(t, []any{int32(10001), nil, int32(90001)}, zipTable.Values)
+	require.Equal(t, []int32{1, 0, 1}, cityTable.DefinitionLevels)
+	require.Equal(t, []int32{1, 0, 1}, zipTable.DefinitionLevels)
+}
+
+func TestRowEncoderNonGroupForGroupKeyErrors(t *testing.T) {
+	// A non-group value where a group is expected must error, not drop data
+	// silently or panic on a leaf-table lookup for the group path.
+	schemaString := `{
+		"Tag": "name=parquet_go_root",
+		"Fields": [
+			{"Tag": "name=id, type=INT64", "Type": "int64"},
+			{"Tag": "name=info, repetitiontype=OPTIONAL", "Fields": [
+				{"Tag": "name=city, type=BYTE_ARRAY, convertedtype=UTF8", "Type": "string"},
+				{"Tag": "name=zip, type=INT32", "Type": "int32"}
+			]}
+		]
+	}`
+
+	sch, err := schema.NewSchemaHandlerFromJSON(schemaString)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name string
+		val  any
+	}{
+		{"string scalar", "invalid"},
+		{"int scalar", int32(42)},
+		{"byte slice", []byte("invalid")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := []any{map[string]any{"Id": int64(1), "Info": tt.val}}
+			_, err := encodeRows(data, sch)
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "expected a group")
+		})
+	}
+}
+
+func TestRowEncoderByteArrayField(t *testing.T) {
+	type ByteStruct struct {
+		Data []byte `parquet:"name=data, type=BYTE_ARRAY"`
+	}
+
+	sh, err := schema.NewSchemaHandlerFromStruct(new(ByteStruct))
+	require.NoError(t, err)
+
+	data := []any{
+		ByteStruct{Data: []byte{0x01, 0x02, 0x03}},
+		ByteStruct{Data: []byte{0xAA, 0xBB}},
+	}
+
+	res, err := encodeRows(data, sh)
+	require.NoError(t, err)
+	require.NotNil(t, res)
+
+	table := (*res)[common.ParGoRootInName+common.ParGoPathDelimiter+"Data"]
+	require.NotNil(t, table)
+	require.Equal(t, 2, len(table.Values))
+	// Values should be non-nil strings (BYTE_ARRAY stored as string in parquet)
+	require.NotNil(t, table.Values[0])
+	require.NotNil(t, table.Values[1])
+}
+
+func TestRowEncoderEmptyContainer(t *testing.T) {
+	type SliceStruct struct {
+		Items []string `parquet:"name=items, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8, repetitiontype=OPTIONAL"`
+	}
+
+	sh, err := schema.NewSchemaHandlerFromStruct(new(SliceStruct))
+	require.NoError(t, err)
+
+	data := []any{
+		SliceStruct{Items: []string{}}, // empty slice
+	}
+
+	res, err := encodeRows(data, sh)
+	require.NoError(t, err)
+	require.NotNil(t, res)
+
+	// An empty LIST is defined but has no element, so its one column holds a null.
+	require.Len(t, *res, 1)
+	for _, table := range *res {
+		require.Equal(t, []any{nil}, table.Values)
+		require.Equal(t, []int32{1}, table.DefinitionLevels)
+	}
+}
+
+func TestRowEncoderSchemaWithoutColumns(t *testing.T) {
+	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag": "name=parquet_go_root", "Fields": []}`)
+	require.NoError(t, err)
+
+	tests := map[string]struct {
+		row    any
+		errMsg string
+	}{
+		"struct": {row: struct{}{}},
+		"map":    {row: map[string]any{}},
+		"key":    {row: map[string]any{"ignored": 1}, errMsg: `map key "ignored" names no field`},
+		"scalar": {row: int32(1), errMsg: "expected a group"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			tables, err := encodeRows([]any{tt.row}, sch)
+			if tt.errMsg != "" {
+				require.ErrorContains(t, err, tt.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			require.Empty(t, *tables)
+		})
+	}
+}
+
+func TestRowEncoderVariant(t *testing.T) {
+	type MyStruct struct {
+		Var any `parquet:"name=var, type=VARIANT, repetitiontype=OPTIONAL"`
+	}
+
+	sh, err := schema.NewSchemaHandlerFromStruct(new(MyStruct))
+	require.NoError(t, err)
+
+	data := []any{
+		MyStruct{
+			Var: &types.Variant{
+				Metadata: types.EncodeVariantMetadata([]string{"a"}),
+				Value:    types.EncodeVariantInt8(123),
+			},
+		},
+		MyStruct{
+			Var: &types.Variant{
+				Metadata: types.EncodeVariantMetadata([]string{"b"}),
+				Value:    types.EncodeVariantString("hello"),
+			},
+		},
+		MyStruct{Var: nil}, // nil variant
+	}
+
+	res, err := encodeRows(data, sh)
+	require.NoError(t, err)
+	require.NotNil(t, res)
+
+	// Check if all tables are present
+	require.Contains(t, *res, common.ParGoRootInName+common.ParGoPathDelimiter+"Var"+common.ParGoPathDelimiter+"Metadata")
+	require.Contains(t, *res, common.ParGoRootInName+common.ParGoPathDelimiter+"Var"+common.ParGoPathDelimiter+"Value")
+
+	metadataTable := (*res)[common.ParGoRootInName+common.ParGoPathDelimiter+"Var"+common.ParGoPathDelimiter+"Metadata"]
+	valueTable := (*res)[common.ParGoRootInName+common.ParGoPathDelimiter+"Var"+common.ParGoPathDelimiter+"Value"]
+
+	require.Equal(t, 3, len(metadataTable.Values))
+	require.Equal(t, 3, len(valueTable.Values))
+
+	// The encoded bytes go to the tables as they are, so check them, not just the row count.
+	for i, want := range []types.Variant{
+		{Metadata: types.EncodeVariantMetadata([]string{"a"}), Value: types.EncodeVariantInt8(123)},
+		{Metadata: types.EncodeVariantMetadata([]string{"b"}), Value: types.EncodeVariantString("hello")},
+	} {
+		require.Equal(t, string(want.Metadata), metadataTable.Values[i], "row %d metadata", i)
+		require.Equal(t, string(want.Value), valueTable.Values[i], "row %d value", i)
+	}
+
+	// Third row should be nil
+	require.Nil(t, metadataTable.Values[2])
+	require.Nil(t, valueTable.Values[2])
+}
+
+func TestRowEncoderUnknown(t *testing.T) {
+	type Row struct {
+		NullCol *int32 `parquet:"name=null_col, type=INT32, logicaltype=UNKNOWN, repetitiontype=OPTIONAL"`
+	}
+
+	sh, err := schema.NewSchemaHandlerFromStruct(new(Row))
+	require.NoError(t, err)
+
+	t.Run("nil_value_accepted", func(t *testing.T) {
+		rows := []any{Row{NullCol: nil}}
+		_, err := encodeRows(rows, sh)
+		require.NoError(t, err)
+	})
+
+	t.Run("non_nil_value_rejected", func(t *testing.T) {
+		val := int32(42)
+		rows := []any{Row{NullCol: &val}}
+		_, err := encodeRows(rows, sh)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "UNKNOWN column")
+		require.Contains(t, err.Error(), "nil value")
+	})
+}
+
+// TestRowEncoderIntegerRange pins that a struct writes only an integer its annotated column holds, rather than truncating it.
+func TestRowEncoderIntegerRange(t *testing.T) {
+	testCases := []struct {
+		name   string
+		value  any
+		tag    string
+		stored any
+		errMsg string
+	}{
+		{name: "int16 at INT32", value: int16(-5), tag: "type=INT32", stored: int32(-5)},
+		{name: "uint32 at INT64", value: uint32(5), tag: "type=INT64", stored: int64(5)},
+		{name: "int64 at INT32", value: int64(5), tag: "type=INT32", stored: int32(5)},
+		{name: "int64 beyond INT32", value: int64(1<<32 + 5), tag: "type=INT32", errMsg: "INT32 value 4294967301 is out of range"},
+		{name: "uint64 beyond INT64", value: uint64(1<<63 + 1), tag: "type=INT64", errMsg: "INT64 value 9223372036854775809 is out of range"},
+		{name: "uint64 at UINT_64", value: uint64(1<<63 + 1), tag: "type=INT64, convertedtype=UINT_64", stored: int64(-1<<63 + 1)},
+		{name: "uint32 beyond INT32", value: uint32(1 << 31), tag: "type=INT32", errMsg: "INT32 value 2147483648 is out of range"},
+		{name: "uint32 at UINT_32", value: uint32(1 << 31), tag: "type=INT32, convertedtype=UINT_32", stored: int32(-1 << 31)},
+		{name: "int32 above UINT_8", value: int32(256), tag: "type=INT32, convertedtype=UINT_8", errMsg: "UINT_8 value 256 is out of range"},
+		{name: "int16 above INTEGER(8,true)", value: int16(128), tag: "type=INT32, logicaltype=INTEGER, logicaltype.bitwidth=8, logicaltype.issigned=true", errMsg: "INT_8 value 128 is out of range"},
+		{name: "int held in any", value: int(5), tag: "type=INT64", errMsg: "fixed-width integer"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fieldType := reflect.TypeOf(tc.value)
+			if tc.name == "int held in any" {
+				fieldType = reflect.TypeFor[any]()
+			}
+			rowType := reflect.StructOf([]reflect.StructField{{Name: "V", Type: fieldType, Tag: reflect.StructTag(`parquet:"name=v, ` + tc.tag + `"`)}})
+			row := reflect.New(rowType).Elem()
+			row.Field(0).Set(reflect.ValueOf(tc.value))
+			sh, err := schema.NewSchemaHandlerFromStruct(reflect.New(rowType).Interface())
+			require.NoError(t, err)
+
+			tables, err := encodeRows([]any{row.Interface()}, sh)
+			if tc.errMsg != "" {
+				require.ErrorContains(t, err, tc.errMsg)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []any{tc.stored}, (*tables)[common.ParGoRootInName+common.ParGoPathDelimiter+"V"].Values)
+		})
+	}
+}
+
+func TestRowEncoderRepeatedVariantMapRow(t *testing.T) {
+	type row struct {
+		V []any `parquet:"name=v, type=VARIANT, repetitiontype=REPEATED"`
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
+	require.NoError(t, err)
+	values := []any{"a", []any{"b"}}
+	tables, err := encodeRows([]any{map[string]any{"V": values}}, sh)
+	require.NoError(t, err)
+	var got []row
+	require.NoError(t, Unmarshal(tables, 0, 1, &got, sh))
+	require.Equal(t, []row{{values}}, got)
+}
+
+func TestRowEncoderOptionalVariantMapRow(t *testing.T) {
+	type row struct {
+		V *any `parquet:"name=v, type=VARIANT"`
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
+	require.NoError(t, err)
+	tables, err := encodeRows([]any{map[string]any{"V": nil}, map[string]any{"V": "x"}}, sh)
+	require.NoError(t, err)
+	var got []row
+	require.NoError(t, Unmarshal(tables, 0, 2, &got, sh))
+	var x any = "x"
+	require.Equal(t, []row{{}, {&x}}, got)
+}
+
+func TestRowEncoderVariantErrors(t *testing.T) {
+	t.Run("unsupported_type", func(t *testing.T) {
+		type MyStruct struct {
+			Var any `parquet:"name=var, type=VARIANT"`
+		}
+
+		sh, err := schema.NewSchemaHandlerFromStruct(new(MyStruct))
+		require.NoError(t, err)
+
+		// complex128 is not supported by AnyToVariant
+		data := []any{MyStruct{Var: complex(1, 2)}}
+		_, err = encodeRows(data, sh)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "convert to variant")
+	})
+
+	t.Run("missing_pathmap_children", func(t *testing.T) {
+		type MyStruct struct {
+			Var any `parquet:"name=var, type=VARIANT"`
+		}
+
+		sh, err := schema.NewSchemaHandlerFromStruct(new(MyStruct))
+		require.NoError(t, err)
+
+		// Manually break PathMap for the variant field
+		pathMap := sh.PathMap.Children["Var"]
+		require.NotNil(t, pathMap)
+
+		// Save original children and delete one
+		origChildren := pathMap.Children
+		pathMap.Children = make(map[string]*schema.PathMapType)
+		for k, v := range origChildren {
+			if k != "Value" { // missing "Value"
+				pathMap.Children[k] = v
+			}
+		}
+
+		data := []any{MyStruct{Var: types.Variant{
+			Metadata: types.EncodeVariantMetadata([]string{"a"}),
+			Value:    types.EncodeVariantInt8(123),
+		}}}
+
+		_, err = encodeRows(data, sh)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "missing required children")
+	})
 }

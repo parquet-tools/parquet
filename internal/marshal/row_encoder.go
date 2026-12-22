@@ -28,8 +28,8 @@ type RowEncoder struct {
 	tableMap      map[string]*layout.Table
 	marks         []int
 	structPlans   map[structPlanKey]*structPlan
-	jsonNodeBuf   *NodeBufType
-	jsonStack     []*Node
+	jsonNodeBuf   *nodePool
+	jsonStack     []*jsonNode
 	bufferedBytes int64
 	numRows       int64
 }

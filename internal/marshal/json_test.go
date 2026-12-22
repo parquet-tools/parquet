@@ -11,9 +11,9 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// TestMarshalJSONGeospatialObject covers the one primitive column that takes a JSON object, as
+// TestEncodeJSONGeospatialObject covers the one primitive column that takes a JSON object, as
 // every geospatial rendering is one.
-func TestMarshalJSONGeospatialObject(t *testing.T) {
+func TestEncodeJSONGeospatialObject(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{
 		"Tag": "name=parquet_go_root",
 		"Fields": [{"Tag": "name=geom, type=BYTE_ARRAY, logicaltype=GEOMETRY"}]
@@ -22,7 +22,7 @@ func TestMarshalJSONGeospatialObject(t *testing.T) {
 
 	// The hex rendering, which is the GEOMETRY default.
 	rec := `{"geom":{"wkb_hex":"0101000000000000000000f03f0000000000000040","crs":"OGC:CRS84"}}`
-	res, err := MarshalJSON([]any{rec}, sch)
+	res, err := encodeJSONRows([]any{rec}, sch)
 	require.NoError(t, err)
 
 	table := (*res)[common.PathToStr([]string{"Parquet_go_root", "Geom"})]
@@ -38,11 +38,11 @@ func TestMarshalJSONGeospatialObject(t *testing.T) {
 		"Fields": [{"Tag": "name=s, type=BYTE_ARRAY, convertedtype=UTF8"}]
 	}`)
 	require.NoError(t, err)
-	_, err = MarshalJSON([]any{`{"s":{"a":1}}`}, plain)
+	_, err = encodeJSONRows([]any{`{"s":{"a":1}}`}, plain)
 	require.ErrorContains(t, err, "is primitive and cannot take a JSON object")
 }
 
-func TestMarshalJSON(t *testing.T) {
+func TestEncodeJSON(t *testing.T) {
 	tests := []struct {
 		name         string
 		schemaString string
@@ -113,7 +113,7 @@ func TestMarshalJSON(t *testing.T) {
 			sch, err := schema.NewSchemaHandlerFromJSON(tt.schemaString)
 			require.NoError(t, err)
 
-			result, err := MarshalJSON(tt.records, sch)
+			result, err := encodeJSONRows(tt.records, sch)
 
 			if tt.expectError {
 				require.Error(t, err)
@@ -136,7 +136,7 @@ func TestMarshalJSON(t *testing.T) {
 	}
 }
 
-func TestMarshalJSON_Comprehensive(t *testing.T) {
+func TestEncodeJSON_Comprehensive(t *testing.T) {
 	t.Run("simple_struct", func(t *testing.T) {
 		schemaString := `{
 			"Tag": "name=parquet_go_root",
@@ -154,7 +154,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			[]byte(`{"name": "Bob", "age": 30}`),
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -182,7 +182,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			`{"person": {"name": "Alice", "age": 25}}`,
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -205,7 +205,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			`{"name": "Bob", "nickname": "Bobby"}`, // Has optional field
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -232,7 +232,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			`{"simple_map": "test_value"}`,
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -255,7 +255,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			`{"items": []}`, // Empty list
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -278,7 +278,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			`{"numbers": []}`, // Empty repeated field
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -311,7 +311,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			}`,
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -334,7 +334,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			`{"required_field": "present"}`, // Missing missing_field
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -368,7 +368,7 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			`{"nested": {"required_field": 42}}`, // Missing optional_field
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -390,14 +390,14 @@ func TestMarshalJSON_Comprehensive(t *testing.T) {
 			`{}`, // Missing optional list entirely
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
 	})
 }
 
-func TestMarshalJSON_EdgeCases(t *testing.T) {
+func TestEncodeJSON_EdgeCases(t *testing.T) {
 	t.Run("json_decode_error", func(t *testing.T) {
 		schemaString := `{
 			"Tag": "name=parquet_go_root",
@@ -413,7 +413,7 @@ func TestMarshalJSON_EdgeCases(t *testing.T) {
 			`{"name": "unclosed string`,
 		}
 
-		_, err = MarshalJSON(invalidJSON, sch)
+		_, err = encodeJSONRows(invalidJSON, sch)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "unexpected EOF")
 	})
@@ -435,7 +435,7 @@ func TestMarshalJSON_EdgeCases(t *testing.T) {
 			`{"number": "not_a_number"}`,
 		}
 
-		_, err = MarshalJSON(invalidTypeJSON, sch)
+		_, err = encodeJSONRows(invalidTypeJSON, sch)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), `INT32 column takes a JSON number, got string "not_a_number"`)
 	})
@@ -461,7 +461,7 @@ func TestMarshalJSON_EdgeCases(t *testing.T) {
 			`{"nested": {}}`,
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -486,7 +486,7 @@ func TestMarshalJSON_EdgeCases(t *testing.T) {
 			}`,
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -512,7 +512,7 @@ func TestMarshalJSON_EdgeCases(t *testing.T) {
 			[]byte(`{"data": "from_bytes"}`),
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -528,7 +528,7 @@ func TestMarshalJSON_EdgeCases(t *testing.T) {
 	})
 }
 
-func TestMarshalJSON_UseNumber(t *testing.T) {
+func TestEncodeJSON_UseNumber(t *testing.T) {
 	// Test that UseNumber() is working correctly for numeric precision
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
@@ -545,7 +545,7 @@ func TestMarshalJSON_UseNumber(t *testing.T) {
 		`{"large_number": 9007199254740993}`, // 2^53 + 1, loses precision as float64
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
@@ -561,7 +561,7 @@ func TestMarshalJSON_UseNumber(t *testing.T) {
 }
 
 // Test Real MAP type using Go struct to generate proper schema
-func TestMarshalJSON_RealMapType(t *testing.T) {
+func TestEncodeJSON_RealMapType(t *testing.T) {
 	// Create schema using Go struct with MAP field
 	type MapStruct struct {
 		MapField map[string]int32 `parquet:"name=map, type=MAP, convertedtype=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
@@ -575,7 +575,7 @@ func TestMarshalJSON_RealMapType(t *testing.T) {
 		`{"MapField": {"key1": 100, "key2": 200, "key3": 300}}`,
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
@@ -585,14 +585,14 @@ func TestMarshalJSON_RealMapType(t *testing.T) {
 		`{"MapField": {}}`,
 	}
 
-	result2, err := MarshalJSON(jsonRecords2, sch)
+	result2, err := encodeJSONRows(jsonRecords2, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result2)
 }
 
 // Test Real LIST type using Go struct to generate proper schema
-func TestMarshalJSON_RealListType(t *testing.T) {
+func TestEncodeJSON_RealListType(t *testing.T) {
 	// Create schema using Go struct with LIST field
 	type ListStruct struct {
 		ListField []string `parquet:"name=list, type=LIST, convertedtype=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
@@ -606,7 +606,7 @@ func TestMarshalJSON_RealListType(t *testing.T) {
 		`{"ListField": ["item1", "item2", "item3"]}`,
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
@@ -616,14 +616,14 @@ func TestMarshalJSON_RealListType(t *testing.T) {
 		`{"ListField": []}`,
 	}
 
-	result2, err := MarshalJSON(jsonRecords2, sch)
+	result2, err := encodeJSONRows(jsonRecords2, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result2)
 }
 
 // Test Repeated field type (non-LIST) with empty arrays (covers lines 189-213)
-func TestMarshalJSON_RepeatedFieldEmpty(t *testing.T) {
+func TestEncodeJSON_RepeatedFieldEmpty(t *testing.T) {
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
 		"Fields": [
@@ -639,13 +639,13 @@ func TestMarshalJSON_RepeatedFieldEmpty(t *testing.T) {
 		`{"repeated_numbers": []}`,
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
 }
 
-func TestMarshalJSON_ComplexPath_IsChildPath(t *testing.T) {
+func TestEncodeJSON_ComplexPath_IsChildPath(t *testing.T) {
 	// Test cases that exercise the IsChildPath logic in the marshal code
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
@@ -672,7 +672,7 @@ func TestMarshalJSON_ComplexPath_IsChildPath(t *testing.T) {
 		`{"level1": {}}`, // Missing level2 entirely
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
@@ -684,7 +684,7 @@ func TestMarshalJSON_ComplexPath_IsChildPath(t *testing.T) {
 	require.Nil(t, leafColumn.Values[0])
 }
 
-func TestMarshalJSON_StringToVariableName(t *testing.T) {
+func TestEncodeJSON_StringToVariableName(t *testing.T) {
 	// Test the StringToVariableName conversion used in struct handling
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
@@ -705,7 +705,7 @@ func TestMarshalJSON_StringToVariableName(t *testing.T) {
 		}`,
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
@@ -732,7 +732,7 @@ func TestMarshalJSON_StringToVariableName(t *testing.T) {
 }
 
 // Test types.JSONTypeToParquetType error handling (covers lines 218-222)
-func TestMarshalJSON_TypeConversionError(t *testing.T) {
+func TestEncodeJSON_TypeConversionError(t *testing.T) {
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
 		"Fields": [
@@ -745,7 +745,7 @@ func TestMarshalJSON_TypeConversionError(t *testing.T) {
 }
 
 // Test map with invalid key access (covers line 125 condition)
-func TestMarshalJSON_MapInvalidKeyAccess(t *testing.T) {
+func TestEncodeJSON_MapInvalidKeyAccess(t *testing.T) {
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
 		"Fields": [
@@ -767,7 +767,7 @@ func TestMarshalJSON_MapInvalidKeyAccess(t *testing.T) {
 		`{"struct_field": {"present_field": "value", "unknown_field": "ignored"}}`,
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
@@ -779,7 +779,7 @@ func TestMarshalJSON_MapInvalidKeyAccess(t *testing.T) {
 	require.Nil(t, missingField.Values[0])
 }
 
-func TestMarshalJSON_InvalidMapIndexValue(t *testing.T) {
+func TestEncodeJSON_InvalidMapIndexValue(t *testing.T) {
 	// Test with valid map value but invalid index access
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
@@ -800,7 +800,7 @@ func TestMarshalJSON_InvalidMapIndexValue(t *testing.T) {
 		}`,
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
@@ -813,7 +813,7 @@ func TestMarshalJSON_InvalidMapIndexValue(t *testing.T) {
 }
 
 // Test MapIndex access with invalid values to trigger error paths
-func TestMarshalJSON_MapIndexErrors(t *testing.T) {
+func TestEncodeJSON_MapIndexErrors(t *testing.T) {
 	// Test struct field access that could have invalid map index
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
@@ -836,11 +836,11 @@ func TestMarshalJSON_MapIndexErrors(t *testing.T) {
 		`{"struct_field": {"valid_field": "test", "another_field": null}}`,
 	}
 
-	_, err = MarshalJSON(jsonRecords, sch)
+	_, err = encodeJSONRows(jsonRecords, sch)
 	require.ErrorContains(t, err, "column struct_field.another_field is REQUIRED and cannot take a JSON null")
 }
 
-func TestMarshalJSONUnknown(t *testing.T) {
+func TestEncodeJSONUnknown(t *testing.T) {
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
 		"Fields": [
@@ -854,18 +854,18 @@ func TestMarshalJSONUnknown(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("null_value_accepted", func(t *testing.T) {
-		_, err := MarshalJSON([]any{`{"customer":{"id":null}}`}, sch)
+		_, err := encodeJSONRows([]any{`{"customer":{"id":null}}`}, sch)
 		require.NoError(t, err)
 	})
 
 	t.Run("non_null_value_rejected", func(t *testing.T) {
-		_, err := MarshalJSON([]any{`{"customer":{"id":42}}`}, sch)
-		require.EqualError(t, err, "process JSON node row 0: column customer.id: UNKNOWN column must have nil value, got non-nil")
+		_, err := encodeJSONRows([]any{`{"customer":{"id":42}}`}, sch)
+		require.EqualError(t, err, "process JSON node: column customer.id: UNKNOWN column must have nil value, got non-nil")
 	})
 }
 
 // Test struct field mapping with StringToVariableName conversion
-func TestMarshalJSON_StructFieldMapping(t *testing.T) {
+func TestEncodeJSON_StructFieldMapping(t *testing.T) {
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
 		"Fields": [
@@ -887,14 +887,14 @@ func TestMarshalJSON_StructFieldMapping(t *testing.T) {
 		`{"nested_struct": {"snake_case_field": "test_value"}}`, // Missing another_field to trigger nil handling
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
 }
 
 // Test nil map index values (covers line 125 IsValid() check)
-func TestMarshalJSON_NilMapIndexValues(t *testing.T) {
+func TestEncodeJSON_NilMapIndexValues(t *testing.T) {
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
 		"Fields": [
@@ -916,7 +916,7 @@ func TestMarshalJSON_NilMapIndexValues(t *testing.T) {
 		`{"struct_field": {"field1": "present"}}`, // field2 is missing
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
@@ -929,7 +929,7 @@ func TestMarshalJSON_NilMapIndexValues(t *testing.T) {
 }
 
 // Test additional edge cases for comprehensive coverage
-func TestMarshalJSON_AdditionalEdgeCases(t *testing.T) {
+func TestEncodeJSON_AdditionalEdgeCases(t *testing.T) {
 	// Test 1: Optional fields in MAP values (covers line 104-106 optional handling)
 	t.Run("map_with_optional_values", func(t *testing.T) {
 		type MapOptionalStruct struct {
@@ -944,7 +944,7 @@ func TestMarshalJSON_AdditionalEdgeCases(t *testing.T) {
 			`{"MapField": {"key1": 100, "key3": 300}}`, // key2 missing to test optional handling
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -964,7 +964,7 @@ func TestMarshalJSON_AdditionalEdgeCases(t *testing.T) {
 			`{"ListField": ["item1", "item2", "item3"]}`,
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -984,7 +984,7 @@ func TestMarshalJSON_AdditionalEdgeCases(t *testing.T) {
 			`{"MapField": {"first": 1, "second": 2, "third": 3, "fourth": 4}}`,
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
@@ -1004,15 +1004,15 @@ func TestMarshalJSON_AdditionalEdgeCases(t *testing.T) {
 			`{"ListField": ["first", "second", "third", "fourth", "fifth"]}`,
 		}
 
-		result, err := MarshalJSON(jsonRecords, sch)
+		result, err := encodeJSONRows(jsonRecords, sch)
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
 	})
 }
 
-func TestMarshalJSON_NodeBufReset(t *testing.T) {
-	// Test that covers multiple JSON records to exercise NodeBuf.Reset() functionality
+func TestEncodeJSON_NodePoolReset(t *testing.T) {
+	// Test that covers multiple JSON records to exercise nodePool.reset
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
 		"Fields": [
@@ -1031,7 +1031,7 @@ func TestMarshalJSON_NodeBufReset(t *testing.T) {
 		`{"id": 3, "name": "third"}`,
 	}
 
-	result, err := MarshalJSON(jsonRecords, sch)
+	result, err := encodeJSONRows(jsonRecords, sch)
 	require.NoError(t, err)
 
 	require.NotNil(t, result)
@@ -1056,9 +1056,9 @@ func TestMarshalJSON_NodeBufReset(t *testing.T) {
 	}
 }
 
-// TestMarshalJSON_ShapeMustMatchColumn checks every value shape against every column kind; a
+// TestEncodeJSON_ShapeMustMatchColumn checks every value shape against every column kind; a
 // repeated column also takes a bare value as one element.
-func TestMarshalJSON_ShapeMustMatchColumn(t *testing.T) {
+func TestEncodeJSON_ShapeMustMatchColumn(t *testing.T) {
 	columns := []struct {
 		name    string
 		tag     string
@@ -1128,7 +1128,7 @@ func TestMarshalJSON_ShapeMustMatchColumn(t *testing.T) {
 				)
 				require.NoError(t, err)
 
-				_, err = MarshalJSON([]any{`{"col":` + col.samples[shape] + `}`}, sch)
+				_, err = encodeJSONRows([]any{`{"col":` + col.samples[shape] + `}`}, sch)
 				if accepts[col.name][shape] {
 					require.NoError(t, err)
 					return
@@ -1140,19 +1140,19 @@ func TestMarshalJSON_ShapeMustMatchColumn(t *testing.T) {
 	}
 }
 
-// TestMarshalJSON_ListRejectsObject pins the row a LIST used to swallow into a null list.
-func TestMarshalJSON_ListRejectsObject(t *testing.T) {
+// TestEncodeJSON_ListRejectsObject pins the row a LIST used to swallow into a null list.
+func TestEncodeJSON_ListRejectsObject(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{
 		"Tag": "name=parquet_go_root",
 		"Fields": [{"Tag": "name=col, type=LIST, convertedtype=LIST", "Fields": [{"Tag": "name=element, type=INT32"}]}]
 	}`)
 	require.NoError(t, err)
 
-	_, err = MarshalJSON([]any{`{"col":{"not":"a list"}}`}, sch)
+	_, err = encodeJSONRows([]any{`{"col":{"not":"a list"}}`}, sch)
 	require.ErrorContains(t, err, "is a LIST and cannot take a JSON object")
 }
 
-func TestMarshalJSONSpelledOutCollections(t *testing.T) {
+func TestEncodeJSONSpelledOutCollections(t *testing.T) {
 	root := func(field string) string { return `{"Tag":"name=parquet_go_root","Fields":[` + field + `]}` }
 	keyOnly := root(`{"Tag":"name=m, convertedtype=MAP","Fields":[{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[{"Tag":"name=k, type=INT32"}]}]}`)
 	tests := map[string]struct {
@@ -1176,7 +1176,7 @@ func TestMarshalJSONSpelledOutCollections(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sch, err := schema.NewSchemaHandlerFromJSON(tt.schema)
 			require.NoError(t, err)
-			res, err := MarshalJSON([]any{tt.row}, sch)
+			res, err := encodeJSONRows([]any{tt.row}, sch)
 			if tt.errMsg != "" {
 				require.ErrorContains(t, err, tt.errMsg)
 				return
@@ -1189,9 +1189,9 @@ func TestMarshalJSONSpelledOutCollections(t *testing.T) {
 	}
 }
 
-// TestMarshalJSON_ListAndMapLogicalSpelling covers LIST and MAP annotated with the logical
+// TestEncodeJSON_ListAndMapLogicalSpelling covers LIST and MAP annotated with the logical
 // type alone, which a schema assembled from SchemaElement values can carry.
-func TestMarshalJSON_ListAndMapLogicalSpelling(t *testing.T) {
+func TestEncodeJSON_ListAndMapLogicalSpelling(t *testing.T) {
 	tests := []struct {
 		name string
 		tag  string
@@ -1229,13 +1229,13 @@ func TestMarshalJSON_ListAndMapLogicalSpelling(t *testing.T) {
 			se.ConvertedType = nil
 			tt.set(se)
 
-			_, err = MarshalJSON([]any{tt.row}, sch)
+			_, err = encodeJSONRows([]any{tt.row}, sch)
 			require.NoError(t, err)
 		})
 	}
 }
 
-func TestMarshalJSONSchemaWithoutColumns(t *testing.T) {
+func TestEncodeJSONSchemaWithoutColumns(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag": "name=parquet_go_root", "Fields": []}`)
 	require.NoError(t, err)
 
@@ -1250,7 +1250,7 @@ func TestMarshalJSONSchemaWithoutColumns(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			tables, err := MarshalJSON([]any{tt.row}, sch)
+			tables, err := encodeJSONRows([]any{tt.row}, sch)
 			if tt.errMsg != "" {
 				require.ErrorContains(t, err, tt.errMsg)
 				return
@@ -1261,26 +1261,26 @@ func TestMarshalJSONSchemaWithoutColumns(t *testing.T) {
 	}
 }
 
-func TestMarshalJSONMapKeySchema(t *testing.T) {
+func TestEncodeJSONMapKeySchema(t *testing.T) {
 	const mapSchema = `{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key, type=INT64"},{"Tag":"name=value, type=INT64"}]}]}`
 	sch, err := schema.NewSchemaHandlerFromJSON(mapSchema)
 	require.NoError(t, err)
-	res, err := MarshalJSON([]any{`{"entries":{"9007199254740993":1}}`}, sch)
+	res, err := encodeJSONRows([]any{`{"entries":{"9007199254740993":1}}`}, sch)
 	require.NoError(t, err)
 	keyPath := common.PathToStr([]string{"Root", "Entries", "Key_value", "Key"})
 	require.Equal(t, []any{int64(9007199254740993)}, (*res)[keyPath].Values)
-	_, err = MarshalJSON([]any{`{"entries":{"1":"2"}}`}, sch)
+	_, err = encodeJSONRows([]any{`{"entries":{"1":"2"}}`}, sch)
 	require.ErrorContains(t, err, "takes a JSON number")
 }
 
-func TestMarshalJSONInvalidStructMapKey(t *testing.T) {
+func TestEncodeJSONInvalidStructMapKey(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"}]},{"Tag":"name=value, type=INT64"}]}]}`)
 	require.NoError(t, err)
-	_, err = MarshalJSON([]any{`{"entries":{"[]":1}}`}, sch)
+	_, err = encodeJSONRows([]any{`{"entries":{"[]":1}}`}, sch)
 	require.ErrorContains(t, err, "at entries.key_value.key: decode struct MAP key")
 }
 
-func TestMarshalJSONFieldCollision(t *testing.T) {
+func TestEncodeJSONFieldCollision(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
 		{"Tag":"name=p, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=aB, type=INT64"},{"Tag":"name=a-b, type=INT64, repetitiontype=OPTIONAL"}]},
 		{"Tag":"name=entries, type=MAP, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"}]},{"Tag":"name=value, type=INT64"}]}
@@ -1292,7 +1292,7 @@ func TestMarshalJSONFieldCollision(t *testing.T) {
 		{"struct map key", `{"entries":{"{\"x\":1,\"X\":2}":3}}`, `properties "X" and "x"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := MarshalJSON([]any{tc.row}, sch)
+			_, err := encodeJSONRows([]any{tc.row}, sch)
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
@@ -1302,7 +1302,7 @@ func TestMarshalJSONFieldCollision(t *testing.T) {
 		`{"p":{"aB":1,"ab":2}}`,
 	} {
 		t.Run(row, func(t *testing.T) {
-			tables, err := MarshalJSON([]any{row}, sch)
+			tables, err := encodeJSONRows([]any{row}, sch)
 			require.NoError(t, err)
 			path := common.PathToStr([]string{"Root", "P", "AB"})
 			require.Equal(t, []any{int64(1)}, (*tables)[path].Values)
@@ -1310,9 +1310,9 @@ func TestMarshalJSONFieldCollision(t *testing.T) {
 	}
 }
 
-// TestMarshalJSONNulls checks that a JSON null in a LIST or MAP is a null at the level already
+// TestEncodeJSONNulls checks that a JSON null in a LIST or MAP is a null at the level already
 // reached, and that a null row, a null REPEATED element or a missing REQUIRED field fails.
-func TestMarshalJSONNulls(t *testing.T) {
+func TestEncodeJSONNulls(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
 		{"Tag":"name=l, type=LIST, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=element, type=INT32, repetitiontype=OPTIONAL"}]},
 		{"Tag":"name=m, type=MAP, repetitiontype=OPTIONAL","Fields":[
@@ -1320,7 +1320,7 @@ func TestMarshalJSONNulls(t *testing.T) {
 			{"Tag":"name=value, type=INT32, repetitiontype=OPTIONAL"}]}]}`)
 	require.NoError(t, err)
 
-	tables, err := MarshalJSON([]any{`{"l":[1,null],"m":{"a":null}}`}, sch)
+	tables, err := encodeJSONRows([]any{`{"l":[1,null],"m":{"a":null}}`}, sch)
 	require.NoError(t, err)
 	want := []struct {
 		values []any
@@ -1336,15 +1336,15 @@ func TestMarshalJSONNulls(t *testing.T) {
 		require.Equal(t, want[i].dls, (*tables)[path].DefinitionLevels, path)
 	}
 
-	_, err = MarshalJSON([]any{`null`}, sch)
+	_, err = encodeJSONRows([]any{`null`}, sch)
 	require.ErrorContains(t, err, "cannot write a null JSON row")
 
 	strict, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
 		{"Tag":"name=r, type=INT32, repetitiontype=REPEATED"},
 		{"Tag":"name=g, repetitiontype=REQUIRED","Fields":[{"Tag":"name=a, type=INT32, repetitiontype=OPTIONAL"}]}]}`)
 	require.NoError(t, err)
-	_, err = MarshalJSON([]any{`{"r":[1,null],"g":{}}`}, strict)
+	_, err = encodeJSONRows([]any{`{"r":[1,null],"g":{}}`}, strict)
 	require.ErrorContains(t, err, "column r is REPEATED and cannot take a JSON null element")
-	_, err = MarshalJSON([]any{`{"r":[1]}`}, strict)
+	_, err = encodeJSONRows([]any{`{"r":[1]}`}, strict)
 	require.ErrorContains(t, err, "column g is REQUIRED and missing from the JSON object")
 }

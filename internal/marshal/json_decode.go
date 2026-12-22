@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// jsonRowDecoder reuses input readers and strict decoding state within one batch.
+// jsonRowDecoder reuses input readers, strict decoding state and MAP key trackers between its decodes.
 type jsonRowDecoder struct {
 	enforceUTF8 bool
 	strict      *strictJSONDecoder

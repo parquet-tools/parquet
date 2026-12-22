@@ -554,7 +554,7 @@ func TestUnmarshalNestedVariantGroupBatch(t *testing.T) {
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
 	values := []any{row{Outer: &outer{Inner: &inner{V: "skip"}}}, row{}, row{Outer: &outer{}}, row{Outer: &outer{Inner: &inner{}}}}
-	tables, err := Marshal(values, sh)
+	tables, err := encodeRows(values, sh)
 	require.NoError(t, err)
 
 	var got []row
@@ -571,7 +571,7 @@ func TestUnmarshalAbsentParentOfRequiredVariant(t *testing.T) {
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	tables, err := Marshal([]any{row{}}, sh)
+	tables, err := encodeRows([]any{row{}}, sh)
 	require.NoError(t, err)
 	var got []row
 	require.NoError(t, Unmarshal(tables, 0, 1, &got, sh))
@@ -616,7 +616,7 @@ func TestUnmarshalRepeatedVariant(t *testing.T) {
 			sh, err := schema.NewSchemaHandlerFromStruct(reflect.New(rowType).Interface())
 			require.NoError(t, err)
 			rows := []any{reflect.Zero(rowType).Interface(), tc.row, tc.next}
-			tables, err := Marshal(rows, sh)
+			tables, err := encodeRows(rows, sh)
 			require.NoError(t, err)
 			for _, bounds := range [][2]int{{0, 3}, {0, 1}, {1, 2}, {2, 3}} {
 				dst := reflect.New(reflect.SliceOf(rowType))
@@ -645,7 +645,7 @@ func TestUnmarshalAbsentVariantIntoExistingRow(t *testing.T) {
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	tables, err := Marshal([]any{row{}, row{G: &group{}}}, sh)
+	tables, err := encodeRows([]any{row{}, row{G: &group{}}}, sh)
 	require.NoError(t, err)
 
 	var previous any = "previous"
@@ -670,7 +670,7 @@ func TestUnmarshalAbsentVariantMissingField(t *testing.T) {
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	tables, err := Marshal([]any{row{}}, sh)
+	tables, err := encodeRows([]any{row{}}, sh)
 	require.NoError(t, err)
 
 	var missing []struct{}
@@ -692,7 +692,7 @@ func TestOptionalVariantPointerRoundTrip(t *testing.T) {
 	rows := []row{{}, {G: &group{}}, {&null, &group{&value}}, {&value, &group{&null}}}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	tables, err := Marshal([]any{rows[0], rows[1], rows[2], rows[3]}, sh)
+	tables, err := encodeRows([]any{rows[0], rows[1], rows[2], rows[3]}, sh)
 	require.NoError(t, err)
 	var got []row
 	require.NoError(t, Unmarshal(tables, 0, len(rows), &got, sh))
@@ -714,7 +714,7 @@ func TestUnmarshalVariantCollectionAlignment(t *testing.T) {
 		{"extra value", []int32{0, 1, 1}, "misaligned"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tables, err := Marshal([]any{row{[]any{"a", "b"}}}, sh)
+			tables, err := encodeRows([]any{row{[]any{"a", "b"}}}, sh)
 			require.NoError(t, err)
 			table := (*tables)[sh.PathMap.Children["V"].Children["Value"].Path]
 			table.Values = make([]any, len(tc.levels))
@@ -732,7 +732,7 @@ func TestUnmarshalVariantCollectionErrors(t *testing.T) {
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	tables, err := Marshal([]any{row{[]any{"a"}}}, sh)
+	tables, err := encodeRows([]any{row{[]any{"a"}}}, sh)
 	require.NoError(t, err)
 	var missingField []struct{}
 	require.ErrorContains(t, Unmarshal(tables, 0, 1, &missingField, sh), "field \"V\" not found")
@@ -770,7 +770,7 @@ func TestUnmarshalVariantIntoInterfaceWithMethods(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sh, err := schema.NewSchemaHandlerFromStruct(reflect.New(reflect.TypeOf(tc.row)).Interface())
 			require.NoError(t, err)
-			tables, err := Marshal([]any{tc.row}, sh)
+			tables, err := encodeRows([]any{tc.row}, sh)
 			require.NoError(t, err)
 			dst := reflect.New(reflect.TypeOf(tc.target)).Interface()
 			require.NotPanics(t, func() { err = Unmarshal(tables, 0, 1, dst, sh) })
