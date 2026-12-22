@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -960,6 +961,159 @@ func TestRead_NestedTwoLevelList(t *testing.T) {
 		})
 		require.JSONEq(t, `[{"l":[[1,2],null,[],[3]]},{"l":null},{"l":[]}]`, readJSON(t, data))
 	})
+}
+
+// parquet-testing's shredded_variant cases, compared by VARIANT type as well as value.
+func TestRead_ShreddedVariantCases(t *testing.T) {
+	const dir = "../../build/testdata/shredded_variant"
+	raw, err := os.ReadFile(filepath.Join(dir, "cases.json"))
+	require.NoError(t, err)
+	var cases []struct {
+		Number       int       `json:"case_number"`
+		Test         string    `json:"test"`
+		ParquetFile  string    `json:"parquet_file"`
+		VariantFile  *string   `json:"variant_file"`
+		VariantFiles []*string `json:"variant_files"`
+		ErrorMessage string    `json:"error_message"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &cases))
+
+	// Each case this reader still reads otherwise, with how. The spec lets readers assume valid
+	// data, so the conflicts other readers refuse are read instead.
+	differs := map[int]string{
+		2:   "an empty shredded array reads as [null]",
+		40:  "a value beside a shredded array element is read, not refused",
+		42:  "a value beside a shredded primitive is read, not refused",
+		43:  "a field shredded as a VARIANT null is dropped, and one the value repeats is kept",
+		45:  "a scalar or object kept in value beside a shredded array is wrapped in an array",
+		46:  "a field shredded as a VARIANT null is dropped",
+		87:  "a non-object value beside shredded fields is read, not refused",
+		125: "a field shredded as a VARIANT null is dropped",
+		126: "a DATE in a partially shredded object's value becomes a string",
+		128: "a non-object value beside an empty shredded object is read, not refused",
+		130: "an empty shredded object reads as a VARIANT null",
+		134: "a field shredded as a VARIANT null is dropped, and a DATE in the value becomes a string",
+		135: "a null shredded array reads as [null]",
+		136: "a nested shredded array is flattened, its empty inner array read as a null element",
+	}
+	ctx := context.Background()
+	for _, c := range cases {
+		if c.ParquetFile == "" {
+			continue
+		}
+		t.Run(fmt.Sprintf("%03d_%s", c.Number, c.Test), func(t *testing.T) {
+			got, readErr := readShreddedVariants(ctx, filepath.Join(dir, c.ParquetFile))
+			var want []any
+			if c.VariantFile != nil {
+				c.VariantFiles = []*string{c.VariantFile}
+			}
+			for _, name := range c.VariantFiles {
+				if name == nil {
+					want = append(want, nil)
+					continue
+				}
+				bin, err := os.ReadFile(filepath.Join(dir, *name))
+				require.NoError(t, err)
+				split := variantMetadataLen(bin)
+				shape, err := variantShape(types.Variant{Metadata: bin[:split], Value: bin[split:]})
+				require.NoError(t, err)
+				want = append(want, shape)
+			}
+			// A listed case still reads, only differently, so a new error or a fix both fail here.
+			if how, ok := differs[c.Number]; ok {
+				require.NoError(t, readErr, "reads differently now, so update differs (%s)", how)
+				if c.ErrorMessage == "" {
+					require.NotEqual(t, want, got, "now reads as expected, so drop it from differs (%s)", how)
+				}
+				return
+			}
+			if c.ErrorMessage != "" {
+				require.ErrorContains(t, readErr, "is not a type a shredded VARIANT can use", c.ErrorMessage)
+				return
+			}
+			require.NoError(t, readErr)
+			require.Equal(t, want, got)
+		})
+	}
+}
+
+// readShreddedVariants returns the shape of each row's var column, nil where it is null.
+func readShreddedVariants(ctx context.Context, path string) ([]any, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), nil, WithNP(1))
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]struct {
+		Id  int32
+		Var *types.Variant
+	}, pr.GetNumRows())
+	if err := pr.Read(ctx, &rows); err != nil {
+		return nil, err
+	}
+	shapes := make([]any, len(rows))
+	for i, row := range rows {
+		if row.Var == nil {
+			continue
+		}
+		if shapes[i], err = variantShape(*row.Var); err != nil {
+			return nil, err
+		}
+	}
+	return shapes, pr.ReadStop(ctx)
+}
+
+// variantShape decodes v with each scalar as its encoded bytes, so a DATE never equals its date string.
+func variantShape(v types.Variant) (any, error) {
+	decoded, err := types.DecodeVariantScalars(v)
+	if err != nil {
+		return nil, err
+	}
+	var shape func(any) any
+	shape = func(v any) any {
+		switch x := v.(type) {
+		case map[string]any:
+			out := make(map[string]any, len(x))
+			for k, e := range x {
+				out[k] = shape(e)
+			}
+			return out
+		case []any:
+			out := make([]any, len(x))
+			for i, e := range x {
+				out[i] = shape(e)
+			}
+			return out
+		case types.Variant:
+			// A short string and a long one are the same string.
+			if x.Value[0]&3 == 1 {
+				return "string " + string(x.Value[1:])
+			}
+			if x.Value[0] == 16<<2 {
+				return "string " + string(x.Value[5:])
+			}
+			return fmt.Sprintf("% x", x.Value)
+		}
+		return v
+	}
+	return shape(decoded), nil
+}
+
+// variantMetadataLen returns the length of the VARIANT metadata that starts b.
+func variantMetadataLen(b []byte) int {
+	size := int(b[0]>>6) + 1
+	at := func(pos int) int {
+		n := 0
+		for i := range size {
+			n |= int(b[pos+i]) << (8 * i)
+		}
+		return n
+	}
+	count := at(1)
+	return 1 + size + (count+1)*size + at(1+size+count*size)
 }
 
 // Written by testdata/pyarrow_flba_delta_byte_array.py: DELTA_BYTE_ARRAY on every column, with data

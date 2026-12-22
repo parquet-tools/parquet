@@ -15,14 +15,15 @@ import (
 // typed_value tables.
 type variantReconstructor struct {
 	children         map[string]map[string][]*layout.Table
-	elementLevel     int32                     // repetition level separating occurrences of the enclosing VARIANT
-	Path             string                    // Path of the variant group
-	Info             *schema.VariantSchemaInfo // Schema info for this variant
-	MetadataTable    *layout.Table             // metadata column (always present)
-	ValueTable       *layout.Table             // value column (may be nil if fully shredded)
-	TypedValueTables []*layout.Table           // typed_value columns (legacy, kept for tests)
-	tableMap         *map[string]*layout.Table // leaf columns beneath this VARIANT
-	SchemaHandler    *schema.SchemaHandler     // Schema handler for path resolution
+	primitives       map[string]types.ShreddedPrimitive // the converter of each typed_value leaf
+	elementLevel     int32                              // repetition level separating occurrences of the enclosing VARIANT
+	Path             string                             // Path of the variant group
+	Info             *schema.VariantSchemaInfo          // Schema info for this variant
+	MetadataTable    *layout.Table                      // metadata column (always present)
+	ValueTable       *layout.Table                      // value column (may be nil if fully shredded)
+	TypedValueTables []*layout.Table                    // typed_value columns (legacy, kept for tests)
+	tableMap         *map[string]*layout.Table          // leaf columns beneath this VARIANT
+	SchemaHandler    *schema.SchemaHandler              // Schema handler for path resolution
 }
 
 // newVariantReconstructor creates a reconstructor for a shredded variant column.
@@ -31,7 +32,7 @@ func newVariantReconstructor(
 	info *schema.VariantSchemaInfo,
 	tableMap *map[string]*layout.Table,
 	sh *schema.SchemaHandler,
-) *variantReconstructor {
+) (*variantReconstructor, error) {
 	leaves := make(map[string]*layout.Table)
 	r := &variantReconstructor{
 		Path:          path,
@@ -62,6 +63,9 @@ func newVariantReconstructor(
 			continue
 		}
 		leaves[tableName] = table
+		if err := r.indexShreddedPrimitive(tableName); err != nil {
+			return nil, err
+		}
 		if tableName == metadataPath || tableName == valuePath {
 			continue
 		}
@@ -72,7 +76,7 @@ func newVariantReconstructor(
 		r.TypedValueTables = append(r.TypedValueTables, table)
 	}
 
-	return r
+	return r, nil
 }
 
 // collectionTable reconstructs a logical column with one value per metadata occurrence.
@@ -205,7 +209,11 @@ func (r *variantReconstructor) reconstructVariantGroup(
 // reconstructValue recursively builds a Go value from shredded columns.
 func (r *variantReconstructor) reconstructValue(pathPrefix string, rowIdx int, tableBgn, tableEnd map[string]int, metadata elementMetadata) (any, error) {
 	if table, ok := (*r.tableMap)[pathPrefix]; ok {
-		return r.getValueAtRow(table, rowIdx, tableBgn, tableEnd)
+		val, err := r.getValueAtRow(table, rowIdx, tableBgn, tableEnd)
+		if err != nil {
+			return nil, err
+		}
+		return r.shreddedValue(pathPrefix, val)
 	}
 
 	childTables := r.findChildTables(pathPrefix)

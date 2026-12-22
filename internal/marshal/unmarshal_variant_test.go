@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -775,6 +776,73 @@ func TestUnmarshalVariantIntoInterfaceWithMethods(t *testing.T) {
 			dst := reflect.New(reflect.TypeOf(tc.target)).Interface()
 			require.NotPanics(t, func() { err = Unmarshal(tables, 0, 1, dst, sh) })
 			require.ErrorContains(t, err, "does not implement")
+		})
+	}
+}
+
+// A typed_value type the spec does not list fails even when no row reaches the column.
+func TestUnmarshalRefusedShreddedType(t *testing.T) {
+	type shredded struct {
+		Metadata    []byte  `parquet:"name=metadata, type=BYTE_ARRAY"`
+		Typed_value *uint32 `parquet:"name=typed_value, type=INT32, convertedtype=UINT_32, repetitiontype=OPTIONAL"`
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(struct {
+		V *shredded `parquet:"name=v, type=VARIANT, repetitiontype=OPTIONAL"`
+	}))
+	require.NoError(t, err)
+	require.Contains(t, sh.VariantSchemas, common.PathToStr([]string{common.ParGoRootInName, "V"}))
+
+	tables := map[string]*layout.Table{}
+	for _, leaf := range []string{"Metadata", "Typed_value"} {
+		path := []string{common.ParGoRootInName, "V", leaf}
+		tables[common.PathToStr(path)] = &layout.Table{
+			Path: path, Values: []any{nil, nil}, RepetitionLevels: []int32{0, 0}, DefinitionLevels: []int32{0, 0},
+		}
+	}
+	var rows []struct{ V *types.Variant }
+	err = Unmarshal(&tables, 0, 2, &rows, sh)
+	require.ErrorContains(t, err, "typed_value column v.typed_value: INT32 IntType({BitWidth:32 IsSigned:false}) is not a type")
+}
+
+// The read schema drops a DECIMAL its physical type cannot hold, so the column is judged by that type alone.
+func TestUnmarshalShreddedDecimalAnnotation(t *testing.T) {
+	tests := map[string]struct {
+		physical format.Type
+		decimal  *format.DecimalType
+		value    any
+		want     any
+		message  string
+	}{
+		"dropped_on_int32": {physical: format.Type_INT32, decimal: &format.DecimalType{Precision: 12, Scale: 2}, value: int32(1234), want: int32(1234)},
+		"refused_on_bytes": {physical: format.Type_BYTE_ARRAY, decimal: &format.DecimalType{Precision: 40, Scale: 2}, value: "\x01", message: "BYTE_ARRAY DecimalType"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			metadata := format.Type_BYTE_ARRAY
+			sh, err := schema.NewReadSchema([]*format.SchemaElement{
+				{Name: "root", NumChildren: common.ToPtr(int32(1))},
+				{Name: "v", NumChildren: common.ToPtr(int32(2)), RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL), LogicalType: &format.LogicalType{VARIANT: format.NewVariantType()}},
+				{Name: "metadata", Type: &metadata, RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+				{Name: "typed_value", Type: &tc.physical, RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL), LogicalType: &format.LogicalType{DECIMAL: tc.decimal}},
+			})
+			require.NoError(t, err)
+			tables := map[string]*layout.Table{}
+			for leaf, value := range map[string]any{"Metadata": string(types.EncodeVariantMetadata(nil)), "Typed_value": tc.value} {
+				path := []string{"Root", "V", leaf}
+				dl, err := sh.MaxDefinitionLevel(path)
+				require.NoError(t, err)
+				tables[common.PathToStr(path)] = &layout.Table{Path: path, Values: []any{value}, RepetitionLevels: []int32{0}, DefinitionLevels: []int32{dl}}
+			}
+			var rows []struct{ V *types.Variant }
+			err = Unmarshal(&tables, 0, 1, &rows, sh)
+			if tc.message != "" {
+				require.ErrorContains(t, err, tc.message)
+				return
+			}
+			require.NoError(t, err)
+			got, err := types.ConvertVariantValue(*rows[0].V)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }

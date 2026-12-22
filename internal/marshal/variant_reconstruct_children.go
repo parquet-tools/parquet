@@ -39,11 +39,15 @@ func findVariantChildNames(childTables map[string][]*layout.Table) (variantChild
 			names.meta = name
 		case strings.EqualFold(name, "Value"):
 			names.value = name
-		case strings.EqualFold(name, "Typed_value") || strings.EqualFold(name, "TypedValue"):
+		case isTypedValueName(name):
 			names.typed = name
 		}
 	}
 	return names, names.meta != "" || names.value != "" || names.typed != ""
+}
+
+func isTypedValueName(name string) bool {
+	return strings.EqualFold(name, "Typed_value") || strings.EqualFold(name, "TypedValue")
 }
 
 func (r *variantReconstructor) reconstructChildValues(pathPrefix, childName string, rowIdx int, tableBgn, tableEnd map[string]int, metadata elementMetadata) ([]any, bool, error) {

@@ -520,7 +520,14 @@ Readers preserve whether an optional group containing a VARIANT is present. An a
 
 An optional `*any` field uses the same mapping on write. A nil pointer omits the VARIANT, and a pointer to a nil interface writes a present VARIANT encoding null.
 
-Readers and writers support directly REPEATED VARIANT fields, VARIANT fields inside repeated groups and LIST elements, LISTs of VARIANTs, and MAPs with VARIANT values. Each element or map entry holds its own VARIANT, which can itself contain an array or object. When a VARIANT stores its array in a shredded `typed_value` LIST, the reader preserves empty arrays, null elements, and nested array boundaries.
+Readers and writers support directly REPEATED VARIANT fields, VARIANT fields inside repeated groups and LIST elements, LISTs of VARIANTs, and MAPs with VARIANT values. Each element or map entry holds its own VARIANT, which can itself contain an array or object. When a VARIANT element or map value stores its array in a shredded `typed_value` LIST, the reader preserves empty arrays, null elements, and nested array boundaries.
+
+A shredded `typed_value` column reads as the VARIANT type the [shredding spec](https://github.com/apache/parquet-format/blob/master/VariantShredding.md#shredded-value-types) gives its Parquet type:
+
+- A `DATE`, `TIME`, `TIMESTAMP`, `DECIMAL` or `UUID` column, an `INT(8)` or `INT(16)` column and an unannotated `BYTE_ARRAY` read as that VARIANT type, not as the physical value.
+- A type the spec does not list, such as an unsigned integer, a `DECIMAL` of more than 38 digits, or a fixed-length byte array that is neither a `DECIMAL` nor a 16-byte `UUID`, fails with `is not a type a shredded VARIANT can use`, even when no row holds a value.
+- An annotation the physical type cannot hold, such as `DECIMAL(12, 2)` on `INT32`, is dropped first, as for any column (see [Logical Types](#logical-types)), so the column is judged by its physical type alone.
+- These columns used to read as their physical values, so a `DATE` came back as an integer and a binary as a string, and the unlisted types read without an error.
 
 Each VARIANT, whether a field, a LIST element or a MAP value, reads into one of these Go types:
 
