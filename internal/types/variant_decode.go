@@ -174,6 +174,15 @@ func ConvertVariantValue(v Variant) (any, error) {
 	return val, nil
 }
 
+// DecodeVariantScalars decodes v's objects and arrays but leaves each scalar as its encoded Variant, so its type stays visible.
+func DecodeVariantScalars(v Variant) (any, error) {
+	meta, err := decodeVariantMetadata(v.Metadata)
+	if err != nil {
+		return nil, fmt.Errorf("decode metadata: %w", err)
+	}
+	return variantDecoder{variantMetadata: meta, keepEncodedScalars: true}.decode(v.Value)
+}
+
 func variantFallback(v Variant) map[string]any {
 	return map[string]any{
 		"metadata": base64.StdEncoding.EncodeToString(v.Metadata),

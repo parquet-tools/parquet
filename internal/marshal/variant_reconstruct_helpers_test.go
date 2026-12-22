@@ -1,10 +1,14 @@
 package marshal
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
@@ -268,5 +272,65 @@ func TestReconstructElementVariant(t *testing.T) {
 		v, ok := result.(types.Variant)
 		require.True(t, ok)
 		require.Equal(t, fallback, v.Metadata)
+	})
+}
+
+func TestShreddedValue(t *testing.T) {
+	path := func(names ...string) string {
+		return strings.Join(append([]string{"Root", "Var"}, names...), common.ParGoPathDelimiter)
+	}
+	date, unsigned := format.Type_INT32, format.Type_INT32
+	sh := &schema.SchemaHandler{
+		MapIndex: map[string]int32{path("Typed_value"): 1, path("TypedValue"): 2, path("Value"): 3, path("Group", "typed_value"): 4},
+		SchemaElements: []*format.SchemaElement{
+			{Name: "Root"},
+			{Name: "typed_value", Type: &date, LogicalType: &format.LogicalType{DATE: format.NewDateType()}},
+			{Name: "typed_value", Type: &unsigned, LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32}}},
+			{Name: "value"},
+			{Name: "typed_value"},
+		},
+		InPathToExPath: map[string]string{path("TypedValue"): "root\x01var\x01typed_value"},
+	}
+	encodedDate := types.Variant{Value: []byte{0x2c, 0x42, 0x4e, 0x00, 0x00}}
+	r := &variantReconstructor{SchemaHandler: sh}
+	require.NoError(t, r.indexShreddedPrimitive(path("Typed_value")))
+	require.NoError(t, r.indexShreddedPrimitive(path("Value")))
+	require.Len(t, r.primitives, 1)
+
+	tests := map[string]struct {
+		path string
+		val  any
+		want any
+	}{
+		"date":           {path: path("Typed_value"), val: int32(20034), want: encodedDate},
+		"null_date":      {path: path("Typed_value")},
+		"repeated_dates": {path: path("Typed_value"), val: []any{int32(20034), nil}, want: []any{encodedDate, nil}},
+		"not_typed":      {path: path("Value"), val: int32(20034), want: int32(20034)},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := r.shreddedValue(tc.path, tc.val)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+
+	refused := map[string]struct {
+		path    string
+		message string
+	}{
+		"unsigned":         {path("TypedValue"), "typed_value column var.typed_value: INT32 IntType({BitWidth:32 IsSigned:false}) is not a type"},
+		"no_physical_type": {path("Group", "typed_value"), "without a physical type"},
+		"no_element":       {path("Missing", "typed_value"), "without a physical type"},
+	}
+	for name, tc := range refused {
+		t.Run("refused_"+name, func(t *testing.T) {
+			require.ErrorContains(t, (&variantReconstructor{SchemaHandler: sh}).indexShreddedPrimitive(tc.path), tc.message)
+		})
+	}
+
+	t.Run("bad_value", func(t *testing.T) {
+		_, err := r.shreddedValue(path("Typed_value"), []any{int64(1)})
+		require.ErrorContains(t, err, "int64 is not a DATE")
 	})
 }

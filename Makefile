@@ -25,6 +25,8 @@ TESTDATA_FILES   = $(TESTDATA_DIR)/datapage_v1-uncompressed-checksum.parquet \
                    $(TESTDATA_DIR)/encrypt_columns_and_footer_disable_aad_storage.parquet.encrypted \
                    $(TESTDATA_DIR)/encrypt_columns_plaintext_footer.parquet.encrypted \
                    $(TESTDATA_DIR)/uniform_encryption.parquet.encrypted
+# The shredded_variant cases come whole from a pinned commit, so a new upstream case cannot break the build.
+SHREDDED_VARIANT_COMMIT = dd09f3582a7aa86ad6cc6d8445972c845b7b9698
 
 # go option
 CGO_ENABLED := 0
@@ -111,6 +113,14 @@ testdata:  ## Download test data from apache/parquet-testing
 			curl -sSfL -o "$$f" "$(PARQUET_TESTING)/$$(basename $$f)"; \
 		fi; \
 	done
+	@set -euo pipefail; \
+	if [ "$$(cat $(TESTDATA_DIR)/shredded_variant/COMMIT 2>/dev/null)" != "$(SHREDDED_VARIANT_COMMIT)" ]; then \
+		echo "    ==> Downloading shredded_variant"; \
+		rm -rf "$(TESTDATA_DIR)/shredded_variant"; \
+		curl -sSfL "https://codeload.github.com/apache/parquet-testing/tar.gz/$(SHREDDED_VARIANT_COMMIT)" | \
+			tar -xzf - -C $(TESTDATA_DIR) --strip-components=1 "parquet-testing-$(SHREDDED_VARIANT_COMMIT)/shredded_variant"; \
+		echo "$(SHREDDED_VARIANT_COMMIT)" > $(TESTDATA_DIR)/shredded_variant/COMMIT; \
+	fi
 
 # CI-only: the Go version matrix pays for the tests alone, skipping the coverage
 # reports that only matter locally; the published badge and charts are built by

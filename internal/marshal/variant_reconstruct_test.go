@@ -28,6 +28,8 @@ func TestNewVariantReconstructor(t *testing.T) {
 			3: "Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Value",
 			4: "Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Typed_value",
 		},
+		MapIndex:       map[string]int32{"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Typed_value": 4},
+		SchemaElements: []*format.SchemaElement{4: {Name: "Typed_value", Type: common.ToPtr(format.Type_INT32)}},
 	}
 
 	metadataTable := &layout.Table{
@@ -56,12 +58,13 @@ func TestNewVariantReconstructor(t *testing.T) {
 	}
 
 	t.Run("all_tables_present", func(t *testing.T) {
-		r := newVariantReconstructor(
+		r, err := newVariantReconstructor(
 			"Root"+common.ParGoPathDelimiter+"Var",
 			variantInfo,
 			tableMap,
 			sh,
 		)
+		require.NoError(t, err)
 
 		require.NotNil(t, r)
 		require.Equal(t, "Root"+common.ParGoPathDelimiter+"Var", r.Path)
@@ -78,12 +81,13 @@ func TestNewVariantReconstructor(t *testing.T) {
 			IsShredded:     true,
 		}
 
-		r := newVariantReconstructor(
+		r, err := newVariantReconstructor(
 			"Root"+common.ParGoPathDelimiter+"Var",
 			infoNoValue,
 			tableMap,
 			sh,
 		)
+		require.NoError(t, err)
 
 		require.NotNil(t, r)
 		require.NotNil(t, r.MetadataTable)
@@ -94,12 +98,13 @@ func TestNewVariantReconstructor(t *testing.T) {
 	t.Run("missing_tables_in_map", func(t *testing.T) {
 		emptyTableMap := &map[string]*layout.Table{}
 
-		r := newVariantReconstructor(
+		r, err := newVariantReconstructor(
 			"Root"+common.ParGoPathDelimiter+"Var",
 			variantInfo,
 			emptyTableMap,
 			sh,
 		)
+		require.NoError(t, err)
 
 		require.NotNil(t, r)
 		require.Nil(t, r.MetadataTable)
@@ -238,7 +243,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			{Name: "Var", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
 			{Name: "Metadata", RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
 			{Name: "Value", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
-			{Name: "Typed_value", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
+			{Name: "Typed_value", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL)},
 		},
 	}
 
@@ -261,7 +266,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Value":    valueTable,
 		}
 
-		r := newVariantReconstructor(
+		r, err := newVariantReconstructor(
 			"Root"+common.ParGoPathDelimiter+"Var",
 			&schema.VariantSchemaInfo{
 				MetadataIdx:    2,
@@ -272,6 +277,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			tableMap,
 			sh,
 		)
+		require.NoError(t, err)
 
 		tableBgn := map[string]int{
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata": 0,
@@ -300,7 +306,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata": metadataTable,
 		}
 
-		r := newVariantReconstructor(
+		r, err := newVariantReconstructor(
 			"Root"+common.ParGoPathDelimiter+"Var",
 			&schema.VariantSchemaInfo{
 				MetadataIdx:    2,
@@ -311,6 +317,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			tableMap,
 			sh,
 		)
+		require.NoError(t, err)
 
 		tableBgn := map[string]int{
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata": 0,
@@ -336,7 +343,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata": metadataTable,
 		}
 
-		r := newVariantReconstructor(
+		r, err := newVariantReconstructor(
 			"Root"+common.ParGoPathDelimiter+"Var",
 			&schema.VariantSchemaInfo{
 				MetadataIdx:    2,
@@ -347,6 +354,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			tableMap,
 			sh,
 		)
+		require.NoError(t, err)
 
 		tableBgn := map[string]int{
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata": 0,
@@ -355,7 +363,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata": 1,
 		}
 
-		_, err := r.Reconstruct(0, tableBgn, tableEnd)
+		_, err = r.Reconstruct(0, tableBgn, tableEnd)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "unexpected metadata type")
 	})
@@ -379,7 +387,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Value":    valueTable,
 		}
 
-		r := newVariantReconstructor(
+		r, err := newVariantReconstructor(
 			"Root"+common.ParGoPathDelimiter+"Var",
 			&schema.VariantSchemaInfo{
 				MetadataIdx:    2,
@@ -390,6 +398,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			tableMap,
 			sh,
 		)
+		require.NoError(t, err)
 
 		tableBgn := map[string]int{
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata": 0,
@@ -424,7 +433,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Typed_value": typedValueTable,
 		}
 
-		r := newVariantReconstructor(
+		r, err := newVariantReconstructor(
 			"Root"+common.ParGoPathDelimiter+"Var",
 			&schema.VariantSchemaInfo{
 				MetadataIdx:    2,
@@ -435,6 +444,7 @@ func TestVariantReconstructor_Reconstruct(t *testing.T) {
 			tableMap,
 			sh,
 		)
+		require.NoError(t, err)
 
 		tableBgn := map[string]int{
 			"Root" + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata":    0,
@@ -521,7 +531,8 @@ func TestVariantReconstructor_Recursive(t *testing.T) {
 		break
 	}
 
-	r := newVariantReconstructor(path, info, &tableMap, sh)
+	r, err := newVariantReconstructor(path, info, &tableMap, sh)
+	require.NoError(t, err)
 
 	tableBgn := map[string]int{mKey: 0, vKey: 0, imKey: 0, ivKey: 0}
 	tableEnd := map[string]int{mKey: 1, vKey: 1, imKey: 1, ivKey: 1}
@@ -571,7 +582,8 @@ func TestVariantReconstructor_Reconstruct_Coverage(t *testing.T) {
 			break
 		}
 
-		r := newVariantReconstructor(path, info, &tableMap, sh)
+		r, err := newVariantReconstructor(path, info, &tableMap, sh)
+		require.NoError(t, err)
 
 		mKey := common.ParGoRootInName + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata"
 		vKey := common.ParGoRootInName + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Value"
@@ -579,7 +591,7 @@ func TestVariantReconstructor_Reconstruct_Coverage(t *testing.T) {
 		tableBgn := map[string]int{mKey: 0, vKey: 0}
 		tableEnd := map[string]int{mKey: 1, vKey: 1}
 
-		_, err := r.Reconstruct(0, tableBgn, tableEnd)
+		_, err = r.Reconstruct(0, tableBgn, tableEnd)
 		// Should error because we passed a struct as BYTE_ARRAY value
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "unexpected value type")
@@ -624,7 +636,8 @@ func TestVariantReconstructor_Reconstruct_Coverage(t *testing.T) {
 			break
 		}
 
-		r := newVariantReconstructor(path, info, &tableMap, sh)
+		r, err := newVariantReconstructor(path, info, &tableMap, sh)
+		require.NoError(t, err)
 
 		mKey := common.ParGoRootInName + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Metadata"
 		vKey := common.ParGoRootInName + common.ParGoPathDelimiter + "Var" + common.ParGoPathDelimiter + "Value"
@@ -826,7 +839,7 @@ func TestVariantReconstructor_reconstructValue_Coverage(t *testing.T) {
 		type VarGroupTyped struct {
 			Metadata   []byte `parquet:"name=Metadata, type=BYTE_ARRAY, repetitiontype=REQUIRED"`
 			Value      []byte `parquet:"name=Value, type=BYTE_ARRAY, repetitiontype=REQUIRED"`
-			TypedValue []byte `parquet:"name=TypedValue, type=BYTE_ARRAY, repetitiontype=REQUIRED"`
+			TypedValue string `parquet:"name=TypedValue, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=REQUIRED"`
 		}
 		sh3, _ := schema.NewSchemaHandlerFromStruct(new(struct {
 			Var VarGroupTyped `parquet:"name=Var, type=VARIANT, repetitiontype=REQUIRED"`
@@ -981,9 +994,12 @@ func BenchmarkVariantCollectionWidth(b *testing.B) {
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				r := newVariantReconstructor(path, sh.VariantSchemas[path], tables, sh)
+				r, err := newVariantReconstructor(path, sh.VariantSchemas[path], tables, sh)
+				if err != nil {
+					b.Fatal(err)
+				}
 				r.elementLevel = 1
-				_, err := r.collectionTable(begins, ends)
+				_, err = r.collectionTable(begins, ends)
 				if err != nil {
 					b.Fatal(err)
 				}

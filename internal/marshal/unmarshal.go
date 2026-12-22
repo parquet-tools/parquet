@@ -87,21 +87,22 @@ func computeTableBounds(tableMap *map[string]*layout.Table, bgn, end int) (map[s
 	return tableNeeds, tableBgn, tableEnd, true
 }
 
-func identifyVariants(schemaHandler *schema.SchemaHandler, tableNeeds map[string]*layout.Table, tableMap *map[string]*layout.Table) (map[string]*variantReconstructor, map[string]string) {
+func identifyVariants(schemaHandler *schema.SchemaHandler, tableNeeds map[string]*layout.Table, tableMap *map[string]*layout.Table) (map[string]*variantReconstructor, map[string]string, error) {
 	variantReconstructors := make(map[string]*variantReconstructor)
 	variantChildPaths := make(map[string]string)
-	if schemaHandler.VariantSchemas == nil {
-		return variantReconstructors, variantChildPaths
-	}
 	for variantPath, info := range schemaHandler.VariantSchemas {
-		variantReconstructors[variantPath] = newVariantReconstructor(variantPath, info, tableMap, schemaHandler)
+		r, err := newVariantReconstructor(variantPath, info, tableMap, schemaHandler)
+		if err != nil {
+			return nil, nil, err
+		}
+		variantReconstructors[variantPath] = r
 		for childPath := range tableNeeds {
 			if strings.HasPrefix(childPath, variantPath+common.ParGoPathDelimiter) {
 				variantChildPaths[childPath] = variantPath
 			}
 		}
 	}
-	return variantReconstructors, variantChildPaths
+	return variantReconstructors, variantChildPaths, nil
 }
 
 func buildTableContext(path []string, sh *schema.SchemaHandler) (tableContext, error) {
@@ -174,7 +175,10 @@ func Unmarshal(tableMap *map[string]*layout.Table, bgn, end int, dstInterface an
 	}
 
 	root := rootValue.Elem()
-	variantReconstructors, variantChildPaths := identifyVariants(schemaHandler, tableNeeds, tableMap)
+	variantReconstructors, variantChildPaths, err := identifyVariants(schemaHandler, tableNeeds, tableMap)
+	if err != nil {
+		return err
+	}
 
 	state := &unmarshalState{
 		schemaHandler: schemaHandler,
