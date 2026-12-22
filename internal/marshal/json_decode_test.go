@@ -90,7 +90,7 @@ func TestJSONRowDecoderReuse(t *testing.T) {
 	}
 }
 
-func TestStrictJSONDecoderBatchAllocations(t *testing.T) {
+func TestStrictJSONDecoderReuseAllocations(t *testing.T) {
 	const rows = 128
 	decoder := jsonRowDecoder{enforceUTF8: true}
 	row := `{"text":"abcdefghijklmnopqrstuvwxyz012345","n":9007199254740993}`
@@ -101,7 +101,7 @@ func TestStrictJSONDecoderBatchAllocations(t *testing.T) {
 			}
 		}
 	})
-	require.LessOrEqual(t, allocations, float64(11*rows), "strict decoding should retain per-batch state")
+	require.LessOrEqual(t, allocations, float64(11*rows), "strict decoding should retain its state between decodes")
 }
 
 func BenchmarkJSONRowDecoder(b *testing.B) {

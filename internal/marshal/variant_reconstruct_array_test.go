@@ -103,7 +103,7 @@ func shreddedArrayTables(t *testing.T, physical any, rows []any) (*schema.Schema
 	t.Helper()
 	sh, err := schema.NewSchemaHandlerFromStruct(physical)
 	require.NoError(t, err)
-	tables, err := Marshal(rows, sh)
+	tables, err := encodeRows(rows, sh)
 	require.NoError(t, err)
 	// Write the physical columns first, then read them with the file's VARIANT annotation.
 	sh.SchemaElements[sh.MapIndex[sh.PathMap.Children["V"].Path]].LogicalType = &format.LogicalType{VARIANT: format.NewVariantType()}

@@ -79,3 +79,18 @@ func TestRowEncoderRejectsInconsistentPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestRowEncoderListWithoutElement(t *testing.T) {
+	type row struct {
+		List []int32 `parquet:"name=list, type=LIST, valuetype=INT32"`
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
+	require.NoError(t, err)
+	// A LIST whose repeated group lost its Element child has nowhere to put a slice's elements.
+	list := sh.PathMap.Children["List"].Children["List"]
+	list.Children["Item"] = list.Children["Element"]
+	delete(list.Children, "Element")
+	re, err := NewRowEncoder(sh)
+	require.NoError(t, err)
+	require.EqualError(t, re.Append(row{List: []int32{1, 2}}), "unexpected slice for column list")
+}

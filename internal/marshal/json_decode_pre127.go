@@ -23,12 +23,12 @@ var exactJSONNumbers = jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, out 
 	return nil
 })
 
-// strictJSONDecoder retains jsonv2 buffers and its string cache between rows.
+// strictJSONDecoder retains jsonv2 buffers and its string cache between decodes.
 type strictJSONDecoder struct {
 	decoder jsontext.Decoder
 }
 
-// decode resets row state while retaining the decoder's reusable storage.
+// decode resets the decoder for new input while retaining its reusable storage.
 func (d *strictJSONDecoder) decode(input io.Reader) (any, error) {
 	// Preserve the existing duplicate-name and first-value semantics.
 	d.decoder.Reset(input, jsontext.AllowDuplicateNames(true))

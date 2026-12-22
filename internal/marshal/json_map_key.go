@@ -38,10 +38,10 @@ type writtenKey struct {
 }
 
 // mapKeyWriter writes the key at position j of a MAP and everything under it.
-type mapKeyWriter func(j int, key reflect.Value, stack []*Node) ([]*Node, error)
+type mapKeyWriter func(j int, key reflect.Value, stack []*jsonNode) ([]*jsonNode, error)
 
 // writeMapKeys writes keys in turn and rejects two that write the same key; it may reorder keys.
-func (d *jsonRowDecoder) writeMapKeys(keys []reflect.Value, keyPath string, sh *schema.SchemaHandler, res map[string]*layout.Table, stack []*Node, writeKey mapKeyWriter) ([]*Node, error) {
+func (d *jsonRowDecoder) writeMapKeys(keys []reflect.Value, keyPath string, sh *schema.SchemaHandler, res map[string]*layout.Table, stack []*jsonNode, writeKey mapKeyWriter) ([]*jsonNode, error) {
 	if len(keys) == 1 {
 		return writeKey(0, keys[0], stack)
 	}

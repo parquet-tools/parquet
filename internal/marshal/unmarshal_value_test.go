@@ -56,7 +56,7 @@ func TestSetPrimitiveValue_ComplexTypes(t *testing.T) {
 	original := []any{
 		FixedLenStruct{Data: []byte("test")},
 	}
-	tmap, err := Marshal(original, sh)
+	tmap, err := encodeRows(original, sh)
 	require.NoError(t, err)
 
 	dst := make([]FixedLenStruct, 0)
@@ -350,7 +350,7 @@ func TestUnmarshalVariantTargetShape(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sh, err := schema.NewSchemaHandlerFromStruct(reflect.New(reflect.TypeOf(tc.row)).Interface())
 			require.NoError(t, err)
-			tables, err := Marshal([]any{tc.row}, sh)
+			tables, err := encodeRows([]any{tc.row}, sh)
 			require.NoError(t, err)
 			dst := reflect.New(reflect.TypeOf(tc.target)).Interface()
 			done := make(chan error, 1)

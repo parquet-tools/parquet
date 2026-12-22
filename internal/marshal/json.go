@@ -13,7 +13,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
-func appendNilToChildTables(basePath string, node *Node, res map[string]*layout.Table) {
+func appendNilToChildTables(basePath string, node *jsonNode, res map[string]*layout.Table) {
 	for key, table := range res {
 		if common.IsChildPath(basePath, key) {
 			table.Values = append(table.Values, nil)
@@ -23,7 +23,7 @@ func appendNilToChildTables(basePath string, node *Node, res map[string]*layout.
 	}
 }
 
-func (d *jsonRowDecoder) marshalJSONRealMap(node *Node, pathStr string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node, opts []types.ValueOption) ([]*Node, error) {
+func (d *jsonRowDecoder) marshalJSONRealMap(node *jsonNode, pathStr string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *nodePool, stack []*jsonNode, opts []types.ValueOption) ([]*jsonNode, error) {
 	keys := node.Val.MapKeys()
 	pathStr = pathStr + common.ParGoPathDelimiter + "Key_value"
 	if len(keys) <= 0 {
@@ -37,12 +37,12 @@ func (d *jsonRowDecoder) marshalJSONRealMap(node *Node, pathStr string, res map[
 	structKey := isGroup(schemaHandler, keyIndex) && !schema.IsListAnnotated(keySchema) && !schema.IsMapAnnotated(keySchema) &&
 		(keySchema.LogicalType == nil || !keySchema.LogicalType.IsSetVARIANT())
 	rlNow, _ := schemaHandler.MaxRepetitionLevel(common.StrToPath(pathStr))
-	writeKey := func(j int, key reflect.Value, stack []*Node) ([]*Node, error) {
+	writeKey := func(j int, key reflect.Value, stack []*jsonNode) ([]*jsonNode, error) {
 		val, err := d.decodeMapKey(key.String(), keySchema, structKey)
 		if err != nil {
 			return nil, fmt.Errorf("at %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, keyPath.Path), err)
 		}
-		newNode := nodeBuf.GetNode()
+		newNode := nodeBuf.get()
 		newNode.PathMap = keyPath
 		newNode.Val = val
 		newNode.DL = node.DL + 1
@@ -64,7 +64,7 @@ func (d *jsonRowDecoder) marshalJSONRealMap(node *Node, pathStr string, res map[
 	for j := len(keys) - 1; j >= 0; j-- {
 		value := node.Val.MapIndex(keys[j]).Elem()
 
-		newNode := nodeBuf.GetNode()
+		newNode := nodeBuf.get()
 		newNode.PathMap = node.PathMap.Children["Key_value"].Children["Value"]
 		newNode.Val = value
 		newNode.DL = node.DL + 1
@@ -100,7 +100,7 @@ func (d *jsonRowDecoder) decodeMapKey(name string, keySchema *format.SchemaEleme
 	return reflect.ValueOf(scalar), nil
 }
 
-func marshalJSONStruct(node *Node, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node) ([]*Node, error) {
+func marshalJSONStruct(node *jsonNode, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *nodePool, stack []*jsonNode) ([]*jsonNode, error) {
 	keys := node.Val.MapKeys()
 	keysMap := make(map[string]int)
 	for j, key := range keys {
@@ -108,6 +108,7 @@ func marshalJSONStruct(node *Node, res map[string]*layout.Table, schemaHandler *
 		field := schema.StringToVariableName(name)
 		child := node.PathMap.Children[field]
 		if child == nil {
+			// JSON documents often carry properties the schema leaves out, so one is ignored.
 			continue
 		}
 		if previous, ok := keysMap[field]; ok {
@@ -128,7 +129,7 @@ func marshalJSONStruct(node *Node, res map[string]*layout.Table, schemaHandler *
 			appendNilToChildTables(child.Path, node, res)
 			continue
 		}
-		newNode := nodeBuf.GetNode()
+		newNode := nodeBuf.get()
 		newNode.PathMap = node.PathMap.Children[key]
 		newNode.Val = node.Val.MapIndex(keys[ki]).Elem()
 		newNode.RL = node.RL
@@ -150,7 +151,7 @@ func isKeyOnlyMap(sh *schema.SchemaHandler, idx int32) bool {
 }
 
 // marshalJSONList writes an array into the group's repeated level and the element it holds, named wrapper and element.
-func marshalJSONList(node *Node, pathStr, wrapper, element string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node) []*Node {
+func marshalJSONList(node *jsonNode, pathStr, wrapper, element string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *nodePool, stack []*jsonNode) []*jsonNode {
 	ln := node.Val.Len()
 	pathStr = pathStr + common.ParGoPathDelimiter + wrapper + common.ParGoPathDelimiter + element
 	if ln <= 0 {
@@ -159,7 +160,7 @@ func marshalJSONList(node *Node, pathStr, wrapper, element string, res map[strin
 	}
 	rlNow, _ := schemaHandler.MaxRepetitionLevel(common.StrToPath(pathStr))
 	for j := ln - 1; j >= 0; j-- {
-		newNode := nodeBuf.GetNode()
+		newNode := nodeBuf.get()
 		newNode.PathMap = node.PathMap.Children[wrapper].Children[element]
 		newNode.Val = node.Val.Index(j).Elem()
 		if j == 0 {
@@ -179,19 +180,21 @@ func marshalJSONList(node *Node, pathStr, wrapper, element string, res map[strin
 	return stack
 }
 
-func marshalJSONRepeated(node *Node, pathStr string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node) ([]*Node, error) {
+// marshalJSONRepeated stacks a REPEATED field's elements; only a VARIANT takes a null one, as the VARIANT null.
+func marshalJSONRepeated(node *jsonNode, pathStr string, se *format.SchemaElement, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *nodePool, stack []*jsonNode) ([]*jsonNode, error) {
 	ln := node.Val.Len()
 	if ln <= 0 {
 		appendNilToChildTables(node.PathMap.Path, node, res)
 		return stack, nil
 	}
+	variant := se.LogicalType != nil && se.LogicalType.VARIANT != nil
 	rlNow, _ := schemaHandler.MaxRepetitionLevel(common.StrToPath(pathStr))
 	for j := ln - 1; j >= 0; j-- {
 		value := node.Val.Index(j).Elem()
-		if !value.IsValid() {
+		if !value.IsValid() && !variant {
 			return nil, fmt.Errorf("column %s is REPEATED and cannot take a JSON null element", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		}
-		newNode := nodeBuf.GetNode()
+		newNode := nodeBuf.get()
 		newNode.PathMap = node.PathMap
 		newNode.Val = value
 		if j == 0 {
@@ -205,7 +208,7 @@ func marshalJSONRepeated(node *Node, pathStr string, res map[string]*layout.Tabl
 	return stack, nil
 }
 
-func marshalJSONPrimitive(node *Node, se *format.SchemaElement, res map[string]*layout.Table, opts []types.ValueOption) error {
+func marshalJSONPrimitive(node *jsonNode, se *format.SchemaElement, res map[string]*layout.Table, opts []types.ValueOption) error {
 	table := res[node.PathMap.Path]
 	val, err := types.JSONTypeToParquetTypeWithLogical(node.Val, se.Type, se.ConvertedType, se.LogicalType, int(se.GetTypeLength()), int(se.GetScale()), opts...)
 	if err != nil {
@@ -217,7 +220,7 @@ func marshalJSONPrimitive(node *Node, se *format.SchemaElement, res map[string]*
 	return nil
 }
 
-func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node, opts []types.ValueOption) ([]*Node, error) {
+func (d *jsonRowDecoder) processJSONNode(node *jsonNode, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *nodePool, stack []*jsonNode, opts []types.ValueOption) ([]*jsonNode, error) {
 	pathStr := node.PathMap.Path
 	schemaIndex, ok := schemaHandler.MapIndex[pathStr]
 	if !ok {
@@ -226,16 +229,16 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 
 	se := schemaHandler.SchemaElements[schemaIndex]
 
-	if newStack, handled, err := HandleVariant(node, se, res, schemaHandler, nodeBuf, stack); err != nil {
+	if handled, err := handleVariant(node, se, res, schemaHandler); err != nil {
 		return nil, fmt.Errorf("handle variant for %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr), err)
 	} else if handled {
-		return newStack, nil
+		return stack, nil
 	}
 
-	if newStack, handled, err := HandleUnknown(node, se, res, stack); err != nil {
+	if handled, err := handleUnknown(node, se, res); err != nil {
 		return nil, fmt.Errorf("column %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr), err)
 	} else if handled {
-		return newStack, nil
+		return stack, nil
 	}
 
 	// JSON null has no type. OPTIONAL makes it a null at the level reached and a whole REPEATED
@@ -288,7 +291,7 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 		if se.GetRepetitionType() != format.FieldRepetitionType_REPEATED {
 			return nil, fmt.Errorf("column %s is not repeated and cannot take a JSON array", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		}
-		return marshalJSONRepeated(node, pathStr, res, schemaHandler, nodeBuf, stack)
+		return marshalJSONRepeated(node, pathStr, se, res, schemaHandler, nodeBuf, stack)
 	default:
 		if err := marshalJSONPrimitive(node, se, res, opts); err != nil {
 			return nil, fmt.Errorf("marshal JSON primitive for %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr), err)
@@ -298,7 +301,7 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 }
 
 // processJSONSubtree writes node and everything under it, using stack above its current top.
-func (d *jsonRowDecoder) processJSONSubtree(node *Node, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node, opts []types.ValueOption) ([]*Node, error) {
+func (d *jsonRowDecoder) processJSONSubtree(node *jsonNode, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *nodePool, stack []*jsonNode, opts []types.ValueOption) ([]*jsonNode, error) {
 	base := len(stack)
 	stack = append(stack, node)
 	for len(stack) > base {
@@ -310,35 +313,4 @@ func (d *jsonRowDecoder) processJSONSubtree(node *Node, res map[string]*layout.T
 		}
 	}
 	return stack, nil
-}
-
-// MarshalJSON converts JSON rows to column tables, reading values under opts.
-func MarshalJSON(ss []any, schemaHandler *schema.SchemaHandler, opts ...types.ValueOption) (tb *map[string]*layout.Table, err error) {
-	res, err := setupTableMap(schemaHandler, len(ss))
-	if err != nil {
-		return nil, fmt.Errorf("setup table map: %w", err)
-	}
-	decoder := jsonRowDecoder{enforceUTF8: types.NewValueConfig(opts...).EnforceUTF8}
-	pathMap := schemaHandler.PathMap
-	nodeBuf := NewNodeBuf(1)
-
-	stack := make([]*Node, 0, 100)
-	for i := range ss {
-		stack = stack[:0]
-		nodeBuf.Reset()
-
-		ui, err := decoder.decode(ss[i])
-		if err != nil {
-			return nil, fmt.Errorf("decode JSON row %d: %w", i, err)
-		}
-
-		node := nodeBuf.GetNode()
-		node.Val = reflect.ValueOf(ui)
-		node.PathMap = pathMap
-		if stack, err = decoder.processJSONSubtree(node, res, schemaHandler, nodeBuf, stack, opts); err != nil {
-			return nil, fmt.Errorf("process JSON node row %d: %w", i, err)
-		}
-	}
-
-	return &res, nil
 }

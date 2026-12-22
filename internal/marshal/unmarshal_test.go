@@ -1,7 +1,6 @@
 package marshal
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -27,37 +26,9 @@ type Class struct {
 	Required []string `parquet:"name=required, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
 }
 
-func (c Class) String() string {
-	id := "nil"
-	if c.ID != nil {
-		id = fmt.Sprintf("%d", *c.ID)
-	}
-	res := fmt.Sprintf("{Name:%s, ID:%v, Required:%s}", c.Name, id, fmt.Sprint(c.Required))
-	return res
-}
-
-func (s Student) String() string {
-	weight := "nil"
-	if s.Weight != nil {
-		weight = fmt.Sprintf("%d", *s.Weight)
-	}
-
-	cs := "{"
-	for key, classes := range *s.Classes {
-		s := string(key) + ":["
-		for _, class := range classes {
-			s += (*class).String() + ","
-		}
-		s += "]"
-		cs += s
-	}
-	cs += "}"
-	res := fmt.Sprintf("{Name:%s, Age:%d, Weight:%s, Classes:%s}", s.Name, s.Age, weight, cs)
-	return res
-}
-
-func TestMarshalUnmarshal(t *testing.T) {
-	schemaHandler, _ := schema.NewSchemaHandlerFromStruct(new(Student))
+func TestUnmarshalRoundTrip(t *testing.T) {
+	schemaHandler, err := schema.NewSchemaHandlerFromStruct(new(Student))
+	require.NoError(t, err)
 
 	math01ID := int64(1)
 	math01 := Class{
@@ -105,19 +76,12 @@ func TestMarshalUnmarshal(t *testing.T) {
 	stus := make([]any, 0)
 	stus = append(stus, stu01, stu02)
 
-	src, _ := Marshal(stus, schemaHandler)
+	src, err := encodeRows(stus, schemaHandler)
+	require.NoError(t, err)
 
-	for range *src {
-		// Iteration over marshaled data for testing
-	}
-
-	dst := make([]Student, 0)
-	// return error till we can change function signature
-	_ = Unmarshal(src, 0, len(stus), &dst, schemaHandler)
-
-	s0 := fmt.Sprint(stus)
-	s1 := fmt.Sprint(dst)
-	require.Equal(t, s0, s1)
+	var dst []Student
+	require.NoError(t, Unmarshal(src, 0, len(stus), &dst, schemaHandler))
+	require.Equal(t, []Student{stu01, stu02}, dst)
 }
 
 func TestUnmarshal_PanicZeroValue(t *testing.T) {
@@ -155,7 +119,7 @@ func TestUnmarshalStringToByteArray(t *testing.T) {
 		ByteStruct{Data: "world"},
 	}
 
-	tableMap, err := Marshal(original, sh)
+	tableMap, err := encodeRows(original, sh)
 	require.NoError(t, err)
 
 	dst := make([]ByteStruct, 0)
@@ -184,7 +148,7 @@ func TestUnmarshal_ErrorHandling_ReflectionSafety(t *testing.T) {
 
 		// First, test with a properly structured simple case
 		src := []SimpleTestStruct{{Name: "test"}}
-		marshaled, err := Marshal([]any{src[0]}, schemaHandler)
+		marshaled, err := encodeRows([]any{src[0]}, schemaHandler)
 		require.NoError(t, err)
 
 		dst := make([]SimpleTestStruct, 0)
@@ -197,7 +161,7 @@ func TestUnmarshal_ErrorHandling_ReflectionSafety(t *testing.T) {
 	t.Run("test_nil_destination_handling", func(t *testing.T) {
 		// Test nil destination - this should return a clear error, not panic
 		src := []SimpleTestStruct{{Name: "test"}}
-		marshaled, err := Marshal([]any{src[0]}, schemaHandler)
+		marshaled, err := encodeRows([]any{src[0]}, schemaHandler)
 		require.NoError(t, err)
 
 		err = Unmarshal(marshaled, 0, 1, nil, schemaHandler)
@@ -219,7 +183,7 @@ func TestUnmarshal_EdgeCases_InvalidValues(t *testing.T) {
 		// Test with empty data - this should not panic with the new safety checks
 		marshaledData := make([]any, 0)
 
-		marshaled, err := Marshal(marshaledData, schemaHandler)
+		marshaled, err := encodeRows(marshaledData, schemaHandler)
 		require.NoError(t, err)
 
 		dst := make([]SimpleStruct, 0)
@@ -232,7 +196,7 @@ func TestUnmarshal_EdgeCases_InvalidValues(t *testing.T) {
 		// The main improvement is that the code now has extensive error handling
 		// and safety checks to prevent panics. This test verifies basic functionality.
 		src := []SimpleStruct{{Name: "test"}}
-		marshaled, err := Marshal([]any{src[0]}, schemaHandler)
+		marshaled, err := encodeRows([]any{src[0]}, schemaHandler)
 		require.NoError(t, err)
 
 		dst := make([]SimpleStruct, 0)
@@ -257,7 +221,7 @@ func TestUnmarshal_ReflectionSafety_TypeConversion(t *testing.T) {
 	t.Run("valid_type_conversion", func(t *testing.T) {
 		// Test with valid data that should work
 		src := []ConversionTestStruct{{IntField: 42, StringField: "test"}}
-		marshaled, err := Marshal([]any{src[0]}, schemaHandler)
+		marshaled, err := encodeRows([]any{src[0]}, schemaHandler)
 		require.NoError(t, err)
 
 		dst := make([]ConversionTestStruct, 0)
@@ -280,7 +244,7 @@ func TestUnmarshal_ReflectionSafety_TypeConversion(t *testing.T) {
 			marshaledData[i] = s
 		}
 
-		marshaled, err := Marshal(marshaledData, schemaHandler)
+		marshaled, err := encodeRows(marshaledData, schemaHandler)
 		require.NoError(t, err)
 
 		// Unmarshal the data back
@@ -307,7 +271,7 @@ func TestUnmarshal_TypeConversionAndNilHandling(t *testing.T) {
 
 	// Start with a valid marshal
 	src := Conv{A: 123}
-	tmap, err := Marshal([]any{src}, sh)
+	tmap, err := encodeRows([]any{src}, sh)
 	require.NoError(t, err)
 
 	// Force a type conversion path: replace the value with int32 to trigger reflect.Value.Convert
@@ -348,7 +312,7 @@ func TestUnmarshal_FieldNotFound(t *testing.T) {
 	require.NoError(t, err)
 
 	src := Pair{A: 10, B: 20}
-	tmap, err := Marshal([]any{src}, sh)
+	tmap, err := encodeRows([]any{src}, sh)
 	require.NoError(t, err)
 
 	// Field not found: mutate a table path to a non-existent field name to hit the error branch
@@ -391,7 +355,7 @@ func TestUnmarshal_MapAndList_MultipleEntries(t *testing.T) {
 		items[i] = src[i]
 	}
 
-	tmap, err := Marshal(items, sh)
+	tmap, err := encodeRows(items, sh)
 	require.NoError(t, err)
 
 	// Unmarshal back and ensure data integrity; this also exercises slice/map stacks flushing
@@ -571,7 +535,7 @@ func TestUnmarshal_ByteSlice(t *testing.T) {
 		ByteSliceStruct{Data: []byte("hello")},
 	}
 
-	tmap, err := Marshal(original, sh)
+	tmap, err := encodeRows(original, sh)
 	require.NoError(t, err)
 
 	dst := make([]ByteSliceStruct, 0)
@@ -597,7 +561,7 @@ func TestUnmarshal_NestedRepeatedWithoutListAnnotation(t *testing.T) {
 
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	tmap, err := Marshal(src, sh)
+	tmap, err := encodeRows(src, sh)
 	require.NoError(t, err)
 
 	dst := []row{}
@@ -617,7 +581,7 @@ func TestUnmarshal_LogicalTypeOnlyList(t *testing.T) {
 	list := sh.SchemaElements[sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+"Values"]]
 	list.ConvertedType = nil
 	list.LogicalType = &format.LogicalType{LIST: format.NewListType()}
-	tmap, err := Marshal(src, sh)
+	tmap, err := encodeRows(src, sh)
 	require.NoError(t, err)
 
 	dst := []row{}

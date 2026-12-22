@@ -968,7 +968,7 @@ func BenchmarkVariantCollectionWidth(b *testing.B) {
 			for i := range values {
 				values[i] = int32(i)
 			}
-			tables, err := Marshal([]any{row{values}}, sh)
+			tables, err := encodeRows([]any{row{values}}, sh)
 			require.NoError(b, err)
 			for i := range width {
 				path := []string{common.ParGoRootInName, fmt.Sprintf("Other%d", i)}
