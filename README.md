@@ -782,11 +782,14 @@ The reader recognizes LIST and MAP groups by their annotation and structure.
 - A group annotated `MAP_KEY_VALUE` that is not inside a MAP reads as a MAP. Some old writers used that annotation in place of `MAP`, and the spec's backward-compatibility rules accept it.
 - A MAP may omit its value. Go has no map type for keys alone, so such a MAP reads as a struct holding its repeated group. PyArrow and Polars read it as a list of keys.
 
-Writers always use the spec's MAP layout, whatever schema they are given:
+Writers always use the spec's LIST and MAP level names, whatever schema they are given:
 
-- The repeated group and its fields are named `key_value`, `key` and `value`, or just `key_value` and `key` in a MAP without a value. A JSON schema, `*parquet.SchemaHandler` or `[]*format.SchemaElement` that names them otherwise, such as a schema copied from an Impala file, used to keep its names. LIST levels still keep theirs.
+- A three-level LIST's repeated group and element are named `list` and `element`.
+- A MAP's repeated group and its fields are named `key_value`, `key` and `value`, or just `key_value` and `key` in a MAP without a value.
+- A legacy LIST whose repeated field is the element itself keeps that layout. A group named `array` keeps its name. A `<list>_tuple` group whose only field is not repeated is the element only because of its name, so it is renamed with its LIST, such as `value_tuple` for a MAP value. The original schema still reads the file.
+- A JSON schema, `*parquet.SchemaHandler` or `[]*format.SchemaElement` with other names used to keep them. Examples are a schema copied from an Athena or Impala file, and a JSON `type=LIST` field whose element has another name.
 - A MAP annotated `MAP_KEY_VALUE` is written as `MAP`.
-- `WithColumnEncrypted` paths use these names too, so a key column is `parquet.PathToStr([]string{"m", "key_value", "key"})`.
+- `WithColumnEncrypted` paths use these names too, so a MAP key column is `parquet.PathToStr([]string{"m", "key_value", "key"})` and a LIST element column is `parquet.PathToStr([]string{"l", "list", "element"})`.
 
 ## Encoding Support
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -141,7 +142,8 @@ func TestJSONWriterRejectsRowAndContinues(t *testing.T) {
 }
 
 func TestJSONWriterListElementNames(t *testing.T) {
-	// The footer keeps the schema's element name, and both a struct and the JSON schema read it back.
+	// The footer takes the spec's names whatever the schema calls the element, and both a struct
+	// and the JSON schema read it back.
 	type listRow struct {
 		Tags []int32 `parquet:"name=tags, type=LIST, valuetype=INT32"`
 	}
@@ -159,7 +161,7 @@ func TestJSONWriterListElementNames(t *testing.T) {
 			r, err := parquet.NewReader[listRow](ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, r.Close()) }()
-			require.Equal(t, []string{"tags", "list", element}, r.Footer().RowGroups[0].Columns[0].MetaData.PathInSchema)
+			require.Equal(t, []string{"tags", "list", "element"}, r.Footer().RowGroups[0].Columns[0].MetaData.PathInSchema)
 			var rows []listRow
 			for row, err := range r.Rows(ctx) {
 				require.NoError(t, err)
@@ -179,6 +181,72 @@ func TestJSONWriterListElementNames(t *testing.T) {
 			got, err := json.Marshal(values)
 			require.NoError(t, err)
 			require.JSONEq(t, `[{"tags":[1,2]},{"tags":[]}]`, string(got))
+		})
+	}
+}
+
+func TestJSONWriterLegacyListRoundTrip(t *testing.T) {
+	// The writer renames these LISTs' levels, and the original schema still reads the file.
+	group := func(tag string, fields ...string) string {
+		return `{"Tag":"` + tag + `","Fields":[` + strings.Join(fields, ",") + `]}`
+	}
+	tuple := func(list string) string {
+		return group("name="+list+"_tuple, repetitiontype=REPEATED", `{"Tag":"name=x, type=INT32"}`)
+	}
+	tests := map[string]struct {
+		schema string
+		rows   []string
+		path   []string // of the x column in the file
+	}{
+		"list_element": {
+			schema: group("name=root", group("name=l, convertedtype=LIST", group("name=bag, repetitiontype=REPEATED",
+				group("name=inner, convertedtype=LIST", tuple("inner"))))),
+			rows: []string{`{"l":[[{"x":1},{"x":2}],[]]}`, `{"l":[]}`},
+			path: []string{"l", "list", "element", "element_tuple", "x"},
+		},
+		"map_value": {
+			schema: group("name=root", group("name=m, convertedtype=MAP", group("name=entries, repetitiontype=REPEATED",
+				`{"Tag":"name=k, type=INT32"}`, group("name=v, convertedtype=LIST", tuple("v"))))),
+			rows: []string{`{"m":{"1":[{"x":5}],"2":[]}}`},
+			path: []string{"m", "key_value", "value", "value_tuple", "x"},
+		},
+		"array": {
+			schema: group("name=root", group("name=l, convertedtype=LIST", group("name=bag, repetitiontype=REPEATED",
+				group("name=inner, convertedtype=LIST", group("name=array, repetitiontype=REPEATED", `{"Tag":"name=x, type=INT32"}`))))),
+			rows: []string{`{"l":[[{"x":1}]]}`},
+			path: []string{"l", "list", "element", "array", "x"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			var out bytes.Buffer
+			w, err := parquet.NewJSONWriter(ctx, tt.schema, &out)
+			require.NoError(t, err)
+			for _, row := range tt.rows {
+				require.NoError(t, w.Write(ctx, row))
+			}
+			require.NoError(t, w.Close())
+
+			r, err := parquet.NewReader[any](ctx, bytes.NewReader(out.Bytes()), int64(out.Len()))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.Close()) }()
+			columns := r.Footer().RowGroups[0].Columns
+			require.Equal(t, tt.path, columns[len(columns)-1].MetaData.PathInSchema)
+			require.NoError(t, r.SetSchemaFromJSON(tt.schema))
+			var got []string
+			for row, err := range r.Rows(ctx) {
+				require.NoError(t, err)
+				converted, err := parquet.ConvertToJSONFriendly(row, r.Schema())
+				require.NoError(t, err)
+				data, err := json.Marshal(converted)
+				require.NoError(t, err)
+				got = append(got, string(data))
+			}
+			require.Len(t, got, len(tt.rows))
+			for i, row := range tt.rows {
+				require.JSONEq(t, row, got[i])
+			}
 		})
 	}
 }

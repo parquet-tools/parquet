@@ -176,37 +176,6 @@ func TestNewSchemaHandlerFromJSONMapNames(t *testing.T) {
 	}
 }
 
-func TestUseSpecMapNames(t *testing.T) {
-	legacy := mapSchema("map", "key", "value")
-	legacy[1].ConvertedType = common.ToPtr(format.ConvertedType_MAP_KEY_VALUE)
-	tests := map[string]struct {
-		schema []*format.SchemaElement
-		inPath []string // of the second field
-		exPath []string
-	}{
-		"custom_names":  {schema: mapSchema("entries", "k", "v"), inPath: []string{"Root", "M", "Key_value", "Value"}, exPath: []string{"root", "m", "key_value", "value"}},
-		"swapped_names": {schema: mapSchema("key_value", "value", "key"), inPath: []string{"Root", "M", "Key_value", "Value"}, exPath: []string{"root", "m", "key_value", "value"}},
-		"legacy_map":    {schema: legacy, inPath: []string{"Root", "M", "Key_value", "Value"}, exPath: []string{"root", "m", "key_value", "value"}},
-		"not_a_map":     {schema: mapSchema("entries", "k", "v", "w"), inPath: []string{"Root", "M", "Entries", "V"}, exPath: []string{"root", "m", "entries", "v"}},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			original := common.CloneMetadata(tt.schema)
-			sh, err := NewSchemaHandlerFromSchemaList(tt.schema)
-			require.NoError(t, err)
-			// A handler without a cached children map builds one.
-			sh.childrenMap = nil
-			UseSpecMapNames(sh)
-			require.Equal(t, common.PathToStr(tt.inPath), sh.ExPathToInPath[common.PathToStr(tt.exPath)])
-			require.Equal(t, format.ConvertedType_MAP, sh.SchemaElements[1].GetConvertedType())
-			lt := sh.SchemaElements[1].LogicalType
-			require.Equal(t, name == "legacy_map", lt != nil && lt.IsSetMAP())
-			// The caller's elements keep the legacy annotation.
-			require.Equal(t, original, tt.schema)
-		})
-	}
-}
-
 func TestIsMapKeyValue(t *testing.T) {
 	sh, err := NewSchemaHandlerFromSchemaList(mapSchema("entries", "k", "v"))
 	require.NoError(t, err)
@@ -260,7 +229,7 @@ func TestKeyOnlyMap(t *testing.T) {
 			require.Equal(t, reflect.Struct, got.Kind())
 			require.False(t, ReadsAsMap(sh, 1))
 
-			UseSpecMapNames(sh)
+			UseSpecNames(sh)
 			require.Equal(t, keyPath, sh.ExPathToInPath[common.PathToStr([]string{"root", "m", "key_value", "key"})])
 			require.Equal(t, format.ConvertedType_MAP, sh.SchemaElements[1].GetConvertedType())
 		})

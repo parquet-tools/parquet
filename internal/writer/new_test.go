@@ -350,3 +350,91 @@ func TestNewParquetWriterMapNames(t *testing.T) {
 		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(common.PathToStr([]string{"m", "entries", "v"})))
 	require.ErrorContains(t, err, "path m.entries.v does not match any schema column")
 }
+
+func TestNewParquetWriterListNames(t *testing.T) {
+	optional, repeated := format.FieldRepetitionType_OPTIONAL, format.FieldRepetitionType_REPEATED
+	footerSchema := func(wrapper, element string) []*format.SchemaElement {
+		return []*format.SchemaElement{
+			{Name: "root", NumChildren: common.ToPtr(int32(1))},
+			{Name: "l", RepetitionType: &optional, ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
+			{Name: wrapper, RepetitionType: &repeated, NumChildren: common.ToPtr(int32(1))},
+			{Name: element, RepetitionType: &optional, Type: common.ToPtr(format.Type_INT32)},
+		}
+	}
+	customHandler, err := schema.NewSchemaHandlerFromSchemaList(footerSchema("bag", "array_element"))
+	require.NoError(t, err)
+	const athenaJSON = `{"Tag":"name=root","Fields":[{"Tag":"name=l, repetitiontype=OPTIONAL, convertedtype=LIST","Fields":[
+		{"Tag":"name=bag, repetitiontype=REPEATED","Fields":[{"Tag":"name=array_element, type=INT32, repetitiontype=OPTIONAL"}]}]}]}`
+
+	tests := map[string]struct {
+		obj     any
+		setJSON string
+	}{
+		"json_list_type": {obj: `{"Tag":"name=root","Fields":[{"Tag":"name=l, type=LIST, repetitiontype=OPTIONAL","Fields":[
+			{"Tag":"name=e, type=INT32, repetitiontype=OPTIONAL"}]}]}`},
+		"json_group":          {obj: athenaJSON},
+		"set_json":            {setJSON: athenaJSON},
+		"athena_footer":       {obj: footerSchema("bag", "array_element")},
+		"spark_legacy_footer": {obj: footerSchema("bag", "array")},
+		"arrow_item_footer":   {obj: footerSchema("list", "item")},
+		"custom_handler":      {obj: customHandler},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			pw, err := NewParquetWriter(context.Background(), &buf, tt.obj, WithNP(1),
+				WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(common.PathToStr([]string{"l", "list", "element"})))
+			require.NoError(t, err)
+			if tt.setJSON != "" {
+				require.NoError(t, pw.SetSchemaHandlerFromJSON(tt.setJSON))
+			}
+			require.NoError(t, pw.Write(context.Background(), map[string]any{"L": []*int32{common.ToPtr(int32(1)), nil}}))
+			require.NoError(t, pw.WriteStop(context.Background()))
+
+			type row struct {
+				L []*int32 `parquet:"name=l, type=LIST, repetitiontype=OPTIONAL, valuetype=INT32, valuerepetitiontype=OPTIONAL"`
+			}
+			pf := bytes.NewReader(buf.Bytes())
+			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), new(row), reader.WithNP(1),
+				reader.WithFooterKey([]byte("0123456789abcdef")))
+			require.NoError(t, err)
+			defer func() { _ = pr.ReadStop(context.Background()) }()
+			var names []string
+			for _, element := range pr.Footer.Schema[2:] {
+				names = append(names, element.GetName())
+			}
+			require.Equal(t, []string{"list", "element"}, names)
+			rows, err := pr.ReadByNumber(context.Background(), 1)
+			require.NoError(t, err)
+			require.Equal(t, []any{row{L: []*int32{common.ToPtr(int32(1)), nil}}}, rows)
+		})
+	}
+
+	// The writer renames its own copy, so the caller's handler keeps its names.
+	require.Equal(t, "bag", customHandler.Infos[2].ExName)
+	require.Contains(t, customHandler.ExPathToInPath, common.PathToStr([]string{"root", "l", "bag", "array_element"}))
+	// Options name the columns as the file will.
+	_, err = NewParquetWriter(context.Background(), new(bytes.Buffer), athenaJSON,
+		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(common.PathToStr([]string{"l", "bag", "array_element"})))
+	require.ErrorContains(t, err, "path l.bag.array_element does not match any schema column")
+}
+
+func TestNewParquetWriterKeepsLegacyListNames(t *testing.T) {
+	// The repeated group is the element itself when it is named array or <list>_tuple, so it keeps its name.
+	for _, wrapper := range []string{"array", "l_tuple"} {
+		t.Run(wrapper, func(t *testing.T) {
+			jsonSchema := `{"Tag":"name=root","Fields":[{"Tag":"name=l, convertedtype=LIST","Fields":[
+				{"Tag":"name=` + wrapper + `, repetitiontype=REPEATED","Fields":[{"Tag":"name=x, type=INT32"}]}]}]}`
+			var buf bytes.Buffer
+			pw, err := NewParquetWriter(context.Background(), &buf, jsonSchema, WithNP(1))
+			require.NoError(t, err)
+			require.NoError(t, pw.WriteStop(context.Background()))
+			pf := bytes.NewReader(buf.Bytes())
+			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
+			require.NoError(t, err)
+			defer func() { _ = pr.ReadStop(context.Background()) }()
+			require.Equal(t, wrapper, pr.Footer.Schema[2].GetName())
+			require.Equal(t, "x", pr.Footer.Schema[3].GetName())
+		})
+	}
+}
