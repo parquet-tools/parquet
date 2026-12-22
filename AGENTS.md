@@ -78,7 +78,7 @@ When asked to “check how other libraries deal with it”, use the readers, wri
 - `make work` generates the gitignored `go.work` that connects all modules for local development. Never commit `go.work` or `replace` directives.
 - `make standalone-test` tests the root and every adapter with `GOWORK=off` against the versions their `go.mod` files require. A change an adapter needs from the root cannot pass until the root is released, so stage it: land the root change, release, then update the adapter in a follow-up PR. Do not plan on bypassing the required check.
 - The root `go.mod` `go` directive stays at the current Go release minus two, which CI's `check-go-version` job enforces; keep the sub-modules and `example/` on the same version.
-- Before v1, breaking changes are allowed without compatibility shims. Mark them `feat!` or `refactor!`, add a migration note to the README, and release them as a minor version.
+- From v1 the public API is stable. A breaking change needs a new major version with its `/vN` module path and a migration note in the README. Fixes ship as patch releases and new features as minor ones.
 - A release tags the root `vX.Y.Z` and every `source/<name>/vX.Y.Z` on the same commit, with signed annotated tags whose message is `Release <tag>`. Push the root tag on its own so `release.yml` creates the GitHub release; GitHub sends no push event when more than three tags are pushed at once. Then bump `example/go.mod` to the new tags and confirm `cd example && GOWORK=off go build -tags example ./...` passes.
 
 ---
