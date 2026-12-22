@@ -194,6 +194,10 @@ func (r *columnResolver) collectionAlias(rootInName, rootExName string, path []s
 	fileExPath := r.file.sh.GetRootExName()
 	for i := 0; i < len(path); i++ {
 		fileExPath += common.ParGoPathDelimiter + path[i]
+		if next, ok := r.legacyListStep(inPath, fileExPath); ok {
+			inPath, exPath = next, sh.InPathToExPath[next]
+			continue
+		}
 		if i+1 < len(path) {
 			if next, ok := r.collectionStep(inPath, fileExPath, path[i+1]); ok {
 				inPath, exPath = next, sh.InPathToExPath[next]
@@ -222,6 +226,27 @@ func (r *columnResolver) collectionStep(inPath, fileExPath, child string) (strin
 		return mapFieldInPath(r.reader.sh, inPath, pos)
 	}
 	return "", false
+}
+
+// legacyListStep maps the file field at fileExPath into the reader LIST at inPath by position.
+func (r *columnResolver) legacyListStep(inPath, fileExPath string) (string, bool) {
+	// Both fields must be the element itself, so the struct layer such a field may hold is kept.
+	elemIdx, ok := schema.LegacyListElement(r.reader.sh, r.reader.sh.MapIndex[inPath])
+	if !ok || !isFileLegacyListElement(&r.file, fileExPath, r.caseInsensitive) {
+		return "", false
+	}
+	return r.reader.sh.IndexMap[elemIdx], true
+}
+
+// isFileLegacyListElement reports whether the file element at exPath is the repeated field of a LIST and the element itself.
+func isFileLegacyListElement(file *schemaPaths, exPath string, caseInsensitive bool) bool {
+	inPath, ok := file.lookup(exPath, caseInsensitive)
+	if !ok {
+		return false
+	}
+	path := common.StrToPath(inPath)
+	elemIdx, ok := schema.LegacyListElement(file.sh, file.sh.MapIndex[common.PathToStr(path[:len(path)-1])])
+	return ok && elemIdx == file.sh.MapIndex[inPath]
 }
 
 // isFileMapKeyValue reports whether the file element at exPath is a MAP's key_value group.

@@ -1980,3 +1980,44 @@ func TestNonComparableMapKey(t *testing.T) {
 	require.ErrorContains(t, err, "non-comparable")
 	require.ErrorContains(t, err, "entries")
 }
+
+// listElement builds a schema element: a group when numChildren is positive, else an INT32 leaf.
+func listElement(name string, repetition format.FieldRepetitionType, converted *format.ConvertedType, numChildren int32) *format.SchemaElement {
+	elem := &format.SchemaElement{Name: name, RepetitionType: common.ToPtr(repetition), ConvertedType: converted}
+	if numChildren > 0 {
+		elem.NumChildren = common.ToPtr(numChildren)
+	} else {
+		elem.Type = common.ToPtr(format.Type_INT32)
+	}
+	return elem
+}
+
+func TestLegacyListElement(t *testing.T) {
+	required, optional, repeated := format.FieldRepetitionType_REQUIRED, format.FieldRepetitionType_OPTIONAL, format.FieldRepetitionType_REPEATED
+	list := common.ToPtr(format.ConvertedType_LIST)
+	root := &format.SchemaElement{Name: "root", NumChildren: common.ToPtr(int32(1))}
+	tests := map[string]struct {
+		schema []*format.SchemaElement
+		want   bool
+	}{
+		"two_level":    {schema: []*format.SchemaElement{root, listElement("l", optional, list, 1), listElement("e", repeated, nil, 0)}, want: true},
+		"array":        {schema: []*format.SchemaElement{root, listElement("l", optional, list, 1), listElement("array", repeated, nil, 1), listElement("x", optional, nil, 0)}, want: true},
+		"tuple":        {schema: []*format.SchemaElement{root, listElement("l", optional, list, 1), listElement("l_tuple", repeated, nil, 1), listElement("x", optional, nil, 0)}, want: true},
+		"three_level":  {schema: []*format.SchemaElement{root, listElement("l", optional, list, 1), listElement("bag", repeated, nil, 1), listElement("x", optional, nil, 0)}},
+		"not_repeated": {schema: []*format.SchemaElement{root, listElement("l", optional, list, 1), listElement("x", required, nil, 0)}},
+		"not_a_list":   {schema: []*format.SchemaElement{root, listElement("l", optional, nil, 1), listElement("e", repeated, nil, 0)}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			sh, err := NewSchemaHandlerFromSchemaList(tt.schema)
+			require.NoError(t, err)
+			got, ok := LegacyListElement(sh, 1)
+			require.Equal(t, tt.want, ok)
+			if ok {
+				require.Equal(t, int32(2), got)
+			}
+			_, ok = LegacyListElement(sh, int32(len(tt.schema)))
+			require.False(t, ok)
+		})
+	}
+}
