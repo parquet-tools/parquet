@@ -164,6 +164,18 @@ func TestStandaloneSchemaValidation(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, sh.SchemaElements[1].LogicalType)
 	}
+	// Readers keep a MAP whose key is optional, but a schema to write with must not have one.
+	optionalKey := `{"Tag":"name=root","Fields":[{"Tag":"name=m, convertedtype=MAP","Fields":[{"Tag":"name=kv, repetitiontype=REPEATED","Fields":[{"Tag":"name=k, type=INT32, repetitiontype=OPTIONAL"}]}]}]}`
+	require.ErrorContains(t, ValidateSchema(optionalKey), "field [M]: a MAP key must be REQUIRED")
+	_, err = NewReadSchema(optionalKey)
+	require.NoError(t, err)
+	// A LIST or MAP on the root would make the root the collection, so no row could be written.
+	for _, tag := range []string{"convertedtype=LIST", "logicaltype=LIST"} {
+		rootList := `{"Tag":"name=root, ` + tag + `","Fields":[{"Tag":"name=e, type=INT32, repetitiontype=REPEATED"}]}`
+		require.ErrorContains(t, ValidateSchema(rootList), "the root cannot carry an annotation")
+		_, err = NewReadSchema(rootList)
+		require.NoError(t, err)
+	}
 }
 
 func TestReadTypedGroup(t *testing.T) {

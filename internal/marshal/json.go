@@ -144,17 +144,6 @@ func marshalJSONStruct(node *Node, res map[string]*layout.Table, schemaHandler *
 	return stack, nil
 }
 
-// legacyListElement returns the repeated field of a LIST group at schemaIndex that has no element level.
-func legacyListElement(node *Node, schemaHandler *schema.SchemaHandler, schemaIndex int32) (*schema.PathMapType, bool) {
-	elemIdx, ok := schema.LegacyListElement(schemaHandler, schemaIndex)
-	if !ok {
-		return nil, false
-	}
-	path := common.StrToPath(schemaHandler.IndexMap[elemIdx])
-	child, ok := node.PathMap.Children[path[len(path)-1]]
-	return child, ok
-}
-
 func marshalJSONList(node *Node, pathStr string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node) []*Node {
 	ln := node.Val.Len()
 	pathStr = pathStr + common.ParGoPathDelimiter + "List" + common.ParGoPathDelimiter + "Element"
@@ -262,11 +251,10 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 	case reflect.Map:
 		// An object fills a group's fields or a MAP's entries, never a LIST's elements. As on
 		// reads, structure decides, so a MAP without a key and a value takes the object's fields.
-		_, legacyList := legacyListElement(node, schemaHandler, schemaIndex)
 		switch {
 		case schema.ReadsAsMap(schemaHandler, schemaIndex):
 			return d.marshalJSONRealMap(node, pathStr, res, schemaHandler, nodeBuf, stack, opts)
-		case schema.ReadsAsList(schemaHandler, schemaIndex) || legacyList:
+		case schema.ReadsAsList(schemaHandler, schemaIndex):
 			return nil, fmt.Errorf("column %s is a LIST and cannot take a JSON object", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		case isGroup(schemaHandler, schemaIndex):
 			return marshalJSONStruct(node, res, schemaHandler, nodeBuf, stack)
@@ -280,15 +268,9 @@ func (d *jsonRowDecoder) processJSONNode(node *Node, res map[string]*layout.Tabl
 			return nil, fmt.Errorf("column %s is primitive and cannot take a JSON object", columnpath.FromInternal(schemaHandler.InPathToExPath, pathStr))
 		}
 	case reflect.Slice:
-		element, legacyList := legacyListElement(node, schemaHandler, schemaIndex)
 		switch {
 		case schema.ReadsAsList(schemaHandler, schemaIndex):
 			stack = marshalJSONList(node, pathStr, res, schemaHandler, nodeBuf, stack)
-		case legacyList:
-			// A legacy LIST's repeated field is its element, so the array is that field's value.
-			newNode := nodeBuf.GetNode()
-			newNode.PathMap, newNode.Val, newNode.DL, newNode.RL = element, node.Val, node.DL, node.RL
-			stack = append(stack, newNode)
 		case se.GetRepetitionType() == format.FieldRepetitionType_REPEATED:
 			var err error
 			if stack, err = marshalJSONRepeated(node, pathStr, res, schemaHandler, nodeBuf, stack); err != nil {

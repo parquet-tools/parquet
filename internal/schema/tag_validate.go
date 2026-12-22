@@ -247,16 +247,18 @@ func ValidateSchemaElement(schema *format.SchemaElement) error {
 	if err := ValidateAnnotation(schema); err != nil {
 		return err
 	}
-	if schema.Type == nil {
-		return nil
+	// After the annotations, so UUID, FLOAT16 and INTERVAL report their own widths.
+	if err := validateFixedLength(schema); err != nil {
+		return fmt.Errorf("field [%s]: %w", schema.Name, err)
 	}
+	return nil
+}
 
-	// After the annotations, so UUID, FLOAT16 and INTERVAL report their own widths:
-	// a zero-width column writes and reads every value as empty.
-	if *schema.Type == format.Type_FIXED_LEN_BYTE_ARRAY && schema.GetTypeLength() <= 0 {
-		return fmt.Errorf("field [%s]: FIXED_LEN_BYTE_ARRAY requires a positive length, got %d", schema.Name, schema.GetTypeLength())
+// validateFixedLength rejects a FIXED_LEN_BYTE_ARRAY without a positive length, whose every value would be empty.
+func validateFixedLength(se *format.SchemaElement) error {
+	if se.Type != nil && *se.Type == format.Type_FIXED_LEN_BYTE_ARRAY && se.GetTypeLength() <= 0 {
+		return fmt.Errorf("FIXED_LEN_BYTE_ARRAY requires a positive length, got %d", se.GetTypeLength())
 	}
-
 	return nil
 }
 
