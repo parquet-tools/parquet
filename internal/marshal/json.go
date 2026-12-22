@@ -146,13 +146,13 @@ func marshalJSONStruct(node *Node, res map[string]*layout.Table, schemaHandler *
 
 // legacyListElement returns the repeated field of a LIST group at schemaIndex that has no element level.
 func legacyListElement(node *Node, schemaHandler *schema.SchemaHandler, schemaIndex int32) (*schema.PathMapType, bool) {
-	if !schema.IsListAnnotated(schemaHandler.SchemaElements[schemaIndex]) || len(node.PathMap.Children) != 1 || schema.ReadsAsList(schemaHandler, schemaIndex) {
+	elemIdx, ok := schema.LegacyListElement(schemaHandler, schemaIndex)
+	if !ok {
 		return nil, false
 	}
-	for _, child := range node.PathMap.Children {
-		return child, schemaHandler.SchemaElements[schemaHandler.MapIndex[child.Path]].GetRepetitionType() == format.FieldRepetitionType_REPEATED
-	}
-	return nil, false // unreachable: the group has one field
+	path := common.StrToPath(schemaHandler.IndexMap[elemIdx])
+	child, ok := node.PathMap.Children[path[len(path)-1]]
+	return child, ok
 }
 
 func marshalJSONList(node *Node, pathStr string, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *NodeBufType, stack []*Node) []*Node {

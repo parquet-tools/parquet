@@ -595,6 +595,62 @@ func TestMapFieldInPath(t *testing.T) {
 	}
 }
 
+func TestColumnResolverLegacyListAlias(t *testing.T) {
+	optional, repeated := format.FieldRepetitionType_OPTIONAL, format.FieldRepetitionType_REPEATED
+	list := common.ToPtr(format.ConvertedType_LIST)
+	element := func(name string, repetition format.FieldRepetitionType, converted *format.ConvertedType, numChildren int32) *format.SchemaElement {
+		elem := &format.SchemaElement{Name: name, RepetitionType: common.ToPtr(repetition), ConvertedType: converted}
+		if numChildren > 0 {
+			elem.NumChildren = common.ToPtr(numChildren)
+		} else {
+			elem.Type = common.ToPtr(format.Type_INT32)
+		}
+		return elem
+	}
+	handler := func(wrapper string) *schema.SchemaHandler {
+		sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+			{Name: common.ParGoRootExName, NumChildren: common.ToPtr(int32(1))},
+			element("l", optional, list, 1), element(wrapper, repeated, nil, 1), element("x", optional, nil, 0),
+		})
+		require.NoError(t, err)
+		return sh
+	}
+	inPath := func(names ...string) string {
+		return common.PathToStr(append([]string{common.ParGoRootInName}, names...))
+	}
+	// Each case resolves the file's column path l.<file wrapper>.x, so the two sides name the repeated group differently.
+	tests := map[string]struct {
+		reader, file string
+		path         []string // when not the file's own column path
+		want         string
+	}{
+		// The repeated group is the element itself on both sides, so it matches by position and keeps its struct layer.
+		"tuple_and_array": {reader: "l_tuple", file: "array", want: inPath("L", "L_tuple", "X")},
+		"array_and_tuple": {reader: "array", file: "l_tuple", want: inPath("L", "Array", "X")},
+		"not_in_file":     {reader: "l_tuple", file: "array", path: []string{"l", "bogus", "x"}},
+		// A three-level wrapper on one side only is a different layout.
+		"legacy_reader": {reader: "array", file: "bag"},
+		"legacy_file":   {reader: "bag", file: "array"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			fileSH := handler(tt.file)
+			resolver := newColumnResolver(handler(tt.reader), func() *schema.SchemaHandler { return fileSH }, false, false)
+			path := tt.path
+			if path == nil {
+				path = []string{"l", tt.file, "x"}
+			}
+			got, match := resolver.resolve(path)
+			if tt.want == "" {
+				require.Equal(t, matchNone, match)
+				return
+			}
+			require.Equal(t, matchLoose, match)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestListElementInPath(t *testing.T) {
 	group := func(name string, numChildren int32, repetition format.FieldRepetitionType) *format.SchemaElement {
 		return &format.SchemaElement{Name: name, NumChildren: common.ToPtr(numChildren), RepetitionType: common.ToPtr(repetition)}

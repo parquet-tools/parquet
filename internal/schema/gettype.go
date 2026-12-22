@@ -225,6 +225,21 @@ func ReadsAsList(sh *SchemaHandler, idx int32) bool {
 	return idx >= 0 && int(idx) < len(sh.SchemaElements) && sh.isListSchema(idx, sh.children())
 }
 
+// LegacyListElement returns the repeated field of the LIST group of sh at idx when that field is the element itself.
+func LegacyListElement(sh *SchemaHandler, idx int32) (int32, bool) {
+	if idx < 0 || int(idx) >= len(sh.SchemaElements) || !IsListAnnotated(sh.SchemaElements[idx]) {
+		return 0, false
+	}
+	children := sh.children()
+	if len(children[idx]) != 1 || sh.SchemaElements[children[idx][0]].GetRepetitionType() != format.FieldRepetitionType_REPEATED {
+		return 0, false
+	}
+	if _, ok := sh.listWrapperIndex(idx, children); ok {
+		return 0, false
+	}
+	return children[idx][0], true
+}
+
 func (sh *SchemaHandler) isMapSchema(idx int32, elements [][]int32) bool {
 	// As for LIST, structure decides and unmarshaling walks the internal names; a key alone has no Go map type.
 	kvIdx, ok := sh.mapKeyValueIndex(idx, elements)
