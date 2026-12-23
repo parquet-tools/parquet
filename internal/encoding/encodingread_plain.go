@@ -139,6 +139,9 @@ func ReadPlainFIXED_LEN_BYTE_ARRAY(bytesReader *bytes.Reader, cnt, fixedLength u
 	if err := validateCount(cnt); err != nil {
 		return nil, fmt.Errorf("ReadPlainFIXED_LEN_BYTE_ARRAY: %w", err)
 	}
+	if cnt == 0 {
+		return []any{}, nil
+	}
 	if fixedLength > uint64(bytesReader.Len()) {
 		return nil, fmt.Errorf("ReadPlainFIXED_LEN_BYTE_ARRAY: fixed length %d exceeds remaining data size %d", fixedLength, bytesReader.Len())
 	}

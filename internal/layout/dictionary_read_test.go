@@ -48,7 +48,9 @@ func TestReadDictionaryValues(t *testing.T) {
 		_, err := ReadDictionaryValues(bytes.NewReader(nil), tt.typ, tt.count, tt.width)
 		require.Error(t, err)
 	}
-	values, err := ReadDictionaryValues(bytes.NewReader(nil), format.Type_FIXED_LEN_BYTE_ARRAY, 0, 0)
-	require.NoError(t, err)
-	require.Empty(t, values)
+	for _, width := range []uint64{0, 16} {
+		values, err := ReadDictionaryValues(bytes.NewReader(nil), format.Type_FIXED_LEN_BYTE_ARRAY, 0, width)
+		require.NoError(t, err)
+		require.Empty(t, values)
+	}
 }
