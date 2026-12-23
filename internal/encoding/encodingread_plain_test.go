@@ -315,6 +315,26 @@ func TestReadPlain(t *testing.T) {
 		require.Contains(t, err.Error(), "exceeds remaining data size")
 	})
 
+	t.Run("fixed_len_byte_array_zero_count", func(t *testing.T) {
+		for _, tt := range []struct {
+			name        string
+			buf         []byte
+			fixedLength uint64
+		}{
+			{name: "empty_buffer_positive_width", buf: nil, fixedLength: 16},
+			{name: "non_empty_buffer_positive_width", buf: []byte{0x01, 0x02, 0x03}, fixedLength: 16},
+			{name: "empty_buffer_zero_width", buf: nil, fixedLength: 0},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				reader := bytes.NewReader(tt.buf)
+				values, err := ReadPlainFIXED_LEN_BYTE_ARRAY(reader, 0, tt.fixedLength)
+				require.NoError(t, err)
+				require.Empty(t, values)
+				require.Equal(t, len(tt.buf), reader.Len())
+			})
+		}
+	})
+
 	t.Run("double", func(t *testing.T) {
 		testData := [][]any{
 			{float64(0), float64(1), float64(2)},

@@ -425,3 +425,86 @@ func TestDictionarySignedZero(t *testing.T) {
 		})
 	}
 }
+
+func TestDictionaryEmptyFixedLenByteArray(t *testing.T) {
+	type Row struct {
+		ID *[]byte `parquet:"name=id, type=FIXED_LEN_BYTE_ARRAY, length=16, logicaltype=UUID, encoding=RLE_DICTIONARY, repetitiontype=OPTIONAL"`
+	}
+
+	for _, tc := range []struct {
+		name        string
+		pageVersion int32
+		codec       format.CompressionCodec
+	}{
+		{name: "v1_uncompressed", pageVersion: 1, codec: format.CompressionCodec_UNCOMPRESSED},
+		{name: "v1_snappy", pageVersion: 1, codec: format.CompressionCodec_SNAPPY},
+		{name: "v2_uncompressed", pageVersion: 2, codec: format.CompressionCodec_UNCOMPRESSED},
+		{name: "v2_snappy", pageVersion: 2, codec: format.CompressionCodec_SNAPPY},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			pw, buf, err := createTestParquetWriter(
+				new(Row),
+				WithNP(1),
+				WithDataPageVersion(tc.pageVersion),
+				WithCompressionCodec(tc.codec),
+			)
+			require.NoError(t, err)
+
+			// Flushing between batches emits multiple data pages in one row group so
+			// SkipRows jumps via the offset index and exercises indexed dictionary loading.
+			for range 2 {
+				for range 2 {
+					require.NoError(t, pw.Write(ctx, Row{}))
+				}
+				require.NoError(t, pw.Flush(ctx, false))
+			}
+			require.NoError(t, pw.WriteStop(ctx))
+
+			column := pw.Footer.RowGroups[0].Columns[0]
+			require.NotNil(t, column.MetaData.DictionaryPageOffset)
+
+			pr, _, err := createTestParquetReader(buf.Bytes(), new(Row), reader.WithNP(1))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+
+			headers, err := pr.GetAllPageHeaders(ctx, 0, 0)
+			require.NoError(t, err)
+			require.NotEmpty(t, headers)
+			require.Equal(t, format.PageType_DICTIONARY_PAGE, headers[0].PageType)
+			require.Equal(t, int32(0), headers[0].NumValues)
+
+			offsetIndex, err := pr.ReadOffsetIndex(ctx, 0, 0)
+			require.NoError(t, err)
+			require.Len(t, offsetIndex.PageLocations, 2)
+			require.Equal(t, int64(2), offsetIndex.PageLocations[1].GetFirstRowIndex())
+
+			dictValues, err := pr.ReadDictionaryPageValues(ctx, 0, 0)
+			require.NoError(t, err)
+			require.Empty(t, dictValues)
+
+			got := make([]Row, 4)
+			require.NoError(t, pr.Read(ctx, &got))
+			require.Len(t, got, 4)
+			for i, row := range got {
+				require.Nil(t, row.ID, "row %d", i)
+			}
+
+			require.NoError(t, pr.Reset(ctx))
+			require.NoError(t, pr.SkipRows(ctx, 2))
+			col := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
+			require.NotNil(t, col)
+			// An offset-indexed skip to a page boundary defers dictionary decoding until Read.
+			require.Nil(t, col.DictPage)
+
+			remaining := make([]Row, 2)
+			require.NoError(t, pr.Read(ctx, &remaining))
+			require.Len(t, remaining, 2)
+			require.NotNil(t, col.DictPage)
+			require.Empty(t, col.DictPage.DataTable.Values)
+			for i, row := range remaining {
+				require.Nil(t, row.ID, "skipped row %d", i)
+			}
+		})
+	}
+}
