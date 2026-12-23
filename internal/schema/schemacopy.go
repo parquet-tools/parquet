@@ -36,7 +36,7 @@ func NewSchemaHandlerFromSchemaHandler(sh *SchemaHandler) (*SchemaHandler, error
 	return newSchemaHandlerFromSchemaHandler(sh), nil
 }
 
-// Snapshot rebuilds independent indexes and caches for an initialized writer schema.
+// Snapshot rebuilds independent indexes and caches for a schema whose elements and tags are already valid.
 func Snapshot(sh *SchemaHandler) *SchemaHandler {
 	if sh == nil {
 		return nil

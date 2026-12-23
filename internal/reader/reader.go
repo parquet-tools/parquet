@@ -228,6 +228,10 @@ func (pr *ParquetReader) setSchemaHandlerFromJSON(ctx context.Context, jsonSchem
 
 // useSchema installs sh and a buffer for each of its leaves only when every buffer opens.
 func (pr *ParquetReader) useSchema(ctx context.Context, sh *schema.SchemaHandler, objType reflect.Type) error {
+	sh, err := pr.withFileVariants(sh)
+	if err != nil {
+		return err
+	}
 	prevSchema := pr.SchemaHandler
 	prevCtx := pr.ctx
 	pr.ctx = ctx

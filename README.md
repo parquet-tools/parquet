@@ -529,6 +529,11 @@ A shredded `typed_value` column reads as the VARIANT type the [shredding spec](h
 - An annotation the physical type cannot hold, such as `DECIMAL(12, 2)` on `INT32`, is dropped first, as for any column (see [Logical Types](#logical-types)), so the column is judged by its physical type alone.
 - These columns used to read as their physical values, so a `DATE` came back as an integer and a binary as a string, and the unlisted types read without an error.
 
+A `Reader[T]` reads a shredded VARIANT into a VARIANT field of `T` as well:
+
+- A VARIANT the reader schema leaves unshredded, such as a field of `T`, asks for a REQUIRED `metadata` and `value`, so the reader takes its columns from the file, whose `value` may be OPTIONAL or absent.
+- A VARIANT the reader schema shreds itself, with a `typed_value` or without a `value`, must match the file like any other column.
+
 Each VARIANT, whether a field, a LIST element or a MAP value, reads into one of these Go types:
 
 | Go type | Holds |
