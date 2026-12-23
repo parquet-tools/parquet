@@ -227,6 +227,8 @@ func TestGeoJSONToWKB_NestingDepth(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+	require.Equal(t, 2, geoJSONGeometryOrdinates(nestedCollectionGeoJSON(maxGeometryDepth), 0))
+	require.Equal(t, 0, geoJSONGeometryOrdinates(nestedCollectionGeoJSON(maxGeometryDepth+1), 0))
 }
 
 // TestGeoJSONToWKB_Z covers the round trip the Z rendering needs: a geometry read to GeoJSON

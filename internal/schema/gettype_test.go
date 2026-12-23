@@ -464,6 +464,64 @@ func TestSchemaHandler_GetType(t *testing.T) {
 			expectedError: "corrupt or unsupported schema",
 		},
 		{
+			name: "optional_leaf_with_unknown_physical_type_is_unsupported",
+			setupHandler: func() *SchemaHandler {
+				return &SchemaHandler{
+					SchemaElements: []*format.SchemaElement{
+						{
+							Name:           "root",
+							NumChildren:    common.ToPtr(int32(1)),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
+						},
+						{
+							Name:           "unknown_opt",
+							Type:           common.ToPtr(format.Type(99)),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
+							NumChildren:    common.ToPtr(int32(0)),
+						},
+					},
+					Infos: []*Tag{
+						{InName: "Root", ExName: "root"},
+						{InName: "Unknown_opt", ExName: "unknown_opt"},
+					},
+					MapIndex:       map[string]int32{"Root": 0},
+					InPathToExPath: map[string]string{"Root": "root"},
+					ExPathToInPath: map[string]string{"root": "Root"},
+				}
+			},
+			path:          "Root",
+			expectedError: "corrupt or unsupported schema",
+		},
+		{
+			name: "repeated_leaf_with_unknown_physical_type_is_unsupported",
+			setupHandler: func() *SchemaHandler {
+				return &SchemaHandler{
+					SchemaElements: []*format.SchemaElement{
+						{
+							Name:           "root",
+							NumChildren:    common.ToPtr(int32(1)),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
+						},
+						{
+							Name:           "unknown_rep",
+							Type:           common.ToPtr(format.Type(99)),
+							RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED),
+							NumChildren:    common.ToPtr(int32(0)),
+						},
+					},
+					Infos: []*Tag{
+						{InName: "Root", ExName: "root"},
+						{InName: "Unknown_rep", ExName: "unknown_rep"},
+					},
+					MapIndex:       map[string]int32{"Root": 0},
+					InPathToExPath: map[string]string{"Root": "root"},
+					ExPathToInPath: map[string]string{"root": "Root"},
+				}
+			},
+			path:          "Root",
+			expectedError: "corrupt or unsupported schema",
+		},
+		{
 			// An empty element name becomes an empty field name, which reflect.StructOf
 			// panics on; GetType must return an error.
 			name: "empty_child_field_name_returns_error_not_panic",

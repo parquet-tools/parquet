@@ -77,11 +77,7 @@ type pageValueResult struct {
 // scanPageValues scans table values from startIdx to build one page, collecting stats.
 func scanPageValues(table *Table, startIdx int, pageSize int32, omitStats bool, funcTable common.FuncTable) (pageValueResult, error) {
 	totalLn := len(table.Values)
-	r := pageValueResult{
-		endIdx: startIdx,
-		minVal: table.Values[startIdx],
-		maxVal: table.Values[startIdx],
-	}
+	r := pageValueResult{endIdx: startIdx}
 
 	for r.endIdx < totalLn {
 		// The offset index needs pages to start rows, so past the budget a page runs on to the next
@@ -89,24 +85,24 @@ func scanPageValues(table *Table, startIdx int, pageSize int32, omitStats bool, 
 		if r.endIdx > startIdx && r.size >= int64(pageSize) && table.RepetitionLevels[r.endIdx] == 0 {
 			break
 		}
-		if table.Values[r.endIdx] == nil {
-			if err := checkRequiredNil(table, r.endIdx); err != nil {
-				return r, fmt.Errorf("page scan index %d: %w", r.endIdx, err)
-			}
+		if table.DefinitionLevels[r.endIdx] != table.MaxDefinitionLevel {
 			r.nullCount++
 			r.endIdx++
 			continue
 		}
-		if table.DefinitionLevels[r.endIdx] == table.MaxDefinitionLevel {
-			r.numValues++
-			var elSize int64
-			if omitStats {
-				_, _, elSize = funcTable.MinMaxSize(nil, nil, table.Values[r.endIdx])
-			} else {
-				r.minVal, r.maxVal, elSize = funcTable.MinMaxSize(r.minVal, r.maxVal, table.Values[r.endIdx])
+		if table.Values[r.endIdx] == nil {
+			if err := checkNilAtMaxDL(table.Schema, table, r.endIdx); err != nil {
+				return r, fmt.Errorf("page scan index %d: %w", r.endIdx, err)
 			}
-			r.size += elSize
 		}
+		r.numValues++
+		var elSize int64
+		if omitStats {
+			_, _, elSize = funcTable.MinMaxSize(nil, nil, table.Values[r.endIdx])
+		} else {
+			r.minVal, r.maxVal, elSize = funcTable.MinMaxSize(r.minVal, r.maxVal, table.Values[r.endIdx])
+		}
+		r.size += elSize
 		r.endIdx++
 	}
 	return r, nil

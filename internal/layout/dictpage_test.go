@@ -101,6 +101,34 @@ func TestScanDictPageValues_RequiredNil(t *testing.T) {
 	_, err := scanDictPageValues(table, dictRec, 0, 1024, false, funcTable)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "nil value encountered for REQUIRED field")
+
+	optTable := &Table{
+		Schema: &format.SchemaElement{
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
+		},
+		Values:             []any{nil},
+		DefinitionLevels:   []int32{1},
+		MaxDefinitionLevel: 1,
+	}
+	_, err = scanDictPageValues(optTable, NewDictRec(format.Type_INT32), 0, 1024, false, funcTable)
+	require.ErrorContains(t, err, "nil value encountered at max definition level")
+
+	belowMaxDL := &Table{
+		Schema: &format.SchemaElement{
+			Type:           common.ToPtr(format.Type_INT32),
+			RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
+		},
+		Values:             []any{int32(-999), int32(10), int32(20)},
+		DefinitionLevels:   []int32{0, 1, 1},
+		RepetitionLevels:   []int32{0, 0, 0},
+		MaxDefinitionLevel: 1,
+	}
+	res, err := scanDictPageValues(belowMaxDL, NewDictRec(format.Type_INT32), 0, 1024, false, funcTable)
+	require.NoError(t, err)
+	require.Equal(t, int32(10), res.minVal)
+	require.Equal(t, int32(20), res.maxVal)
+	require.Equal(t, int64(1), res.nullCount)
 }
 
 func TestFloatDictionaryLookupAllocations(t *testing.T) {

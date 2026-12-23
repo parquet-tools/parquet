@@ -117,11 +117,46 @@ func TestReadRows(t *testing.T) {
 				require.Len(t, tbl.Values, 2)
 			},
 		},
+		{
+			name: "zero_rows_requested",
+			setup: func() *ColumnBufferType {
+				dt := &layout.Table{
+					Values:           []any{int64(1), int64(2)},
+					DefinitionLevels: []int32{1, 1},
+					RepetitionLevels: []int32{0, 0},
+				}
+				return &ColumnBufferType{Footer: &format.FileMetaData{NumRows: 2}, DataTable: dt, DataTableNumRows: 2}
+			},
+			numRows:      0,
+			expectedRows: 0,
+			expectError:  false,
+			validateResult: func(t *testing.T, tbl *layout.Table, n int64) {
+				require.Empty(t, tbl.Values)
+			},
+		},
+		{
+			name: "negative_rows_requested_does_not_inflate_buffered_count",
+			setup: func() *ColumnBufferType {
+				dt := &layout.Table{
+					Values:           []any{int64(1), int64(2)},
+					DefinitionLevels: []int32{1, 1},
+					RepetitionLevels: []int32{0, 0},
+				}
+				return &ColumnBufferType{Footer: &format.FileMetaData{NumRows: 2}, DataTable: dt, DataTableNumRows: 2}
+			},
+			numRows:      -5,
+			expectedRows: 0,
+			expectError:  false,
+			validateResult: func(t *testing.T, tbl *layout.Table, n int64) {
+				require.Empty(t, tbl.Values)
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cb := tt.setup()
+			before := cb.DataTableNumRows
 			tbl, n, err := cb.ReadRows(tt.numRows)
 
 			if tt.expectError {
@@ -130,6 +165,9 @@ func TestReadRows(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.Equal(t, tt.expectedRows, n)
+			if tt.numRows <= 0 {
+				require.Equal(t, before, cb.DataTableNumRows)
+			}
 			if tt.validateResult != nil {
 				tt.validateResult(t, tbl, n)
 			}

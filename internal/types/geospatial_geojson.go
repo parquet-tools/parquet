@@ -125,7 +125,7 @@ func wkbToGeoJSON(b []byte, precision int) (map[string]any, bool) {
 	}
 	// A Z geometry carrying no position renders exactly as an empty 2D one, so the
 	// rendering would write back as 2D and drop the dimension the value declares.
-	if gType, _, headerOK := readWKBHeader(b); headerOK && wkbHasZ(gType) && geoJSONGeometryOrdinates(geo) == 0 {
+	if gType, _, headerOK := readWKBHeader(b); headerOK && wkbHasZ(gType) && geoJSONGeometryOrdinates(geo, 0) == 0 {
 		return nil, false
 	}
 	return geo, true

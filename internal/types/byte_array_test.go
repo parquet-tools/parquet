@@ -141,4 +141,11 @@ func TestStrIntToBinary(t *testing.T) {
 			require.Equal(t, expectedBinary, actualBinary)
 		})
 	}
+
+	t.Run("unsigned_truncation_keeps_low_bytes", func(t *testing.T) {
+		require.Equal(t, []byte{0x02}, StrIntToBinary("258", "BigEndian", 1, false))
+		require.Equal(t, []byte{0x02}, StrIntToBinary("258", "LittleEndian", 1, false))
+		require.Equal(t, []byte{0x02, 0x03}, StrIntToBinary("66051", "BigEndian", 2, false))
+		require.Equal(t, []byte{0x03, 0x02}, StrIntToBinary("66051", "LittleEndian", 2, false))
+	})
 }

@@ -96,6 +96,11 @@ func newIntegerLogicalType(mp map[string]string) (*format.IntType, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse logicaltype.bitwidth as int32: %w", err)
 	}
+	switch valInt {
+	case 8, 16, 32, 64:
+	default:
+		return nil, fmt.Errorf("invalid INTEGER bit width %d, expected 8, 16, 32 or 64", valInt)
+	}
 	intType.BitWidth = int8(valInt)
 	if intType.IsSigned, err = strconv.ParseBool(mp["logicaltype.issigned"]); err != nil {
 		return nil, fmt.Errorf("parse logicaltype.issigned as boolean: %w", err)

@@ -393,8 +393,7 @@ func (sh *SchemaHandler) GetType(prefixPath string) (reflect.Type, error) {
 					return nil, fmt.Errorf("UNKNOWN column at %s must have OPTIONAL repetition type", columnpath.FromInternal(sh.InPathToExPath, path))
 				}
 			}
-			t := ts[cur]
-			if t == nil || t.Kind() == reflect.Interface {
+			if isUnknownLeafType(ts[cur]) {
 				return nil, fmt.Errorf("corrupt or unsupported schema at %s: unknown physical type", columnpath.FromInternal(sh.InPathToExPath, path))
 			}
 			continue
@@ -409,4 +408,12 @@ func (sh *SchemaHandler) GetType(prefixPath string) (reflect.Type, error) {
 		return nil, fmt.Errorf("corrupt schema at %s: empty field name", columnpath.FromInternal(sh.InPathToExPath, prefixPath))
 	}
 	return ts[idx], nil
+}
+
+// isUnknownLeafType reports whether a resolved leaf type (including *any or []any) holds an unknown physical type.
+func isUnknownLeafType(t reflect.Type) bool {
+	if t != nil && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice) {
+		t = t.Elem()
+	}
+	return t == nil || t.Kind() == reflect.Interface
 }

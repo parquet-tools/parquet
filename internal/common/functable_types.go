@@ -126,8 +126,7 @@ func isNaNValue(val any) bool {
 	}
 }
 
-// dropNaNBound clears a NaN accumulator so it cannot survive as a bound. Page scanning seeds
-// min/max with the page's first value, which may itself be NaN.
+// dropNaNBound clears a NaN accumulator so a caller-supplied NaN cannot survive as a bound.
 func dropNaNBound(bound any) any {
 	if isNaNValue(bound) {
 		return nil

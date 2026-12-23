@@ -60,11 +60,23 @@ func Max(table FuncTable, a, b any) any {
 	}
 }
 
+func allZeroBytes(b []byte) bool {
+	for _, v := range b {
+		if v != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func handleEmptyBinary(la, lb int, abs, bbs []byte, signed bool) (bool, bool) {
 	if la == 0 && lb == 0 {
 		return false, true
 	}
 	if la == 0 {
+		if allZeroBytes(bbs) {
+			return false, true
+		}
 		// a is zero and b is not: zero sorts below everything unsigned, and between
 		// negatives and positives signed.
 		if signed {
@@ -126,14 +138,14 @@ func cmpIntBinary(as, bs, order string, signed bool) bool {
 	bbs := []byte(bs)
 	la, lb := len(abs), len(bbs)
 
-	if res, ok := handleEmptyBinary(la, lb, abs, bbs, signed); ok {
-		return res
-	}
-
-	// convert to big endian to simplify logic below
+	// Convert to big endian before inspecting sign bits, including when one side is empty.
 	if order == "LittleEndian" {
 		abs = reverseBytes(abs)
 		bbs = reverseBytes(bbs)
+	}
+
+	if res, ok := handleEmptyBinary(la, lb, abs, bbs, signed); ok {
+		return res
 	}
 
 	abs, bbs = padBinary(abs, bbs, signed)

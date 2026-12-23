@@ -1865,7 +1865,7 @@ func TestCompressAndSerializePage_ErrorPaths(t *testing.T) {
 	})
 }
 
-// TestTableToDataPagesWithOption_ErrorPaths covers the "page scan index" error that checkRequiredNil
+// TestTableToDataPagesWithOption_ErrorPaths covers the "page scan index" error that checkNilAtMaxDL
 // raises.
 func TestTableToDataPagesWithOption_ErrorPaths(t *testing.T) {
 	t.Run("scan_required_nil", func(t *testing.T) {
@@ -1875,7 +1875,7 @@ func TestTableToDataPagesWithOption_ErrorPaths(t *testing.T) {
 				RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
 				Name:           "test_col",
 			},
-			Values:             []any{nil}, // nil at REQUIRED max DL triggers checkRequiredNil
+			Values:             []any{nil}, // nil at REQUIRED max DL triggers checkNilAtMaxDL
 			DefinitionLevels:   []int32{0},
 			RepetitionLevels:   []int32{0},
 			MaxDefinitionLevel: 0,
@@ -1890,6 +1890,51 @@ func TestTableToDataPagesWithOption_ErrorPaths(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "scan page values")
 		require.Contains(t, err.Error(), "page scan index")
+	})
+
+	t.Run("scan_optional_nil_at_max_dl", func(t *testing.T) {
+		table := &Table{
+			Schema: &format.SchemaElement{
+				Type:           common.ToPtr(format.Type_INT32),
+				RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
+				Name:           "test_col",
+			},
+			Values:             []any{nil},
+			DefinitionLevels:   []int32{1},
+			RepetitionLevels:   []int32{0},
+			MaxDefinitionLevel: 1,
+			Path:               []string{"test_col"},
+			Info:               &schema.Tag{},
+		}
+		_, _, err := TableToDataPagesWithOption(table, PageWriteOption{
+			PageSize:        1024,
+			CompressType:    format.CompressionCodec_UNCOMPRESSED,
+			DataPageVersion: 1,
+		})
+		require.ErrorContains(t, err, "nil value encountered at max definition level")
+	})
+
+	t.Run("scan_ignores_non_nil_below_max_dl_for_minmax", func(t *testing.T) {
+		table := &Table{
+			Schema: &format.SchemaElement{
+				Type:           common.ToPtr(format.Type_INT32),
+				RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
+				Name:           "test_col",
+			},
+			Values:             []any{int32(-999), int32(10), int32(20)},
+			DefinitionLevels:   []int32{0, 1, 1},
+			RepetitionLevels:   []int32{0, 0, 0},
+			MaxDefinitionLevel: 1,
+			Path:               []string{"test_col"},
+			Info:               &schema.Tag{},
+		}
+		funcTable, err := common.FindFuncTable(table.Schema.Type, nil, nil)
+		require.NoError(t, err)
+		res, err := scanPageValues(table, 0, 1024, false, funcTable)
+		require.NoError(t, err)
+		require.Equal(t, int32(10), res.minVal)
+		require.Equal(t, int32(20), res.maxVal)
+		require.Equal(t, int64(1), res.nullCount)
 	})
 }
 

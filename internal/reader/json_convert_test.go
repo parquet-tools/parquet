@@ -376,10 +376,17 @@ func TestConvertToJSONFriendlyKeyOnlyMap(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"m":[null,1]}`, string(data))
 
-	// A nil handler describes no MAP, so the struct renders as itself.
+	// A nil handler describes no MAP or column metadata, so structs render their exported fields as-is.
 	got, err = ConvertToJSONFriendly(struct{}{}, nil)
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{}, got)
+
+	got, err = ConvertToJSONFriendly(struct {
+		Name string `json:"name"`
+		Nums []int32
+	}{Name: "alice", Nums: []int32{1, 2}}, nil)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"name": "alice", "Nums": []any{int32(1), int32(2)}}, got)
 
 	// A key missing from IndexMap is a handler mutated out of step, which no lookup can trust.
 	stale, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=m, convertedtype=MAP","Fields":[

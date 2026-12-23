@@ -19,13 +19,13 @@ func IntegerBytes(bigNum *big.Int, order string, length int, signed bool) []byte
 		if len(res) < length {
 			res = append(make([]byte, length-len(res)), res...)
 		}
+		if length > 0 {
+			res = res[len(res)-length:]
+		}
 		if order == "LittleEndian" {
 			for i, j := 0, len(res)-1; i < j; i, j = i+1, j-1 {
 				res[i], res[j] = res[j], res[i]
 			}
-		}
-		if length > 0 {
-			res = res[len(res)-length:]
 		}
 		return res
 	}

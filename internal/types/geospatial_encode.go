@@ -241,7 +241,7 @@ func putCollection(gj map[string]any, depth, ordinates int) ([]byte, error) {
 	// Readers require one dimension for a collection and its members, so settle it first;
 	// an empty member has no position and takes the dimension its neighbours declare.
 	if ordinates == 0 {
-		ordinates = geoJSONGeometryOrdinates(gj)
+		ordinates = geoJSONGeometryOrdinates(gj, depth)
 	}
 	if ordinates == 0 {
 		ordinates = 2
@@ -265,7 +265,7 @@ func putCollection(gj map[string]any, depth, ordinates int) ([]byte, error) {
 
 // geoJSONGeometryOrdinates samples one geometry's positions, descending into a collection's
 // members until one carries a position. It returns zero where none does.
-func geoJSONGeometryOrdinates(gj map[string]any) int {
+func geoJSONGeometryOrdinates(gj map[string]any, depth int) int {
 	gType, _, ok := geoJSONTypeCode(gj)
 	if !ok {
 		return 0
@@ -273,13 +273,16 @@ func geoJSONGeometryOrdinates(gj map[string]any) int {
 	if gType != WKBGeometryCollection {
 		return geoJSONOrdinates(gj["coordinates"], geoJSONNesting[gType])
 	}
+	if depth >= maxGeometryDepth {
+		return 0
+	}
 	members, _ := geoSlice(gj["geometries"])
 	for _, m := range members {
 		sub, ok := m.(map[string]any)
 		if !ok {
 			continue
 		}
-		if ordinates := geoJSONGeometryOrdinates(sub); ordinates != 0 {
+		if ordinates := geoJSONGeometryOrdinates(sub, depth+1); ordinates != 0 {
 			return ordinates
 		}
 	}
