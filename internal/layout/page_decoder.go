@@ -27,28 +27,39 @@ type pageDecoder struct {
 	batchStart  uint64
 }
 
-func newLevelDecoder(reader *bytes.Reader, maxLevel int32, count uint64) (*encoding.IntDecoder, error) {
+func newLevelDecoder(reader *bytes.Reader, maxLevel int32, count uint64, levelEncoding format.Encoding) (*encoding.IntDecoder, error) {
 	if maxLevel == 0 {
 		return encoding.NewConstantDecoder(0, count), nil
 	}
-	return encoding.NewIntDecoder(reader, uint64(bits.Len32(uint32(maxLevel))), count, true, true)
+	width := uint64(bits.Len32(uint32(maxLevel)))
+	switch levelEncoding {
+	case format.Encoding_RLE:
+		return encoding.NewIntDecoder(reader, width, count, true, true)
+	case format.Encoding_BIT_PACKED:
+		return encoding.NewMSBPackedDecoder(reader, width, count)
+	default:
+		return nil, fmt.Errorf("unsupported level encoding: %v", levelEncoding)
+	}
 }
 
 // initDecoder reads levels from buf; values is the V2 value section, or nil when values follow the levels in buf.
 func (p *Page) initDecoder(buf, values []byte, sh *schema.SchemaHandler, chunkValues int64) error {
 	var count int32
-	var method format.Encoding
+	var method, repEncoding, defEncoding format.Encoding
 	switch p.Header.GetType() {
 	case format.PageType_DATA_PAGE:
 		if p.Header.DataPageHeader == nil {
 			return fmt.Errorf("data page missing DataPageHeader")
 		}
-		count, method = p.Header.DataPageHeader.NumValues, p.Header.DataPageHeader.Encoding
+		dph := p.Header.DataPageHeader
+		count, method = dph.NumValues, dph.Encoding
+		repEncoding, defEncoding = dph.RepetitionLevelEncoding, dph.DefinitionLevelEncoding
 	case format.PageType_DATA_PAGE_V2:
 		if p.Header.DataPageHeaderV2 == nil {
 			return fmt.Errorf("data page v2 missing DataPageHeaderV2")
 		}
 		count, method = p.Header.DataPageHeaderV2.NumValues, p.Header.DataPageHeaderV2.Encoding
+		repEncoding, defEncoding = format.Encoding_RLE, format.Encoding_RLE
 	default:
 		return fmt.Errorf("unsupported page type: %v", p.Header.GetType())
 	}
@@ -63,11 +74,11 @@ func (p *Page) initDecoder(buf, values []byte, sh *schema.SchemaHandler, chunkVa
 		return err
 	}
 	reader := bytes.NewReader(buf)
-	rl, err := newLevelDecoder(reader, maxRL, uint64(count))
+	rl, err := newLevelDecoder(reader, maxRL, uint64(count), repEncoding)
 	if err != nil {
 		return fmt.Errorf("read repetition levels: %w", err)
 	}
-	dl, err := newLevelDecoder(reader, maxDL, uint64(count))
+	dl, err := newLevelDecoder(reader, maxDL, uint64(count), defEncoding)
 	if err != nil {
 		return fmt.Errorf("read definition levels: %w", err)
 	}

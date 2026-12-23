@@ -15,6 +15,7 @@ type IntDecoder struct {
 	run    uint64
 	value  int64
 	packed bool
+	msb    bool
 	data   []byte
 	bit    uint64
 }
@@ -47,6 +48,24 @@ func NewIntDecoder(reader *bytes.Reader, width, count uint64, hybrid, prefixed b
 	}
 	d := &IntDecoder{reader: reader, width: width, left: count}
 	if !hybrid && count > 0 {
+		d.run, d.packed = count, true
+		if err := d.readPacked(); err != nil {
+			return nil, err
+		}
+	}
+	return d, nil
+}
+
+// NewMSBPackedDecoder opens a deprecated V1 BIT_PACKED level stream (MSB-first, no length prefix).
+func NewMSBPackedDecoder(reader *bytes.Reader, width, count uint64) (*IntDecoder, error) {
+	if err := validateCount(count); err != nil {
+		return nil, err
+	}
+	if width > 64 {
+		return nil, fmt.Errorf("bit width %d exceeds 64", width)
+	}
+	d := &IntDecoder{reader: reader, width: width, left: count, msb: true}
+	if count > 0 {
 		d.run, d.packed = count, true
 		if err := d.readPacked(); err != nil {
 			return nil, err
@@ -119,12 +138,22 @@ func (d *IntDecoder) Next() (int64, error) {
 	value := d.value
 	if d.packed {
 		var bits uint64
-		for used := uint64(0); used < d.width; {
-			shift := d.bit % 8
-			n := min(8-shift, d.width-used)
-			bits |= (uint64(d.data[d.bit/8]) >> shift & ((1 << n) - 1)) << used
-			d.bit += n
-			used += n
+		if d.msb {
+			for used := uint64(0); used < d.width; {
+				offset := d.bit % 8
+				n := min(8-offset, d.width-used)
+				bits = (bits << n) | (uint64(d.data[d.bit/8]) >> (8 - offset - n) & ((uint64(1) << n) - 1))
+				d.bit += n
+				used += n
+			}
+		} else {
+			for used := uint64(0); used < d.width; {
+				shift := d.bit % 8
+				n := min(8-shift, d.width-used)
+				bits |= (uint64(d.data[d.bit/8]) >> shift & ((uint64(1) << n) - 1)) << used
+				d.bit += n
+				used += n
+			}
 		}
 		value = int64(bits)
 	}

@@ -723,8 +723,10 @@ func TestReadDataPageBody_WithNulls(t *testing.T) {
 	pageHeader := &format.PageHeader{
 		Type: format.PageType_DATA_PAGE,
 		DataPageHeader: &format.DataPageHeader{
-			NumValues: 3,
-			Encoding:  format.Encoding_PLAIN,
+			NumValues:               3,
+			Encoding:                format.Encoding_PLAIN,
+			DefinitionLevelEncoding: format.Encoding_RLE,
+			RepetitionLevelEncoding: format.Encoding_RLE,
 		},
 	}
 
@@ -798,8 +800,10 @@ func TestReadDataPageBody_DefinitionLevelError(t *testing.T) {
 	pageHeader := &format.PageHeader{
 		Type: format.PageType_DATA_PAGE,
 		DataPageHeader: &format.DataPageHeader{
-			NumValues: 3,
-			Encoding:  format.Encoding_PLAIN,
+			NumValues:               3,
+			Encoding:                format.Encoding_PLAIN,
+			DefinitionLevelEncoding: format.Encoding_RLE,
+			RepetitionLevelEncoding: format.Encoding_RLE,
 		},
 	}
 	// OPTIONAL column needs RLE definition levels, but buffer is empty.

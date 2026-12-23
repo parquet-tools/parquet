@@ -32,8 +32,10 @@ func FuzzIntDecoder(f *testing.F) {
 			func(d *IntDecoder) error { _, err := d.Count(0); return err },
 			func(d *IntDecoder) error { return d.Skip(n) },
 		} {
-			d, err := NewIntDecoder(bytes.NewReader(data), uint64(width%66), n, hybrid, prefixed)
-			if err == nil {
+			if d, err := NewIntDecoder(bytes.NewReader(data), uint64(width%66), n, hybrid, prefixed); err == nil {
+				_ = read(d)
+			}
+			if d, err := NewMSBPackedDecoder(bytes.NewReader(data), uint64(width%66), n); err == nil {
 				_ = read(d)
 			}
 		}

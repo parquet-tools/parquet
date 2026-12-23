@@ -187,3 +187,108 @@ func decodeInts(t *testing.T, data []byte, width, count uint64, prefixed bool) [
 	}
 	return res
 }
+
+func packMSB(values []int64, width uint64) []byte {
+	out := make([]byte, (uint64(len(values))*width+7)/8)
+	bitPos := uint64(0)
+	for _, value := range values {
+		for i := int(width) - 1; i >= 0; i-- {
+			if (uint64(value)>>uint(i))&1 != 0 {
+				out[bitPos/8] |= 1 << uint(7-bitPos%8)
+			}
+			bitPos++
+		}
+	}
+	return out
+}
+
+func TestMSBPackedDecoder(t *testing.T) {
+	t.Run("spec_example_width_3", func(t *testing.T) {
+		// Parquet Encodings.md: 0..7 at width 3 pack MSB-first into 3 bytes.
+		reader := bytes.NewReader([]byte{0x05, 0x39, 0x77, 0xAA})
+		d, err := NewMSBPackedDecoder(reader, 3, 8)
+		require.NoError(t, err)
+		require.Equal(t, 1, reader.Len())
+		for want := range int64(8) {
+			got, err := d.Next()
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+		}
+		_, err = d.Next()
+		require.ErrorIs(t, err, io.EOF)
+	})
+
+	t.Run("widths_count_and_skip", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			width  uint64
+			values []int64
+		}{
+			{"width_0", 0, []int64{0, 0, 0}},
+			{"width_1_unaligned", 1, []int64{1, 0, 1, 1, 0}},
+			{"width_2_thirty_values", 2, []int64{
+				0, 1, 2, 3, 3, 2, 1, 0, 1, 3,
+				2, 0, 3, 1, 2, 2, 0, 1, 3, 2,
+				1, 0, 0, 3, 2, 1, 3, 0, 2, 1,
+			}},
+			{"width_5_crossing_bytes", 5, []int64{0, 1, 15, 16, 31, 7, 24}},
+			{"width_9_multibyte", 9, []int64{0, 1, 255, 256, 511, 341}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				encoded := packMSB(tc.values, tc.width)
+				reader := bytes.NewReader(append(encoded, 0x5A))
+				d, err := NewMSBPackedDecoder(reader, tc.width, uint64(len(tc.values)))
+				require.NoError(t, err)
+				require.Equal(t, 1, reader.Len())
+
+				target := tc.values[len(tc.values)/2]
+				var wantCount uint64
+				for _, v := range tc.values {
+					if v == target {
+						wantCount++
+					}
+				}
+				gotCount, err := d.Count(target)
+				require.NoError(t, err)
+				require.Equal(t, wantCount, gotCount)
+
+				var wantPrefix uint64
+				for _, v := range tc.values[:2] {
+					if v == target {
+						wantPrefix++
+					}
+				}
+				gotPrefix, err := d.CountPrefix(target, 2)
+				require.NoError(t, err)
+				require.Equal(t, wantPrefix, gotPrefix)
+
+				require.NoError(t, d.Skip(2))
+				for _, want := range tc.values[2:] {
+					got, err := d.Next()
+					require.NoError(t, err)
+					require.Equal(t, want, got)
+				}
+				_, err = d.Next()
+				require.ErrorIs(t, err, io.EOF)
+			})
+		}
+	})
+
+	t.Run("zero_count", func(t *testing.T) {
+		reader := bytes.NewReader([]byte{0xFF})
+		d, err := NewMSBPackedDecoder(reader, 2, 0)
+		require.NoError(t, err)
+		require.Equal(t, 1, reader.Len())
+		_, err = d.Next()
+		require.ErrorIs(t, err, io.EOF)
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		_, err := NewMSBPackedDecoder(bytes.NewReader(nil), 1, maxAllowedCount+1)
+		require.ErrorContains(t, err, "invalid count")
+		_, err = NewMSBPackedDecoder(bytes.NewReader(nil), 65, 1)
+		require.ErrorContains(t, err, "exceeds 64")
+		_, err = NewMSBPackedDecoder(bytes.NewReader([]byte{0x00}), 2, 5)
+		require.ErrorContains(t, err, "bit-packed run needs 2 bytes but 1 remain")
+	})
+}
