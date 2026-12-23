@@ -571,6 +571,51 @@ func TestReaderAnyRepeatedVariant(t *testing.T) {
 	]`, string(out))
 }
 
+// A struct's VARIANT field reads a shredded VARIANT, whose value column the file declares OPTIONAL or omits.
+func TestReaderShreddedVariant(t *testing.T) {
+	type row struct {
+		ID      int32            `parquet:"name=id, type=INT32"`
+		Payload *parquet.Variant `parquet:"name=var, type=VARIANT"`
+	}
+	type decodedRow struct {
+		ID      int32 `parquet:"name=id, type=INT32"`
+		Decoded *any  `parquet:"name=var, type=VARIANT"`
+	}
+	tests := map[string]struct {
+		file string
+		want any
+	}{
+		"typed_date":    {file: "case-018.parquet", want: "2024-11-07"},
+		"missing_value": {file: "case-041-INVALID.parquet", want: []any{"comedy", "drama"}},
+	}
+	ctx := context.Background()
+	for name, tc := range tests {
+		path := filepath.Join("build", "testdata", "shredded_variant", tc.file)
+		t.Run(name+"/variant", func(t *testing.T) {
+			r, err := parquet.OpenFile[row](ctx, path)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.Close()) }()
+			rows := make([]row, 1)
+			n, err := r.Read(ctx, rows)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, n)
+			got, err := parquet.ConvertVariantValue(*rows[0].Payload)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+		t.Run(name+"/any", func(t *testing.T) {
+			r, err := parquet.OpenFile[decodedRow](ctx, path)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, r.Close()) }()
+			rows := make([]decodedRow, 1)
+			n, err := r.Read(ctx, rows)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, n)
+			require.Equal(t, tc.want, *rows[0].Decoded)
+		})
+	}
+}
+
 func TestReaderPromotedFields(t *testing.T) {
 	// A schema can name a field promoted through a nil embedded pointer, which the reader allocates as encoding/json does.
 	ctx := context.Background()

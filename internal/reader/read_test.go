@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -1002,68 +1003,128 @@ func TestRead_ShreddedVariantCases(t *testing.T) {
 			continue
 		}
 		t.Run(fmt.Sprintf("%03d_%s", c.Number, c.Test), func(t *testing.T) {
-			got, readErr := readShreddedVariants(ctx, filepath.Join(dir, c.ParquetFile))
-			var want []any
 			if c.VariantFile != nil {
 				c.VariantFiles = []*string{c.VariantFile}
 			}
-			for _, name := range c.VariantFiles {
-				if name == nil {
-					want = append(want, nil)
-					continue
-				}
-				bin, err := os.ReadFile(filepath.Join(dir, *name))
-				require.NoError(t, err)
-				split := variantMetadataLen(bin)
-				shape, err := variantShape(types.Variant{Metadata: bin[:split], Value: bin[split:]})
-				require.NoError(t, err)
-				want = append(want, shape)
+			want := expectedShreddedVariants(t, dir, c.VariantFiles)
+			// A struct schema reads a case as the file's own schema does.
+			for name, structSchema := range map[string]bool{"file_schema": false, "struct_schema": true} {
+				t.Run(name, func(t *testing.T) {
+					got, readErr := readShreddedVariants(ctx, filepath.Join(dir, c.ParquetFile), structSchema)
+					// A listed case still reads, only differently, so a new error or a fix both fail here.
+					if how, ok := differs[c.Number]; ok {
+						require.NoError(t, readErr, "reads differently now, so update differs (%s)", how)
+						if c.ErrorMessage == "" {
+							require.NotEqual(t, want, got, "now reads as expected, so drop it from differs (%s)", how)
+						}
+						return
+					}
+					if c.ErrorMessage != "" {
+						require.ErrorContains(t, readErr, "is not a type a shredded VARIANT can use", c.ErrorMessage)
+						return
+					}
+					require.NoError(t, readErr)
+					require.Equal(t, want, got)
+				})
 			}
-			// A listed case still reads, only differently, so a new error or a fix both fail here.
-			if how, ok := differs[c.Number]; ok {
-				require.NoError(t, readErr, "reads differently now, so update differs (%s)", how)
-				if c.ErrorMessage == "" {
-					require.NotEqual(t, want, got, "now reads as expected, so drop it from differs (%s)", how)
-				}
-				return
-			}
-			if c.ErrorMessage != "" {
-				require.ErrorContains(t, readErr, "is not a type a shredded VARIANT can use", c.ErrorMessage)
-				return
-			}
-			require.NoError(t, readErr)
-			require.Equal(t, want, got)
 		})
 	}
 }
 
-// readShreddedVariants returns the shape of each row's var column, nil where it is null.
-func readShreddedVariants(ctx context.Context, path string) ([]any, error) {
+// expectedShreddedVariants returns the shape of each expected VARIANT file, nil where a row's VARIANT is null.
+func expectedShreddedVariants(t *testing.T, dir string, names []*string) []any {
+	var want []any
+	for _, name := range names {
+		if name == nil {
+			want = append(want, nil)
+			continue
+		}
+		bin, err := os.ReadFile(filepath.Join(dir, *name))
+		require.NoError(t, err)
+		split := variantMetadataLen(bin)
+		shape, err := variantShape(types.Variant{Metadata: bin[:split], Value: bin[split:]})
+		require.NoError(t, err)
+		want = append(want, shape)
+	}
+	return want
+}
+
+// shreddedRow and requiredShreddedRow hold a case's columns, as the struct of a Reader[T] would.
+type (
+	shreddedRow struct {
+		Id  int32          `parquet:"name=id, type=INT32"`
+		Var *types.Variant `parquet:"name=var, type=VARIANT"`
+	}
+	requiredShreddedRow struct {
+		Id  int32         `parquet:"name=id, type=INT32"`
+		Var types.Variant `parquet:"name=var, type=VARIANT"`
+	}
+)
+
+// readShreddedVariants returns the shape of each row's var column, nil where it is null, read with the file's schema or a struct's.
+func readShreddedVariants(ctx context.Context, path string, structSchema bool) ([]any, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), nil, WithNP(1))
+	open := func(obj any) (*ParquetReader, error) {
+		return NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), obj, WithNP(1))
+	}
+	pr, err := open(nil)
 	if err != nil {
 		return nil, err
 	}
-	rows := make([]struct {
-		Id  int32
-		Var *types.Variant
-	}, pr.GetNumRows())
-	if err := pr.Read(ctx, &rows); err != nil {
-		return nil, err
+	read := func(pr *ParquetReader) ([]*types.Variant, error) {
+		return readShreddedRows(ctx, pr, func(r *shreddedRow) *types.Variant { return r.Var })
 	}
-	shapes := make([]any, len(rows))
-	for i, row := range rows {
-		if row.Var == nil {
-			continue
+	if structSchema {
+		file := pr.fileSchemaHandler()
+		index, ok := file.MapIndex[common.PathToStr([]string{file.GetRootInName(), "Var"})]
+		if err := pr.ReadStop(ctx); err != nil {
+			return nil, err
 		}
-		if shapes[i], err = variantShape(*row.Var); err != nil {
+		if !ok {
+			return nil, fmt.Errorf("%s has no var column", path)
+		}
+		// A struct's VARIANT field must have the file's repetition.
+		var obj any = new(shreddedRow)
+		if file.SchemaElements[index].GetRepetitionType() == format.FieldRepetitionType_REQUIRED {
+			obj = new(requiredShreddedRow)
+			read = func(pr *ParquetReader) ([]*types.Variant, error) {
+				return readShreddedRows(ctx, pr, func(r *requiredShreddedRow) *types.Variant { return &r.Var })
+			}
+		}
+		if pr, err = open(obj); err != nil {
 			return nil, err
 		}
 	}
-	return shapes, pr.ReadStop(ctx)
+	vars, err := read(pr)
+	if err != nil {
+		return nil, err
+	}
+	shapes := make([]any, len(vars))
+	for i, v := range vars {
+		if v == nil {
+			continue
+		}
+		if shapes[i], err = variantShape(*v); err != nil {
+			return nil, err
+		}
+	}
+	return shapes, nil
+}
+
+// readShreddedRows reads every row of pr as a T and returns the VARIANT each holds.
+func readShreddedRows[T any](ctx context.Context, pr *ParquetReader, variant func(*T) *types.Variant) ([]*types.Variant, error) {
+	rows := make([]T, pr.GetNumRows())
+	if err := errors.Join(pr.Read(ctx, &rows), pr.ReadStop(ctx)); err != nil {
+		return nil, err
+	}
+	vars := make([]*types.Variant, len(rows))
+	for i := range rows {
+		vars[i] = variant(&rows[i])
+	}
+	return vars, nil
 }
 
 // variantShape decodes v with each scalar as its encoded bytes, so a DATE never equals its date string.
