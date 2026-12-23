@@ -9,6 +9,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encoding"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func TestPageDecoderHugeLevels(t *testing.T) {
@@ -51,6 +52,8 @@ func TestPageDecoderHugeLevels(t *testing.T) {
 			p.Header.Type = format.PageType_DATA_PAGE
 			p.Header.DataPageHeader.NumValues = count
 			p.Header.DataPageHeader.Encoding = format.Encoding_RLE
+			p.Header.DataPageHeader.DefinitionLevelEncoding = format.Encoding_RLE
+			p.Header.DataPageHeader.RepetitionLevelEncoding = format.Encoding_RLE
 			require.NoError(t, p.initDecoder(data, nil, sh, int64(count)))
 			n, rows, err := p.ReadBatch(false)
 			require.NoError(t, err)
@@ -152,6 +155,8 @@ func TestPageDecoderMalformedLevelsAndValues(t *testing.T) {
 			p.Header.Type = format.PageType_DATA_PAGE
 			p.Header.DataPageHeader.NumValues = 1
 			p.Header.DataPageHeader.Encoding = tt.method
+			p.Header.DataPageHeader.DefinitionLevelEncoding = format.Encoding_RLE
+			p.Header.DataPageHeader.RepetitionLevelEncoding = format.Encoding_RLE
 			err := p.initDecoder(tt.data, nil, sh, 0)
 			if err == nil {
 				_, _, err = p.ReadBatch(true)
@@ -278,4 +283,267 @@ func TestPageDecoderByteBudgetPerBatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func packLevelsMSB(levels []int32, width uint) []byte {
+	totalBits := len(levels) * int(width)
+	out := make([]byte, (totalBits+7)/8)
+	bitPos := 0
+	for _, level := range levels {
+		for i := int(width) - 1; i >= 0; i-- {
+			if (uint32(level)>>uint(i))&1 != 0 {
+				out[bitPos/8] |= 1 << uint(7-bitPos%8)
+			}
+			bitPos++
+		}
+	}
+	return out
+}
+
+func TestPageDecoderV1LevelEncodings(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromJSON(`{
+		"Tag": "name=root",
+		"Fields": [{
+			"Tag": "name=groups, repetitiontype=REPEATED",
+			"Fields": [{
+				"Tag": "name=items, repetitiontype=REPEATED",
+				"Fields": [{
+					"Tag": "name=val, type=INT32, repetitiontype=OPTIONAL"
+				}]
+			}]
+		}]
+	}`)
+	require.NoError(t, err)
+
+	path := common.StrToPath(sh.ValueColumns[0])
+	// maxRL=2 (width 2), maxDL=3 (width 2).
+	repLevels := []int32{0, 2, 1, 0, 2, 1, 0, 2, 0}
+	defLevels := []int32{3, 2, 3, 0, 3, 1, 3, 3, 2}
+	nonNulls := []any{int32(10), int32(20), int32(30), int32(40), int32(50)}
+	wantValues := []any{int32(10), nil, int32(20), nil, int32(30), nil, int32(40), int32(50), nil}
+	valueBytes, err := encoding.WritePlainINT32(nonNulls)
+	require.NoError(t, err)
+
+	encodeLevels := func(levels []int32, enc format.Encoding) []byte {
+		if enc == format.Encoding_BIT_PACKED {
+			return packLevelsMSB(levels, 2)
+		}
+		b, err := encoding.WriteRLEBitPackedHybridInt32(levels, 2)
+		require.NoError(t, err)
+		return b
+	}
+
+	for _, tc := range []struct {
+		name   string
+		repEnc format.Encoding
+		defEnc format.Encoding
+	}{
+		{"both_bit_packed", format.Encoding_BIT_PACKED, format.Encoding_BIT_PACKED},
+		{"rep_bit_packed_def_rle", format.Encoding_BIT_PACKED, format.Encoding_RLE},
+		{"rep_rle_def_bit_packed", format.Encoding_RLE, format.Encoding_BIT_PACKED},
+		{"both_rle", format.Encoding_RLE, format.Encoding_RLE},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body []byte
+			body = append(body, encodeLevels(repLevels, tc.repEnc)...)
+			body = append(body, encodeLevels(defLevels, tc.defEnc)...)
+			body = append(body, valueBytes...)
+
+			p := NewDataPage()
+			p.Path = path
+			p.Header.Type = format.PageType_DATA_PAGE
+			p.Header.DataPageHeader.NumValues = int32(len(repLevels))
+			p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
+			p.Header.DataPageHeader.RepetitionLevelEncoding = tc.repEnc
+			p.Header.DataPageHeader.DefinitionLevelEncoding = tc.defEnc
+
+			require.NoError(t, p.initDecoder(body, nil, sh, int64(len(repLevels))))
+			n, rows, err := p.ReadBatch(true)
+			require.NoError(t, err)
+			require.Equal(t, int64(len(repLevels)), n)
+			require.Equal(t, int64(4), rows)
+			require.Equal(t, repLevels, p.DataTable.RepetitionLevels)
+			require.Equal(t, defLevels, p.DataTable.DefinitionLevels)
+			require.Equal(t, wantValues, p.DataTable.Values)
+		})
+	}
+
+	t.Run("optional_flat_bit_packed_skip", func(t *testing.T) {
+		optSH := testSchemaHandler(t)
+		optSH.SchemaElements[1].RepetitionType = common.ToPtr(format.FieldRepetitionType_OPTIONAL)
+		// Five values at width 1 -> 1 byte: 0b10110000 = 0xB0.
+		defs := []int32{1, 0, 1, 1, 0}
+		vals, err := encoding.WritePlainINT32([]any{int32(7), int32(8), int32(9)})
+		require.NoError(t, err)
+		body := append([]byte{0xB0}, vals...)
+
+		p := NewDataPage()
+		p.Path = common.StrToPath(optSH.IndexMap[1])
+		p.Header.Type = format.PageType_DATA_PAGE
+		p.Header.DataPageHeader.NumValues = int32(len(defs))
+		p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
+		p.Header.DataPageHeader.RepetitionLevelEncoding = format.Encoding_PLAIN
+		p.Header.DataPageHeader.DefinitionLevelEncoding = format.Encoding_BIT_PACKED
+
+		require.NoError(t, p.initDecoder(body, nil, optSH, int64(len(defs))))
+		skipped, err := p.SkipFlatRows(2)
+		require.NoError(t, err)
+		require.Equal(t, int64(2), skipped)
+		n, rows, err := p.ReadBatch(true)
+		require.NoError(t, err)
+		require.Equal(t, int64(3), n)
+		require.Equal(t, int64(3), rows)
+		require.Equal(t, []any{int32(8), int32(9), nil}, p.DataTable.Values)
+	})
+
+	t.Run("unsupported_level_encodings", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			repEnc    format.Encoding
+			defEnc    format.Encoding
+			numValues int32
+			want      string
+		}{
+			{"plain_rep", format.Encoding_PLAIN, format.Encoding_RLE, 1, "read repetition levels: unsupported level encoding: PLAIN"},
+			{"plain_def", format.Encoding_BIT_PACKED, format.Encoding_PLAIN, 0, "read definition levels: unsupported level encoding: PLAIN"},
+			{"delta_def", format.Encoding_BIT_PACKED, format.Encoding_DELTA_BINARY_PACKED, 0, "read definition levels: unsupported level encoding: DELTA_BINARY_PACKED"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				p := NewDataPage()
+				p.Path = path
+				p.Header.Type = format.PageType_DATA_PAGE
+				p.Header.DataPageHeader.NumValues = tc.numValues
+				p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
+				p.Header.DataPageHeader.RepetitionLevelEncoding = tc.repEnc
+				p.Header.DataPageHeader.DefinitionLevelEncoding = tc.defEnc
+				err := p.initDecoder(nil, nil, sh, int64(tc.numValues))
+				require.ErrorContains(t, err, tc.want)
+			})
+		}
+	})
+
+	t.Run("truncated_bit_packed_levels", func(t *testing.T) {
+		p := NewDataPage()
+		p.Path = path
+		p.Header.Type = format.PageType_DATA_PAGE
+		p.Header.DataPageHeader.NumValues = 5
+		p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
+		p.Header.DataPageHeader.RepetitionLevelEncoding = format.Encoding_BIT_PACKED
+		p.Header.DataPageHeader.DefinitionLevelEncoding = format.Encoding_BIT_PACKED
+		// 5 values at width 2 need 2 bytes for repetition levels alone.
+		require.ErrorContains(t, p.initDecoder([]byte{0x00}, nil, sh, 5), "read repetition levels")
+		require.ErrorContains(t, p.initDecoder([]byte{0x00, 0x00, 0x00}, nil, sh, 5), "read definition levels")
+	})
+
+	t.Run("bit_packed_across_batches", func(t *testing.T) {
+		const total = 2*PageBatchSize + 37
+
+		t.Run("optional_flat_read_skip_read", func(t *testing.T) {
+			optSH := testSchemaHandler(t)
+			optSH.SchemaElements[1].RepetitionType = common.ToPtr(format.FieldRepetitionType_OPTIONAL)
+
+			defs := make([]int32, total)
+			want := make([]any, total)
+			var nonNulls []any
+			for i := range total {
+				if i%3 != 1 {
+					defs[i] = 1
+					v := int32(i * 10)
+					want[i] = v
+					nonNulls = append(nonNulls, v)
+				}
+			}
+			valBytes, err := encoding.WritePlainINT32(nonNulls)
+			require.NoError(t, err)
+			body := append(packLevelsMSB(defs, 1), valBytes...)
+
+			p := NewDataPage()
+			p.Path = common.StrToPath(optSH.IndexMap[1])
+			p.Header.Type = format.PageType_DATA_PAGE
+			p.Header.DataPageHeader.NumValues = total
+			p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
+			p.Header.DataPageHeader.DefinitionLevelEncoding = format.Encoding_BIT_PACKED
+
+			require.NoError(t, p.initDecoder(body, nil, optSH, total))
+
+			// Read first batch.
+			n, rows, err := p.ReadBatch(true)
+			require.NoError(t, err)
+			require.Equal(t, int64(PageBatchSize), n)
+			require.Equal(t, int64(PageBatchSize), rows)
+			require.Equal(t, defs[:PageBatchSize], p.DataTable.DefinitionLevels)
+			require.Equal(t, want[:PageBatchSize], p.DataTable.Values)
+			require.True(t, p.HasMoreValues())
+
+			// Skip across the second batch boundary into the third batch.
+			const skip = PageBatchSize + 13
+			skipped, err := p.SkipFlatRows(skip)
+			require.NoError(t, err)
+			require.Equal(t, int64(skip), skipped)
+
+			// Read remaining values and verify cursor and level/value synchronization.
+			rem := total - PageBatchSize - skip
+			n, rows, err = p.ReadBatch(true)
+			require.NoError(t, err)
+			require.Equal(t, int64(rem), n)
+			require.Equal(t, int64(rem), rows)
+			require.Equal(t, defs[PageBatchSize+skip:], p.DataTable.DefinitionLevels)
+			require.Equal(t, want[PageBatchSize+skip:], p.DataTable.Values)
+			require.False(t, p.HasMoreValues())
+		})
+
+		t.Run("repeated_nested_decode_skip_decode", func(t *testing.T) {
+			reps := make([]int32, total)
+			defs := make([]int32, total)
+			want := make([]any, total)
+			var nonNulls []any
+			for i := range total {
+				reps[i] = int32(i % 3)
+				defs[i] = int32((i + 1) % 4)
+				if defs[i] == 3 {
+					v := int32(i + 100)
+					want[i] = v
+					nonNulls = append(nonNulls, v)
+				}
+			}
+			valBytes, err := encoding.WritePlainINT32(nonNulls)
+			require.NoError(t, err)
+			var body []byte
+			body = append(body, packLevelsMSB(reps, 2)...)
+			body = append(body, packLevelsMSB(defs, 2)...)
+			body = append(body, valBytes...)
+
+			p := NewDataPage()
+			p.Path = path
+			p.Header.Type = format.PageType_DATA_PAGE
+			p.Header.DataPageHeader.NumValues = total
+			p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
+			p.Header.DataPageHeader.RepetitionLevelEncoding = format.Encoding_BIT_PACKED
+			p.Header.DataPageHeader.DefinitionLevelEncoding = format.Encoding_BIT_PACKED
+
+			require.NoError(t, p.initDecoder(body, nil, sh, total))
+
+			n, _, err := p.ReadBatch(true)
+			require.NoError(t, err)
+			require.Equal(t, int64(PageBatchSize), n)
+			require.Equal(t, reps[:PageBatchSize], p.DataTable.RepetitionLevels)
+			require.Equal(t, defs[:PageBatchSize], p.DataTable.DefinitionLevels)
+			require.Equal(t, want[:PageBatchSize], p.DataTable.Values)
+
+			// Advance the second batch without decoding values, then decode the third.
+			n, _, err = p.ReadBatch(false)
+			require.NoError(t, err)
+			require.Equal(t, int64(PageBatchSize), n)
+			require.Equal(t, reps[PageBatchSize:2*PageBatchSize], p.DataTable.RepetitionLevels)
+			require.Equal(t, defs[PageBatchSize:2*PageBatchSize], p.DataTable.DefinitionLevels)
+
+			n, _, err = p.ReadBatch(true)
+			require.NoError(t, err)
+			require.Equal(t, int64(total-2*PageBatchSize), n)
+			require.Equal(t, reps[2*PageBatchSize:], p.DataTable.RepetitionLevels)
+			require.Equal(t, defs[2*PageBatchSize:], p.DataTable.DefinitionLevels)
+			require.Equal(t, want[2*PageBatchSize:], p.DataTable.Values)
+			require.False(t, p.HasMoreValues())
+		})
+	})
 }

@@ -1501,7 +1501,12 @@ func TestReadPagePaddedDefinitionLevels(t *testing.T) {
 	for _, v2 := range []bool{false, true} {
 		for _, raw := range []bool{false, true} {
 			t.Run(fmt.Sprintf("v2=%t/raw=%t", v2, raw), func(t *testing.T) {
-				header := &format.PageHeader{Type: format.PageType_DATA_PAGE, DataPageHeader: &format.DataPageHeader{NumValues: 9, Encoding: format.Encoding_PLAIN}}
+				header := &format.PageHeader{Type: format.PageType_DATA_PAGE, DataPageHeader: &format.DataPageHeader{
+					NumValues:               9,
+					Encoding:                format.Encoding_PLAIN,
+					DefinitionLevelEncoding: format.Encoding_RLE,
+					RepetitionLevelEncoding: format.Encoding_RLE,
+				}}
 				data := binary.LittleEndian.AppendUint32(nil, uint32(len(packed)))
 				if v2 {
 					header.Type = format.PageType_DATA_PAGE_V2
