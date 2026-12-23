@@ -214,7 +214,7 @@ func (cbt *ColumnBufferType) ReadPage() error {
 // ReadRows reads up to num rows into a table. The column's end returns nil, and other failures,
 // such as io.EOF from a truncated page, are returned.
 func (cbt *ColumnBufferType) ReadRows(num int64) (*layout.Table, int64, error) {
-	if cbt.Footer.NumRows == 0 {
+	if num <= 0 || cbt.Footer.NumRows == 0 {
 		return &layout.Table{}, 0, nil
 	}
 

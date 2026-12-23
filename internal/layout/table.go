@@ -10,6 +10,7 @@ func NewTableFromTable(src *Table) *Table {
 		return nil
 	}
 	table := new(Table)
+	table.RepetitionType = src.RepetitionType
 	table.Schema = src.Schema
 	table.Path = append(table.Path, src.Path...)
 	table.MaxDefinitionLevel = src.MaxDefinitionLevel

@@ -171,11 +171,8 @@ func (page *Page) dataPageCompress(compressType format.CompressionCodec, c *comp
 	var valuesBuf []any
 	for i := range ln {
 		if page.DataTable.Values[i] == nil {
-			// Check if this is a required field with a value that should be present
-			// DefinitionLevel == MaxDefinitionLevel means we're at a leaf that should have a value
-			if page.Schema.GetRepetitionType() == format.FieldRepetitionType_REQUIRED &&
-				page.DataTable.DefinitionLevels[i] == page.DataTable.MaxDefinitionLevel {
-				return nil, fmt.Errorf("nil value encountered for REQUIRED field at index %d", i)
+			if err := checkNilAtMaxDL(page.Schema, page.DataTable, i); err != nil {
+				return nil, err
 			}
 			// Null value for optional field - need to allocate valuesBuf if not already done
 			if valuesBuf == nil {
@@ -258,11 +255,8 @@ func (page *Page) dataPageV2Compress(compressType format.CompressionCodec, c *co
 	valuesBuf := make([]any, 0)
 	for i := range ln {
 		if page.DataTable.Values[i] == nil {
-			// Check if this is a required field with a value that should be present
-			// DefinitionLevel == MaxDefinitionLevel means we're at a leaf that should have a value
-			if page.Schema.GetRepetitionType() == format.FieldRepetitionType_REQUIRED &&
-				page.DataTable.DefinitionLevels[i] == page.DataTable.MaxDefinitionLevel {
-				return nil, nil, nil, fmt.Errorf("nil value encountered for REQUIRED field at index %d", i)
+			if err := checkNilAtMaxDL(page.Schema, page.DataTable, i); err != nil {
+				return nil, nil, nil, err
 			}
 			// Skip nil values for optional fields
 			continue

@@ -101,11 +101,7 @@ type dictPageValueResult struct {
 // scanDictPageValues scans table values from startIdx to build one page, collecting dictionary indices and stats.
 func scanDictPageValues(table *Table, dictRec *DictRecType, startIdx int, pageSize int32, omitStats bool, funcTable common.FuncTable) (dictPageValueResult, error) {
 	totalLn := len(table.Values)
-	r := dictPageValueResult{
-		endIdx: startIdx,
-		minVal: table.Values[startIdx],
-		maxVal: table.Values[startIdx],
-	}
+	r := dictPageValueResult{endIdx: startIdx}
 
 	for r.endIdx < totalLn {
 		// The offset index needs pages to start rows, so past the budget a page runs on to the next
@@ -113,36 +109,36 @@ func scanDictPageValues(table *Table, dictRec *DictRecType, startIdx int, pageSi
 		if r.endIdx > startIdx && r.size >= int64(pageSize) && table.RepetitionLevels[r.endIdx] == 0 {
 			break
 		}
-		if table.Values[r.endIdx] == nil {
-			if err := checkRequiredNil(table, r.endIdx); err != nil {
-				return r, fmt.Errorf("dictionary scan index %d: %w", r.endIdx, err)
-			}
+		if table.DefinitionLevels[r.endIdx] != table.MaxDefinitionLevel {
 			r.nullCount++
 			r.endIdx++
 			continue
 		}
-		if table.DefinitionLevels[r.endIdx] == table.MaxDefinitionLevel {
-			if err := checkFixedLenByteArrayWidth(table.Schema, table.Values[r.endIdx]); err != nil {
-				return r, err
+		if table.Values[r.endIdx] == nil {
+			if err := checkNilAtMaxDL(table.Schema, table, r.endIdx); err != nil {
+				return r, fmt.Errorf("dictionary scan index %d: %w", r.endIdx, err)
 			}
-			r.numValues++
-			var elSize int64
-			if omitStats {
-				_, _, elSize = funcTable.MinMaxSize(nil, nil, table.Values[r.endIdx])
-			} else {
-				r.minVal, r.maxVal, elSize = funcTable.MinMaxSize(r.minVal, r.maxVal, table.Values[r.endIdx])
-			}
-			r.size += elSize
-			index, ok, err := dictRec.tryLookupOrInsert(table.Values[r.endIdx])
-			if err != nil {
-				return r, fmt.Errorf("measure dictionary value: %w", err)
-			}
-			if !ok {
-				r.dictionaryFull = true
-				return r, nil
-			}
-			r.values = append(r.values, index)
 		}
+		if err := checkFixedLenByteArrayWidth(table.Schema, table.Values[r.endIdx]); err != nil {
+			return r, err
+		}
+		r.numValues++
+		var elSize int64
+		if omitStats {
+			_, _, elSize = funcTable.MinMaxSize(nil, nil, table.Values[r.endIdx])
+		} else {
+			r.minVal, r.maxVal, elSize = funcTable.MinMaxSize(r.minVal, r.maxVal, table.Values[r.endIdx])
+		}
+		r.size += elSize
+		index, ok, err := dictRec.tryLookupOrInsert(table.Values[r.endIdx])
+		if err != nil {
+			return r, fmt.Errorf("measure dictionary value: %w", err)
+		}
+		if !ok {
+			r.dictionaryFull = true
+			return r, nil
+		}
+		r.values = append(r.values, index)
 		r.endIdx++
 	}
 	return r, nil

@@ -3,16 +3,20 @@ package reader
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"sync"
 	"testing"
 
+	"github.com/apache/thrift/lib/go/thrift"
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
 )
 
@@ -427,6 +431,315 @@ func TestPageBodyDiskSize_NegativeCompressedSize(t *testing.T) {
 	size, err := pageBodyDiskSize(bytes.NewReader(nil), pageHeader, nil, layout.DefaultMaxPageSize)
 	require.NoError(t, err)
 	require.Equal(t, int64(42), size)
+}
+
+func serializeTestPageHeader(t *testing.T, h *format.PageHeader) []byte {
+	t.Helper()
+	mem := thrift.NewTMemoryBuffer()
+	require.NoError(t, h.Write(context.Background(), thrift.NewTCompactProtocolConf(mem, nil)))
+	return bytes.Clone(mem.Bytes())
+}
+
+func TestReadPageHeaders_BoundsAndNegativeCounts(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("negative_data_page_num_values", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			hdr  *format.PageHeader
+		}{
+			{"v1", &format.PageHeader{Type: format.PageType_DATA_PAGE, CompressedPageSize: 1, DataPageHeader: &format.DataPageHeader{NumValues: -1}}},
+			{"v2", &format.PageHeader{Type: format.PageType_DATA_PAGE_V2, CompressedPageSize: 1, DataPageHeaderV2: &format.DataPageHeaderV2{NumValues: -1}}},
+			{"dict", &format.PageHeader{Type: format.PageType_DICTIONARY_PAGE, CompressedPageSize: 1, DictionaryPageHeader: &format.DictionaryPageHeader{NumValues: -1}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				raw := append(serializeTestPageHeader(t, tc.hdr), 0x00)
+				cc := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+					NumValues:           1,
+					DataPageOffset:      0,
+					TotalCompressedSize: int64(len(raw)),
+				}}
+				_, err := readAllPageHeaders(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+				require.ErrorContains(t, err, "negative page value count")
+				_, err = readFirstDataPageHeader(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+				require.ErrorContains(t, err, "negative page value count")
+			})
+		}
+	})
+
+	t.Run("chunk_metadata_bounds", func(t *testing.T) {
+		negChunk := &format.ColumnChunk{MetaData: &format.ColumnMetaData{NumValues: -1, TotalCompressedSize: 10}}
+		_, err := readAllPageHeaders(ctx, bytes.NewReader(nil), negChunk, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "negative column chunk value count")
+		_, err = readFirstDataPageHeader(ctx, bytes.NewReader(nil), negChunk, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "negative column chunk value count")
+
+		emptyChunk := &format.ColumnChunk{MetaData: &format.ColumnMetaData{NumValues: 0, TotalCompressedSize: 0}}
+		pages, err := readAllPageHeaders(ctx, bytes.NewReader(nil), emptyChunk, nil, layout.DefaultMaxPageSize)
+		require.NoError(t, err)
+		require.Empty(t, pages)
+
+		badRange := &format.ColumnChunk{MetaData: &format.ColumnMetaData{NumValues: 1, TotalCompressedSize: 0}}
+		_, err = readAllPageHeaders(ctx, bytes.NewReader(nil), badRange, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "invalid column chunk range")
+		_, err = readFirstDataPageHeader(ctx, bytes.NewReader(nil), badRange, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "invalid column chunk range")
+	})
+
+	t.Run("page_extends_past_chunk_end", func(t *testing.T) {
+		hdr := serializeTestPageHeader(t, &format.PageHeader{
+			Type:               format.PageType_DATA_PAGE,
+			CompressedPageSize: 10,
+			DataPageHeader:     &format.DataPageHeader{NumValues: 1},
+		})
+		raw := append(hdr, make([]byte, 10)...)
+		cc := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+			NumValues:           1,
+			DataPageOffset:      0,
+			TotalCompressedSize: int64(len(hdr) + 5),
+		}}
+		_, err := readAllPageHeaders(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "extends past column chunk end")
+		_, err = readFirstDataPageHeader(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "extends past column chunk end")
+	})
+
+	t.Run("chunk_exhausted_before_all_values_or_data_page", func(t *testing.T) {
+		dictHdr := serializeTestPageHeader(t, &format.PageHeader{
+			Type:                 format.PageType_DICTIONARY_PAGE,
+			CompressedPageSize:   2,
+			DictionaryPageHeader: &format.DictionaryPageHeader{NumValues: 1, Encoding: format.Encoding_PLAIN},
+		})
+		dictPage := append(dictHdr, 0x01, 0x02)
+		// Trailing bytes belong to a following column chunk and must not be read.
+		nextHdr := serializeTestPageHeader(t, &format.PageHeader{
+			Type:               format.PageType_DATA_PAGE,
+			CompressedPageSize: 1,
+			DataPageHeader:     &format.DataPageHeader{NumValues: 1},
+		})
+		raw := append(append([]byte(nil), dictPage...), append(nextHdr, 0x00)...)
+		dictOffset := int64(0)
+		cc := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+			NumValues:            1,
+			DictionaryPageOffset: &dictOffset,
+			DataPageOffset:       int64(len(dictPage)),
+			TotalCompressedSize:  int64(len(dictPage)),
+		}}
+		_, err := readAllPageHeaders(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "reaches end of column chunk")
+		_, err = readFirstDataPageHeader(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "no data page found before column chunk end")
+	})
+
+	t.Run("missing_subheaders", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			typ  format.PageType
+			want string
+		}{
+			{"data_v1", format.PageType_DATA_PAGE, "missing DataPageHeader"},
+			{"data_v2", format.PageType_DATA_PAGE_V2, "missing DataPageHeaderV2"},
+			{"dict", format.PageType_DICTIONARY_PAGE, "missing DictionaryPageHeader"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				raw := append(serializeTestPageHeader(t, &format.PageHeader{Type: tc.typ, CompressedPageSize: 1}), 0x00)
+				cc := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+					NumValues:           1,
+					DataPageOffset:      0,
+					TotalCompressedSize: int64(len(raw)),
+				}}
+				_, err := readAllPageHeaders(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+				require.ErrorContains(t, err, tc.want)
+				_, err = readFirstDataPageHeader(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+				require.ErrorContains(t, err, tc.want)
+			})
+		}
+	})
+
+	t.Run("page_values_exceed_chunk_total", func(t *testing.T) {
+		raw := append(serializeTestPageHeader(t, &format.PageHeader{
+			Type:               format.PageType_DATA_PAGE,
+			CompressedPageSize: 1,
+			DataPageHeader:     &format.DataPageHeader{NumValues: 20},
+		}), 0x00)
+		cc := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+			NumValues:           10,
+			DataPageOffset:      0,
+			TotalCompressedSize: int64(len(raw)),
+		}}
+		_, err := readAllPageHeaders(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "exceeds column chunk value count")
+		_, err = readFirstDataPageHeader(ctx, bytes.NewReader(raw), cc, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "exceeds column chunk value count")
+	})
+
+	t.Run("header_read_bounded_to_chunk_end", func(t *testing.T) {
+		hdr := serializeTestPageHeader(t, &format.PageHeader{
+			Type:               format.PageType_DATA_PAGE,
+			CompressedPageSize: 1,
+			DataPageHeader:     &format.DataPageHeader{NumValues: 1},
+		})
+		raw := append(hdr, 0x00)
+		// Chunk ends mid-header; the reader must not read past chunkEnd.
+		chunkEnd := int64(len(hdr) - 2)
+		cc := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+			NumValues:           1,
+			DataPageOffset:      0,
+			TotalCompressedSize: chunkEnd,
+		}}
+		r := &maxPosReadSeeker{r: bytes.NewReader(raw)}
+		_, err := readAllPageHeaders(ctx, r, cc, nil, layout.DefaultMaxPageSize)
+		require.Error(t, err)
+		require.LessOrEqual(t, r.maxPos, chunkEnd)
+
+		r = &maxPosReadSeeker{r: bytes.NewReader(raw)}
+		_, err = readFirstDataPageHeader(ctx, r, cc, nil, layout.DefaultMaxPageSize)
+		require.Error(t, err)
+		require.LessOrEqual(t, r.maxPos, chunkEnd)
+	})
+
+	t.Run("chunk_end_near_max_int64_no_overflow", func(t *testing.T) {
+		hdr := serializeTestPageHeader(t, &format.PageHeader{
+			Type:               format.PageType_DATA_PAGE,
+			CompressedPageSize: 100,
+			DataPageHeader:     &format.DataPageHeader{NumValues: 1},
+		})
+		// Place the chunk right at math.MaxInt64 so offset+headerSize+bodySize would wrap negative.
+		chunkSize := int64(len(hdr) + 10)
+		base := math.MaxInt64 - chunkSize
+		cc := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+			NumValues:           1,
+			DataPageOffset:      base,
+			TotalCompressedSize: chunkSize,
+		}}
+		_, err := readAllPageHeaders(ctx, &offsetReadSeeker{base: base, data: hdr}, cc, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "extends past column chunk end")
+		_, err = readFirstDataPageHeader(ctx, &offsetReadSeeker{base: base, data: hdr}, cc, nil, layout.DefaultMaxPageSize)
+		require.ErrorContains(t, err, "extends past column chunk end")
+	})
+
+	t.Run("encrypted_page_chunk_boundaries", func(t *testing.T) {
+		key := []byte("0123456789abcdef")
+		fileUnique := []byte("unique01")
+		newDecryptor := func() *layout.PageDecryptor {
+			return &layout.PageDecryptor{
+				Algorithm:     layout.PageEncryptionAESGCM,
+				Key:           key,
+				AADFileUnique: fileUnique,
+			}
+		}
+
+		// Encrypted header whose declared length fits in maxPageSize but exceeds the chunk end
+		// must report a chunk-bounds error rather than WithMaxPageSize.
+		oversizedHdr := binary.LittleEndian.AppendUint32(nil, 50)
+		oversizedHdr = append(oversizedHdr, make([]byte, 50)...)
+		cc := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+			NumValues:           1,
+			DataPageOffset:      0,
+			TotalCompressedSize: 20,
+		}}
+		r := &maxPosReadSeeker{r: bytes.NewReader(oversizedHdr)}
+		_, err := readAllPageHeaders(ctx, r, cc, newDecryptor(), 1024)
+		require.ErrorContains(t, err, "extends past column chunk end")
+		require.NotContains(t, err.Error(), "WithMaxPageSize")
+		require.LessOrEqual(t, r.maxPos, int64(20))
+
+		// Even with NoSizeLimit (resolved to math.MaxInt64) and a declared length > math.MaxInt32,
+		// exceeding the chunk remainder must report a chunk-bounds error rather than WithMaxPageSize.
+		hugeHdr := binary.LittleEndian.AppendUint32(nil, 0x80000000)
+		hugeHdr = append(hugeHdr, make([]byte, 16)...)
+		r = &maxPosReadSeeker{r: bytes.NewReader(hugeHdr)}
+		_, err = readAllPageHeaders(ctx, r, cc, newDecryptor(), math.MaxInt64)
+		require.ErrorContains(t, err, "extends past column chunk end")
+		require.NotContains(t, err.Error(), "WithMaxPageSize")
+		require.LessOrEqual(t, r.maxPos, int64(20))
+
+		// Four-byte or smaller remainder cannot hold an encrypted header module.
+		shortCC := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+			NumValues:           1,
+			DataPageOffset:      0,
+			TotalCompressedSize: 4,
+		}}
+		r = &maxPosReadSeeker{r: bytes.NewReader(oversizedHdr)}
+		_, err = readFirstDataPageHeader(ctx, r, shortCC, newDecryptor(), 1024)
+		require.ErrorContains(t, err, "extends past column chunk end")
+		require.LessOrEqual(t, r.maxPos, int64(4))
+
+		// Valid encrypted page header followed by a 2-byte truncated body-length prefix before chunk end.
+		plainHdr := serializeTestPageHeader(t, &format.PageHeader{
+			Type:               format.PageType_DATA_PAGE,
+			CompressedPageSize: 1,
+			DataPageHeader:     &format.DataPageHeader{NumValues: 1},
+		})
+		aad := encryption.AAD(nil, fileUnique, encryption.ModuleDataPageHeader, 0, 0, 0)
+		encHdr, err := encryption.EncryptGCM(key, aad, plainHdr)
+		require.NoError(t, err)
+		encHdrMod := binary.LittleEndian.AppendUint32(nil, uint32(len(encHdr)))
+		encHdrMod = append(encHdrMod, encHdr...)
+		// Trailing 4 bytes simulate the next chunk's bytes; chunkEnd cuts the body length prefix at 2 bytes.
+		raw := append(bytes.Clone(encHdrMod), 0x01, 0x00, 0x00, 0x00, 0xAA, 0xBB)
+		chunkEnd := int64(len(encHdrMod) + 2)
+		truncBodyCC := &format.ColumnChunk{MetaData: &format.ColumnMetaData{
+			NumValues:           1,
+			DataPageOffset:      0,
+			TotalCompressedSize: chunkEnd,
+		}}
+		r = &maxPosReadSeeker{r: bytes.NewReader(raw)}
+		_, err = readAllPageHeaders(ctx, r, truncBodyCC, newDecryptor(), 1024)
+		require.ErrorContains(t, err, "read encrypted page body length")
+		require.LessOrEqual(t, r.maxPos, chunkEnd)
+
+		r = &maxPosReadSeeker{r: bytes.NewReader(raw)}
+		_, err = readFirstDataPageHeader(ctx, r, truncBodyCC, newDecryptor(), 1024)
+		require.ErrorContains(t, err, "read encrypted page body length")
+		require.LessOrEqual(t, r.maxPos, chunkEnd)
+	})
+}
+
+type maxPosReadSeeker struct {
+	r      *bytes.Reader
+	maxPos int64
+}
+
+func (m *maxPosReadSeeker) Read(p []byte) (int, error) {
+	n, err := m.r.Read(p)
+	pos := m.r.Size() - int64(m.r.Len())
+	if pos > m.maxPos {
+		m.maxPos = pos
+	}
+	return n, err
+}
+
+func (m *maxPosReadSeeker) Seek(offset int64, whence int) (int64, error) {
+	return m.r.Seek(offset, whence)
+}
+
+type offsetReadSeeker struct {
+	base int64
+	data []byte
+	pos  int64
+}
+
+func (o *offsetReadSeeker) Read(p []byte) (int, error) {
+	idx := o.pos - o.base
+	if idx < 0 || idx >= int64(len(o.data)) {
+		return 0, io.EOF
+	}
+	n := copy(p, o.data[idx:])
+	o.pos += int64(n)
+	return n, nil
+}
+
+func (o *offsetReadSeeker) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekStart:
+		o.pos = offset
+	case io.SeekCurrent:
+		o.pos += offset
+	case io.SeekEnd:
+		o.pos = o.base + int64(len(o.data)) + offset
+	}
+	return o.pos, nil
 }
 
 // Tests for positionTracker (internal type used for Thrift protocol reading)

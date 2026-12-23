@@ -21,13 +21,15 @@ func tableToPlainFallback(table *Table, start int, opt PageWriteOption) ([]*Page
 	return TableToDataPagesWithOption(&plainTable, opt)
 }
 
-// checkRequiredNil returns an error if a nil value appears at a position where a REQUIRED field should have a value.
-func checkRequiredNil(table *Table, idx int) error {
-	if table.Schema.GetRepetitionType() == format.FieldRepetitionType_REQUIRED &&
-		table.DefinitionLevels[idx] == table.MaxDefinitionLevel {
+// checkNilAtMaxDL returns an error if a nil value appears where definition levels indicate a present value.
+func checkNilAtMaxDL(se *format.SchemaElement, table *Table, idx int) error {
+	if table.DefinitionLevels[idx] != table.MaxDefinitionLevel {
+		return nil
+	}
+	if se.GetRepetitionType() == format.FieldRepetitionType_REQUIRED {
 		return fmt.Errorf("nil value encountered for REQUIRED field at index %d", idx)
 	}
-	return nil
+	return fmt.Errorf("nil value encountered at max definition level at index %d", idx)
 }
 
 // TableToDictDataPagesWithOption converts a table to dictionary-encoded data pages using the provided options.

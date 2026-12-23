@@ -48,13 +48,15 @@ func TestNewTableFromTable(t *testing.T) {
 
 	// Test with valid table
 	src := &Table{
-		Schema: &format.SchemaElement{Name: "test"},
-		Path:   []string{"root", "test"},
-		Info:   &schema.Tag{},
+		RepetitionType: format.FieldRepetitionType_OPTIONAL,
+		Schema:         &format.SchemaElement{Name: "test"},
+		Path:           []string{"root", "test"},
+		Info:           &schema.Tag{},
 	}
 
 	result = NewTableFromTable(src)
 	require.NotNil(t, result)
+	require.Equal(t, src.RepetitionType, result.RepetitionType)
 	require.Equal(t, src.Schema, result.Schema)
 	require.Len(t, result.Path, len(src.Path))
 	require.Equal(t, src.MaxDefinitionLevel, result.MaxDefinitionLevel)

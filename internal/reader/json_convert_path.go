@@ -64,6 +64,9 @@ func listElementPath(schemaHandler *schema.SchemaHandler, pathPrefix string, con
 
 // lookupSchemaElement resolves a conversion path, named from the root the data sits at.
 func lookupSchemaElement(schemaHandler *schema.SchemaHandler, path string, converter *jsonConverter) (*format.SchemaElement, error) {
+	if schemaHandler == nil {
+		return nil, nil
+	}
 	// A nil element is normal: a handler that does not describe the value passes it
 	// through untouched, where an error means the handler itself is inconsistent.
 	if cached, ok := converter.schemaCache.Load(path); ok {

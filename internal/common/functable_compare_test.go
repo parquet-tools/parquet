@@ -230,6 +230,14 @@ func TestCmpIntBinary(t *testing.T) {
 		"empty: b empty a positive signed": {[]byte{1}, []byte{}, "BigEndian", true, false},
 		"empty: b empty a negative signed": {[]byte{255}, []byte{}, "BigEndian", true, true},
 		"empty: b empty a unsigned":        {[]byte{1}, []byte{}, "BigEndian", false, false},
+		"empty: a empty b zero signed":     {[]byte{}, []byte{0}, "BigEndian", true, false},
+		"empty: a empty b zeros signed":    {[]byte{}, []byte{0, 0}, "BigEndian", true, false},
+		"empty: a empty b zero unsigned":   {[]byte{}, []byte{0}, "BigEndian", false, false},
+		"empty: a empty b zeros unsigned":  {[]byte{}, []byte{0, 0}, "BigEndian", false, false},
+		"empty: a empty b neg LE signed":   {[]byte{}, []byte{0, 0x80}, "LittleEndian", true, false},
+		"empty: b empty a neg LE signed":   {[]byte{0, 0x80}, []byte{}, "LittleEndian", true, true},
+		"empty: a empty b pos LE signed":   {[]byte{}, []byte{0x80, 0x00}, "LittleEndian", true, true},
+		"empty: b empty a pos LE signed":   {[]byte{0x80, 0x00}, []byte{}, "LittleEndian", true, false},
 	}
 
 	for name, tc := range testCases {

@@ -108,7 +108,6 @@ func (p *Page) ReadBatch(decodeValues bool) (int64, int64, error) {
 	}
 	count := min(d.left, PageBatchSize)
 	table := NewTableFromTable(d.template)
-	table.RepetitionType = d.template.RepetitionType
 	table.Values = make([]any, count)
 	table.RepetitionLevels = make([]int32, count)
 	table.DefinitionLevels = make([]int32, count)

@@ -107,6 +107,11 @@ func TestNewLogicalTypeFromFieldsMap(t *testing.T) {
 			format.LogicalType{INTEGER: &format.IntType{}},
 			"parse logicaltype.bitwidth as int32",
 		},
+		"integer-invalid-bitwidth": {
+			map[string]string{"logicaltype": "INTEGER", "logicaltype.bitwidth": "24", "logicaltype.issigned": "true"},
+			format.LogicalType{INTEGER: &format.IntType{}},
+			"invalid INTEGER bit width 24",
+		},
 		"integer-bad-signed": {
 			map[string]string{"logicaltype": "INTEGER", "logicaltype.bitwidth": "64"},
 			format.LogicalType{INTEGER: &format.IntType{}},
