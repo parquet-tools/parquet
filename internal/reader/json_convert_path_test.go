@@ -95,10 +95,18 @@ func TestListElementPath(t *testing.T) {
 	type Nested struct {
 		Value float64 `parquet:"name=value, type=DOUBLE"`
 	}
+	type Wrapper struct {
+		Element *float64 `parquet:"name=element, type=DOUBLE"`
+	}
+	type ListGroup struct {
+		List []Wrapper `parquet:"name=list, repetitiontype=REPEATED"`
+	}
 	type PathStruct struct {
 		Scores []float64 `parquet:"name=scores, type=DOUBLE, repetitiontype=REPEATED"`
 		Ratios []float64 `parquet:"name=ratios, type=LIST, valuetype=DOUBLE"`
 		Nested Nested    `parquet:"name=nested"`
+		// Tags declare a REPEATED three-level LIST by spelling out its wrapper.
+		Repeated []ListGroup `parquet:"name=repeated, convertedtype=LIST, repetitiontype=REPEATED"`
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(PathStruct))
 	require.NoError(t, err)
@@ -115,6 +123,7 @@ func TestListElementPath(t *testing.T) {
 		name       string
 		pathPrefix string
 		expected   string
+		list       string
 	}{
 		{
 			name:       "empty prefix stays empty",
@@ -132,6 +141,12 @@ func TestListElementPath(t *testing.T) {
 			expected:   fromRoot("Scores"),
 		},
 		{
+			name:       "repeated three level list is its own element and holds a LIST",
+			pathPrefix: fromRoot("Repeated"),
+			expected:   fromRoot("Repeated"),
+			list:       listPath(root, "Repeated", "List", "Element"),
+		},
+		{
 			name:       "non-repeated path falls back to List/Element",
 			pathPrefix: fromRoot("Nested"),
 			expected:   listPath(root, "Nested", "List", "Element"),
@@ -145,9 +160,10 @@ func TestListElementPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			elementPath, err := listElementPath(sh, tt.pathPrefix, converter)
+			elementPath, list, err := listElementPath(sh, tt.pathPrefix, converter)
 			require.NoError(t, err)
 			require.Equal(t, tt.expected, elementPath)
+			require.Equal(t, tt.list, list)
 		})
 	}
 }

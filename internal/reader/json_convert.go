@@ -117,12 +117,37 @@ func convertValueToJSONFriendlyWithContext(val reflect.Value, schemaHandler *sch
 
 // convertSliceToJSONFriendly optimized slice conversion
 func convertSliceToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (any, error) {
-	result := make([]any, val.Len())
-	elementPath, err := listElementPath(schemaHandler, pathPrefix, converter)
+	elementPath, listPath, err := listElementPath(schemaHandler, pathPrefix, converter)
 	if err != nil {
 		return nil, err
 	}
+	if listPath == "" {
+		return convertSliceElements(val, schemaHandler, elementPath, converter)
+	}
+	// A REPEATED LIST has two slices at one node: this is its repetition, and each element is a LIST.
+	result := make([]any, val.Len())
+	for i := range val.Len() {
+		elem := val.Index(i)
+		for (elem.Kind() == reflect.Interface || elem.Kind() == reflect.Pointer) && !elem.IsNil() {
+			elem = elem.Elem()
+		}
+		var converted any
+		if elem.Kind() == reflect.Slice {
+			converted, err = convertSliceElements(elem, schemaHandler, listPath, converter)
+		} else {
+			converted, err = convertValueToJSONFriendlyWithContext(elem, schemaHandler, elementPath, converter)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("convert list element %d: %w", i, err)
+		}
+		result[i] = converted
+	}
+	return result, nil
+}
 
+// convertSliceElements converts each element of val at elementPath.
+func convertSliceElements(val reflect.Value, schemaHandler *schema.SchemaHandler, elementPath string, converter *jsonConverter) (any, error) {
+	result := make([]any, val.Len())
 	for i := range val.Len() {
 		converted, err := convertValueToJSONFriendlyWithContext(val.Index(i), schemaHandler, elementPath, converter)
 		if err != nil {

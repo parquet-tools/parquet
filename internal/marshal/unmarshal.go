@@ -57,6 +57,11 @@ type tableContext struct {
 	repeatedLeaf     bool // the path ends in a REPEATED element, so its values fill the slice there
 }
 
+// repeated reports whether the element at depth i is REPEATED, the one kind that raises the repetition level.
+func (tc *tableContext) repeated(i int) bool {
+	return i > 0 && tc.repetitionLevels[i] > tc.repetitionLevels[i-1]
+}
+
 func computeTableBounds(tableMap *map[string]*layout.Table, bgn, end int) (map[string]*layout.Table, map[string]int, map[string]int, bool) {
 	tableNeeds := make(map[string]*layout.Table)
 	tableBgn, tableEnd := make(map[string]int), make(map[string]int)

@@ -962,6 +962,93 @@ func TestRead_NestedTwoLevelList(t *testing.T) {
 		})
 		require.JSONEq(t, `[{"l":[[1,2],null,[],[3]]},{"l":null},{"l":[]}]`, readJSON(t, data))
 	})
+
+	// A legacy LIST's element can be a three-level LIST or a MAP, which DuckDB and Polars, or DuckDB and PyArrow, read the same.
+	t.Run("three_level_inner", func(t *testing.T) {
+		type element struct {
+			Element *int32 `parquet:"name=element, type=INT32"`
+		}
+		type list struct {
+			List []element `parquet:"name=list, repetitiontype=REPEATED"`
+		}
+		type outer struct {
+			Inner []list `parquet:"name=inner, repetitiontype=REPEATED"`
+		}
+		type innerRow struct {
+			L *outer `parquet:"name=l"`
+		}
+		one, two, three := int32(1), int32(2), int32(3)
+		data := write(t, new(innerRow),
+			innerRow{L: &outer{Inner: []list{{List: []element{{&one}, {&two}}}, {}, {List: []element{{&three}}}}}},
+			innerRow{L: &outer{Inner: []list{{List: []element{{&one}, {}}}}}},
+			innerRow{},
+			innerRow{L: &outer{}},
+		)
+		data = rewriteFooter(t, data, func(footer *format.FileMetaData) {
+			annotate(footer, 1, 2)
+		})
+		t.Run("inferred", func(t *testing.T) {
+			require.JSONEq(t, `[{"l":[[1,2],[],[3]]},{"l":[[1,null]]},{"l":null},{"l":[]}]`, readJSON(t, data))
+		})
+		// Tags declare the same REPEATED LIST by spelling out its wrapper, so a typed read takes the repetition first too.
+		t.Run("typed", func(t *testing.T) {
+			type typedRow struct {
+				L *struct {
+					Inner []list `parquet:"name=inner, convertedtype=LIST, repetitiontype=REPEATED"`
+				} `parquet:"name=l"`
+			}
+			pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(typedRow), WithNP(1))
+			require.NoError(t, err)
+			rows := make([]typedRow, pr.GetNumRows())
+			require.NoError(t, pr.Read(ctx, &rows))
+			require.NoError(t, pr.ReadStop(ctx))
+			var got [][]any
+			for _, r := range rows[:2] {
+				var lists []any
+				for _, l := range r.L.Inner {
+					values := []any{}
+					for _, e := range l.List {
+						if e.Element == nil {
+							values = append(values, nil)
+						} else {
+							values = append(values, *e.Element)
+						}
+					}
+					lists = append(lists, values)
+				}
+				got = append(got, lists)
+			}
+			require.Equal(t, [][]any{{[]any{one, two}, []any{}, []any{three}}, {[]any{one, nil}}}, got)
+			require.Nil(t, rows[2].L)
+			require.Empty(t, rows[3].L.Inner)
+		})
+	})
+	t.Run("map_inner", func(t *testing.T) {
+		type keyValue struct {
+			Key   string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
+			Value *int32 `parquet:"name=value, type=INT32"`
+		}
+		type mapGroup struct {
+			Key_value []keyValue `parquet:"name=key_value, repetitiontype=REPEATED"`
+		}
+		type outer struct {
+			M []mapGroup `parquet:"name=m, repetitiontype=REPEATED"`
+		}
+		type mapRow struct {
+			L *outer `parquet:"name=l"`
+		}
+		one, two := int32(1), int32(2)
+		data := write(t, new(mapRow),
+			mapRow{L: &outer{M: []mapGroup{{Key_value: []keyValue{{"a", &one}, {"b", nil}}}, {}, {Key_value: []keyValue{{"c", &two}}}}}},
+			mapRow{},
+			mapRow{L: &outer{}},
+		)
+		data = rewriteFooter(t, data, func(footer *format.FileMetaData) {
+			annotate(footer, 1)
+			footer.Schema[2].ConvertedType = common.ToPtr(format.ConvertedType_MAP)
+		})
+		require.JSONEq(t, `[{"l":[{"a":1,"b":null},{},{"c":2}]},{"l":null},{"l":[]}]`, readJSON(t, data))
+	})
 }
 
 // parquet-testing's shredded_variant cases, compared by VARIANT type as well as value.

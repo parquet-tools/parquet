@@ -155,9 +155,13 @@ func typeOrAny(t reflect.Type) reflect.Type {
 	return t
 }
 
+// applyRepetition wraps t in a pointer for an OPTIONAL field and a slice for a REPEATED one, whatever t is.
 func applyRepetition(t reflect.Type, rT *format.FieldRepetitionType) reflect.Type {
-	if rT != nil && *rT == format.FieldRepetitionType_OPTIONAL {
+	switch {
+	case rT != nil && *rT == format.FieldRepetitionType_OPTIONAL:
 		return reflect.PointerTo(t)
+	case rT != nil && *rT == format.FieldRepetitionType_REPEATED:
+		return reflect.SliceOf(t)
 	}
 	return t
 }
@@ -185,9 +189,6 @@ func (sh *SchemaHandler) resolveLeafType(idx int32, rT *format.FieldRepetitionTy
 	t := typeOrAny(types.ParquetTypeToGoReflectType(se.Type, nil))
 	if IsText(se) || (IsByteBacked(se.GetType()) && sh.mapKeyFields != nil && sh.mapKeyFields[idx]) {
 		t = reflect.TypeFor[string]()
-	}
-	if rT != nil && *rT == format.FieldRepetitionType_REPEATED {
-		return reflect.SliceOf(t)
 	}
 	return applyRepetition(t, rT)
 }
@@ -275,14 +276,7 @@ func (sh *SchemaHandler) resolveStructType(idx int32, elements [][]int32, elemen
 			Tag:  reflect.StructTag(`json:"` + sh.Infos[ci].ExName + `"`),
 		})
 	}
-	structType := reflect.StructOf(fields)
-	if rT == nil || *rT == format.FieldRepetitionType_REQUIRED {
-		return structType
-	}
-	if *rT == format.FieldRepetitionType_OPTIONAL {
-		return reflect.New(structType).Type()
-	}
-	return reflect.SliceOf(structType)
+	return applyRepetition(reflect.StructOf(fields), rT)
 }
 
 func (sh *SchemaHandler) resolveGroupType(idx int32, elements [][]int32, elementTypes []reflect.Type, rT *format.FieldRepetitionType) reflect.Type {
@@ -301,9 +295,6 @@ func (sh *SchemaHandler) resolveGroupType(idx int32, elements [][]int32, element
 
 	case sh.isValidVariantSchema(idx, elements[idx]):
 		// Each value of a REPEATED VARIANT is one element, as for any other REPEATED field.
-		if rT != nil && *rT == format.FieldRepetitionType_REPEATED {
-			return reflect.SliceOf(anyType)
-		}
 		return applyRepetition(anyType, rT)
 
 	default:

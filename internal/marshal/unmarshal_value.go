@@ -46,10 +46,8 @@ func (s *unmarshalState) getSliceRecord(po reflect.Value) *SliceRecord {
 	return sliceRec
 }
 
-func (s *unmarshalState) handleSlice(po reflect.Value, tc *tableContext, index int, rl, dl int32, val any) (reflect.Value, int, bool, error) {
+func (s *unmarshalState) handleSlice(po reflect.Value, tc *tableContext, index int, rl, dl int32, val any, isList bool) (reflect.Value, int, bool, error) {
 	poType := po.Type()
-	// A legacy LIST reads as a struct, so a slice under its annotation is a REPEATED field's own.
-	isList := tc.lists[index]
 	if poType.Elem().Kind() == reflect.Uint8 && !isList {
 		done, err := setByteSliceValue(po, val)
 		return po, index, done, err
@@ -302,6 +300,7 @@ func (s *unmarshalState) processValue(root reflect.Value, tc *tableContext, rl, 
 	variant, isVariant := val.(types.Variant)
 	// Only a REPEATED VARIANT's own slice holds its values; any other slice at the path end is a target, which cannot take one.
 	container := tc.repeatedLeaf
+	sliceAt := -1 // the path index of the last slice
 	for index < len(tc.path) {
 		if !po.IsValid() {
 			return fmt.Errorf("invalid reflect value encountered during unmarshal")
@@ -321,7 +320,11 @@ func (s *unmarshalState) processValue(root reflect.Value, tc *tableContext, rl, 
 		var err error
 		switch po.Type().Kind() {
 		case reflect.Slice:
-			po, index, done, err = s.handleSlice(po, tc, index, rl, dl, val)
+			// A legacy LIST reads as a struct, so a slice under its annotation is a REPEATED field's own. A REPEATED
+			// LIST has two slices at one node: its own repetition, then its LIST.
+			isList := tc.lists[index] && (sliceAt == index || !tc.repeated(index))
+			sliceAt = index
+			po, index, done, err = s.handleSlice(po, tc, index, rl, dl, val, isList)
 		case reflect.Map:
 			po, index, done, err = s.handleMap(po, tc, index, rl, dl)
 		case reflect.Pointer:
