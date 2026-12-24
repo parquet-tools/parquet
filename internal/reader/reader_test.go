@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -1246,7 +1247,7 @@ func TestNewParquetReaderJSONSchemaErrors(t *testing.T) {
 	}{
 		{name: "invalid-json", json: "{", step: "set schema from JSON", errMsg: "parse JSON schema"},
 		// Column keys name file columns, so they are checked against the footer before any reader schema.
-		{name: "invalid-column-key", json: `{"Tag":"name=root", "Fields":[{"Tag":"name=col_l1, type=BYTE_ARRAY"}]}`, opts: []ReaderOption{WithColumnKey("missing", []byte("0123456789abcdef"))}, step: "read footer", errMsg: "does not match any schema column"},
+		{name: "invalid-column-key", json: `{"Tag":"name=root", "Fields":[{"Tag":"name=col_l1, type=BYTE_ARRAY"}]}`, opts: []ReaderOption{WithColumnKey(columnpath.Path{"missing"}, []byte("0123456789abcdef"))}, step: "read footer", errMsg: "does not match any schema column"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1704,7 +1705,7 @@ func TestDuplicateLeafNames(t *testing.T) {
 	ctx := t.Context()
 	data := duplicateNameFile(t)
 	size := int64(len(data))
-	path := common.PathToStr([]string{"Root", "Foo"})
+	path := columnpath.Path{"Foo"}
 	t.Run("columns", func(t *testing.T) {
 		cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), size)
 		require.NoError(t, err)
@@ -1727,25 +1728,29 @@ func TestDuplicateLeafNames(t *testing.T) {
 		cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), size)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
-		_, err = cr.SchemaHandler.ConvertToInPathStr(path)
-		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
 		_, _, _, err = cr.ReadColumnByPath(ctx, path, 1)
 		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
 		require.ErrorIs(t, cr.SkipRowsByPath(ctx, path, 1), perr.ErrSchemaMismatch)
-		_, err = cr.BloomFilterCheck(ctx, "Foo", 0, int32(2))
+		_, err = cr.BloomFilterCheck(ctx, columnpath.Path{"Foo"}, 0, int32(2))
 		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
-		_, err = cr.BloomFilterSize(ctx, "Foo", 0)
+		_, err = cr.BloomFilterSize(ctx, columnpath.Path{"Foo"}, 0)
 		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
 	})
 	t.Run("keys", func(t *testing.T) {
 		for _, tc := range []struct {
 			name string
 			fold bool
-		}{{"Foo", false}, {path, false}, {"Foo", true}, {"FOO", true}, {strings.ToUpper(path), true}} {
+			want string
+		}{
+			{"Foo", false, "WithColumnKey: ambiguous column path Foo"},
+			{"Foo", true, "WithColumnKey: ambiguous column path Foo"},
+			{"FOO", true, "WithColumnKey: path FOO ambiguously matches multiple schema columns"},
+			{"FOO", false, "WithColumnKey: path FOO does not match any schema column"},
+		} {
 			t.Run(fmt.Sprintf("%q/fold=%t", tc.name, tc.fold), func(t *testing.T) {
-				_, err := NewParquetColumnReader(ctx, bytes.NewReader(data), size, WithCaseInsensitive(tc.fold), WithColumnKey(tc.name, make([]byte, 16)))
+				_, err := NewParquetColumnReader(ctx, bytes.NewReader(data), size, WithCaseInsensitive(tc.fold), WithColumnKey(columnpath.Path{tc.name}, make([]byte, 16)))
 				require.ErrorIs(t, err, perr.ErrSchemaMismatch)
-				require.ErrorContains(t, err, "WithColumnKey: ambiguous column path "+strings.Join(common.StrToPath(tc.name), "."))
+				require.ErrorContains(t, err, tc.want)
 			})
 		}
 	})
@@ -1772,6 +1777,46 @@ func TestDuplicateLeafNames(t *testing.T) {
 	})
 }
 
+// Groups that share a name leave the columns below them readable by path when the full paths differ.
+func TestDuplicateGroupNames(t *testing.T) {
+	type group1 struct {
+		A int32 `parquet:"name=a, type=INT32, bloomfilter=true"`
+	}
+	type group2 struct {
+		B int32 `parquet:"name=b, type=INT32, bloomfilter=true"`
+	}
+	type record struct {
+		G1 group1 `parquet:"name=g1"`
+		G2 group2 `parquet:"name=g2"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(record))
+	require.NoError(t, err)
+	require.NoError(t, pw.Write(ctx, record{group1{1}, group2{2}}))
+	require.NoError(t, pw.WriteStop(ctx))
+	data := rewriteFooter(t, buf.Bytes(), func(f *format.FileMetaData) {
+		f.Schema[1].Name, f.Schema[3].Name = "g", "g"
+		f.RowGroups[0].Columns[0].MetaData.PathInSchema[0] = "g"
+		f.RowGroups[0].Columns[1].MetaData.PathInSchema[0] = "g"
+	})
+
+	cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, cr.ReadStop(ctx)) }()
+	for i, name := range []string{"a", "b"} {
+		path := columnpath.Path{"g", name}
+		values, _, _, err := cr.ReadColumnByPath(ctx, path, 1)
+		require.NoError(t, err, path)
+		require.Equal(t, []any{int32(i + 1)}, values, path)
+		found, err := cr.BloomFilterCheck(ctx, path, 0, int32(i+1))
+		require.NoError(t, err, path)
+		require.True(t, found, path)
+	}
+	_, _, _, err = cr.ReadColumnByPath(ctx, columnpath.Path{"g"}, 1)
+	require.EqualError(t, err, "column g is not a leaf column")
+}
+
 func TestDuplicateRootSpelling(t *testing.T) {
 	ctx := t.Context()
 	for _, root := range []string{"Root", "schema"} {
@@ -1780,21 +1825,19 @@ func TestDuplicateRootSpelling(t *testing.T) {
 			cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), int64(len(data)))
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
-			_, _, _, err = cr.ReadColumnByPath(ctx, common.PathToStr([]string{root, "Foo"}), 1)
+			_, _, _, err = cr.ReadColumnByPath(ctx, columnpath.Path{"Foo"}, 1)
 			require.ErrorIs(t, err, perr.ErrSchemaMismatch)
-			_, err = cr.BloomFilterSize(ctx, "Foo", 0)
+			_, err = cr.BloomFilterSize(ctx, columnpath.Path{"Foo"}, 0)
 			require.ErrorIs(t, err, perr.ErrSchemaMismatch)
 			for i, name := range []string{"Foo_1", "Foo_2"} {
 				t.Run(name, func(t *testing.T) {
-					size, err := cr.BloomFilterSize(ctx, name, 0)
-					require.NoError(t, err)
-					require.Positive(t, size)
-					found, err := cr.BloomFilterCheck(ctx, name, 0, int32(i+1))
-					require.NoError(t, err)
-					require.True(t, found)
-					path := common.PathToStr([]string{cr.SchemaHandler.GetRootInName(), name})
-					require.NoError(t, cr.SkipRowsByPath(ctx, path, 1))
-					values, _, _, err := cr.ReadColumnByPath(ctx, path, 1)
+					// Paths take file names only, so the generated Go name reaches no column.
+					_, err := cr.BloomFilterSize(ctx, columnpath.Path{name}, 0)
+					require.EqualError(t, err, "column "+name+" not found in row group 0")
+					_, _, _, err = cr.ReadColumnByPath(ctx, columnpath.Path{name}, 1)
+					require.EqualError(t, err, "column "+name+" not found")
+					require.NoError(t, cr.SkipRowsByIndex(ctx, int64(i), 1))
+					values, _, _, err := cr.ReadColumnByIndex(ctx, int64(i), 1)
 					require.NoError(t, err)
 					require.Equal(t, []any{int32(i + 4)}, values)
 				})

@@ -100,14 +100,14 @@ func (b *baseReader) ReadOffsetIndex(ctx context.Context, rowGroupIndex, columnI
 	return b.pr.ReadOffsetIndex(ctx, int(rowGroupIndex), int(columnIndex))
 }
 
-// BloomFilterCheck tests whether value might exist in columnPath's Bloom filter for rowGroupIndex.
-func (b *baseReader) BloomFilterCheck(ctx context.Context, columnPath string, rowGroupIndex int32, value any) (bool, error) {
-	return b.pr.BloomFilterCheck(ctx, columnPath, int(rowGroupIndex), value)
+// BloomFilterCheck tests whether value might exist in the Bloom filter of the column at path for rowGroupIndex.
+func (b *baseReader) BloomFilterCheck(ctx context.Context, path ColumnPath, rowGroupIndex int32, value any) (bool, error) {
+	return b.pr.BloomFilterCheck(ctx, path, int(rowGroupIndex), value)
 }
 
-// BloomFilterSize returns the Bloom filter bitset byte length for columnPath in rowGroupIndex.
-func (b *baseReader) BloomFilterSize(ctx context.Context, columnPath string, rowGroupIndex int32) (int32, error) {
-	return b.pr.BloomFilterSize(ctx, columnPath, int(rowGroupIndex))
+// BloomFilterSize returns the Bloom filter bitset byte length of the column at path in rowGroupIndex.
+func (b *baseReader) BloomFilterSize(ctx context.Context, path ColumnPath, rowGroupIndex int32) (int32, error) {
+	return b.pr.BloomFilterSize(ctx, path, int(rowGroupIndex))
 }
 
 // DecodeStatisticsMinMax decodes column statistics min/max values using the reader's byte-slice setting.

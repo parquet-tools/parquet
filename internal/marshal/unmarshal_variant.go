@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
@@ -27,7 +27,7 @@ func processVariantReconstruction(variantReconstructors map[string]*variantRecon
 			if dl < ctx.definitionLevels[last] {
 				handled, err := leaveVariantAbsent(root, path, ctx.definitionLevels, dl, rowIdx, sliceRecords)
 				if err != nil {
-					return fmt.Errorf("set variant at %s row %d: %w", columnpath.FromInternal(reconstructor.SchemaHandler.InPathToExPath, variantPath), rowIdx, err)
+					return fmt.Errorf("set variant at %s row %d: %w", schema.DisplayPath(reconstructor.SchemaHandler, variantPath), rowIdx, err)
 				}
 				if handled {
 					continue
@@ -35,10 +35,10 @@ func processVariantReconstruction(variantReconstructors map[string]*variantRecon
 			}
 			variant, err := reconstructor.Reconstruct(rowIdx, tableBgn, tableEnd)
 			if err != nil {
-				return fmt.Errorf("reconstruct variant at %s row %d: %w", columnpath.FromInternal(reconstructor.SchemaHandler.InPathToExPath, variantPath), rowIdx, err)
+				return fmt.Errorf("reconstruct variant at %s row %d: %w", schema.DisplayPath(reconstructor.SchemaHandler, variantPath), rowIdx, err)
 			}
 			if err := setVariantValue(root, path, variant, rowIdx, sliceRecords); err != nil {
-				return fmt.Errorf("set variant at %s row %d: %w", columnpath.FromInternal(reconstructor.SchemaHandler.InPathToExPath, variantPath), rowIdx, err)
+				return fmt.Errorf("set variant at %s row %d: %w", schema.DisplayPath(reconstructor.SchemaHandler, variantPath), rowIdx, err)
 			}
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
@@ -34,10 +35,8 @@ func newMockSchemaHandler() *schema.SchemaHandler {
 				ExName: "root",
 			},
 		},
-		MapIndex:       make(map[string]int32),
-		IndexMap:       make(map[int32]string),
-		InPathToExPath: make(map[string]string),
-		ExPathToInPath: make(map[string]string),
+		MapIndex: make(map[string]int32),
+		IndexMap: make(map[int32]string),
 	}
 }
 
@@ -53,17 +52,13 @@ func newSchemaHandlerWithPath(path string) *schema.SchemaHandler {
 				Type: common.ToPtr(format.Type_INT64),
 			},
 		},
-		Infos:          []*schema.Tag{{InName: "root", ExName: "root"}},
-		MapIndex:       make(map[string]int32),
-		IndexMap:       make(map[int32]string),
-		InPathToExPath: make(map[string]string),
-		ExPathToInPath: make(map[string]string),
+		Infos:    []*schema.Tag{{InName: "root", ExName: "root"}},
+		MapIndex: make(map[string]int32),
+		IndexMap: make(map[int32]string),
 	}
 	fq := common.PathToStr([]string{"root", path})
 	sh.MapIndex[fq] = 1
 	sh.IndexMap[1] = fq
-	sh.InPathToExPath[fq] = fq
-	sh.ExPathToInPath[fq] = fq
 	return sh
 }
 
@@ -372,6 +367,24 @@ func TestNewColumnBuffer(t *testing.T) {
 	}
 }
 
+// A standalone buffer must not take the chunk of a file name holding the delimiter for the nested column it spells.
+func TestNewColumnBufferKeepsDelimiterNamesApart(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=A","Fields":[{"Tag":"name=B, type=INT64"}]}]}`)
+	require.NoError(t, err)
+	inPath := common.PathToStr([]string{"Root", "A", "B"})
+	require.Contains(t, sh.MapIndex, inPath)
+	footer := func(path ...string) *format.FileMetaData {
+		return &format.FileMetaData{NumRows: 1, RowGroups: []*format.RowGroup{{NumRows: 1, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
+			PathInSchema: path, DataPageOffset: 4, NumValues: 1, Type: format.Type_INT64, Codec: format.CompressionCodec_UNCOMPRESSED,
+		}}}}}}
+	}
+	file := newMockColumnBufferFileReader(make([]byte, 64))
+	_, err = NewColumnBuffer(file, file.Size(), footer("A", "B"), sh, inPath, nil)
+	require.NoError(t, err)
+	_, err = NewColumnBuffer(file, file.Size(), footer("A\x01B"), sh, inPath, nil)
+	require.ErrorContains(t, err, "Column not found")
+}
+
 func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 	t.Run("complex_nested_path", func(t *testing.T) {
 		mockFile := newMockColumnBufferFileReader([]byte{})
@@ -462,7 +475,7 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 
 		cb, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, sh, common.PathToStr([]string{"root", "badfield"}), nil)
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "path not found")
+		require.Contains(t, err.Error(), "corrupt or unsupported schema")
 		require.Nil(t, cb)
 	})
 
@@ -746,11 +759,11 @@ func TestColumnChunksMatchByPosition(t *testing.T) {
 
 			t.Run("bloom-filter", func(t *testing.T) {
 				pr := open(t, nil)
-				found, err := pr.BloomFilterCheck(ctx, "shoe_name", 1, "b")
+				found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "b")
 				require.NoError(t, err)
 				require.True(t, found)
 				// A chunk without a filter reports every value as possibly present.
-				found, err = pr.BloomFilterCheck(ctx, "shoe_name", 1, "a")
+				found, err = pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "a")
 				require.NoError(t, err)
 				require.False(t, found)
 			})
@@ -771,8 +784,8 @@ func TestEncryptedColumnChunksMatchByPosition(t *testing.T) {
 	// Each chunk decrypts only with its own key and its own position in the AAD.
 	encrypted := writeStoredPathRows(t,
 		writer.WithFooterKey(footerKey),
-		writer.WithColumnEncrypted("id", writer.ColumnKey(idKey)),
-		writer.WithColumnEncrypted("shoe_name"),
+		writer.WithColumnEncrypted(columnpath.Path{"id"}, writer.ColumnKey(idKey)),
+		writer.WithColumnEncrypted(columnpath.Path{"shoe_name"}),
 	)
 	for name, mutate := range storedPathCorruptions {
 		t.Run(name, func(t *testing.T) {
@@ -787,7 +800,7 @@ func TestEncryptedColumnChunksMatchByPosition(t *testing.T) {
 
 			t.Run("reordered-fields", func(t *testing.T) {
 				rows := make([]reorderedRow, 3)
-				require.NoError(t, open(t, new(reorderedRow), WithFooterKey(footerKey), WithColumnKey("id", idKey)).Read(ctx, &rows))
+				require.NoError(t, open(t, new(reorderedRow), WithFooterKey(footerKey), WithColumnKey(columnpath.Path{"id"}, idKey)).Read(ctx, &rows))
 				require.Equal(t, []reorderedRow{{"a", 1}, {"b", 2}, {"c", 3}}, rows)
 			})
 
@@ -809,11 +822,11 @@ func TestEncryptedColumnChunksMatchByPosition(t *testing.T) {
 			t.Run("bloom-filter", func(t *testing.T) {
 				pr := open(t, nil, WithFooterKey(footerKey))
 				for rowGroup, value := range []string{"a", "b", "c"} {
-					found, err := pr.BloomFilterCheck(ctx, "shoe_name", rowGroup, value)
+					found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, rowGroup, value)
 					require.NoError(t, err)
 					require.True(t, found)
 				}
-				found, err := pr.BloomFilterCheck(ctx, "shoe_name", 1, "a")
+				found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "a")
 				require.NoError(t, err)
 				require.False(t, found)
 			})
@@ -877,7 +890,7 @@ func TestColumnChunksMatchByPositionErrors(t *testing.T) {
 					_, _, err = cb.ReadRows(3)
 				}
 				require.ErrorContains(t, err, errMsg)
-				_, err = pr.BloomFilterCheck(ctx, "shoe_name", rowGroup, "a")
+				_, err = pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, rowGroup, "a")
 				require.ErrorContains(t, err, errMsg)
 			})
 		}
@@ -893,11 +906,11 @@ func TestColumnChunksMatchStoredPathsWithoutFileSchema(t *testing.T) {
 
 	// A manually assembled reader may lack a valid file schema, leaving only stored paths.
 	pr.fileSchema = nil
-	found, err := pr.BloomFilterCheck(ctx, "shoe_name", 1, "b")
+	found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "b")
 	require.NoError(t, err)
 	require.True(t, found)
 	pr.Footer.RowGroups[1].Columns[1].MetaData.PathInSchema = []string{"shoeWname"}
-	_, err = pr.BloomFilterCheck(ctx, "shoe_name", 1, "b")
+	_, err = pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "b")
 	require.EqualError(t, err, `column shoe_name not found in row group 1`)
 }
 

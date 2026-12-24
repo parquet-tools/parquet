@@ -5,9 +5,9 @@ import (
 	"math/bits"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func usesDictionaryEncoding(table *layout.Table) bool {
@@ -47,7 +47,7 @@ func (pw *ParquetWriter) tableToDictPages(name string, table *layout.Table, comp
 		DataPageVersion: pw.dataPageVersion,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("build dict pages for column [%s]: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
+		return nil, fmt.Errorf("build dict pages for column [%s]: %w", schema.DisplayPath(pw.SchemaHandler, name), err)
 	}
 	return pages, nil
 }
@@ -72,7 +72,7 @@ func hasDictionaryDataPage(pages []*layout.Page) bool {
 func (pw *ParquetWriter) buildDictionaryChunk(name string, pages []*layout.Page, compressionType format.CompressionCodec) (*layout.Chunk, error) {
 	v, ok := pw.DictRecs.Load(name)
 	if !ok {
-		return nil, fmt.Errorf("missing dictionary recorder for column %s", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name))
+		return nil, fmt.Errorf("missing dictionary recorder for column %s", schema.DisplayPath(pw.SchemaHandler, name))
 	}
 	dictRec := v.(*layout.DictRecType)
 	bitWidth := int32(0)
@@ -86,7 +86,7 @@ func (pw *ParquetWriter) buildDictionaryChunk(name string, pages []*layout.Page,
 		WriteCRC:        pw.writeCRC,
 		Compressor:      pw.compressorForColumn(name),
 	}); err != nil {
-		return nil, fmt.Errorf("finalize dict data pages for column %s: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
+		return nil, fmt.Errorf("finalize dict data pages for column %s: %w", schema.DisplayPath(pw.SchemaHandler, name), err)
 	}
 	dictPage, _, err := layout.DictRecToDictPageWithOption(dictRec, layout.PageWriteOption{
 		Context:      pw.context(),
@@ -96,11 +96,11 @@ func (pw *ParquetWriter) buildDictionaryChunk(name string, pages []*layout.Page,
 		Compressor:   pw.compressorForColumn(name),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("convert dict rec to dict page for column %s: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
+		return nil, fmt.Errorf("convert dict rec to dict page for column %s: %w", schema.DisplayPath(pw.SchemaHandler, name), err)
 	}
 	chunk, err := layout.PagesToDictChunk(append([]*layout.Page{dictPage}, pages...))
 	if err != nil {
-		return nil, fmt.Errorf("convert pages to dict chunk for column %s: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
+		return nil, fmt.Errorf("convert pages to dict chunk for column %s: %w", schema.DisplayPath(pw.SchemaHandler, name), err)
 	}
 	return chunk, nil
 }

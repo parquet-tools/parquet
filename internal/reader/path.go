@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
@@ -18,68 +19,73 @@ func schemaRootInName(sh *schema.SchemaHandler) (string, bool) {
 	return sh.Infos[0].InName, true
 }
 
-// schemaRootExName reports the root element's external name and whether a root exists.
-func schemaRootExName(sh *schema.SchemaHandler) (string, bool) {
-	if sh == nil || len(sh.Infos) == 0 || sh.Infos[0] == nil {
-		return "", false
-	}
-	return sh.Infos[0].ExName, true
-}
-
-// schemaPaths finds a schema's internal paths by external path, indexing them by lower case on first use.
+// schemaPaths finds the elements of a schema by file path, indexing names by lower case on first use.
 type schemaPaths struct {
 	sh *schema.SchemaHandler
-	// folded and foldedLeaves map lower-case external paths to internal paths; "" marks one that several share.
-	folded, foldedLeaves map[string]string
+	// folded maps each group's lower-case child names to the children that carry them.
+	folded []map[string][]int32
 }
 
-// addUniquePath maps key to inPath, or to "" once another path shares key.
-func addUniquePath(paths map[string]string, key, inPath string) {
-	if prev, ok := paths[key]; ok && prev != inPath {
-		inPath = ""
+// lookup returns the element at path, or with caseInsensitive the one that path names when case is ignored.
+func (p *schemaPaths) lookup(path []string, caseInsensitive bool) (int32, bool) {
+	if p.sh == nil {
+		return -1, false
 	}
-	paths[key] = inPath
-}
-
-// lookup returns the internal path of exPath, or with caseInsensitive the one that exPath names when case is ignored.
-func (p *schemaPaths) lookup(exPath string, caseInsensitive bool) (string, bool) {
-	if p.sh == nil || p.sh.ExPathToInPath == nil {
-		return "", false
-	}
-	if inPath, ok := p.sh.ExPathToInPath[exPath]; ok {
-		return inPath, true
+	if index, err := schema.Lookup(p.sh, path); err == nil {
+		return index, true
 	}
 	if !caseInsensitive {
-		return "", false
+		return -1, false
 	}
-	return p.lookupFolded(exPath, false)
+	return p.lookupFolded(path, false)
 }
 
-// lookupFolded returns the internal path, of a leaf with leavesOnly, that exPath names when case is ignored, if exactly one does.
-func (p *schemaPaths) lookupFolded(exPath string, leavesOnly bool) (string, bool) {
+// lookupFolded returns the element, a leaf with leavesOnly, that path names when case is ignored, if exactly one does.
+func (p *schemaPaths) lookupFolded(path []string, leavesOnly bool) (int32, bool) {
+	matches := p.foldedMatches(path, leavesOnly)
+	if len(matches) != 1 {
+		return -1, false
+	}
+	return matches[0], true
+}
+
+// foldedMatches returns the elements, leaves with leavesOnly, whose file paths equal path when case is ignored.
+func (p *schemaPaths) foldedMatches(path []string, leavesOnly bool) []int32 {
+	if p.sh == nil || len(p.sh.SchemaElements) == 0 {
+		return nil
+	}
 	if p.folded == nil {
-		p.folded = make(map[string]string, len(p.sh.ExPathToInPath))
-		p.foldedLeaves = make(map[string]string, len(p.sh.ExPathToInPath))
-		for ex, in := range p.sh.ExPathToInPath {
-			lower := strings.ToLower(ex)
-			addUniquePath(p.folded, lower, in)
-			if !isGroupPath(p.sh, in) {
-				addUniquePath(p.foldedLeaves, lower, in)
+		p.folded = make([]map[string][]int32, len(p.sh.SchemaElements))
+		for parent := range p.folded {
+			for _, child := range schema.Children(p.sh, int32(parent)) {
+				if p.folded[parent] == nil {
+					p.folded[parent] = make(map[string][]int32)
+				}
+				if info := p.sh.Infos[child]; info != nil {
+					name := strings.ToLower(info.ExName)
+					p.folded[parent][name] = append(p.folded[parent][name], child)
+				}
 			}
 		}
 	}
-	index := p.folded
-	if leavesOnly {
-		index = p.foldedLeaves
+	current := []int32{0}
+	for _, name := range path {
+		name = strings.ToLower(name)
+		var next []int32
+		for _, index := range current {
+			next = append(next, p.folded[index][name]...)
+		}
+		current = next
 	}
-	inPath := index[strings.ToLower(exPath)]
-	return inPath, inPath != ""
+	if leavesOnly {
+		current = slices.DeleteFunc(current, func(index int32) bool { return !schema.IsLeaf(p.sh, index) })
+	}
+	return current
 }
 
-// isGroupPath reports whether inPath names a group in sh.
-func isGroupPath(sh *schema.SchemaHandler, inPath string) bool {
-	idx, ok := sh.MapIndex[inPath]
-	return ok && idx >= 0 && int(idx) < len(sh.SchemaElements) && sh.SchemaElements[idx] != nil && sh.SchemaElements[idx].GetNumChildren() > 0
+// childPath returns path extended by name, leaving path's backing array alone.
+func childPath(path []string, name string) []string {
+	return append(slices.Clip(path), name)
 }
 
 // pathMatch ranks how a footer path matched a reader leaf, closest first.
@@ -111,54 +117,65 @@ func newColumnResolver(sh *schema.SchemaHandler, fileSchema func() *schema.Schem
 	return &columnResolver{reader: schemaPaths{sh: sh}, fileSchema: fileSchema, caseInsensitive: caseInsensitive, internalFirst: internalFirst}
 }
 
-// resolve maps path to the reader schema and says how it matched; with no match it returns the path under the reader's internal root.
+// resolve maps path to the reader schema and says how it matched; with no match it returns the path joined
+// under the reader's internal root, or "" when a name holds the delimiter.
 func (r *columnResolver) resolve(path []string) (string, pathMatch) {
 	sh := r.reader.sh
 	rootInName, ok := schemaRootInName(sh)
-	if !ok {
+	// Internal names never hold the delimiter, so joining a name that does would spell another column.
+	delimited := slices.ContainsFunc(path, func(name string) bool { return strings.Contains(name, common.ParGoPathDelimiter) })
+	switch {
+	case !ok && delimited:
+		return "", matchNone
+	case !ok:
 		return common.PathToStr(path), matchPrimary
+	case delimited:
+		return r.resolveByFileNames(path, "")
 	}
-	// The root is known to exist by now, and "" is still a name to build a path from.
-	rootExName, _ := schemaRootExName(sh)
 	inPath := common.PathToStr(append([]string{rootInName}, path...))
-	exPath := common.PathToStr(append([]string{rootExName}, path...))
 
 	// A footer column path names a leaf, so no step may match it to a reader group.
 	if r.internalFirst {
-		if _, ok := sh.MapIndex[inPath]; ok && !isGroupPath(sh, inPath) {
+		if index, ok := sh.MapIndex[inPath]; ok && schema.IsLeaf(sh, index) {
 			return inPath, matchPrimary
 		}
 	}
+	return r.resolveByFileNames(path, inPath)
+}
+
+// resolveByFileNames maps path to the reader schema by file names, returning unmatched when none matches.
+func (r *columnResolver) resolveByFileNames(path []string, unmatched string) (string, pathMatch) {
+	sh := r.reader.sh
 	// A path through a file MAP skips whole-path name matches, which could pick the wrong side of a MAP whose key
 	// and value names are swapped. Internal names come first: a footer RenameSchema rewrote has no names to walk.
 	if r.crossesFileMap(path) {
-		mapped, ok := r.collectionAlias(rootInName, rootExName, path)
+		mapped, ok := r.collectionAlias(path)
 		switch {
-		case !ok || isGroupPath(sh, mapped):
-			return inPath, matchNone
-		case sh.InPathToExPath[mapped] != exPath:
-			return mapped, matchLoose
+		case !ok || !schema.IsLeaf(sh, mapped):
+			return unmatched, matchNone
+		case !slices.Equal(schema.ColumnPath(sh, mapped), path):
+			return sh.IndexMap[mapped], matchLoose
 		case r.internalFirst:
-			return mapped, matchSecondary
+			return sh.IndexMap[mapped], matchSecondary
 		default:
-			return mapped, matchPrimary
+			return sh.IndexMap[mapped], matchPrimary
 		}
 	}
-	if external, ok := sh.ExPathToInPath[exPath]; ok && !isGroupPath(sh, external) {
+	if index, err := schema.LookupLeaf(sh, path); err == nil {
 		if r.internalFirst {
-			return external, matchSecondary
+			return sh.IndexMap[index], matchSecondary
 		}
-		return external, matchPrimary
+		return sh.IndexMap[index], matchPrimary
 	}
 	if r.caseInsensitive {
-		if mappedPath, ok := r.reader.lookupFolded(exPath, true); ok {
-			return mappedPath, matchLoose
+		if index, ok := r.reader.lookupFolded(path, true); ok {
+			return sh.IndexMap[index], matchLoose
 		}
 	}
-	if mappedPath, ok := r.collectionAlias(rootInName, rootExName, path); ok && !isGroupPath(sh, mappedPath) {
-		return mappedPath, matchLoose
+	if index, ok := r.collectionAlias(path); ok && schema.IsLeaf(sh, index) {
+		return sh.IndexMap[index], matchLoose
 	}
-	return inPath, matchNone
+	return unmatched, matchNone
 }
 
 // loadFile reports whether the file schema is at hand, loading it on first use.
@@ -166,7 +183,7 @@ func (r *columnResolver) loadFile() bool {
 	if r.file.sh == nil && r.fileSchema != nil {
 		r.file.sh = r.fileSchema()
 	}
-	return r.file.sh != nil && r.file.sh.ExPathToInPath != nil
+	return r.file.sh != nil && len(r.file.sh.SchemaElements) > 0
 }
 
 // crossesFileMap reports whether path passes through the key_value group of a MAP in the file.
@@ -174,10 +191,8 @@ func (r *columnResolver) crossesFileMap(path []string) bool {
 	if len(path) < 2 || !r.loadFile() {
 		return false
 	}
-	exPath := r.file.sh.GetRootExName()
-	for _, name := range path[:len(path)-1] {
-		exPath += common.ParGoPathDelimiter + name
-		if isFileMapKeyValue(&r.file, exPath, r.caseInsensitive) {
+	for i := range len(path) - 1 {
+		if isFileMapKeyValue(&r.file, path[:i+1], r.caseInsensitive) {
 			return true
 		}
 	}
@@ -185,113 +200,86 @@ func (r *columnResolver) crossesFileMap(path []string) bool {
 }
 
 // collectionAlias resolves path while letting a reader LIST or MAP match a file one with other level names.
-func (r *columnResolver) collectionAlias(rootInName, rootExName string, path []string) (string, bool) {
+func (r *columnResolver) collectionAlias(path []string) (int32, bool) {
 	sh := r.reader.sh
-	if sh.MapIndex == nil || sh.InPathToExPath == nil || !r.loadFile() {
-		return "", false
+	if sh.MapIndex == nil || !r.loadFile() {
+		return -1, false
 	}
-	inPath, exPath := rootInName, rootExName
-	fileExPath := r.file.sh.GetRootExName()
+	index := int32(0)
 	for i := 0; i < len(path); i++ {
-		fileExPath += common.ParGoPathDelimiter + path[i]
-		if next, ok := r.legacyListStep(inPath, fileExPath); ok {
-			inPath, exPath = next, sh.InPathToExPath[next]
+		filePath := path[:i+1]
+		if next, ok := r.legacyListStep(index, filePath); ok {
+			index = next
 			continue
 		}
 		if i+1 < len(path) {
-			if next, ok := r.collectionStep(inPath, fileExPath, path[i+1]); ok {
-				inPath, exPath = next, sh.InPathToExPath[next]
+			if next, ok := r.collectionStep(index, filePath, path[i+1]); ok {
+				index = next
 				i++
-				fileExPath += common.ParGoPathDelimiter + path[i]
 				continue
 			}
 		}
-		next, ok := r.reader.lookup(exPath+common.ParGoPathDelimiter+path[i], r.caseInsensitive)
+		next, ok := r.reader.lookup(childPath(schema.ColumnPath(sh, index), path[i]), r.caseInsensitive)
 		if !ok {
-			return "", false
+			return -1, false
 		}
-		inPath, exPath = next, sh.InPathToExPath[next]
+		index = next
 	}
-	return inPath, true
+	return index, true
 }
 
-// collectionStep maps the file LIST wrapper or MAP key_value group at fileExPath, with its child, into the reader group at inPath.
-func (r *columnResolver) collectionStep(inPath, fileExPath, child string) (string, bool) {
+// collectionStep maps the file LIST wrapper or MAP key_value group at filePath, with its child, into the reader group at index.
+func (r *columnResolver) collectionStep(index int32, filePath []string, child string) (int32, bool) {
 	// Both sides must be a three-level LIST: a legacy file group that is the
 	// element itself must not have its struct layer skipped.
-	if elementPath, ok := listElementInPath(r.reader.sh, inPath); ok && isFileListWrapper(&r.file, fileExPath, r.caseInsensitive) {
-		return elementPath, true
+	if elemIdx, ok := schema.ListElement(r.reader.sh, index); ok && isFileListWrapper(&r.file, filePath, r.caseInsensitive) {
+		return elemIdx, true
 	}
-	if pos, ok := fileMapField(&r.file, fileExPath, child, r.caseInsensitive); ok {
-		return mapFieldInPath(r.reader.sh, inPath, pos)
+	if pos, ok := fileMapField(&r.file, filePath, child, r.caseInsensitive); ok {
+		return schema.MapField(r.reader.sh, index, pos)
 	}
-	return "", false
+	return -1, false
 }
 
-// legacyListStep maps the file field at fileExPath into the reader LIST at inPath by position.
-func (r *columnResolver) legacyListStep(inPath, fileExPath string) (string, bool) {
+// legacyListStep maps the file field at filePath into the reader LIST at index by position.
+func (r *columnResolver) legacyListStep(index int32, filePath []string) (int32, bool) {
 	// Both fields must be the element itself, so the struct layer such a field may hold is kept.
-	elemIdx, ok := schema.LegacyListElement(r.reader.sh, r.reader.sh.MapIndex[inPath])
-	if !ok || !isFileLegacyListElement(&r.file, fileExPath, r.caseInsensitive) {
-		return "", false
+	elemIdx, ok := schema.LegacyListElement(r.reader.sh, index)
+	if !ok || !isFileLegacyListElement(&r.file, filePath, r.caseInsensitive) {
+		return -1, false
 	}
-	return r.reader.sh.IndexMap[elemIdx], true
+	return elemIdx, true
 }
 
-// isFileLegacyListElement reports whether the file element at exPath is the repeated field of a LIST and the element itself.
-func isFileLegacyListElement(file *schemaPaths, exPath string, caseInsensitive bool) bool {
-	inPath, ok := file.lookup(exPath, caseInsensitive)
+// isFileLegacyListElement reports whether the file element at path is the repeated field of a LIST and the element itself.
+func isFileLegacyListElement(file *schemaPaths, path []string, caseInsensitive bool) bool {
+	index, ok := file.lookup(path, caseInsensitive)
 	if !ok {
 		return false
 	}
-	path := common.StrToPath(inPath)
-	elemIdx, ok := schema.LegacyListElement(file.sh, file.sh.MapIndex[common.PathToStr(path[:len(path)-1])])
-	return ok && elemIdx == file.sh.MapIndex[inPath]
+	elemIdx, ok := schema.LegacyListElement(file.sh, schema.Parent(file.sh, index))
+	return ok && elemIdx == index
 }
 
-// isFileMapKeyValue reports whether the file element at exPath is a MAP's key_value group.
-func isFileMapKeyValue(file *schemaPaths, exPath string, caseInsensitive bool) bool {
-	inPath, ok := file.lookup(exPath, caseInsensitive)
-	return ok && schema.IsMapKeyValue(file.sh, file.sh.MapIndex[inPath])
+// isFileMapKeyValue reports whether the file element at path is a MAP's key_value group.
+func isFileMapKeyValue(file *schemaPaths, path []string, caseInsensitive bool) bool {
+	index, ok := file.lookup(path, caseInsensitive)
+	return ok && schema.IsMapKeyValue(file.sh, index)
 }
 
-// fileMapField returns the position, 0 for the key and 1 for the value, of the file field child of a MAP's key_value group at kvExPath.
-func fileMapField(file *schemaPaths, kvExPath, child string, caseInsensitive bool) (int, bool) {
-	fieldInPath, ok := file.lookup(kvExPath+common.ParGoPathDelimiter+child, caseInsensitive)
+// fileMapField returns the position, 0 for the key and 1 for the value, of the file field child of a MAP's key_value group at kvPath.
+func fileMapField(file *schemaPaths, kvPath []string, child string, caseInsensitive bool) (int, bool) {
+	index, ok := file.lookup(childPath(kvPath, child), caseInsensitive)
 	if !ok {
 		return 0, false
 	}
-	return schema.MapFieldPosition(file.sh, file.sh.MapIndex[fieldInPath])
+	return schema.MapFieldPosition(file.sh, index)
 }
 
-// mapFieldInPath returns the path of the key, at pos 0, or value, at pos 1, of the MAP group at inPath, if it is one.
-func mapFieldInPath(sh *schema.SchemaHandler, inPath string, pos int) (string, bool) {
-	idx, ok := sh.MapIndex[inPath]
-	if !ok {
-		return "", false
-	}
-	fieldIdx, ok := schema.MapField(sh, idx, pos)
-	return sh.IndexMap[fieldIdx], ok
-}
-
-// isFileListWrapper reports whether the file element at exPath is a LIST's repeated wrapper.
-func isFileListWrapper(file *schemaPaths, exPath string, caseInsensitive bool) bool {
-	inPath, ok := file.lookup(exPath, caseInsensitive)
-	return ok && file.sh.IsListWrapper(file.sh.MapIndex[inPath])
-}
-
-// listElementInPath returns the element path of the three-level LIST group at inPath, if it is one.
-func listElementInPath(sh *schema.SchemaHandler, inPath string) (string, bool) {
-	// A struct that spells out the levels keeps its own names, so the element is found by position.
-	idx, ok := sh.MapIndex[inPath]
-	if !ok {
-		return "", false
-	}
-	elemIdx, ok := schema.ListElement(sh, idx)
-	if !ok {
-		return "", false
-	}
-	return sh.IndexMap[elemIdx], true
+// isFileListWrapper reports whether the file element at path is a LIST's repeated wrapper.
+func isFileListWrapper(file *schemaPaths, path []string, caseInsensitive bool) bool {
+	index, ok := file.lookup(path, caseInsensitive)
+	return ok && file.sh.IsListWrapper(index)
 }
 
 // columnMetaDataForRead returns a copy of meta whose path is inPath without its root, as pages decode by that path.

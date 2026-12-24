@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
 )
 
@@ -25,7 +26,8 @@ func TestConfigurePageDecryptor(t *testing.T) {
 			},
 		},
 	}
-	applyReaderOptionsForTest(t, pr, WithColumnKey("leaf", key))
+	applyReaderOptionsForTest(t, pr, WithColumnKey(columnpath.Path{"leaf"}, key))
+	resolveTestColumnKeys(t, pr, "leaf")
 
 	cbt := &ColumnBufferType{
 		RowGroupIndex: 1,

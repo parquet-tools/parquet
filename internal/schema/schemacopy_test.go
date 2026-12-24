@@ -84,6 +84,8 @@ func TestNewSchemaHandlerFromSchemaHandlerWithErrorNames(t *testing.T) {
 		{name: "empty-root-external", infos: []*Tag{{InName: "Root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 0 has empty ExName"},
 		{name: "duplicate-internal", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Value", ExName: "other"}}, errMsg: "duplicate column name"},
 		{name: "duplicate-external", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "value"}}, errMsg: "duplicate column name"},
+		{name: "delimiter-internal", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "A\x01b", ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: `schema info 1 InName "A\x01b" contains the path delimiter \x01`},
+		{name: "delimiter-external", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "a\x01b"}, {InName: "Other", ExName: "other"}}},
 		{name: "valid", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}},
 	}
 	for _, tt := range tests {

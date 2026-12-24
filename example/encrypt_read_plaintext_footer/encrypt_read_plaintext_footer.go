@@ -28,8 +28,8 @@ func main() {
 	pr, err := parquet.NewReader[any](
 		context.Background(), fr, fr.Size(),
 		parquet.WithFooterKey(footerKey),
-		parquet.WithColumnKey("double_field", doubleKey),
-		parquet.WithColumnKey("float_field", floatKey),
+		parquet.WithColumnKey(parquet.ColumnPath{"double_field"}, doubleKey),
+		parquet.WithColumnKey(parquet.ColumnPath{"float_field"}, floatKey),
 	)
 	if err != nil {
 		log.Fatal("create parquet reader: ", err)

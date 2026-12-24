@@ -2,14 +2,10 @@ package schema
 
 import (
 	"fmt"
-	"iter"
-	"maps"
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/internal/perr"
 )
 
 /*
@@ -54,16 +50,14 @@ type SchemaHandler struct {
 	PathMap        *PathMapType
 	Infos          []*Tag
 
-	InPathToExPath map[string]string
-	ExPathToInPath map[string]string
-
-	ValueColumns   []string
-	ambiguousPaths map[string]bool
+	ValueColumns []string
 
 	// Cached data for performance
 	mapKeyFields []bool
-	childrenMap  [][]int32      // childrenMap[i] contains child indices of element i
-	elementTypes []reflect.Type // cached types from GetTypes()
+	childrenMap  [][]int32          // childrenMap[i] contains child indices of element i
+	parents      []int32            // parents[i] is the parent of element i, -1 for the root
+	childNames   []map[string]int32 // childNames[i] finds a child of group i by file name
+	elementTypes []reflect.Type     // cached types from GetTypes()
 
 	// VariantSchemas maps variant group paths to their schema info.
 	// Populated during schema initialization for efficient lookup during unmarshaling.
@@ -180,7 +174,7 @@ func (sh *SchemaHandler) MaxDefinitionLevel(path []string) (int32, error) {
 	for i := 2; i <= ln; i++ {
 		rt, err := sh.GetRepetitionType(path[:i])
 		if err != nil {
-			return 0, fmt.Errorf("get repetition type for %v: %w", columnpath.FromInternal(sh.InPathToExPath, common.PathToStr(path[:i])), err)
+			return 0, fmt.Errorf("get repetition type for %v: %w", DisplayPath(sh, common.PathToStr(path[:i])), err)
 		}
 		if rt != format.FieldRepetitionType_REQUIRED {
 			res++
@@ -196,7 +190,7 @@ func (sh *SchemaHandler) GetRepetitionLevelIndex(path []string, rl int32) (int32
 	for i := 2; i <= ln; i++ {
 		rt, err := sh.GetRepetitionType(path[:i])
 		if err != nil {
-			return 0, fmt.Errorf("get repetition type for %v: %w", columnpath.FromInternal(sh.InPathToExPath, common.PathToStr(path[:i])), err)
+			return 0, fmt.Errorf("get repetition type for %v: %w", DisplayPath(sh, common.PathToStr(path[:i])), err)
 		}
 		if rt == format.FieldRepetitionType_REPEATED {
 			res++
@@ -206,7 +200,7 @@ func (sh *SchemaHandler) GetRepetitionLevelIndex(path []string, rl int32) (int32
 			return int32(i - 1), nil
 		}
 	}
-	return res, fmt.Errorf("rl = %d not found in path = %v", rl, columnpath.FromInternal(sh.InPathToExPath, common.PathToStr(path)))
+	return res, fmt.Errorf("rl = %d not found in path = %v", rl, DisplayPath(sh, common.PathToStr(path)))
 }
 
 // MaxRepetitionLevel returns the max repetition level type of a column by it's schema path
@@ -216,7 +210,7 @@ func (sh *SchemaHandler) MaxRepetitionLevel(path []string) (int32, error) {
 	for i := 2; i <= ln; i++ {
 		rt, err := sh.GetRepetitionType(path[:i])
 		if err != nil {
-			return 0, fmt.Errorf("get repetition type for %v: %w", columnpath.FromInternal(sh.InPathToExPath, common.PathToStr(path[:i])), err)
+			return 0, fmt.Errorf("get repetition type for %v: %w", DisplayPath(sh, common.PathToStr(path[:i])), err)
 		}
 		if rt == format.FieldRepetitionType_REPEATED {
 			res++
@@ -248,68 +242,6 @@ func (sh *SchemaHandler) GetExName(index int32) (string, error) {
 		return "", err
 	}
 	return info.ExName, nil
-}
-
-// AmbiguousPaths yields external paths shared by distinct schema elements.
-func (sh *SchemaHandler) AmbiguousPaths() iter.Seq[string] {
-	return maps.Keys(sh.ambiguousPaths)
-}
-
-func (sh *SchemaHandler) CreateInExMap() {
-	sh.ambiguousPaths = nil
-	// use DFS get path of schema
-	sh.ExPathToInPath, sh.InPathToExPath = map[string]string{}, map[string]string{}
-	schemas := sh.SchemaElements
-	ln := int32(len(schemas))
-	var pos int32 = 0
-	stack := make([][2]int32, 0) // stack item[0]: index of schemas; item[1]: numChildren
-	for pos < ln || len(stack) > 0 {
-		// pos < ln guards against malformed schemas whose declared child counts
-		// exceed the number of elements, which would otherwise index out of range.
-		if pos < ln && (len(stack) == 0 || stack[len(stack)-1][1] > 0) {
-			if len(stack) > 0 {
-				stack[len(stack)-1][1]--
-			}
-			item := [2]int32{pos, schemas[pos].GetNumChildren()}
-			stack = append(stack, item)
-			pos++
-		} else { // Visit each element once, after its children.
-			inPath, exPath := make([]string, 0), make([]string, 0)
-			for i := range len(stack) {
-				inPath = append(inPath, sh.Infos[stack[i][0]].InName)
-				exPath = append(exPath, sh.Infos[stack[i][0]].ExName)
-			}
-			inPathStr, exPathStr := common.PathToStr(inPath), common.PathToStr(exPath)
-			sh.InPathToExPath[inPathStr] = exPathStr
-			if _, exists := sh.ExPathToInPath[exPathStr]; exists {
-				if sh.ambiguousPaths == nil {
-					sh.ambiguousPaths = make(map[string]bool)
-				}
-				sh.ambiguousPaths[exPathStr] = true
-				delete(sh.ExPathToInPath, exPathStr)
-			} else if !sh.ambiguousPaths[exPathStr] {
-				sh.ExPathToInPath[exPathStr] = inPathStr
-			}
-			stack = stack[:len(stack)-1]
-		}
-	}
-}
-
-// ConvertToInPathStr converts a path joined by common.ParGoPathDelimiter, as common.PathToStr
-// builds it, to its internal form; "." is part of a name such as "a.b".
-func (sh *SchemaHandler) ConvertToInPathStr(pathStr string) (string, error) {
-	if sh.ambiguousPaths[pathStr] {
-		return "", perr.Errorf(perr.ErrSchemaMismatch, "ambiguous column path %s matches several file columns", columnpath.Format(common.StrToPath(pathStr)))
-	}
-	if _, ok := sh.InPathToExPath[pathStr]; ok {
-		return pathStr, nil
-	}
-
-	if res, ok := sh.ExPathToInPath[pathStr]; ok {
-		return res, nil
-	}
-
-	return "", fmt.Errorf("path not found: %s", columnpath.Format(common.StrToPath(pathStr)))
 }
 
 // GetRootInName returns the root element's internal name, or "" if there is none.

@@ -277,8 +277,8 @@ func WithCaseInsensitive(enabled bool) ReaderOption {
 	})
 }
 
-// WithColumnKey sets the decryption key for a column identified by its rootless external path, copying key at the call.
-func WithColumnKey(path string, key []byte) ReaderOption {
+// WithColumnKey sets the decryption key for the column at path, copying path and key at the call.
+func WithColumnKey(path ColumnPath, key []byte) ReaderOption {
 	opt := ireader.WithColumnKey(path, key)
 	return readerOptFunc(func(cfg *readerConfig) {
 		cfg.internalOpts = append(cfg.internalOpts, opt)
@@ -356,10 +356,11 @@ func WithBinaryMinMaxTruncateLength(length int32) WriterOption {
 	})
 }
 
-// WithColumnEncrypted marks a column for encryption with the supplied column encryption options.
-func WithColumnEncrypted(path string, opts ...ColumnEncryptionOption) WriterOption {
+// WithColumnEncrypted marks the column at path for encryption with the supplied column encryption options.
+func WithColumnEncrypted(path ColumnPath, opts ...ColumnEncryptionOption) WriterOption {
+	opt := iwriter.WithColumnEncrypted(path, opts...)
 	return writerOptFunc(func(cfg *writerConfig) {
-		cfg.internalOpts = append(cfg.internalOpts, iwriter.WithColumnEncrypted(path, opts...))
+		cfg.internalOpts = append(cfg.internalOpts, opt)
 	})
 }
 

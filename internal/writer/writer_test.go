@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/reader"
@@ -1250,4 +1251,54 @@ func TestClosedWriterRejectsSchemaReplacement(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, w.WriteStop(t.Context()))
 	require.ErrorIs(t, w.SetSchemaHandlerFromJSON(schema), perr.ErrWriterClosed)
+}
+
+// A file name may hold the path delimiter; PathInSchema must keep it within one component (hangxie/parquet-go#754).
+func TestRenameSchemaKeepsDelimiterNames(t *testing.T) {
+	const schemaJSON = `{"Tag":"name=root","Fields":[
+		{"Tag":"name=a\u0001b, type=INT32"},
+		{"Tag":"name=a","Fields":[{"Tag":"name=b, type=INT32"}]},
+		{"Tag":"name=s","Fields":[{"Tag":"name=x\u0001y, type=INT32"}]}]}`
+	const row = `{"a\u0001b":1,"a":{"b":2},"s":{"x\u0001y":3}}`
+	ctx := context.Background()
+	footerKey, columnKey := []byte("0123456789abcdef"), []byte("abcdef0123456789")
+	columns := []columnpath.Path{{"a\x01b"}, {"a", "b"}, {"s", "x\x01y"}}
+
+	for name, encrypted := range map[string]bool{"plaintext": false, "column_key": true} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			opts := []WriterOption{WithNP(1)}
+			readOpts := []reader.ReaderOption{reader.WithNP(1)}
+			if encrypted {
+				opts = append(opts, WithFooterKey(footerKey), WithColumnEncrypted(columns[2], ColumnKey(columnKey)))
+				readOpts = append(readOpts, reader.WithFooterKey(footerKey), reader.WithColumnKey(columns[2], columnKey))
+			}
+			jw, err := NewJSONWriter(ctx, schemaJSON, &buf, opts...)
+			require.NoError(t, err)
+			require.NoError(t, jw.Write(ctx, row))
+			require.NoError(t, jw.WriteStop(ctx))
+
+			chunks := jw.Footer.RowGroups[0].Columns
+			require.Len(t, chunks, len(columns))
+			for i, path := range columns {
+				// The footer leaves out an encrypted column's metadata, but its crypto metadata names the column.
+				if crypto := chunks[i].GetCryptoMetadata(); crypto != nil && crypto.IsSetENCRYPTION_WITH_COLUMN_KEY() {
+					require.True(t, encrypted)
+					require.Equal(t, []string(path), crypto.GetENCRYPTION_WITH_COLUMN_KEY().GetPathInSchema())
+					continue
+				}
+				require.Equal(t, []string(path), chunks[i].MetaData.PathInSchema)
+			}
+
+			pr, err := reader.NewParquetReader(ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil, readOpts...)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+			for i, path := range columns {
+				values, _, _, err := pr.ReadColumnByPath(ctx, path, 1)
+				require.NoError(t, err, path)
+				require.Equal(t, []any{int32(i + 1)}, values, path)
+				require.Equal(t, []string(path), pr.Footer.RowGroups[0].Columns[i].MetaData.PathInSchema)
+			}
+		})
+	}
 }

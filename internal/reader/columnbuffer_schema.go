@@ -3,7 +3,6 @@ package reader
 import (
 	"fmt"
 	"iter"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -103,8 +102,8 @@ func (m *columnSchemaMapping) matchFileLeaves(requested *schema.SchemaHandler, f
 	for _, elements := range schemaLeafPaths(file.SchemaElements) {
 		m.leafPaths = append(m.leafPaths, slices.Clone(elements))
 	}
-	// Standalone buffers rebuild the file handler, so compare their path maps.
-	if file == requested || (m.internalFirst && maps.Equal(file.InPathToExPath, requested.InPathToExPath)) {
+	// Standalone buffers rebuild the file handler, so compare their names.
+	if file == requested || (m.internalFirst && sameNames(file, requested)) {
 		// Each inferred internal path is unique even when file names repeat.
 		m.fileLeaves = make(map[string]int, len(file.ValueColumns))
 		for i, path := range file.ValueColumns {
@@ -139,16 +138,39 @@ func (m *columnSchemaMapping) matchFileLeaves(requested *schema.SchemaHandler, f
 	}
 }
 
-// foldedLeaves returns the file leaves whose paths equal path's external path when case is ignored.
+// foldedLeaves returns the file leaves whose paths equal path's file path when case is ignored.
 func (m *columnSchemaMapping) foldedLeaves(requested *schema.SchemaHandler, path string) []int {
-	want := strings.ToLower(common.PathToStr(common.StrToPath(requested.InPathToExPath[path])[1:]))
+	want := lowerNames(schema.ColumnPath(requested, requested.MapIndex[path]))
 	var leaves []int
 	for i, elements := range m.leafPaths {
-		if strings.ToLower(common.PathToStr(elementNames(elements))) == want {
+		if slices.Equal(lowerNames(elementNames(elements)), want) {
 			leaves = append(leaves, i)
 		}
 	}
 	return leaves
+}
+
+// lowerNames lower-cases names in place, as the reader's case-insensitive lookups fold them.
+func lowerNames(names []string) []string {
+	for i, name := range names {
+		names[i] = strings.ToLower(name)
+	}
+	return names
+}
+
+// sameNames reports whether a and b hold the same tree under the same internal and file names.
+func sameNames(a, b *schema.SchemaHandler) bool {
+	if len(a.SchemaElements) != len(b.SchemaElements) || len(a.Infos) != len(b.Infos) {
+		return false
+	}
+	for i, info := range a.Infos {
+		other := b.Infos[i]
+		if info == nil || other == nil || info.InName != other.InName || info.ExName != other.ExName ||
+			a.SchemaElements[i].GetNumChildren() != b.SchemaElements[i].GetNumChildren() {
+			return false
+		}
+	}
+	return true
 }
 
 // leafNames joins the dotted file paths of leaves.
@@ -225,7 +247,7 @@ func (cbt *ColumnBufferType) validateStandaloneColumn() error {
 		return fmt.Errorf("column %s: %w", columnDisplayName(requested, path), err)
 	}
 	inPath := common.StrToPath(path)
-	external := common.StrToPath(requested.InPathToExPath[path])[1:]
+	external := schema.ColumnPath(requested, index)
 	for i, elements := range schemaLeafPaths(cbt.Footer.Schema) {
 		// Chunk order identifies the original leaf even after RenameSchema rewrites the footer names.
 		if i != ordinal {

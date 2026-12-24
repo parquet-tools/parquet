@@ -289,7 +289,6 @@ func TestShreddedValue(t *testing.T) {
 			{Name: "value"},
 			{Name: "typed_value"},
 		},
-		InPathToExPath: map[string]string{path("TypedValue"): "root\x01var\x01typed_value"},
 	}
 	encodedDate := types.Variant{Value: []byte{0x2c, 0x42, 0x4e, 0x00, 0x00}}
 	r := &variantReconstructor{SchemaHandler: sh}
@@ -319,7 +318,7 @@ func TestShreddedValue(t *testing.T) {
 		path    string
 		message string
 	}{
-		"unsigned":         {path("TypedValue"), "typed_value column var.typed_value: INT32 IntType({BitWidth:32 IsSigned:false}) is not a type"},
+		"unsigned":         {path("TypedValue"), "typed_value column Root.Var.TypedValue: INT32 IntType({BitWidth:32 IsSigned:false}) is not a type"},
 		"no_physical_type": {path("Group", "typed_value"), "without a physical type"},
 		"no_element":       {path("Missing", "typed_value"), "without a physical type"},
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -340,7 +341,7 @@ func TestReadFooterPublishesOnlyCheckedFooter(t *testing.T) {
 	plain := writeFooterRenamedColumnParquet(t)
 	negativeRows := rewriteFooter(t, plain, func(f *format.FileMetaData) { f.NumRows = -1 })
 	footerKey := []byte("0123456789abcdef")
-	unknownKey := WithColumnKey("missing", []byte("abcdef0123456789"))
+	unknownKey := WithColumnKey(columnpath.Path{"missing"}, []byte("abcdef0123456789"))
 	tests := []struct {
 		name    string
 		data    []byte
@@ -452,7 +453,7 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 	encryptedFooter := write(writer.WithFooterKey(footerKey))
 	plaintextFooter := write(writer.WithFooterKey(footerKey), writer.WithPlaintextFooter(true))
 	plaintextFooterColumnKey := write(writer.WithFooterKey(footerKey), writer.WithPlaintextFooter(true),
-		writer.WithColumnEncrypted("col_l1", writer.ColumnKey(columnKey)))
+		writer.WithColumnEncrypted(columnpath.Path{"col_l1"}, writer.ColumnKey(columnKey)))
 
 	// A plaintext file whose footer claims encryption and carries a junk
 	// signature; only the footer signature can tell it apart from a real one.
@@ -480,8 +481,8 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 		{name: "encrypted footer without key", data: encryptedFooter, opts: required, wantErr: "decryption key required"},
 		{name: "plaintext footer accepted", data: plaintextFooter, opts: withFooterKey},
 		{name: "plaintext footer without key", data: plaintextFooter, opts: required, wantErr: "cannot be authenticated without the footer key"},
-		{name: "plaintext footer with only column key", data: plaintextFooterColumnKey, opts: append([]ReaderOption{WithColumnKey("col_l1", columnKey)}, required...), wantErr: "cannot be authenticated without the footer key"},
-		{name: "plaintext footer with only column key allowed when not required", data: plaintextFooterColumnKey, opts: []ReaderOption{WithColumnKey("col_l1", columnKey)}},
+		{name: "plaintext footer with only column key", data: plaintextFooterColumnKey, opts: append([]ReaderOption{WithColumnKey(columnpath.Path{"col_l1"}, columnKey)}, required...), wantErr: "cannot be authenticated without the footer key"},
+		{name: "plaintext footer with only column key allowed when not required", data: plaintextFooterColumnKey, opts: []ReaderOption{WithColumnKey(columnpath.Path{"col_l1"}, columnKey)}},
 		{name: "forged footer without key", data: forged, opts: required, wantErr: "cannot be authenticated without the footer key"},
 		{name: "forged footer with key", data: forged, opts: withFooterKey, wantErr: "verify plaintext footer signature"},
 	}

@@ -9,8 +9,9 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-func (pr *ParquetReader) inferredType(path string) (reflect.Type, error) {
-	t, err := pr.SchemaHandler.GetType(path)
+// inferredType returns the Go type of the whole row.
+func (pr *ParquetReader) inferredType() (reflect.Type, error) {
+	t, err := pr.SchemaHandler.GetType(0)
 	if err == nil && pr.byteSlices {
 		t = byteSliceType(t)
 	}

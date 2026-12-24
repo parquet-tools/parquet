@@ -62,7 +62,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 		parquet.WithSupplyAADPrefix(true),
 		parquet.WithPlaintextFooter(false),
 		parquet.WithEncryptionAlgorithm(parquet.EncryptionAESGCMV1),
-		parquet.WithColumnEncrypted("name", parquet.ColumnFooterKey()),
+		parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnFooterKey()),
 	)
 	require.NoError(t, err)
 	require.NoError(t, epw.Write(ctx, testRow{ID: 2, Name: "secret"}))
@@ -97,7 +97,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 		parquet.WithKeyRetriever(nil),
 		parquet.WithKeyRetriever(kr),
 		parquet.WithAADPrefix([]byte("aad")),
-		parquet.WithColumnKey("name", key),
+		parquet.WithColumnKey(parquet.ColumnPath{"name"}, key),
 		parquet.WithRequireEncryption(true),
 	)
 	require.NoError(t, err)
@@ -391,7 +391,7 @@ func TestKeyRetrieverDeadline(t *testing.T) {
 		}},
 		{"writer column", func(ctx context.Context, get parquet.KeyRetriever) error {
 			_, err := parquet.NewWriter[testRow](ctx, &bytes.Buffer{}, parquet.WithFooterKey(key),
-				parquet.WithColumnEncrypted("name", parquet.ColumnKeyByMetadata(md)), parquet.WithKeyRetriever(get))
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnKeyByMetadata(md)), parquet.WithKeyRetriever(get))
 			return err
 		}},
 	} {
@@ -465,10 +465,10 @@ func TestEncryptionOptionsCopyAtCall(t *testing.T) {
 		{
 			"column key",
 			func(k keys) []parquet.WriterOption {
-				return []parquet.WriterOption{parquet.WithFooterKey(k.footer), parquet.WithColumnEncrypted("name", parquet.ColumnKey(k.column))}
+				return []parquet.WriterOption{parquet.WithFooterKey(k.footer), parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnKey(k.column))}
 			},
 			func(k keys) []parquet.ReaderOption {
-				return []parquet.ReaderOption{parquet.WithFooterKey(k.footer), parquet.WithColumnKey("name", k.column)}
+				return []parquet.ReaderOption{parquet.WithFooterKey(k.footer), parquet.WithColumnKey(parquet.ColumnPath{"name"}, k.column)}
 			},
 		},
 	}

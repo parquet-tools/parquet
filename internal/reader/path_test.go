@@ -10,44 +10,37 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
 
-func testPathSchemaHandler() *schema.SchemaHandler {
-	inPath := common.PathToStr([]string{common.ParGoRootInName, "ColL1"})
-	exPath := common.PathToStr([]string{common.ParGoRootExName, "col_l1"})
-	return &schema.SchemaHandler{
-		Infos: []*schema.Tag{
-			{InName: common.ParGoRootInName, ExName: common.ParGoRootExName},
-			{InName: "ColL1", ExName: "col_l1"},
-		},
-		MapIndex:       map[string]int32{inPath: 1},
-		ExPathToInPath: map[string]string{exPath: inPath},
+// leafSchemaHandler builds a handler whose root holds one REQUIRED INT64 leaf per tag.
+func leafSchemaHandler(root schema.Tag, leaves ...schema.Tag) *schema.SchemaHandler {
+	elements := []*format.SchemaElement{{Name: root.InName, NumChildren: common.ToPtr(int32(len(leaves)))}}
+	infos := []*schema.Tag{&root}
+	for _, leaf := range leaves {
+		elements = append(elements, &format.SchemaElement{Name: leaf.InName, Type: common.ToPtr(format.Type_INT64), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)})
+		infos = append(infos, &leaf)
 	}
+	return schema.Snapshot(&schema.SchemaHandler{SchemaElements: elements, Infos: infos})
+}
+
+func testPathSchemaHandler() *schema.SchemaHandler {
+	return leafSchemaHandler(schema.Tag{InName: common.ParGoRootInName, ExName: common.ParGoRootExName}, schema.Tag{InName: "ColL1", ExName: "col_l1"})
 }
 
 // unnamedRootSchemaHandler mirrors a parquet-mr file whose root element carries no name.
 func unnamedRootSchemaHandler() *schema.SchemaHandler {
-	inPath := common.PathToStr([]string{"", "C0"})
-	exPath := common.PathToStr([]string{"", "c0"})
-	return &schema.SchemaHandler{
-		Infos: []*schema.Tag{
-			{InName: "", ExName: ""},
-			{InName: "C0", ExName: "c0"},
-		},
-		MapIndex:       map[string]int32{inPath: 1},
-		ExPathToInPath: map[string]string{exPath: inPath},
-	}
+	return leafSchemaHandler(schema.Tag{}, schema.Tag{InName: "C0", ExName: "c0"})
 }
 
-func TestSchemaRootNames(t *testing.T) {
+func TestSchemaRootInName(t *testing.T) {
 	tests := []struct {
 		name       string
 		handler    *schema.SchemaHandler
 		wantInName string
-		wantExName string
 		wantOK     bool
 	}{
 		{name: "nil_handler"},
@@ -59,7 +52,6 @@ func TestSchemaRootNames(t *testing.T) {
 				Infos: []*schema.Tag{{InName: "RootIn", ExName: "root_ex"}},
 			},
 			wantInName: "RootIn",
-			wantExName: "root_ex",
 			wantOK:     true,
 		},
 		{
@@ -74,55 +66,52 @@ func TestSchemaRootNames(t *testing.T) {
 			gotInName, gotInOK := schemaRootInName(tt.handler)
 			require.Equal(t, tt.wantInName, gotInName)
 			require.Equal(t, tt.wantOK, gotInOK)
-
-			gotExName, gotExOK := schemaRootExName(tt.handler)
-			require.Equal(t, tt.wantExName, gotExName)
-			require.Equal(t, tt.wantOK, gotExOK)
 		})
 	}
 }
 
 func TestSchemaPathsLookup(t *testing.T) {
 	handler := testPathSchemaHandler()
-	wantInPath := common.PathToStr([]string{common.ParGoRootInName, "ColL1"})
-	exPath := common.PathToStr([]string{common.ParGoRootExName, "col_l1"})
-	upperExPath := common.PathToStr([]string{common.ParGoRootExName, "COL_L1"})
+	// A name holding the path delimiter is one component, apart from the nested path it would spell joined.
+	delimited, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=a\u0001b, type=INT32"},` +
+		`{"Tag":"name=a","Fields":[{"Tag":"name=b, type=INT32"}]}]}`)
+	require.NoError(t, err)
 
 	tests := []struct {
 		name            string
 		handler         *schema.SchemaHandler
-		path            string
+		path            []string
 		caseInsensitive bool
-		wantPath        string
-		wantOK          bool
+		want            int32
 	}{
-		{name: "nil_handler", path: exPath},
-		{name: "nil_map", handler: &schema.SchemaHandler{}, path: exPath},
-		{name: "exact_match_case_sensitive", handler: handler, path: exPath, wantPath: wantInPath, wantOK: true},
-		{name: "missing_case_sensitive", handler: handler, path: upperExPath},
-		{name: "case_insensitive_match", handler: handler, path: upperExPath, caseInsensitive: true, wantPath: wantInPath, wantOK: true},
-		{name: "case_insensitive_missing", handler: handler, path: common.PathToStr([]string{common.ParGoRootExName, "missing"}), caseInsensitive: true},
-		{name: "case_insensitive_ambiguous", handler: crossedNamesSchemaHandler(), path: common.PathToStr([]string{common.ParGoRootExName, "dD"}), caseInsensitive: true},
+		{name: "nil_handler", path: []string{"col_l1"}, want: -1},
+		{name: "empty_handler_case_insensitive", handler: &schema.SchemaHandler{}, path: []string{"col_l1"}, caseInsensitive: true, want: -1},
+		{name: "empty_handler", handler: &schema.SchemaHandler{}, path: []string{"col_l1"}, want: -1},
+		{name: "exact_match_case_sensitive", handler: handler, path: []string{"col_l1"}, want: 1},
+		{name: "missing_case_sensitive", handler: handler, path: []string{"COL_L1"}, want: -1},
+		{name: "case_insensitive_match", handler: handler, path: []string{"COL_L1"}, caseInsensitive: true, want: 1},
+		{name: "case_insensitive_missing", handler: handler, path: []string{"missing"}, caseInsensitive: true, want: -1},
+		{name: "case_insensitive_ambiguous", handler: crossedNamesSchemaHandler(), path: []string{"dD"}, caseInsensitive: true, want: -1},
+		{name: "delimiter_in_name", handler: delimited, path: []string{"a\x01b"}, want: 1},
+		{name: "nested_path", handler: delimited, path: []string{"a", "b"}, want: 3},
+		{name: "case_insensitive_delimiter_in_name", handler: delimited, path: []string{"A\x01B"}, caseInsensitive: true, want: 1},
+		{name: "case_insensitive_nested_path", handler: delimited, path: []string{"A", "B"}, caseInsensitive: true, want: 3},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotPath, gotOK := (&schemaPaths{sh: tt.handler}).lookup(tt.path, tt.caseInsensitive)
-			require.Equal(t, tt.wantOK, gotOK)
-			require.Equal(t, tt.wantPath, gotPath)
+			got, ok := (&schemaPaths{sh: tt.handler}).lookup(tt.path, tt.caseInsensitive)
+			require.Equal(t, tt.want >= 0, ok)
+			require.Equal(t, tt.want, got)
 		})
 	}
 }
 
 // crossedNamesSchemaHandler has fields A and B named B and C in the file, plus fields named dd and DD.
 func crossedNamesSchemaHandler() *schema.SchemaHandler {
-	in := func(name string) string { return common.PathToStr([]string{common.ParGoRootInName, name}) }
-	ex := func(name string) string { return common.PathToStr([]string{common.ParGoRootExName, name}) }
-	return &schema.SchemaHandler{
-		Infos:          []*schema.Tag{{InName: common.ParGoRootInName, ExName: common.ParGoRootExName}},
-		MapIndex:       map[string]int32{in("A"): 1, in("B"): 2, in("Dd"): 3, in("DD"): 4},
-		ExPathToInPath: map[string]string{ex("B"): in("A"), ex("C"): in("B"), ex("dd"): in("Dd"), ex("DD"): in("DD")},
-	}
+	return leafSchemaHandler(schema.Tag{InName: common.ParGoRootInName, ExName: common.ParGoRootExName},
+		schema.Tag{InName: "A", ExName: "B"}, schema.Tag{InName: "B", ExName: "C"},
+		schema.Tag{InName: "Dd", ExName: "dd"}, schema.Tag{InName: "DD", ExName: "DD"})
 }
 
 func TestColumnResolverResolve(t *testing.T) {
@@ -149,6 +138,48 @@ func TestColumnResolverResolve(t *testing.T) {
 			require.Equal(t, tt.want, got)
 			require.Equal(t, tt.match, match)
 		})
+	}
+}
+
+// A file name holding the delimiter matches by file names only, never as the internal path its joined spelling names.
+func TestColumnResolverDelimiterNames(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[` +
+		`{"Tag":"name=A","Fields":[{"Tag":"name=B, type=INT32"}]},{"Tag":"name=a\u0001b, type=INT32"}]}`)
+	require.NoError(t, err)
+	nested := common.PathToStr([]string{"Root", "A", "B"})
+	require.Contains(t, sh.MapIndex, nested)
+	index, err := schema.LookupLeaf(sh, columnpath.Path{"a\x01b"})
+	require.NoError(t, err)
+	literal := sh.IndexMap[index]
+	for _, internalFirst := range []bool{false, true} {
+		got, match := newColumnResolver(sh, nil, false, internalFirst).resolve([]string{"A\x01B"})
+		require.Empty(t, got)
+		require.Equal(t, matchNone, match)
+		got, match = newColumnResolver(sh, nil, true, internalFirst).resolve([]string{"A\x01B"})
+		require.Equal(t, literal, got, "case-folded file name")
+		require.Equal(t, matchLoose, match)
+		got, match = newColumnResolver(sh, nil, false, internalFirst).resolve([]string{"a\x01b"})
+		require.Equal(t, literal, got)
+		require.Less(t, match, matchLoose)
+		got, _ = newColumnResolver(sh, nil, false, internalFirst).resolve([]string{"A", "B"})
+		require.Equal(t, nested, got)
+	}
+	require.Empty(t, columnPathToInPath(sh, nil, []string{"A\x01B"}, false))
+	got, match := newColumnResolver(&schema.SchemaHandler{}, nil, false, true).resolve([]string{"A\x01B"})
+	require.Empty(t, got)
+	require.Equal(t, matchNone, match)
+}
+
+// A root without columns is no leaf, so no path, not even an empty one, resolves to it.
+func TestColumnResolverColumnlessRoot(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{{Name: "root"}})
+	require.NoError(t, err)
+	for _, caseInsensitive := range []bool{false, true} {
+		for _, internalFirst := range []bool{false, true} {
+			_, match := newColumnResolver(sh, nil, caseInsensitive, internalFirst).resolve(nil)
+			require.Equal(t, matchNone, match)
+		}
+		require.Empty(t, (&schemaPaths{sh: sh}).foldedMatches(nil, true))
 	}
 }
 
@@ -189,13 +220,13 @@ func TestColumnPathToInPath(t *testing.T) {
 			// An empty external root name still builds a path; this falls back to
 			// the internal one because nothing maps it.
 			name:    "unmapped_external_path_falls_back",
-			handler: &schema.SchemaHandler{Infos: []*schema.Tag{{InName: "Root"}}, MapIndex: map[string]int32{}},
+			handler: leafSchemaHandler(schema.Tag{InName: "Root"}),
 			path:    []string{"leaf"},
 			want:    common.PathToStr([]string{"Root", "leaf"}),
 		},
 		{
 			// parquet-mr leaves the root unnamed; that empty name must still
-			// prefix the path so the column resolves through ExPathToInPath.
+			// prefix the internal path the column resolves to.
 			name:    "unnamed_root",
 			handler: unnamedRootSchemaHandler(),
 			path:    []string{"c0"},
@@ -504,13 +535,14 @@ func TestColumnResolverListAlias(t *testing.T) {
 	}
 	listType := format.ConvertedType_LIST
 	// A LIST-annotated group without List and Element children must not consume wrapper names.
-	bareList := &schema.SchemaHandler{
-		Infos:          []*schema.Tag{{InName: "Root", ExName: "root"}},
-		SchemaElements: []*format.SchemaElement{{}, {ConvertedType: &listType}, {}},
-		MapIndex:       map[string]int32{"Root": 0, common.PathToStr([]string{"Root", "V"}): 1, common.PathToStr([]string{"Root", "V", "Bag"}): 2},
-		InPathToExPath: map[string]string{common.PathToStr([]string{"Root", "V"}): common.PathToStr([]string{"root", "v"})},
-		ExPathToInPath: map[string]string{common.PathToStr([]string{"root", "v"}): common.PathToStr([]string{"Root", "V"})},
-	}
+	bareList := schema.Snapshot(&schema.SchemaHandler{
+		Infos: []*schema.Tag{{InName: "Root", ExName: "root"}, {InName: "V", ExName: "v"}, {InName: "Other", ExName: "other"}},
+		SchemaElements: []*format.SchemaElement{
+			{Name: "Root", NumChildren: common.ToPtr(int32(1))},
+			{Name: "V", ConvertedType: &listType, NumChildren: common.ToPtr(int32(1))},
+			{Name: "Other", Type: common.ToPtr(format.Type_INT32)},
+		},
+	})
 
 	// A destination built from footer elements may carry only the logical LIST annotation.
 	one := int32(1)
@@ -570,28 +602,13 @@ func TestColumnResolverListAlias(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rootInName, _ := schemaRootInName(tt.handler)
-			rootExName, _ := schemaRootExName(tt.handler)
 			resolver := newColumnResolver(tt.handler, func() *schema.SchemaHandler { return tt.fileSH }, tt.caseInsensitive, false)
-			got, ok := resolver.collectionAlias(rootInName, rootExName, tt.path)
+			got, ok := resolver.collectionAlias(tt.path)
 			require.Equal(t, tt.wantOK, ok)
-			require.Equal(t, tt.want, got)
+			if ok {
+				require.Equal(t, tt.want, tt.handler.IndexMap[got])
+			}
 		})
-	}
-}
-
-func TestMapFieldInPath(t *testing.T) {
-	sh, err := schema.NewSchemaHandlerFromStruct(new(mapNamesRecord))
-	require.NoError(t, err)
-	inPath := func(names ...string) string {
-		return common.PathToStr(append([]string{common.ParGoRootInName}, names...))
-	}
-	got, ok := mapFieldInPath(sh, inPath("M"), 1)
-	require.True(t, ok)
-	require.Equal(t, inPath("M", "Key_value", "Value"), got)
-	for _, path := range []string{inPath("Missing"), inPath("L"), inPath("M", "Key_value")} {
-		_, ok = mapFieldInPath(sh, path, 0)
-		require.False(t, ok, path)
 	}
 }
 
@@ -648,33 +665,6 @@ func TestColumnResolverLegacyListAlias(t *testing.T) {
 			require.Equal(t, matchLoose, match)
 			require.Equal(t, tt.want, got)
 		})
-	}
-}
-
-func TestListElementInPath(t *testing.T) {
-	group := func(name string, numChildren int32, repetition format.FieldRepetitionType) *format.SchemaElement {
-		return &format.SchemaElement{Name: name, NumChildren: common.ToPtr(numChildren), RepetitionType: common.ToPtr(repetition)}
-	}
-	leaf := func(name string, repetition format.FieldRepetitionType) *format.SchemaElement {
-		return &format.SchemaElement{Name: name, Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(repetition)}
-	}
-	three, two := group("three", 1, format.FieldRepetitionType_REQUIRED), group("two", 1, format.FieldRepetitionType_REQUIRED)
-	three.ConvertedType, two.ConvertedType = common.ToPtr(format.ConvertedType_LIST), common.ToPtr(format.ConvertedType_LIST)
-	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
-		{Name: common.ParGoRootExName, NumChildren: common.ToPtr(int32(2))},
-		three, group("list", 1, format.FieldRepetitionType_REPEATED), leaf("element", format.FieldRepetitionType_REQUIRED),
-		two, leaf("e", format.FieldRepetitionType_REPEATED),
-	})
-	require.NoError(t, err)
-	inPath := func(names ...string) string {
-		return common.PathToStr(append([]string{common.ParGoRootInName}, names...))
-	}
-	got, ok := listElementInPath(sh, inPath("Three"))
-	require.True(t, ok)
-	require.Equal(t, inPath("Three", "List", "Element"), got)
-	for _, path := range []string{inPath("Missing"), inPath("Two"), inPath("Three", "List")} {
-		_, ok = listElementInPath(sh, path)
-		require.False(t, ok, path)
 	}
 }
 

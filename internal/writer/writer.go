@@ -55,6 +55,7 @@ type ParquetWriter struct {
 	valueOptions                  []types.ValueOption
 	sortingColumns                []*format.SortingColumn
 	encryptionConfig              *EncryptionConfig
+	columnKeyIndex                map[string]int // positions in encryptionConfig.ColumnKeys by columnpath.Key, built on first use
 	encryptionState               *encryptionState
 	optionErrors                  []error
 	offset                        int64
@@ -164,10 +165,10 @@ func (pw *ParquetWriter) RenameSchema() {
 	}
 	for _, rowGroup := range pw.Footer.RowGroups {
 		for _, chunk := range rowGroup.Columns {
-			inPathStr := common.PathToStr(chunk.MetaData.PathInSchema)
-			exPathStr := pw.SchemaHandler.InPathToExPath[inPathStr]
-			exPath := common.StrToPath(exPathStr)[1:]
-			chunk.MetaData.PathInSchema = exPath
+			// Each component is one element's file name, which may itself contain the path delimiter.
+			if index, ok := pw.SchemaHandler.MapIndex[common.PathToStr(chunk.MetaData.PathInSchema)]; ok {
+				chunk.MetaData.PathInSchema = schema.ColumnPath(pw.SchemaHandler, index)
+			}
 		}
 	}
 }

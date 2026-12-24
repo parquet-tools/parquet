@@ -63,7 +63,7 @@ func main() {
 	for rowGroupIndex, rowGroup := range pr.Footer().GetRowGroups() {
 		for _, columnChunk := range rowGroup.GetColumns() {
 			metaData := columnChunk.GetMetaData()
-			column := parquet.PathToStr(metaData.GetPathInSchema())
+			column := parquet.ColumnPath(metaData.GetPathInSchema())
 			if !metaData.IsSetBloomFilterOffset() {
 				fmt.Printf("Row group %d | Column: %-10s | BloomFilter: Disabled\n", rowGroupIndex, column)
 				continue
@@ -81,7 +81,7 @@ func main() {
 	fmt.Println("\nBloom Filter Query Results:")
 	queryIDs := []int64{500, 1500}
 	for _, id := range queryIDs {
-		found, err := pr.BloomFilterCheck(context.Background(), "id", 0, id)
+		found, err := pr.BloomFilterCheck(context.Background(), parquet.ColumnPath{"id"}, 0, id)
 		if err != nil {
 			log.Fatalf("BloomFilterCheck error for ID %d: %v", id, err)
 		}
@@ -94,7 +94,7 @@ func main() {
 
 	queryNames := []string{"student-100", "unknown-student"}
 	for _, name := range queryNames {
-		found, err := pr.BloomFilterCheck(context.Background(), "name", 0, name)
+		found, err := pr.BloomFilterCheck(context.Background(), parquet.ColumnPath{"name"}, 0, name)
 		if err != nil {
 			log.Fatalf("BloomFilterCheck error for Name %s: %v", name, err)
 		}

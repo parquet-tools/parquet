@@ -17,11 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
 
@@ -107,8 +109,8 @@ func TestInteropPlaintextFooter(t *testing.T) {
 	pr, err := OpenFile(
 		context.Background(), plaintextFooterFile, nil,
 		WithFooterKey(encryptionKeys["kf"]),
-		WithColumnKey("double_field", encryptionKeys["kc1"]),
-		WithColumnKey("float_field", encryptionKeys["kc2"]),
+		WithColumnKey(columnpath.Path{"double_field"}, encryptionKeys["kc1"]),
+		WithColumnKey(columnpath.Path{"float_field"}, encryptionKeys["kc2"]),
 	)
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(context.Background()) }()
@@ -153,8 +155,8 @@ func TestInteropPlaintextFooter_WrongFooterKey(t *testing.T) {
 	_, err := OpenFile(
 		context.Background(), plaintextFooterFile, nil,
 		WithFooterKey(wrongKey),
-		WithColumnKey("double_field", encryptionKeys["kc1"]),
-		WithColumnKey("float_field", encryptionKeys["kc2"]),
+		WithColumnKey(columnpath.Path{"double_field"}, encryptionKeys["kc1"]),
+		WithColumnKey(columnpath.Path{"float_field"}, encryptionKeys["kc2"]),
 	)
 	require.ErrorContains(t, err, "verify plaintext footer signature")
 }
@@ -326,7 +328,7 @@ func TestNewParquetReaderChecksSuppliedAADPrefixAgainstStored(t *testing.T) {
 		opts = append([]writer.WriterOption{
 			writer.WithNP(1),
 			writer.WithFooterKey(footerKey),
-			writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey)),
+			writer.WithColumnEncrypted(columnpath.Path{"name"}, writer.ColumnKey(nameKey)),
 		}, opts...)
 		pw, err := writer.NewParquetWriter(ctx, &out, new(encryptedReaderRecord), opts...)
 		require.NoError(t, err)
@@ -338,8 +340,8 @@ func TestNewParquetReaderChecksSuppliedAADPrefixAgainstStored(t *testing.T) {
 	encryptedFooterNoPrefix := write()
 	plaintextFooter := write(writer.WithAADPrefix([]byte(storedPrefix)), writer.WithPlaintextFooter(true))
 
-	allKeys := []ReaderOption{WithFooterKey(footerKey), WithColumnKey("name", nameKey)}
-	columnKeyOnly := []ReaderOption{WithColumnKey("name", nameKey)}
+	allKeys := []ReaderOption{WithFooterKey(footerKey), WithColumnKey(columnpath.Path{"name"}, nameKey)}
+	columnKeyOnly := []ReaderOption{WithColumnKey(columnpath.Path{"name"}, nameKey)}
 	with := func(base []ReaderOption, prefix string) []ReaderOption {
 		return append(append([]ReaderOption{}, base...), WithAADPrefix([]byte(prefix)))
 	}
@@ -442,7 +444,7 @@ func TestReadFooterPlaintextFooterMixedColumnsSkipsMissingColumnKeys(t *testing.
 	require.True(t, encryptedPlaceholder.Equals(pr.Footer.RowGroups[0].Columns[1].MetaData))
 
 	withColumnKey := &ParquetReader{r: bytes.NewReader(file), fileSize: int64(len(file))}
-	applyReaderOptionsForTest(t, withColumnKey, WithColumnKey("encrypted_leaf", columnKey))
+	applyReaderOptionsForTest(t, withColumnKey, WithColumnKey(columnpath.Path{"encrypted_leaf"}, columnKey))
 	require.NoError(t, withColumnKey.ReadFooter(context.Background()))
 	require.True(t, plaintextMeta.Equals(withColumnKey.Footer.RowGroups[0].Columns[0].MetaData))
 	require.True(t, wantEncryptedMeta.Equals(withColumnKey.Footer.RowGroups[0].Columns[1].MetaData))
@@ -493,7 +495,7 @@ func TestPlaintextFooterMixedColumnsDefersAADUntilEncryptedColumnRead(t *testing
 	_, err = NewParquetReader(
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedReaderRecord),
-		WithColumnKey("name", nameKey),
+		WithColumnKey(columnpath.Path{"name"}, nameKey),
 	)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "AAD prefix is required")
@@ -501,7 +503,7 @@ func TestPlaintextFooterMixedColumnsDefersAADUntilEncryptedColumnRead(t *testing
 	_, err = NewParquetReader(
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedReaderRecord),
-		WithColumnKey("name", nameKey),
+		WithColumnKey(columnpath.Path{"name"}, nameKey),
 		WithAADPrefix([]byte("wrong-aad-prefix")),
 	)
 	require.Error(t, err)
@@ -510,7 +512,7 @@ func TestPlaintextFooterMixedColumnsDefersAADUntilEncryptedColumnRead(t *testing
 	prWithPrefix, err := NewParquetReader(
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedReaderRecord),
-		WithColumnKey("name", nameKey),
+		WithColumnKey(columnpath.Path{"name"}, nameKey),
 		WithAADPrefix(aadPrefix),
 	)
 	require.NoError(t, err)
@@ -691,7 +693,7 @@ func TestReadFooterDecryptsEncryptedColumnMetadata(t *testing.T) {
 	file := buildEncryptedFooterFile(t, footerKey, aadPrefix, fileUnique, footer)
 
 	pr := &ParquetReader{r: bytes.NewReader(file), fileSize: int64(len(file))}
-	applyReaderOptionsForTest(t, pr, WithFooterKey(footerKey), WithColumnKey("leaf", columnKey))
+	applyReaderOptionsForTest(t, pr, WithFooterKey(footerKey), WithColumnKey(columnpath.Path{"leaf"}, columnKey))
 
 	require.NoError(t, pr.ReadFooter(context.Background()))
 	require.True(t, wantColumnMeta.Equals(pr.Footer.RowGroups[0].Columns[0].MetaData))
@@ -880,6 +882,7 @@ func TestHiddenChunkError(t *testing.T) {
 	readerWith := func(opts ...ReaderOption) *ParquetReader {
 		pr := &ParquetReader{}
 		applyReaderOptionsForTest(t, pr, opts...)
+		resolveTestColumnKeys(t, pr, "leaf")
 		return pr
 	}
 	tests := []struct {
@@ -891,7 +894,7 @@ func TestHiddenChunkError(t *testing.T) {
 		{"no reader", nil, ErrColumnKeyRequired, "decryption key required for column leaf"},
 		{"no key", readerWith(), ErrColumnKeyRequired, "decryption key required for column leaf"},
 		{"failing key retriever", readerWith(WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, kmsErr })), kmsErr, "retrieve column key for leaf"},
-		{"key found after all", readerWith(WithColumnKey("leaf", []byte("abcdef0123456789"))), perr.ErrDecryption, "column leaf metadata was not decrypted"},
+		{"key found after all", readerWith(WithColumnKey(columnpath.Path{"leaf"}, []byte("abcdef0123456789"))), perr.ErrDecryption, "column leaf metadata was not decrypted"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -919,7 +922,7 @@ func TestColumnKeyChunkWithoutAnyMetadata(t *testing.T) {
 
 	// With no metadata anywhere the chunk is corrupt, not hidden, so its key does not help.
 	_, err := NewParquetReader(context.Background(), bytes.NewReader(file), int64(len(file)), nil,
-		WithFooterKey(footerKey), WithColumnKey("leaf", columnKey))
+		WithFooterKey(footerKey), WithColumnKey(columnpath.Path{"leaf"}, columnKey))
 	require.ErrorContains(t, err, "row group 0 column chunk 0 has no metadata")
 	require.NotErrorIs(t, err, ErrColumnKeyRequired)
 }
@@ -975,10 +978,13 @@ func TestEncryptedFooterColumnKeyRoundTrip(t *testing.T) {
 			"column index": func(_ *testing.T, pr *ParquetReader) error { _, err := pr.ReadColumnIndex(ctx, 0, 1); return err },
 			"offset index": func(_ *testing.T, pr *ParquetReader) error { _, err := pr.ReadOffsetIndex(ctx, 0, 1); return err },
 			"bloom check": func(_ *testing.T, pr *ParquetReader) error {
-				_, err := pr.BloomFilterCheck(ctx, "name", 0, "alpha")
+				_, err := pr.BloomFilterCheck(ctx, columnpath.Path{"name"}, 0, "alpha")
 				return err
 			},
-			"bloom size":   func(_ *testing.T, pr *ParquetReader) error { _, err := pr.BloomFilterSize(ctx, "name", 0); return err },
+			"bloom size": func(_ *testing.T, pr *ParquetReader) error {
+				_, err := pr.BloomFilterSize(ctx, columnpath.Path{"name"}, 0)
+				return err
+			},
 			"page headers": func(_ *testing.T, pr *ParquetReader) error { _, err := pr.GetAllPageHeaders(ctx, 0, 1); return err },
 			"first page": func(_ *testing.T, pr *ParquetReader) error {
 				_, err := pr.GetFirstDataPageHeader(ctx, 0, 1)
@@ -1020,7 +1026,7 @@ func TestEncryptedFooterColumnKeyRoundTrip(t *testing.T) {
 	t.Run("with the column key", func(t *testing.T) {
 		t.Parallel()
 		pr, err := NewParquetReader(context.Background(), bytes.NewReader(file), int64(len(file)), new(encryptedReaderRecord),
-			WithFooterKey(footerKey), WithColumnKey("name", nameKey))
+			WithFooterKey(footerKey), WithColumnKey(columnpath.Path{"name"}, nameKey))
 		require.NoError(t, err)
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 		require.NotNil(t, pr.Footer.RowGroups[0].Columns[1].MetaData.GetStatistics())
@@ -1072,11 +1078,12 @@ func TestNewColumnBufferConfiguresPageDecryptor(t *testing.T) {
 				},
 			},
 		},
-		SchemaHandler: newSchemaHandlerWithPath("leaf"),
+		SchemaHandler: leafSchemaHandler(schema.Tag{InName: "Root", ExName: "root"}, schema.Tag{InName: "Leaf", ExName: "leaf"}),
 	}
-	applyReaderOptionsForTest(t, pr, WithColumnKey("leaf", key))
+	applyReaderOptionsForTest(t, pr, WithColumnKey(columnpath.Path{"leaf"}, key))
+	resolveTestColumnKeys(t, pr, "leaf")
 
-	cb, err := pr.newColumnBuffer(common.PathToStr([]string{"root", "leaf"}))
+	cb, err := pr.newColumnBuffer(common.PathToStr([]string{"Root", "Leaf"}))
 	require.NoError(t, err)
 	require.NotNil(t, cb.PageReadOptions.Decryptor)
 	require.Equal(t, key, cb.PageReadOptions.Decryptor.Key)
@@ -1129,7 +1136,7 @@ func TestPageInspectionDecryptsEncryptedColumns(t *testing.T) {
 				context.Background(), bytes.NewReader(data), int64(len(data)),
 				new(encryptedReaderRecord),
 				WithFooterKey(footerKey),
-				WithColumnKey("name", nameKey),
+				WithColumnKey(columnpath.Path{"name"}, nameKey),
 			)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
@@ -1466,7 +1473,7 @@ func buildEncryptedInspectionFile(t *testing.T, footerKey, nameKey []byte, algoO
 		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		algoOpt,
 		writer.WithFooterKey(footerKey, []byte("footer-key")),
-		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte("name-key"))),
+		writer.WithColumnEncrypted(columnpath.Path{"name"}, writer.ColumnKey(nameKey, []byte("name-key"))),
 		writer.WithAADPrefix([]byte("reader-test")),
 		writer.WithAADFileUnique([]byte("reader-test-001")),
 	)
@@ -1979,7 +1986,7 @@ func buildEncryptedColumnData(t *testing.T, footerKey, nameKey []byte, plaintext
 		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		writer.WithPlaintextFooter(plaintextFooter),
 		writer.WithFooterKey(footerKey, []byte("footer-key")),
-		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte("name-key"))),
+		writer.WithColumnEncrypted(columnpath.Path{"name"}, writer.ColumnKey(nameKey, []byte("name-key"))),
 		writer.WithAADPrefix([]byte("reader-test")),
 		writer.WithAADFileUnique([]byte("reader-test-001")),
 	)
@@ -2007,7 +2014,7 @@ func buildMixedPlaintextFooterSuppliedAADData(t *testing.T, footerKey, nameKey, 
 		writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		writer.WithPlaintextFooter(true),
 		writer.WithFooterKey(footerKey, []byte("footer-key")),
-		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey, []byte("name-key"))),
+		writer.WithColumnEncrypted(columnpath.Path{"name"}, writer.ColumnKey(nameKey, []byte("name-key"))),
 		writer.WithAADPrefix(aadPrefix),
 		writer.WithSupplyAADPrefix(true),
 		writer.WithAADFileUnique([]byte("reader-test-002")),
@@ -2040,17 +2047,17 @@ func encryptedTestColumnChunk(path string) *format.ColumnChunk {
 	}
 }
 
-func valueColumnPathWithLeaf(t *testing.T, pr *ParquetReader, leaf string) string {
+func valueColumnPathWithLeaf(t *testing.T, pr *ParquetReader, leaf string) columnpath.Path {
 	t.Helper()
 
 	for _, path := range pr.SchemaHandler.ValueColumns {
 		parts := common.StrToPath(path)
 		if len(parts) > 0 && strings.EqualFold(parts[len(parts)-1], leaf) {
-			return path
+			return leafFilePath(pr.SchemaHandler, path)
 		}
 	}
 	t.Fatalf("value column with leaf %q not found in %v", leaf, pr.SchemaHandler.ValueColumns)
-	return ""
+	return nil
 }
 
 func buildEncryptedFooterFile(t *testing.T, key, aadPrefix, fileUnique []byte, footer *format.FileMetaData) []byte {

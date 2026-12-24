@@ -1121,7 +1121,8 @@ func TestConvertToJSONFriendly_InconsistentSchemaHandler(t *testing.T) {
 
 			_, err = ConvertToJSONFriendly(tt.input, sh)
 			require.ErrorContains(t, err, "schema handler is inconsistent")
-			require.ErrorContains(t, err, `path "`+strings.ToLower(tt.field)+`"`)
+			// The broken entry has no element to name, so the message falls back to the internal path.
+			require.ErrorContains(t, err, `path "`+common.ParGoRootInName+"."+tt.field+`"`)
 		})
 	}
 }

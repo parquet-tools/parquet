@@ -282,7 +282,7 @@ func (sh *SchemaHandler) setPaths() {
 	sh.setPathMap()
 	sh.setValueColumns()
 	sh.indexGroups()
-	sh.CreateInExMap()
+	sh.indexNames()
 }
 
 // disambiguateSiblingNames reserves existing field names before assigning suffixes to collisions.

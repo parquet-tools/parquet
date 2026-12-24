@@ -79,7 +79,6 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
 						Infos:          []*schema.Tag{{InName: "test"}},
-						ExPathToInPath: map[string]string{"test": "test"},
 						SchemaElements: []*format.SchemaElement{{Name: "test"}},
 					},
 					Footer: &format.FileMetaData{
@@ -94,8 +93,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos:          []*schema.Tag{{InName: "test"}},
-						ExPathToInPath: map[string]string{"test": "test"},
+						Infos: []*schema.Tag{{InName: "test"}},
 					},
 					Footer: &format.FileMetaData{
 						Schema:    []*format.SchemaElement{{Name: "old_name"}},
@@ -109,8 +107,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos:          []*schema.Tag{{InName: "test"}},
-						ExPathToInPath: map[string]string{"test": "test"},
+						Infos: []*schema.Tag{{InName: "test"}},
 					},
 					Footer: &format.FileMetaData{
 						Schema: []*format.SchemaElement{{Name: "old_name"}},
@@ -135,8 +132,7 @@ func TestParquetReader_RenameSchema_NilChecks(t *testing.T) {
 			setup: func() *ParquetReader {
 				return &ParquetReader{
 					SchemaHandler: &schema.SchemaHandler{
-						Infos:          []*schema.Tag{{InName: "test"}},
-						ExPathToInPath: map[string]string{"test": "test"},
+						Infos: []*schema.Tag{{InName: "test"}},
 					},
 					Footer: &format.FileMetaData{
 						Schema: []*format.SchemaElement{{Name: "old_name"}},

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/reader"
 )
@@ -138,7 +139,7 @@ func TestMixedEncryptedFooterRoundTrip(t *testing.T) {
 	data := writeMixedFile(
 		t,
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey)),
 	)
 
 	//nolint:staticcheck
@@ -146,7 +147,7 @@ func TestMixedEncryptedFooterRoundTrip(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("name", nameKey),
+		reader.WithColumnKey(columnpath.Path{"name"}, nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
@@ -173,7 +174,7 @@ func TestMixedEncryptedFooterMetadata(t *testing.T) {
 	data := writeMixedFile(
 		t,
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey)),
 	)
 
 	//nolint:staticcheck
@@ -181,7 +182,7 @@ func TestMixedEncryptedFooterMetadata(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("name", nameKey),
+		reader.WithColumnKey(columnpath.Path{"name"}, nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
@@ -219,7 +220,7 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 	data := writeMixedFile(
 		t,
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey)),
 	)
 
 	//nolint:staticcheck
@@ -233,7 +234,7 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	//nolint:staticcheck
-	idValues, _, _, err := pr.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "id"}), 3)
+	idValues, _, _, err := pr.ReadColumnByPath(context.Background(), columnpath.Path{"id"}, 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{int64(1), int64(2), int64(3)}, idValues)
 
@@ -241,7 +242,7 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 	require.NoError(t, pr.Reset(context.Background()))
 
 	//nolint:staticcheck
-	scoreValues, _, _, err := pr.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "score"}), 3)
+	scoreValues, _, _, err := pr.ReadColumnByPath(context.Background(), columnpath.Path{"score"}, 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{1.1, 2.2, 3.3}, scoreValues)
 
@@ -249,7 +250,7 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 	require.NoError(t, pr.Reset(context.Background()))
 
 	//nolint:staticcheck
-	_, _, _, err = pr.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "name"}), 3)
+	_, _, _, err = pr.ReadColumnByPath(context.Background(), columnpath.Path{"name"}, 3)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "decryption key required for column")
 }
@@ -309,7 +310,7 @@ func TestMixedFooterKeyColumn(t *testing.T) {
 	data := writeMixedFile(
 		t,
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("name", ColumnFooterKey()),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnFooterKey()),
 	)
 
 	//nolint:staticcheck
@@ -354,7 +355,7 @@ func TestMixedPlaintextFooterRoundTrip(t *testing.T) {
 		t,
 		WithFooterKey(footerKey),
 		WithPlaintextFooter(true),
-		WithColumnEncrypted("name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey)),
 	)
 
 	//nolint:staticcheck
@@ -362,7 +363,7 @@ func TestMixedPlaintextFooterRoundTrip(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("name", nameKey),
+		reader.WithColumnKey(columnpath.Path{"name"}, nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
@@ -390,7 +391,7 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 		t,
 		WithFooterKey(footerKey),
 		WithPlaintextFooter(true),
-		WithColumnEncrypted("name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey)),
 	)
 
 	//nolint:staticcheck
@@ -398,7 +399,7 @@ func TestMixedPlaintextFooterMetadataStripping(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(mixedRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("name", nameKey),
+		reader.WithColumnKey(columnpath.Path{"name"}, nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
@@ -468,7 +469,7 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 	data := writePlaintextDictionaryFile(
 		t,
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("secret", ColumnKey(secretKey)),
+		WithColumnEncrypted(columnpath.Path{"secret"}, ColumnKey(secretKey)),
 	)
 
 	//nolint:staticcheck
@@ -476,7 +477,7 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(plaintextDictionaryRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("secret", secretKey),
+		reader.WithColumnKey(columnpath.Path{"secret"}, secretKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
@@ -525,7 +526,7 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 	//nolint:staticcheck
 	defer func() { _ = prNoColumnKey.ReadStop(context.Background()) }()
 	//nolint:staticcheck
-	values, _, _, err := prNoColumnKey.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "category"}), 6)
+	values, _, _, err := prNoColumnKey.ReadColumnByPath(context.Background(), columnpath.Path{"category"}, 6)
 	require.NoError(t, err)
 	require.Equal(t, []any{"red", "blue", "red", "green", "blue", "red"}, values)
 }
@@ -579,8 +580,8 @@ func TestThreeWayMixRoundTrip(t *testing.T) {
 	data := writeThreeWayFile(
 		t,
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("footer_tag", ColumnFooterKey()),
-		WithColumnEncrypted("secret_name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"footer_tag"}, ColumnFooterKey()),
+		WithColumnEncrypted(columnpath.Path{"secret_name"}, ColumnKey(nameKey)),
 	)
 
 	//nolint:staticcheck
@@ -588,7 +589,7 @@ func TestThreeWayMixRoundTrip(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(threeWayRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("secret_name", nameKey),
+		reader.WithColumnKey(columnpath.Path{"secret_name"}, nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
@@ -630,8 +631,8 @@ func TestThreeWayBloomFilterAccess(t *testing.T) {
 	data := writeThreeWayFile(
 		t,
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("footer_tag", ColumnFooterKey()),
-		WithColumnEncrypted("secret_name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"footer_tag"}, ColumnFooterKey()),
+		WithColumnEncrypted(columnpath.Path{"secret_name"}, ColumnKey(nameKey)),
 	)
 
 	//nolint:staticcheck
@@ -639,7 +640,7 @@ func TestThreeWayBloomFilterAccess(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(threeWayRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("secret_name", nameKey),
+		reader.WithColumnKey(columnpath.Path{"secret_name"}, nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
@@ -648,25 +649,25 @@ func TestThreeWayBloomFilterAccess(t *testing.T) {
 	// Plaintext column bloom filter - accessible with no special key,
 	// but the reader still needs the footer key to open the file.
 	//nolint:staticcheck
-	found, err := pr.BloomFilterCheck(context.Background(), "plain_score", 0, 1.1)
+	found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"plain_score"}, 0, 1.1)
 	require.NoError(t, err)
 	require.True(t, found)
 
 	// Footer-key column bloom filter - decrypts with the footer key.
 	//nolint:staticcheck
-	found, err = pr.BloomFilterCheck(context.Background(), "footer_tag", 0, "red")
+	found, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"footer_tag"}, 0, "red")
 	require.NoError(t, err)
 	require.True(t, found)
 
 	// Column-key column bloom filter - decrypts with the column key.
 	//nolint:staticcheck
-	found, err = pr.BloomFilterCheck(context.Background(), "secret_name", 0, "alpha")
+	found, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"secret_name"}, 0, "alpha")
 	require.NoError(t, err)
 	require.True(t, found)
 
 	// Sizes read the bloom filter header alone, decrypting it per classification.
 	for _, column := range []string{"plain_score", "footer_tag", "secret_name"} {
-		size, err := pr.BloomFilterSize(context.Background(), column, 0)
+		size, err := pr.BloomFilterSize(context.Background(), columnpath.Path{column}, 0)
 		require.NoError(t, err, column)
 		require.Equal(t, int32(1024), size, column)
 	}
@@ -683,8 +684,8 @@ func TestThreeWayColumnIndexAccess(t *testing.T) {
 	data := writeThreeWayFile(
 		t,
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("footer_tag", ColumnFooterKey()),
-		WithColumnEncrypted("secret_name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"footer_tag"}, ColumnFooterKey()),
+		WithColumnEncrypted(columnpath.Path{"secret_name"}, ColumnKey(nameKey)),
 	)
 
 	//nolint:staticcheck
@@ -692,7 +693,7 @@ func TestThreeWayColumnIndexAccess(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(threeWayRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("secret_name", nameKey),
+		reader.WithColumnKey(columnpath.Path{"secret_name"}, nameKey),
 	)
 	require.NoError(t, err)
 	//nolint:staticcheck
@@ -724,7 +725,7 @@ func TestMixedPlaintextFooterNoKeyOpens(t *testing.T) {
 		t,
 		WithFooterKey(footerKey),
 		WithPlaintextFooter(true),
-		WithColumnEncrypted("name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey)),
 	)
 
 	//nolint:staticcheck
@@ -738,7 +739,7 @@ func TestMixedPlaintextFooterNoKeyOpens(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	//nolint:staticcheck
-	idValues, _, _, err := pr.ReadColumnByPath(context.Background(), common.PathToStr([]string{"parquet_go_root", "id"}), 3)
+	idValues, _, _, err := pr.ReadColumnByPath(context.Background(), columnpath.Path{"id"}, 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{int64(1), int64(2), int64(3)}, idValues)
 }
@@ -755,10 +756,10 @@ func TestColumnEncryptedInvalidPathFailsValidation(t *testing.T) {
 		name string
 		opt  WriterOption
 	}{
-		{"footer-key (zero-opt)", WithColumnEncrypted("invalid_name")},
-		{"footer-key (explicit)", WithColumnEncrypted("invalid_name", ColumnFooterKey())},
-		{"column-key literal", WithColumnEncrypted("invalid_name", ColumnKey(otherKey))},
-		{"column-key by metadata", WithColumnEncrypted("invalid_name", ColumnKeyByMetadata([]byte("kid")))},
+		{"footer-key (zero-opt)", WithColumnEncrypted(columnpath.Path{"invalid_name"})},
+		{"footer-key (explicit)", WithColumnEncrypted(columnpath.Path{"invalid_name"}, ColumnFooterKey())},
+		{"column-key literal", WithColumnEncrypted(columnpath.Path{"invalid_name"}, ColumnKey(otherKey))},
+		{"column-key by metadata", WithColumnEncrypted(columnpath.Path{"invalid_name"}, ColumnKeyByMetadata([]byte("kid")))},
 	}
 
 	for _, tc := range cases {
@@ -799,7 +800,7 @@ func TestColumnKeysFollowReplacedSchema(t *testing.T) {
 	}
 	pw, _, err := createTestParquetWriter(nil,
 		WithFooterKey([]byte("0123456789abcdef")),
-		WithColumnEncrypted("name", ColumnKey([]byte("abcdef0123456789"), []byte("name-key"))),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey([]byte("abcdef0123456789"), []byte("name-key"))),
 	)
 	require.NoError(t, err)
 	require.NoError(t, pw.SetSchemaHandlerFromJSON(first))
@@ -842,32 +843,32 @@ func TestEncryptionResolvesFileNamesAfterRename(t *testing.T) {
 	}{
 		{
 			"column key on baz",
-			[]WriterOption{WithColumnEncrypted("baz", ColumnKey(bazKey))},
-			[]reader.ReaderOption{reader.WithColumnKey("baz", bazKey)},
+			[]WriterOption{WithColumnEncrypted(columnpath.Path{"baz"}, ColumnKey(bazKey))},
+			[]reader.ReaderOption{reader.WithColumnKey(columnpath.Path{"baz"}, bazKey)},
 			map[string]string{"Bar": plain, "baz": column},
 		},
 		{
 			"column key on Bar",
-			[]WriterOption{WithColumnEncrypted("Bar", ColumnKey(barKey))},
-			[]reader.ReaderOption{reader.WithColumnKey("Bar", barKey)},
+			[]WriterOption{WithColumnEncrypted(columnpath.Path{"Bar"}, ColumnKey(barKey))},
+			[]reader.ReaderOption{reader.WithColumnKey(columnpath.Path{"Bar"}, barKey)},
 			map[string]string{"Bar": column, "baz": plain},
 		},
 		{
 			"a column key on each",
-			[]WriterOption{WithColumnEncrypted("Bar", ColumnKey(barKey)), WithColumnEncrypted("baz", ColumnKey(bazKey))},
-			[]reader.ReaderOption{reader.WithColumnKey("Bar", barKey), reader.WithColumnKey("baz", bazKey)},
+			[]WriterOption{WithColumnEncrypted(columnpath.Path{"Bar"}, ColumnKey(barKey)), WithColumnEncrypted(columnpath.Path{"baz"}, ColumnKey(bazKey))},
+			[]reader.ReaderOption{reader.WithColumnKey(columnpath.Path{"Bar"}, barKey), reader.WithColumnKey(columnpath.Path{"baz"}, bazKey)},
 			map[string]string{"Bar": column, "baz": column},
 		},
 		{
 			"footer key on Bar",
-			[]WriterOption{WithColumnEncrypted("Bar")},
+			[]WriterOption{WithColumnEncrypted(columnpath.Path{"Bar"})},
 			nil,
 			map[string]string{"Bar": footer, "baz": plain},
 		},
 		{
 			"footer key on Bar, column key on baz",
-			[]WriterOption{WithColumnEncrypted("Bar"), WithColumnEncrypted("baz", ColumnKey(bazKey))},
-			[]reader.ReaderOption{reader.WithColumnKey("baz", bazKey)},
+			[]WriterOption{WithColumnEncrypted(columnpath.Path{"Bar"}), WithColumnEncrypted(columnpath.Path{"baz"}, ColumnKey(bazKey))},
+			[]reader.ReaderOption{reader.WithColumnKey(columnpath.Path{"baz"}, bazKey)},
 			map[string]string{"Bar": footer, "baz": column},
 		},
 	}
@@ -917,10 +918,10 @@ func TestEncryptionResolvesFileNamesAfterRename(t *testing.T) {
 					require.NoError(t, err, name)
 					require.NotNil(t, offsetIndex, name)
 					require.True(t, chunk.MetaData.IsSetBloomFilterOffset(), name)
-					found, err := pr.BloomFilterCheck(ctx, name, 0, probes[name][0])
+					found, err := pr.BloomFilterCheck(ctx, columnpath.Path{name}, 0, probes[name][0])
 					require.NoError(t, err, name)
 					require.True(t, found, name)
-					found, err = pr.BloomFilterCheck(ctx, name, 0, probes[name][1])
+					found, err = pr.BloomFilterCheck(ctx, columnpath.Path{name}, 0, probes[name][1])
 					require.NoError(t, err, name)
 					require.False(t, found, name)
 				}

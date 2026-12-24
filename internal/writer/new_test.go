@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -313,7 +314,7 @@ func TestNewParquetWriterMapNames(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
 			pw, err := NewParquetWriter(context.Background(), &buf, tt.obj, WithNP(1),
-				WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(common.PathToStr([]string{"m", "key_value", "value"})))
+				WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(columnpath.Path{"m", "key_value", "value"}))
 			require.NoError(t, err)
 			if tt.setJSON != "" {
 				require.NoError(t, pw.SetSchemaHandlerFromJSON(tt.setJSON))
@@ -346,10 +347,11 @@ func TestNewParquetWriterMapNames(t *testing.T) {
 	// The writer renames its own copy, so the caller's handler keeps its names.
 	require.Equal(t, "entries", customHandler.Infos[2].ExName)
 	require.Equal(t, "entries", customHandler.SchemaElements[2].GetName())
-	require.Contains(t, customHandler.ExPathToInPath, common.PathToStr([]string{"root", "m", "entries", "v"}))
+	_, err = schema.Lookup(customHandler, columnpath.Path{"m", "entries", "v"})
+	require.NoError(t, err)
 	// Options name the columns as the file will.
 	_, err = NewParquetWriter(context.Background(), new(bytes.Buffer), customJSON,
-		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(common.PathToStr([]string{"m", "entries", "v"})))
+		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(columnpath.Path{"m", "entries", "v"}))
 	require.ErrorContains(t, err, "path m.entries.v does not match any schema column")
 }
 
@@ -385,7 +387,7 @@ func TestNewParquetWriterListNames(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer
 			pw, err := NewParquetWriter(context.Background(), &buf, tt.obj, WithNP(1),
-				WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(common.PathToStr([]string{"l", "list", "element"})))
+				WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(columnpath.Path{"l", "list", "element"}))
 			require.NoError(t, err)
 			if tt.setJSON != "" {
 				require.NoError(t, pw.SetSchemaHandlerFromJSON(tt.setJSON))
@@ -414,10 +416,11 @@ func TestNewParquetWriterListNames(t *testing.T) {
 
 	// The writer renames its own copy, so the caller's handler keeps its names.
 	require.Equal(t, "bag", customHandler.Infos[2].ExName)
-	require.Contains(t, customHandler.ExPathToInPath, common.PathToStr([]string{"root", "l", "bag", "array_element"}))
+	_, err = schema.Lookup(customHandler, columnpath.Path{"l", "bag", "array_element"})
+	require.NoError(t, err)
 	// Options name the columns as the file will.
 	_, err = NewParquetWriter(context.Background(), new(bytes.Buffer), athenaJSON,
-		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(common.PathToStr([]string{"l", "bag", "array_element"})))
+		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(columnpath.Path{"l", "bag", "array_element"}))
 	require.ErrorContains(t, err, "path l.bag.array_element does not match any schema column")
 }
 

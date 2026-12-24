@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -136,7 +135,7 @@ func (r *variantReconstructor) getValueAtRow(table *layout.Table, rowIdx int, ta
 		// Check definition level to see if value is present
 		maxDL, err := r.SchemaHandler.MaxDefinitionLevel(table.Path)
 		if err != nil {
-			return nil, fmt.Errorf("max definition level for %v: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, common.PathToStr(table.Path)), err)
+			return nil, fmt.Errorf("max definition level for %v: %w", schema.DisplayPath(r.SchemaHandler, common.PathToStr(table.Path)), err)
 		}
 		if table.DefinitionLevels[i] >= maxDL {
 			values = append(values, table.Values[i])
@@ -152,7 +151,7 @@ func (r *variantReconstructor) getValueAtRow(table *layout.Table, rowIdx int, ta
 	// Check if the field is repeated in the schema
 	maxRL, err := r.SchemaHandler.MaxRepetitionLevel(table.Path)
 	if err != nil {
-		return nil, fmt.Errorf("max repetition level for %v: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, common.PathToStr(table.Path)), err)
+		return nil, fmt.Errorf("max repetition level for %v: %w", schema.DisplayPath(r.SchemaHandler, common.PathToStr(table.Path)), err)
 	}
 	if maxRL > r.elementLevel {
 		return values, nil
@@ -166,20 +165,20 @@ func (r *variantReconstructor) reconstructVariantGroup(
 ) (any, error) {
 	metadataValues, metadataSet, err := r.reconstructChildValues(pathPrefix, names.meta, rowIdx, tableBgn, tableEnd, nil)
 	if err != nil {
-		return nil, fmt.Errorf("variant %s metadata: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, pathPrefix), err)
+		return nil, fmt.Errorf("variant %s metadata: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
 	}
 	valueValues, valueSet, err := r.reconstructChildValues(pathPrefix, names.value, rowIdx, tableBgn, tableEnd, nil)
 	if err != nil {
-		return nil, fmt.Errorf("variant %s value: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, pathPrefix), err)
+		return nil, fmt.Errorf("variant %s value: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
 	}
 
 	typedMeta, err := metadataForElements(metadataValues, metadata)
 	if err != nil {
-		return nil, fmt.Errorf("variant %s: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, pathPrefix), err)
+		return nil, fmt.Errorf("variant %s: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
 	}
 	typedValueValues, typedValueSet, err := r.reconstructChildValues(pathPrefix, names.typed, rowIdx, tableBgn, tableEnd, typedMeta)
 	if err != nil {
-		return nil, fmt.Errorf("variant %s typed value: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, pathPrefix), err)
+		return nil, fmt.Errorf("variant %s typed value: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
 	}
 
 	if !metadataSet && !valueSet && !typedValueSet {
@@ -256,7 +255,7 @@ func (r *variantReconstructor) reconstructValue(pathPrefix string, rowIdx int, t
 func (r *variantReconstructor) Reconstruct(rowIdx int, tableBgn, tableEnd map[string]int) (types.Variant, error) {
 	val, err := r.reconstructValue(r.Path, rowIdx, tableBgn, tableEnd, nil)
 	if err != nil {
-		return types.Variant{}, fmt.Errorf("reconstruct variant at %s row %d: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, r.Path), rowIdx, err)
+		return types.Variant{}, fmt.Errorf("reconstruct variant at %s row %d: %w", schema.DisplayPath(r.SchemaHandler, r.Path), rowIdx, err)
 	}
 	if val == nil {
 		// Return a NULL variant
@@ -270,7 +269,7 @@ func (r *variantReconstructor) Reconstruct(rowIdx int, tableBgn, tableEnd map[st
 	}
 	v, err := types.AnyToVariant(val)
 	if err != nil {
-		return types.Variant{}, fmt.Errorf("failed to encode reconstructed value at %s: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, r.Path), err)
+		return types.Variant{}, fmt.Errorf("failed to encode reconstructed value at %s: %w", schema.DisplayPath(r.SchemaHandler, r.Path), err)
 	}
 	return v, nil
 }

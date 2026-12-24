@@ -3,6 +3,9 @@ package writer
 import (
 	"bytes"
 	"context"
+	"slices"
+
+	"github.com/parquet-tools/parquet/internal/columnpath"
 )
 
 // EncryptionAlgorithm selects the Parquet modular encryption algorithm.
@@ -15,15 +18,24 @@ const (
 	EncryptionAESGCMCTRV1
 )
 
-// EncryptionColumnKey configures a column's key and optional key metadata; the zero value
-// selects ENCRYPTION_WITH_FOOTER_KEY.
+// EncryptionColumnKey configures a column's key and optional key metadata; neither selects
+// ENCRYPTION_WITH_FOOTER_KEY.
 type EncryptionColumnKey struct {
+	// Path names the column by its file field names below the schema root.
+	Path columnpath.Path
 	// Key is the 16, 24 or 32-byte AES column key. If empty, KeyRetriever resolves it
 	// from KeyMetadata, or the footer key is used when both are empty.
 	Key []byte
 	// KeyMetadata is opaque bytes stored in the file and passed to
 	// KeyRetriever when Key is empty.
 	KeyMetadata []byte
+}
+
+func (k EncryptionColumnKey) clone() EncryptionColumnKey {
+	k.Path = slices.Clone(k.Path)
+	k.Key = bytes.Clone(k.Key)
+	k.KeyMetadata = bytes.Clone(k.KeyMetadata)
+	return k
 }
 
 // KeyRetriever resolves a Parquet encryption key from key metadata.
@@ -41,9 +53,8 @@ type EncryptionConfig struct {
 	// FooterKeyMetadata is opaque bytes stored in the file and passed to
 	// KeyRetriever when FooterKey is empty.
 	FooterKeyMetadata []byte
-	// ColumnKeys maps rootless external paths, joined by common.ParGoPathDelimiter rather
-	// than ".", to column settings; columns not listed are plaintext.
-	ColumnKeys map[string]EncryptionColumnKey
+	// ColumnKeys lists each encrypted column once; columns not listed are plaintext.
+	ColumnKeys []EncryptionColumnKey
 	// AADPrefix is the file-identity prefix mixed into every module's AAD.
 	// Must be non-empty when SupplyAADPrefix is true.
 	AADPrefix []byte
@@ -67,24 +78,19 @@ func WithEncryption(config EncryptionConfig) WriterOption {
 	snapshot := config.clone()
 	return writerOptionFunc(func(pw *ParquetWriter) {
 		owned := snapshot.clone()
-		pw.encryptionConfig = &owned
+		pw.encryptionConfig, pw.columnKeyIndex = &owned, nil
 	})
 }
 
-// clone copies every byte slice and the ColumnKeys map, which options otherwise update in place.
+// clone copies every slice, including ColumnKeys, which options otherwise update in place.
 func (c EncryptionConfig) clone() EncryptionConfig {
 	c.FooterKey = bytes.Clone(c.FooterKey)
 	c.FooterKeyMetadata = bytes.Clone(c.FooterKeyMetadata)
 	c.AADPrefix = bytes.Clone(c.AADPrefix)
 	c.AADFileUnique = bytes.Clone(c.AADFileUnique)
-	if c.ColumnKeys != nil {
-		columns := make(map[string]EncryptionColumnKey, len(c.ColumnKeys))
-		for path, entry := range c.ColumnKeys {
-			entry.Key = bytes.Clone(entry.Key)
-			entry.KeyMetadata = bytes.Clone(entry.KeyMetadata)
-			columns[path] = entry
-		}
-		c.ColumnKeys = columns
+	c.ColumnKeys = slices.Clone(c.ColumnKeys)
+	for i, entry := range c.ColumnKeys {
+		c.ColumnKeys[i] = entry.clone()
 	}
 	return c
 }

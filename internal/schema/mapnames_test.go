@@ -125,8 +125,8 @@ func TestNewSchemaHandlerFromSchemaListMapNames(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			sh, err := NewSchemaHandlerFromSchemaList(tt.schema)
 			require.NoError(t, err)
-			require.Equal(t, common.PathToStr(tt.inPath), sh.ExPathToInPath[common.PathToStr(tt.exPath)])
-			got, err := sh.GetType(common.PathToStr([]string{"Root", "M"}))
+			require.Equal(t, common.PathToStr(tt.inPath), exToIn(sh, tt.exPath))
+			got, err := sh.GetType(sh.MapIndex[common.PathToStr([]string{"Root", "M"})])
 			require.NoError(t, err)
 			if tt.wantMap {
 				require.Equal(t, reflect.TypeFor[map[int32]*int32](), got)
@@ -168,8 +168,8 @@ func TestNewSchemaHandlerFromJSONMapNames(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sh, err := NewSchemaHandlerFromJSON(tt.schema)
 			require.NoError(t, err)
-			require.Equal(t, common.PathToStr(tt.inPath), sh.ExPathToInPath[common.PathToStr(tt.exPath)])
-			got, err := sh.GetType(common.PathToStr([]string{"Root", "M"}))
+			require.Equal(t, common.PathToStr(tt.inPath), exToIn(sh, tt.exPath))
+			got, err := sh.GetType(sh.MapIndex[common.PathToStr([]string{"Root", "M"})])
 			require.NoError(t, err)
 			require.Equal(t, reflect.TypeFor[map[int32]*int32](), got)
 		})
@@ -212,7 +212,7 @@ func TestKeyOnlyMap(t *testing.T) {
 			sh, err := NewSchemaHandlerFromSchemaList(tt.schema)
 			require.NoError(t, err)
 			keyPath := common.PathToStr(tt.inPath)
-			require.Equal(t, keyPath, sh.ExPathToInPath[common.PathToStr(tt.exPath)])
+			require.Equal(t, keyPath, exToIn(sh, tt.exPath))
 			require.True(t, IsMapKeyValue(sh, 2))
 			require.False(t, IsMapKeyValue(sh, 3))
 			pos, ok := MapFieldPosition(sh, 3)
@@ -224,13 +224,13 @@ func TestKeyOnlyMap(t *testing.T) {
 			_, ok = MapField(sh, 1, 1)
 			require.False(t, ok)
 			// Go has no map type for keys alone, so the MAP reads as its group.
-			got, err := sh.GetType(common.PathToStr([]string{"Root", "M"}))
+			got, err := sh.GetType(sh.MapIndex[common.PathToStr([]string{"Root", "M"})])
 			require.NoError(t, err)
 			require.Equal(t, reflect.Struct, got.Kind())
 			require.False(t, ReadsAsMap(sh, 1))
 
 			UseSpecNames(sh)
-			require.Equal(t, keyPath, sh.ExPathToInPath[common.PathToStr([]string{"root", "m", "key_value", "key"})])
+			require.Equal(t, keyPath, exToIn(sh, []string{"root", "m", "key_value", "key"}))
 			require.Equal(t, format.ConvertedType_MAP, sh.SchemaElements[1].GetConvertedType())
 		})
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -95,7 +96,7 @@ func TestCSVWriter(t *testing.T) {
 			context.Background(), schema,
 			bw,
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("invalid_name", ColumnKey([]byte("abcdef0123456789"))),
+			WithColumnEncrypted(columnpath.Path{"invalid_name"}, ColumnKey([]byte("abcdef0123456789"))),
 		)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "validate encryption column keys")

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -124,10 +123,10 @@ func buildTableContext(path []string, sh *schema.SchemaHandler) (tableContext, e
 		tc.lists[i] = schema.ReadsAsList(sh, idx)
 		var err error
 		if tc.repetitionLevels[i], err = sh.MaxRepetitionLevel(path[:i+1]); err != nil {
-			return tc, fmt.Errorf("max repetition level for %s: %w", columnpath.FromInternal(sh.InPathToExPath, curPathStr), err)
+			return tc, fmt.Errorf("max repetition level for %s: %w", schema.DisplayPath(sh, curPathStr), err)
 		}
 		if tc.definitionLevels[i], err = sh.MaxDefinitionLevel(path[:i+1]); err != nil {
-			return tc, fmt.Errorf("max definition level for %s: %w", columnpath.FromInternal(sh.InPathToExPath, curPathStr), err)
+			return tc, fmt.Errorf("max definition level for %s: %w", schema.DisplayPath(sh, curPathStr), err)
 		}
 	}
 	if len(path) > 0 {
@@ -142,7 +141,7 @@ func buildTableContext(path []string, sh *schema.SchemaHandler) (tableContext, e
 func (s *unmarshalState) processTable(root reflect.Value, table *layout.Table, bgn, end int) error {
 	tc, err := buildTableContext(table.Path, s.schemaHandler)
 	if err != nil {
-		return fmt.Errorf("build table context for %s: %w", columnpath.FromInternal(s.schemaHandler.InPathToExPath, common.PathToStr(table.Path)), err)
+		return fmt.Errorf("build table context for %s: %w", schema.DisplayPath(s.schemaHandler, common.PathToStr(table.Path)), err)
 	}
 
 	for _, rc := range s.sliceRecords {
@@ -161,7 +160,7 @@ func (s *unmarshalState) processTable(root reflect.Value, table *layout.Table, b
 	for i := bgn; i < end; i++ {
 		rl, dl := table.RepetitionLevels[i], table.DefinitionLevels[i]
 		if err := s.processValue(root, &tc, rl, dl, table.Values[i]); err != nil {
-			return fmt.Errorf("process row %d of %v: %w", i, columnpath.FromInternal(s.schemaHandler.InPathToExPath, common.PathToStr(table.Path)), err)
+			return fmt.Errorf("process row %d of %v: %w", i, schema.DisplayPath(s.schemaHandler, common.PathToStr(table.Path)), err)
 		}
 	}
 	return nil
@@ -196,7 +195,7 @@ func Unmarshal(tableMap *map[string]*layout.Table, bgn, end int, dstInterface an
 			continue
 		}
 		if err := state.processTable(root, table, tableBgn[name], tableEnd[name]); err != nil {
-			return fmt.Errorf("process table %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, name), err)
+			return fmt.Errorf("process table %s: %w", schema.DisplayPath(schemaHandler, name), err)
 		}
 	}
 
@@ -215,7 +214,7 @@ func Unmarshal(tableMap *map[string]*layout.Table, bgn, end int, dstInterface an
 		r.elementLevel = rl
 		table, err := r.collectionTable(tableBgn, tableEnd)
 		if err != nil {
-			return fmt.Errorf("reconstruct %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, path), err)
+			return fmt.Errorf("reconstruct %s: %w", schema.DisplayPath(schemaHandler, path), err)
 		}
 		if err := state.processTable(root, table, 0, len(table.Values)); err != nil {
 			return err

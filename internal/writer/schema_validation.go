@@ -33,7 +33,7 @@ func (pw *ParquetWriter) validateSchemaForWrite() error {
 // columnPath names a schema element for an error message, preferring its full path.
 func (pw *ParquetWriter) columnPath(idx int) string {
 	if path, ok := pw.SchemaHandler.IndexMap[int32(idx)]; ok {
-		return columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, path)
+		return schema.DisplayPath(pw.SchemaHandler, path)
 	}
 	return pw.SchemaHandler.SchemaElements[idx].Name
 }

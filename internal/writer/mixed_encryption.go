@@ -6,9 +6,9 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/perr"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // columnEncryptionKind is how a column is encrypted: plaintext has no CryptoMetadata or module
@@ -96,63 +96,37 @@ func (pw *ParquetWriter) validateEncryptionColumnKeys() error {
 	if len(pw.encryptionState.columnKeyOptions) == 0 {
 		return nil
 	}
-	valid := pw.leafColumnFullInternalPaths()
 	normalized := make(map[string]EncryptionColumnKey, len(pw.encryptionState.columnKeyOptions))
-	for path, entry := range pw.encryptionState.columnKeyOptions {
-		fullPath, ok := pw.fullInternalOptionPath(path, valid)
+	for _, entry := range pw.encryptionState.columnKeyOptions {
+		inPath, ok := pw.internalColumnPath(entry.Path)
 		if !ok {
-			return fmt.Errorf("WithColumnEncrypted: path %s does not match any schema column", columnpath.Format(common.StrToPath(path)))
+			return fmt.Errorf("WithColumnEncrypted: path %s does not match any schema column", entry.Path)
 		}
-		normalized[fullPath] = entry
+		normalized[inPath] = entry
 	}
 	pw.encryptionState.columnKeys = normalized
 	return nil
 }
 
-// leafColumnFullInternalPaths returns full internal paths for leaf columns.
-func (pw *ParquetWriter) leafColumnFullInternalPaths() map[string]struct{} {
-	paths := make(map[string]struct{})
-	if pw.SchemaHandler == nil {
-		return paths
-	}
-	for _, path := range pw.SchemaHandler.ValueColumns {
-		paths[path] = struct{}{}
-	}
-	return paths
-}
-
-func (pw *ParquetWriter) fullInternalOptionPath(path string, valid map[string]struct{}) (string, bool) {
-	inPath, ok := pw.internalColumnPath(common.StrToPath(path))
-	if !ok {
+// internalColumnPath maps a leaf column's file path to its full internal path.
+func (pw *ParquetWriter) internalColumnPath(filePath columnpath.Path) (string, bool) {
+	index, err := schema.LookupLeaf(pw.SchemaHandler, filePath)
+	if err != nil {
 		return "", false
 	}
-	if _, ok := valid[inPath]; !ok {
-		return "", false
-	}
-	return inPath, true
+	return pw.SchemaHandler.IndexMap[index], true
 }
 
-// internalColumnPath maps a rootless file path to the column's full internal path. A file path
-// can spell another column's Go path, so callers must know which kind they hold.
-func (pw *ParquetWriter) internalColumnPath(filePath []string) (string, bool) {
-	// An empty path would name the schema root, which is no column.
-	if pw.SchemaHandler == nil || len(filePath) == 0 {
-		return "", false
-	}
-	inPath, ok := pw.SchemaHandler.ExPathToInPath[common.PathToStr(append([]string{pw.SchemaHandler.GetRootExName()}, filePath...))]
-	return inPath, ok
-}
-
-// fileColumnPath maps a full internal path to the column's rootless file path, or nil if none matches.
+// fileColumnPath maps a full internal path to the column's file path, or nil if none matches.
 func (pw *ParquetWriter) fileColumnPath(inPath string) []string {
 	if pw.SchemaHandler == nil {
 		return nil
 	}
-	exPath, ok := pw.SchemaHandler.InPathToExPath[inPath]
+	index, ok := pw.SchemaHandler.MapIndex[inPath]
 	if !ok {
 		return nil
 	}
-	return common.StrToPath(exPath)[1:]
+	return schema.ColumnPath(pw.SchemaHandler, index)
 }
 
 func (pw *ParquetWriter) columnCryptoMetadata(inPath string, classification columnEncryptionClassification) *format.ColumnCryptoMetaData {

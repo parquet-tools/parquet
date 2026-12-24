@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
@@ -174,7 +174,7 @@ func (r *variantReconstructor) indexShreddedPrimitive(path string) error {
 	}
 	primitive, err := types.NewShreddedPrimitive(se)
 	if err != nil {
-		return fmt.Errorf("typed_value column %s: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, path), err)
+		return fmt.Errorf("typed_value column %s: %w", schema.DisplayPath(r.SchemaHandler, path), err)
 	}
 	if r.primitives == nil {
 		r.primitives = make(map[string]types.ShreddedPrimitive)

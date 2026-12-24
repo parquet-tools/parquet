@@ -28,7 +28,7 @@ func TestNewSchemaHandlerFromSchemaList_MalformedChildren(t *testing.T) {
 		require.NotNil(t, sh)
 		// GetTypes/GetType walk the same tree and must also stay in bounds.
 		require.NotPanics(t, func() { _ = sh.GetTypes() })
-		_, _ = sh.GetType(sh.GetRootInName())
+		_, _ = sh.GetType(0)
 	})
 }
 
@@ -907,10 +907,10 @@ func TestNewSchemaHandlerFromSchemaListListWrapperNames(t *testing.T) {
 			require.NoError(t, err)
 			inPath := common.PathToStr(tt.inPath)
 			require.Contains(t, sh.MapIndex, inPath)
-			require.Equal(t, inPath, sh.ExPathToInPath[common.PathToStr(tt.exPath)])
+			require.Equal(t, inPath, exToIn(sh, tt.exPath))
 			require.Equal(t, tt.wantWrapper, sh.IsListWrapper(2))
 			if tt.wantType != nil {
-				got, err := sh.GetType(common.PathToStr([]string{"Root", "V"}))
+				got, err := sh.GetType(sh.MapIndex[common.PathToStr([]string{"Root", "V"})])
 				require.NoError(t, err)
 				require.Equal(t, tt.wantType, got)
 			}
@@ -941,7 +941,7 @@ func TestNewSchemaHandlerFromJSONListWrapperNames(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.wantWrapper, sh.IsListWrapper(2))
 			require.Equal(t, tt.wantWrapper, ReadsAsList(sh, 1))
-			require.Equal(t, common.PathToStr(tt.inPath), sh.ExPathToInPath[common.PathToStr(tt.exPath)])
+			require.Equal(t, common.PathToStr(tt.inPath), exToIn(sh, tt.exPath))
 		})
 	}
 }
@@ -1074,8 +1074,8 @@ func TestInferredNestedSiblingPaths(t *testing.T) {
 	} {
 		ex := common.PathToStr([]string{"root", tc.group, tc.field})
 		in := common.PathToStr([]string{"Root", tc.inGroup, tc.inField})
-		require.Equal(t, in, sh.ExPathToInPath[ex])
-		require.Equal(t, ex, sh.InPathToExPath[in])
+		require.Equal(t, in, exToIn(sh, common.StrToPath(ex)))
+		require.Equal(t, ex, inToEx(sh, in))
 		require.Contains(t, sh.ValueColumns, in)
 	}
 }

@@ -8,7 +8,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/annotation"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
@@ -342,7 +341,7 @@ func (s *unmarshalState) processValue(root reflect.Value, tc *tableContext, rl, 
 			return tc.assignPrimitive(po, val)
 		}
 		if err != nil {
-			return fmt.Errorf("process value at index %d for %v: %w", index, columnpath.FromInternal(s.schemaHandler.InPathToExPath, common.PathToStr(tc.path)), err)
+			return fmt.Errorf("process value at index %d for %v: %w", index, schema.DisplayPath(s.schemaHandler, common.PathToStr(tc.path)), err)
 		}
 		if done {
 			return nil

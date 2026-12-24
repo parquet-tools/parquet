@@ -99,7 +99,7 @@ func TestWithFileVariants(t *testing.T) {
 				got, err := pr.withFileVariants(requested)
 				require.NoError(t, err)
 				require.Equal(t, tc.want, got.ValueColumns)
-				require.Equal(t, "var", common.StrToPath(got.InPathToExPath[path("Payload")])[1])
+				require.Equal(t, "var", schema.ColumnPath(got, got.MapIndex[path("Payload")])[0])
 				for _, info := range got.VariantSchemas {
 					require.True(t, info.IsShredded)
 				}

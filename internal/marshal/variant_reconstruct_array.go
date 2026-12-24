@@ -3,8 +3,8 @@ package marshal
 import (
 	"fmt"
 
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
@@ -29,7 +29,7 @@ func (w variantElementWindow) advance(rl, level int32, ends map[string]int) erro
 	for path, begin := range w.stop {
 		leaf := (*w.r.tableMap)[path]
 		if begin >= ends[path] || leaf.RepetitionLevels[begin] != rl {
-			return fmt.Errorf("misaligned VARIANT child %s at offset %d", columnpath.FromInternal(w.r.SchemaHandler.InPathToExPath, path), begin)
+			return fmt.Errorf("misaligned VARIANT child %s at offset %d", schema.DisplayPath(w.r.SchemaHandler, path), begin)
 		}
 		end := begin + 1
 		for end < ends[path] && leaf.RepetitionLevels[end] > level {
@@ -43,7 +43,7 @@ func (w variantElementWindow) advance(rl, level int32, ends map[string]int) erro
 func (w variantElementWindow) finish(ends map[string]int) error {
 	for path, end := range w.stop {
 		if end != ends[path] {
-			return fmt.Errorf("misaligned VARIANT child %s after final element", columnpath.FromInternal(w.r.SchemaHandler.InPathToExPath, path))
+			return fmt.Errorf("misaligned VARIANT child %s after final element", schema.DisplayPath(w.r.SchemaHandler, path))
 		}
 	}
 	return nil

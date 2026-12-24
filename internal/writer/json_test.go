@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/reader"
 	"github.com/parquet-tools/parquet/internal/types"
 )
@@ -435,7 +435,7 @@ func TestJSONWriterValidatesEncryptionColumnKeys(t *testing.T) {
 			context.Background(), jsonSchema,
 			&buf,
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("invalid_name", ColumnKey([]byte("abcdef0123456789"))),
+			WithColumnEncrypted(columnpath.Path{"invalid_name"}, ColumnKey([]byte("abcdef0123456789"))),
 		)
 		require.ErrorContains(t, err, "invalid_name")
 	})
@@ -447,7 +447,7 @@ func TestJSONWriterValidatesEncryptionColumnKeys(t *testing.T) {
 			context.Background(), jsonSchema,
 			&buf,
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("name", ColumnKey([]byte("abcdef0123456789"))),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey([]byte("abcdef0123456789"))),
 		)
 		require.NoError(t, err)
 	})
@@ -483,7 +483,7 @@ func TestJSONWriterInterval(t *testing.T) {
 			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 			require.NoError(t, err)
 
-			values, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"span", 1)
+			values, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"span"}, 1)
 			require.NoError(t, err)
 			require.Len(t, values, 1)
 			require.Equal(t, tc.expected, values[0])
@@ -568,11 +568,11 @@ func TestJSONWriterTimeRejectsOutOfRange(t *testing.T) {
 		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 		require.NoError(t, err)
 
-		millis, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"millis", 1)
+		millis, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"millis"}, 1)
 		require.NoError(t, err)
 		require.Equal(t, int32(86399999), millis[0])
 
-		micros, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"micros", 1)
+		micros, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"micros"}, 1)
 		require.NoError(t, err)
 		require.Equal(t, int64(86399999999), micros[0])
 
@@ -634,7 +634,7 @@ func TestJSONWriterDecimalPrecision(t *testing.T) {
 			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 			require.NoError(t, err)
 
-			values, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"v", 1)
+			values, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"v"}, 1)
 			require.NoError(t, err)
 			require.Len(t, values, 1)
 			if tc.length == 0 {
@@ -737,7 +737,7 @@ func TestJSONWriterTextConvertedTypes(t *testing.T) {
 			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 			require.NoError(t, err)
 
-			values, _, _, err := pr.ReadColumnByPath(t.Context(), "parquet-go-root"+common.ParGoPathDelimiter+"v", 1)
+			values, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"v"}, 1)
 			require.NoError(t, err)
 			require.Len(t, values, 1)
 			require.Equal(t, tc.value, values[0])
@@ -1396,8 +1396,8 @@ func TestJSONWriterNulls(t *testing.T) {
 			pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil, reader.WithNP(1))
 			require.NoError(t, err)
 			columns := make([]column, len(pr.SchemaHandler.ValueColumns))
-			for i, path := range pr.SchemaHandler.ValueColumns {
-				values, _, dls, err := pr.ReadColumnByPath(context.Background(), path, 10)
+			for i := range pr.SchemaHandler.ValueColumns {
+				values, _, dls, err := pr.ReadColumnByIndex(context.Background(), int64(i), 10)
 				require.NoError(t, err)
 				columns[i] = column{values, dls}
 			}

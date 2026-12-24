@@ -20,19 +20,18 @@ import (
 // The footer is signed with a separate footer key.
 const fileURL = "https://raw.githubusercontent.com/apache/parquet-testing/master/data/encrypt_columns_plaintext_footer.parquet.encrypted"
 
-// plaintextColumns lists schema paths the reader will touch in the positive
-// demo. None of them are encrypted, so no encryption key is required. Each path
-// is given as its components; join them with parquet.PathToStr for the API.
-var plaintextColumns = [][]string{
-	{"Schema", "Boolean_field"},
-	{"Schema", "Int32_field"},
-	{"Schema", "Int64_field"},
-	{"Schema", "Ba_field"},
+// plaintextColumns lists the columns the reader will touch in the positive
+// demo. None of them are encrypted, so no encryption key is required.
+var plaintextColumns = []parquet.ColumnPath{
+	{"boolean_field"},
+	{"int32_field"},
+	{"int64_field"},
+	{"ba_field"},
 }
 
 // encryptedColumn is touched in the negative demo. Reading it without the
 // column key must fail.
-var encryptedColumn = []string{"Schema", "Float_field"}
+var encryptedColumn = parquet.ColumnPath{"float_field"}
 
 func main() {
 	if err := readPlaintextColumnsNoKeys(); err != nil {
@@ -64,7 +63,7 @@ func readPlaintextColumnsNoKeys() error {
 	numRows := pr.NumRows()
 	log.Printf("opened %d-row file without any encryption key", numRows)
 	for _, path := range plaintextColumns {
-		values, _, _, err := pr.ReadColumnByPath(context.Background(), parquet.PathToStr(path), numRows)
+		values, _, _, err := pr.ReadColumnByPath(context.Background(), path, numRows)
 		if err != nil {
 			return err
 		}
@@ -90,7 +89,7 @@ func confirmEncryptedColumnReadFails() error {
 	}
 	defer func() { _ = pr.CloseContext(context.Background()) }()
 
-	if _, _, _, err := pr.ReadColumnByPath(context.Background(), parquet.PathToStr(encryptedColumn), pr.NumRows()); err != nil {
+	if _, _, _, err := pr.ReadColumnByPath(context.Background(), encryptedColumn, pr.NumRows()); err != nil {
 		log.Printf("expected failure reading encrypted column without key: %v", err)
 		return nil
 	}

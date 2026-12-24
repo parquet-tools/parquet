@@ -9,7 +9,6 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -277,11 +276,11 @@ func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.Sch
 func columnElement(sh *schema.SchemaHandler, path string) (*format.SchemaElement, error) {
 	idx, ok := sh.MapIndex[path]
 	if !ok || idx < 0 || int(idx) >= len(sh.SchemaElements) || sh.SchemaElements[idx] == nil {
-		return nil, fmt.Errorf("column %s is not in the schema", columnpath.FromInternal(sh.InPathToExPath, path))
+		return nil, fmt.Errorf("column %s is not in the schema", schema.DisplayPath(sh, path))
 	}
 	// A group has no physical type, and GetType would read it as BOOLEAN.
 	if sh.SchemaElements[idx].Type == nil {
-		return nil, fmt.Errorf("column %s is not a leaf in the schema", columnpath.FromInternal(sh.InPathToExPath, path))
+		return nil, fmt.Errorf("column %s is not a leaf in the schema", schema.DisplayPath(sh, path))
 	}
 	return sh.SchemaElements[idx], nil
 }

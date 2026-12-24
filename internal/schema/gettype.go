@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
@@ -353,16 +352,11 @@ func (sh *SchemaHandler) GetTypes() []reflect.Type {
 	return elementTypes
 }
 
-func (sh *SchemaHandler) GetType(prefixPath string) (reflect.Type, error) {
-	prefixPath, err := sh.ConvertToInPathStr(prefixPath)
-	if err != nil {
-		return nil, fmt.Errorf("convert path: %w", err)
-	}
-
+// GetType returns the Go type of the element at schema index idx, checking every leaf below it.
+func (sh *SchemaHandler) GetType(idx int32) (reflect.Type, error) {
 	ts := sh.GetTypes()
-	idx, ok := sh.MapIndex[prefixPath]
-	if !ok {
-		return nil, fmt.Errorf("GetType: path not found: %v", columnpath.FromInternal(sh.InPathToExPath, prefixPath))
+	if idx < 0 || int(idx) >= len(ts) {
+		return nil, fmt.Errorf("GetType: no schema element at index %d", idx)
 	}
 	// Use cached children map (built by GetTypes or buildChildrenMap)
 	children := sh.childrenMap
@@ -378,25 +372,25 @@ func (sh *SchemaHandler) GetType(prefixPath string) (reflect.Type, error) {
 			path := sh.IndexMap[cur]
 			if elem.LogicalType != nil && elem.LogicalType.UNKNOWN != nil {
 				if elem.Type == nil || *elem.Type != format.Type_INT32 {
-					return nil, fmt.Errorf("UNKNOWN column at %s must have INT32 physical type", columnpath.FromInternal(sh.InPathToExPath, path))
+					return nil, fmt.Errorf("UNKNOWN column at %s must have INT32 physical type", DisplayPath(sh, path))
 				}
 				if elem.RepetitionType == nil || *elem.RepetitionType != format.FieldRepetitionType_OPTIONAL {
-					return nil, fmt.Errorf("UNKNOWN column at %s must have OPTIONAL repetition type", columnpath.FromInternal(sh.InPathToExPath, path))
+					return nil, fmt.Errorf("UNKNOWN column at %s must have OPTIONAL repetition type", DisplayPath(sh, path))
 				}
 			}
 			if isUnknownLeafType(ts[cur]) {
-				return nil, fmt.Errorf("corrupt or unsupported schema at %s: unknown physical type", columnpath.FromInternal(sh.InPathToExPath, path))
+				return nil, fmt.Errorf("corrupt or unsupported schema at %s: unknown physical type", DisplayPath(sh, path))
 			}
 			continue
 		}
 		if ts[cur] == nil && sh.isMapSchema(cur, children) {
-			return nil, fmt.Errorf("non-comparable MAP key at %s", columnpath.FromInternal(sh.InPathToExPath, sh.IndexMap[cur]))
+			return nil, fmt.Errorf("non-comparable MAP key at %s", DisplayPath(sh, sh.IndexMap[cur]))
 		}
 		toVisit = append(toVisit, children[cur]...)
 	}
 
 	if ts[idx] == nil {
-		return nil, fmt.Errorf("corrupt schema at %s: empty field name", columnpath.FromInternal(sh.InPathToExPath, prefixPath))
+		return nil, fmt.Errorf("corrupt schema at %s: empty field name", DisplayPath(sh, sh.IndexMap[idx]))
 	}
 	return ts[idx], nil
 }

@@ -1,23 +1,27 @@
-// Package columnpath formats Parquet column paths for diagnostics.
+// Package columnpath holds rootless column paths of file names and formats them for diagnostics.
 package columnpath
 
 import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/parquet-tools/parquet/internal/common"
 )
 
-// FromInternal displays a mapped column without its schema root, or the root's external name for the root itself.
-func FromInternal(names map[string]string, path string) string {
-	if external, ok := names[path]; ok {
-		path = external
-		if _, rest, nested := strings.Cut(path, common.ParGoPathDelimiter); nested {
-			path = rest
-		}
+// Path is a column's rootless path of file field names, one name per component.
+type Path []string
+
+// String formats the path as Format does.
+func (p Path) String() string { return Format(p) }
+
+// Key encodes p as a map key no other path shares, prefixing each name with its length.
+func Key(p Path) string {
+	var b strings.Builder
+	for _, name := range p {
+		b.WriteString(strconv.Itoa(len(name)))
+		b.WriteByte(':')
+		b.WriteString(name)
 	}
-	return Format(common.StrToPath(path))
+	return b.String()
 }
 
 // Format joins path components with dots, quoting ambiguous names and escaping non-printable bytes.

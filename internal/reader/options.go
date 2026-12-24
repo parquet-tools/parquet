@@ -3,7 +3,9 @@ package reader
 import (
 	"bytes"
 	"context"
+	"slices"
 
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -82,15 +84,11 @@ func WithRequireEncryption(enabled bool) ReaderOption {
 	})
 }
 
-// WithColumnKey sets a column's decryption key by rootless external path joined with
-// common.ParGoPathDelimiter, not "."; WithCaseInsensitive ignores case.
-func WithColumnKey(path string, key []byte) ReaderOption {
-	key = bytes.Clone(key)
+// WithColumnKey sets the decryption key of the column at path; WithCaseInsensitive ignores case.
+func WithColumnKey(path columnpath.Path, key []byte) ReaderOption {
+	path, key = slices.Clone(path), bytes.Clone(key)
 	return readerOptionFunc(func(pr *ParquetReader) {
-		if pr.columnKeys == nil {
-			pr.columnKeys = make(map[string][]byte)
-		}
-		pr.columnKeys[path] = bytes.Clone(key)
+		pr.setColumnKey(path, bytes.Clone(key))
 	})
 }
 

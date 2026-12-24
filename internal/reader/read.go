@@ -31,7 +31,7 @@ func (pr *ParquetReader) ReadByNumber(ctx context.Context, maxReadNumber int) ([
 
 	var err error
 	if pr.ObjType == nil {
-		if pr.ObjType, err = pr.inferredType(pr.SchemaHandler.GetRootInName()); err != nil {
+		if pr.ObjType, err = pr.inferredType(); err != nil {
 			return nil, fmt.Errorf("get type: %w", err)
 		}
 	}

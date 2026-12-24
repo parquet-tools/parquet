@@ -77,12 +77,6 @@ func TestSchemaHandler_GetRepetitionType(t *testing.T) {
 					MapIndex: map[string]int32{
 						"test_field": 0,
 					},
-					InPathToExPath: map[string]string{
-						"test_field": "test_field",
-					},
-					ExPathToInPath: map[string]string{
-						"test_field": "test_field",
-					},
 				}
 			},
 			path:        []string{"test_field"},
@@ -102,12 +96,6 @@ func TestSchemaHandler_GetRepetitionType(t *testing.T) {
 					MapIndex: map[string]int32{
 						"test_field": 0,
 					},
-					InPathToExPath: map[string]string{
-						"test_field": "test_field",
-					},
-					ExPathToInPath: map[string]string{
-						"test_field": "test_field",
-					},
 				}
 			},
 			path:        []string{"test_field"},
@@ -118,9 +106,7 @@ func TestSchemaHandler_GetRepetitionType(t *testing.T) {
 			name: "path_not_found",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					MapIndex:       map[string]int32{},
-					InPathToExPath: map[string]string{},
-					ExPathToInPath: map[string]string{},
+					MapIndex: map[string]int32{},
 				}
 			},
 			path:        []string{"nonexistent_field"},
@@ -159,12 +145,10 @@ func TestSchemaHandler_GetType(t *testing.T) {
 				return &SchemaHandler{
 					SchemaElements: []*format.SchemaElement{},
 					MapIndex:       map[string]int32{},
-					InPathToExPath: map[string]string{},
-					ExPathToInPath: map[string]string{},
 				}
 			},
 			path:          "nonexistent_field",
-			expectedError: "path not found",
+			expectedError: "GetType: no schema element",
 		},
 		{
 			name: "empty_path",
@@ -172,12 +156,10 @@ func TestSchemaHandler_GetType(t *testing.T) {
 				return &SchemaHandler{
 					SchemaElements: []*format.SchemaElement{},
 					MapIndex:       map[string]int32{},
-					InPathToExPath: map[string]string{},
-					ExPathToInPath: map[string]string{},
 				}
 			},
 			path:          "",
-			expectedError: "path not found",
+			expectedError: "GetType: no schema element",
 		},
 		{
 			name: "successful_type_retrieval",
@@ -203,12 +185,6 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					MapIndex: map[string]int32{
 						"test_field": 1,
 					},
-					InPathToExPath: map[string]string{
-						"test_field": "test_field",
-					},
-					ExPathToInPath: map[string]string{
-						"test_field": "test_field",
-					},
 				}
 			},
 			path: "test_field",
@@ -222,12 +198,10 @@ func TestSchemaHandler_GetType(t *testing.T) {
 				return &SchemaHandler{
 					SchemaElements: []*format.SchemaElement{},
 					MapIndex:       map[string]int32{},
-					InPathToExPath: map[string]string{},
-					ExPathToInPath: map[string]string{},
 				}
 			},
 			path:          "invalid..path..format",
-			expectedError: "path not found",
+			expectedError: "GetType: no schema element",
 		},
 		{
 			name: "path_not_found_in_map_index",
@@ -246,16 +220,10 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					MapIndex: map[string]int32{
 						"existing_field": 0,
 					},
-					InPathToExPath: map[string]string{
-						"existing_field": "existing_field",
-					},
-					ExPathToInPath: map[string]string{
-						"existing_field": "existing_field",
-					},
 				}
 			},
 			path:          "nonexistent_field",
-			expectedError: "path not found: nonexistent_field",
+			expectedError: "GetType: no schema element",
 		},
 		{
 			name: "complex_nested_type_retrieval",
@@ -293,12 +261,6 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					},
 					MapIndex: map[string]int32{
 						"list_field": 1,
-					},
-					InPathToExPath: map[string]string{
-						"list_field": "list_field",
-					},
-					ExPathToInPath: map[string]string{
-						"list_field": "list_field",
 					},
 				}
 			},
@@ -404,12 +366,6 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					MapIndex: map[string]int32{
 						"Root": 0,
 					},
-					InPathToExPath: map[string]string{
-						"Root": "root",
-					},
-					ExPathToInPath: map[string]string{
-						"root": "Root",
-					},
 				}
 			},
 			path: "Root",
@@ -424,16 +380,10 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					SchemaElements: []*format.SchemaElement{},
 					Infos:          []*Tag{},
 					MapIndex:       map[string]int32{},
-					InPathToExPath: map[string]string{
-						"MyField": "my_field",
-					},
-					ExPathToInPath: map[string]string{
-						"my_field": "MyField",
-					},
 				}
 			},
 			path:          "MyField",
-			expectedError: "GetType: path not found",
+			expectedError: "GetType: no schema element",
 		},
 		{
 			name: "leaf_with_no_physical_type_is_unsupported",
@@ -455,9 +405,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "Root", ExName: "root"},
 						{InName: "Unknown_leaf", ExName: "unknown_leaf"},
 					},
-					MapIndex:       map[string]int32{"Root": 0},
-					InPathToExPath: map[string]string{"Root": "root"},
-					ExPathToInPath: map[string]string{"root": "Root"},
+					MapIndex: map[string]int32{"Root": 0},
 				}
 			},
 			path:          "Root",
@@ -484,9 +432,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "Root", ExName: "root"},
 						{InName: "Unknown_opt", ExName: "unknown_opt"},
 					},
-					MapIndex:       map[string]int32{"Root": 0},
-					InPathToExPath: map[string]string{"Root": "root"},
-					ExPathToInPath: map[string]string{"root": "Root"},
+					MapIndex: map[string]int32{"Root": 0},
 				}
 			},
 			path:          "Root",
@@ -513,9 +459,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "Root", ExName: "root"},
 						{InName: "Unknown_rep", ExName: "unknown_rep"},
 					},
-					MapIndex:       map[string]int32{"Root": 0},
-					InPathToExPath: map[string]string{"Root": "root"},
-					ExPathToInPath: map[string]string{"root": "Root"},
+					MapIndex: map[string]int32{"Root": 0},
 				}
 			},
 			path:          "Root",
@@ -549,12 +493,6 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					MapIndex: map[string]int32{
 						"Root": 0,
 					},
-					InPathToExPath: map[string]string{
-						"Root": "root",
-					},
-					ExPathToInPath: map[string]string{
-						"root": "Root",
-					},
 				}
 			},
 			path:          "Root",
@@ -578,8 +516,12 @@ func TestSchemaHandler_GetType(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sh := tt.setupHandler()
+			index, ok := sh.MapIndex[tt.path]
+			if !ok {
+				index = -1
+			}
 
-			resultType, err := sh.GetType(tt.path)
+			resultType, err := sh.GetType(index)
 
 			if tt.expectedError != "" {
 				require.Error(t, err)
@@ -1557,12 +1499,6 @@ func TestSchemaHandler_Caching(t *testing.T) {
 					MapIndex: map[string]int32{
 						"test_field": 1,
 					},
-					InPathToExPath: map[string]string{
-						"test_field": "test_field",
-					},
-					ExPathToInPath: map[string]string{
-						"test_field": "test_field",
-					},
 				}
 			},
 			validateFunc: func(t *testing.T, sh *SchemaHandler) {
@@ -1572,7 +1508,7 @@ func TestSchemaHandler_Caching(t *testing.T) {
 				cachedMap := sh.childrenMap
 
 				// Call GetType - it should use the cached childrenMap
-				typ, err := sh.GetType("test_field")
+				typ, err := sh.GetType(sh.MapIndex["test_field"])
 				require.NoError(t, err)
 				require.NotNil(t, typ)
 				require.Equal(t, reflect.Int32, typ.Kind())
@@ -1688,16 +1624,6 @@ func TestSchemaHandler_Caching(t *testing.T) {
 						"field2": 2,
 						"field3": 3,
 					},
-					InPathToExPath: map[string]string{
-						"field1": "field1",
-						"field2": "field2",
-						"field3": "field3",
-					},
-					ExPathToInPath: map[string]string{
-						"field1": "field1",
-						"field2": "field2",
-						"field3": "field3",
-					},
 				}
 			},
 			validateFunc: func(t *testing.T, sh *SchemaHandler) {
@@ -1707,18 +1633,18 @@ func TestSchemaHandler_Caching(t *testing.T) {
 				cachedMap := sh.childrenMap
 
 				// Multiple GetType calls
-				typ1, err := sh.GetType("field1")
+				typ1, err := sh.GetType(sh.MapIndex["field1"])
 				require.NoError(t, err)
 				require.Equal(t, reflect.Int32, typ1.Kind())
 				require.Equal(t, cachedMap, sh.childrenMap)
 
-				typ2, err := sh.GetType("field2")
+				typ2, err := sh.GetType(sh.MapIndex["field2"])
 				require.NoError(t, err)
 				require.Equal(t, reflect.Pointer, typ2.Kind())
 				require.Equal(t, reflect.Int64, typ2.Elem().Kind())
 				require.Equal(t, cachedMap, sh.childrenMap)
 
-				typ3, err := sh.GetType("field3")
+				typ3, err := sh.GetType(sh.MapIndex["field3"])
 				require.NoError(t, err)
 				require.Equal(t, reflect.Slice, typ3.Kind())
 				require.Equal(t, cachedMap, sh.childrenMap)
@@ -2090,7 +2016,7 @@ func TestNonComparableMapKey(t *testing.T) {
  {"Tag":"name=key","Fields":[{"Tag":"name=tags,type=INT32,repetitiontype=REPEATED"}]},
  {"Tag":"name=value,type=BYTE_ARRAY"}]}]}`)
 	require.NoError(t, err)
-	_, err = sh.GetType(sh.GetRootInName())
+	_, err = sh.GetType(0)
 	require.ErrorContains(t, err, "non-comparable")
 	require.ErrorContains(t, err, "entries")
 }

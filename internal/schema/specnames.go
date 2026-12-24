@@ -46,7 +46,7 @@ func UseSpecNames(sh *SchemaHandler) {
 		}
 	}
 	sh.SchemaElements = elements
-	sh.CreateInExMap()
+	sh.indexNames()
 }
 
 // tupleWrapper returns the repeated group of the LIST group at idx that only its <list>_tuple name makes the element.

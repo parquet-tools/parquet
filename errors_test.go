@@ -60,7 +60,7 @@ func TestSentinelErrors(t *testing.T) {
 		ctx, &encBuf,
 		parquet.WithNP(1),
 		parquet.WithFooterKey([]byte("0123456789012345"), []byte("kf")),
-		parquet.WithColumnEncrypted("id", parquet.ColumnFooterKey()),
+		parquet.WithColumnEncrypted(parquet.ColumnPath{"id"}, parquet.ColumnFooterKey()),
 	)
 	require.NoError(t, err)
 	require.NoError(t, epw.Write(ctx, srcRow{ID: 1}))

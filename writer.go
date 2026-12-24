@@ -120,9 +120,9 @@ func (b *baseWriter) Flush(ctx context.Context) error {
 	return b.pw.Flush(ctx, true)
 }
 
-// SetDistinctCount applies to the open row group until an automatic or explicit flush.
-func (b *baseWriter) SetDistinctCount(column string, count int64) error {
-	return b.pw.SetDistinctCount(column, count)
+// SetDistinctCount sets the distinct count of the leaf column at path for the open row group, until an automatic or explicit flush.
+func (b *baseWriter) SetDistinctCount(path ColumnPath, count int64) error {
+	return b.pw.SetDistinctCount(path, count)
 }
 
 // Close is CloseContext with context.Background().

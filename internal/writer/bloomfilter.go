@@ -7,10 +7,10 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func (pw *ParquetWriter) writeBloomFilters() error {
@@ -77,7 +77,7 @@ func (pw *ParquetWriter) serializeBloomFilters() error {
 		}
 		headerBuf, err := ts.Write(pw.context(), bf.Header())
 		if err != nil {
-			return fmt.Errorf("serialize bloom filter header for column %s: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, path), err)
+			return fmt.Errorf("serialize bloom filter header for column %s: %w", schema.DisplayPath(pw.SchemaHandler, path), err)
 		}
 		classification := pw.classifyColumn(path)
 		if classification.Kind == columnEncryptionPlaintext {
@@ -88,11 +88,11 @@ func (pw *ParquetWriter) serializeBloomFilters() error {
 		}
 		headerModule, err := pw.encryptThriftModule(classification.Key, encryption.ModuleBloomFilterHeader, rowGroupOrdinal, int16(columnOrdinal), headerBuf)
 		if err != nil {
-			return fmt.Errorf("encrypt bloom filter header for column %s: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, path), err)
+			return fmt.Errorf("encrypt bloom filter header for column %s: %w", schema.DisplayPath(pw.SchemaHandler, path), err)
 		}
 		bitsetModule, err := pw.encryptThriftModule(classification.Key, encryption.ModuleBloomFilterBitset, rowGroupOrdinal, int16(columnOrdinal), bf.Bitset())
 		if err != nil {
-			return fmt.Errorf("encrypt bloom filter bitset for column %s: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, path), err)
+			return fmt.Errorf("encrypt bloom filter bitset for column %s: %w", schema.DisplayPath(pw.SchemaHandler, path), err)
 		}
 		pw.bloomFilterData = append(pw.bloomFilterData, append(headerModule, bitsetModule...))
 	}
@@ -120,7 +120,7 @@ func (pw *ParquetWriter) initBloomFilters() error {
 			numBytes = bloomfilter.DefaultNumBytes
 		} else if numBytes < bloomfilter.MinBytes || numBytes > bloomfilter.MaxBytes {
 			return fmt.Errorf("column %s: bloomfiltersize %d is out of valid range [%d, %d]",
-				columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, path), numBytes, bloomfilter.MinBytes, bloomfilter.MaxBytes)
+				schema.DisplayPath(pw.SchemaHandler, path), numBytes, bloomfilter.MinBytes, bloomfilter.MaxBytes)
 		}
 		pw.bloomFilters[path] = bloomfilter.New(numBytes)
 	}

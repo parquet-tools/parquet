@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
 
@@ -71,8 +72,8 @@ func FuzzParquetReader(f *testing.F) {
 				_, _ = pr.ReadOffsetIndex(context.Background(), rg, 0)
 				_, _ = pr.ReadColumnIndex(context.Background(), rg, 0)
 				_, _ = pr.GetAllPageHeaders(context.Background(), rg, 0)
-				_, _ = pr.BloomFilterCheck(context.Background(), "id", rg, int64(1))
-				_, _ = pr.BloomFilterCheck(context.Background(), "name", rg, "alice")
+				_, _ = pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, rg, int64(1))
+				_, _ = pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, rg, "alice")
 			}
 		}
 

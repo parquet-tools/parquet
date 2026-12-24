@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
@@ -1368,8 +1369,7 @@ func TestRead_FixedLenByteArrayDeltaByteArrayWidthMismatch(t *testing.T) {
 
 			pr, err = NewParquetReader(ctx, bytes.NewReader(patched), int64(len(patched)), nil)
 			require.NoError(t, err)
-			path := common.PathToStr([]string{pr.SchemaHandler.GetRootExName(), "f"})
-			_, _, _, err = pr.ReadColumnByPath(ctx, path, pr.GetNumRows())
+			_, _, _, err = pr.ReadColumnByPath(ctx, columnpath.Path{"f"}, pr.GetNumRows())
 			require.ErrorContains(t, err, "read rows f:")
 			require.NotContains(t, err.Error(), "column [f]")
 			require.ErrorContains(t, err, "byte array of length 4 does not match column length 3")
