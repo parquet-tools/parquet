@@ -17,7 +17,7 @@ type Student struct {
 	Weight float32          `parquet:"name=weight, type=FLOAT"`
 	Sex    bool             `parquet:"name=sex, type=BOOLEAN"`
 	Day    int32            `parquet:"name=day, type=INT32, convertedtype=DATE"`
-	Class  []string         `parquet:"name=class, type=SLICE, convertedtype=SLICE, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
+	Class  []string         `parquet:"name=class, type=LIST, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
 	Score  map[string]int32 `parquet:"name=score, type=MAP, convertedtype=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=INT32"`
 }
 
@@ -26,7 +26,7 @@ func main() {
 	// write
 	pw, err := parquet.CreateFile[Student](context.Background(), "/tmp/column.parquet")
 	if err != nil {
-		log.Println("Can't create parquet writer")
+		log.Println("Can't create parquet writer", err)
 		return
 	}
 	num := int64(10)
@@ -69,10 +69,10 @@ func main() {
 	classes, rls, dls, err = pr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"class", "list", "element"}, num)
 	log.Println("class", classes, rls, dls, err)
 
-	_, _, _, _ = pr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"score", "key_value", "key"}, num)
-	_, _, _, err = pr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"score", "key_value", "value"}, num)
-	log.Println("parquet_go_root.scores_key", scores_key, err)
-	log.Println("parquet_go_root.scores_value", scores_value, err)
+	scores_key, _, _, err = pr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"score", "key_value", "key"}, num)
+	log.Println("score key", scores_key, err)
+	scores_value, _, _, err = pr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"score", "key_value", "value"}, num)
+	log.Println("score value", scores_value, err)
 
 	_ = pr.SkipRowsByIndex(context.Background(), 2, 5) // skip the first five rows
 	ids, _, _, _ = pr.ReadColumnByIndex(context.Background(), 2, num)
