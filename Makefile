@@ -107,10 +107,12 @@ clean:  ## Clean up the build dirs
 .PHONY: testdata
 testdata:  ## Download test data from apache/parquet-testing
 	@mkdir -p $(TESTDATA_DIR)
-	@for f in $(TESTDATA_FILES); do \
+	@set -euo pipefail; \
+	for f in $(TESTDATA_FILES); do \
 		if [ ! -f "$$f" ]; then \
 			echo "    ==> Downloading $$(basename $$f)"; \
-			curl -sSfL -o "$$f" "$(PARQUET_TESTING)/$$(basename $$f)"; \
+			curl -sSfL -o "$$f.part" "$(PARQUET_TESTING)/$$(basename $$f)" || { rm -f "$$f.part"; exit 1; }; \
+			mv "$$f.part" "$$f"; \
 		fi; \
 	done
 	@set -euo pipefail; \
