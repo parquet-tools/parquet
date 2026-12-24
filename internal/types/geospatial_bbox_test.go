@@ -112,6 +112,85 @@ func TestBoundingBoxCalculator(t *testing.T) {
 	})
 }
 
+func TestBoundingBoxCalculator_NaN(t *testing.T) {
+	nan := math.NaN()
+	type bounds struct{ minX, minY, maxX, maxY float64 }
+	tests := map[string]struct {
+		wkb  [][]byte
+		want *bounds
+	}{
+		"empty_point_between":   {wkb: [][]byte{wkbPoint(1, 1, 2), wkbPoint(1, nan, nan), wkbPoint(1, 3, 4)}, want: &bounds{1, 2, 3, 4}},
+		"empty_point_first":     {wkb: [][]byte{wkbPoint(1, nan, nan), wkbPoint(1, 1, 2)}, want: &bounds{1, 2, 1, 2}},
+		"only_empty_points":     {wkb: [][]byte{wkbPoint(1, nan, nan), wkbPoint(0, nan, nan)}},
+		"x_only_and_y_only":     {wkb: [][]byte{wkbPoint(1, 1, nan), wkbPoint(1, nan, 2), wkbPoint(1, 5, nan)}, want: &bounds{1, 2, 5, 2}},
+		"x_only":                {wkb: [][]byte{wkbPoint(1, 1, nan), wkbPoint(1, 5, nan)}},
+		"multipoint_with_empty": {wkb: [][]byte{buildWKBMultiPoint([][2]float64{{nan, nan}, {1, 2}, {3, nan}})}, want: &bounds{1, 2, 3, 2}},
+		"multipoint_x_and_y":    {wkb: [][]byte{buildWKBMultiPoint([][2]float64{{1, nan}, {nan, 2}})}, want: &bounds{1, 2, 1, 2}},
+		"linestring_nan_vertex": {wkb: [][]byte{buildWKBLineString([][]float64{{0, 0}, {nan, 9}, {4, 1}})}, want: &bounds{0, 0, 4, 9}},
+		"multilinestring":       {wkb: [][]byte{buildWKBMultiLineString([][][2]float64{{{nan, 1}}, {{2, nan}}})}, want: &bounds{2, 1, 2, 1}},
+		"multipolygon":          {wkb: [][]byte{buildWKBMultiPolygon([][][][2]float64{{{{nan, nan}, {1, 1}, {nan, 5}}}})}, want: &bounds{1, 1, 1, 5}},
+		"collection_with_empty": {wkb: [][]byte{buildWKBGeometryCollection([][]byte{wkbPoint(1, nan, nan), wkbPoint(1, -1, 7)})}, want: &bounds{-1, 7, -1, 7}},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			calc := NewBoundingBoxCalculator()
+			for _, wkb := range tc.wkb {
+				require.NoError(t, calc.AddWKB(wkb))
+			}
+			require.False(t, calc.BoundsUnknown())
+			minX, minY, maxX, maxY, ok := calc.GetBounds()
+			if tc.want == nil {
+				require.False(t, ok)
+				return
+			}
+			require.True(t, ok)
+			require.Equal(t, *tc.want, bounds{minX, minY, maxX, maxY})
+		})
+	}
+}
+
+func TestBoundingBoxCalculator_Merge(t *testing.T) {
+	nan := math.NaN()
+	type bounds struct{ minX, minY, maxX, maxY float64 }
+	calc := func(points ...[2]float64) *BoundingBoxCalculator {
+		c := NewBoundingBoxCalculator()
+		for _, p := range points {
+			c.AddPoint(p[0], p[1])
+		}
+		return c
+	}
+	unreadable := calc([2]float64{5, 5})
+	require.NoError(t, unreadable.AddWKB([]byte{1}))
+	tests := map[string]struct {
+		into, other *BoundingBoxCalculator
+		want        *bounds
+		unknown     bool
+	}{
+		"both_axes":     {into: calc([2]float64{0, 0}), other: calc([2]float64{-1, 4}, [2]float64{3, 2}), want: &bounds{-1, 0, 3, 4}},
+		"x_only_other":  {into: calc([2]float64{1, 2}), other: calc([2]float64{100, nan}), want: &bounds{1, 2, 100, 2}},
+		"complementary": {into: calc([2]float64{1, nan}), other: calc([2]float64{nan, 2}), want: &bounds{1, 2, 1, 2}},
+		"into_empty":    {into: calc(), other: calc([2]float64{1, 2}), want: &bounds{1, 2, 1, 2}},
+		// An axis the other never saw holds zeros, which must not reach the box.
+		"empty_other":      {into: calc([2]float64{5, 6}), other: calc([2]float64{nan, nan}), want: &bounds{5, 6, 5, 6}},
+		"nil_other":        {into: calc([2]float64{5, 6}), want: &bounds{5, 6, 5, 6}},
+		"unreadable_other": {into: calc([2]float64{1, 2}), other: unreadable, unknown: true},
+		"x_only_both":      {into: calc([2]float64{1, nan}), other: calc([2]float64{3, nan})},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			tc.into.Merge(tc.other)
+			require.Equal(t, tc.unknown, tc.into.BoundsUnknown())
+			minX, minY, maxX, maxY, ok := tc.into.GetBounds()
+			if tc.want == nil {
+				require.False(t, ok)
+				return
+			}
+			require.True(t, ok)
+			require.Equal(t, *tc.want, bounds{minX, minY, maxX, maxY})
+		})
+	}
+}
+
 func TestBoundingBoxCalculator_AddWKB(t *testing.T) {
 	t.Run("point_little_endian", func(t *testing.T) {
 		calc := NewBoundingBoxCalculator()

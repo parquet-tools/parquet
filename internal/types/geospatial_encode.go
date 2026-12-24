@@ -108,6 +108,9 @@ func putRings(b []byte, v any, ordinates int) ([]byte, error) {
 	return b, nil
 }
 
+// emptyOrdinate is the quiet NaN GEOS writes for each ordinate of POINT EMPTY.
+const emptyOrdinate = 0x7ff8000000000000
+
 // putHeader appends a little-endian WKB header.
 func putHeader(b []byte, gType uint32) []byte {
 	b = append(b, 0x01)
@@ -168,6 +171,13 @@ func geoJSONToWKBAt(gj map[string]any, depth, ordinates int) ([]byte, error) {
 
 	switch gType % 1000 {
 	case WKBPoint:
+		// GeoJSON spells POINT EMPTY with no coordinates, and WKB with a quiet NaN per ordinate.
+		if pt, ok := geoSlice(coords); ok && len(pt) == 0 {
+			for range ordinates {
+				b = binary.LittleEndian.AppendUint64(b, emptyOrdinate)
+			}
+			return b, nil
+		}
 		return putPoint(b, coords, ordinates)
 	case WKBLineString:
 		return putPoints(b, coords, ordinates)

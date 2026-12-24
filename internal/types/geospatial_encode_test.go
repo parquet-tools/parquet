@@ -47,6 +47,16 @@ func TestGeoJSONToWKBRoundTrip(t *testing.T) {
 				`{"type":"LineString","coordinates":[[0,0],[1,1]]}]}`,
 		},
 		{"GeometryCollection empty", `{"type":"GeometryCollection","geometries":[]}`},
+		// GeoJSON spells POINT EMPTY with no coordinates, and WKB with NaN ordinates.
+		{"Point empty", `{"type":"Point","coordinates":[]}`},
+		{
+			"GeometryCollection with empty Point",
+			`{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[]},{"type":"Point","coordinates":[1,2]}]}`,
+		},
+		{
+			"GeometryCollection Z with empty Point",
+			`{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":[]},{"type":"Point","coordinates":[1,2,3]}]}`,
+		},
 		{
 			// The only shape that exercises putCollection's recursion on both sides.
 			"GeometryCollection nested",

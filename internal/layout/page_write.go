@@ -137,8 +137,10 @@ func setPageStats(page *Page, stats pageStats, omitStats bool, el *format.Schema
 	page.NullCount = &stats.nullCount
 
 	if isGeospatial {
-		geo := computePageGeospatialStatistics(stats.values, stats.defLevels, stats.maxDefLevel)
-		page.GeospatialBBox = geo.BBox
+		// A GEOGRAPHY edge is not a straight line, so its vertices' box can miss the data between
+		// them. Arrow and parquet-java write no box for it either.
+		geo := computePageGeospatialStatistics(stats.values, stats.defLevels, stats.maxDefLevel, logT.IsSetGEOMETRY())
+		page.GeospatialBounds = geo.Bounds
 		page.GeospatialTypes = geo.Types
 		page.GeospatialBoundsUnknown = geo.BoundsUnknown
 		page.GeospatialTypesUnknown = geo.TypesUnknown
@@ -226,16 +228,16 @@ func TableToDataPagesWithOption(table *Table, opt PageWriteOption) ([]*Page, int
 // pageGeospatialStats is a page's geospatial bounds and types, either of which can be unknown:
 // Z and M geometries have readable types only, and non-WKB bytes neither.
 type pageGeospatialStats struct {
-	BBox  *format.BoundingBox
-	Types []int32
+	Bounds *types.BoundingBoxCalculator
+	Types  []int32
 	// BoundsUnknown and TypesUnknown mark values whose coordinates or type could not be
 	// read, as statistics over the rest would describe less than the page.
 	BoundsUnknown bool
 	TypesUnknown  bool
 }
 
-// computePageGeospatialStatistics measures a page of geospatial data.
-func computePageGeospatialStatistics(values []any, definitionLevels []int32, maxDefinitionLevel int32) pageGeospatialStats {
+// computePageGeospatialStatistics measures a page of geospatial data, its box only if measureBounds.
+func computePageGeospatialStatistics(values []any, definitionLevels []int32, maxDefinitionLevel int32, measureBounds bool) pageGeospatialStats {
 	if len(values) == 0 {
 		return pageGeospatialStats{}
 	}
@@ -276,7 +278,9 @@ func computePageGeospatialStatistics(values []any, definitionLevels []int32, max
 			continue
 		}
 
-		_ = calc.AddWKB(wkbBytes)
+		if measureBounds {
+			_ = calc.AddWKB(wkbBytes)
+		}
 
 		// The type comes from the WKB header, which a Z or M geometry carries as plainly
 		// as a 2D one even though its coordinates cannot be placed.
@@ -297,10 +301,10 @@ func computePageGeospatialStatistics(values []any, definitionLevels []int32, max
 		slices.Sort(stats.Types)
 	}
 
-	// A page that holds a value it could not read reports no box of its own, rather than one
-	// its own BoundsUnknown contradicts. The chunk withholds it either way.
-	if minX, minY, maxX, maxY, ok := calc.GetBounds(); ok && !stats.BoundsUnknown {
-		stats.BBox = &format.BoundingBox{Xmin: minX, Xmax: maxX, Ymin: minY, Ymax: maxY}
+	// A page that holds a value it could not read reports no bounds of its own, rather than
+	// ones its own BoundsUnknown contradicts. The chunk withholds its box either way.
+	if measureBounds && !stats.BoundsUnknown {
+		stats.Bounds = calc
 	}
 	return stats
 }

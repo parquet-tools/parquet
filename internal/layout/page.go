@@ -11,6 +11,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/schema"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 // DefaultMaxPageSize is the default page size limit, 256 MB, against files that declare huge pages
@@ -94,9 +95,10 @@ type Page struct {
 
 	PageSize int32
 
-	// Geospatial statistics for GEOMETRY/GEOGRAPHY columns
-	GeospatialBBox  *format.BoundingBox
-	GeospatialTypes []int32
+	// GeospatialBounds is a GEOMETRY page's bounds, nil for GEOGRAPHY. The chunk merges them per
+	// axis, as a page can hold X ordinates and no Y.
+	GeospatialBounds *types.BoundingBoxCalculator
+	GeospatialTypes  []int32
 	// GeospatialBoundsUnknown marks a page without a box because a value was unreadable, not
 	// empty, so the chunk withholds its box too.
 	GeospatialBoundsUnknown bool

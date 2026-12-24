@@ -2,6 +2,7 @@ package types
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"math"
 	"testing"
 
@@ -57,12 +58,60 @@ func TestRoundCoordinate(t *testing.T) {
 			input:     0.0,
 			expected:  0.0,
 		},
+		// Scaling these past float64's range would round them to infinity.
+		{name: "large_input", precision: 6, input: 1e303, expected: 1e303},
+		{name: "large_negative_input", precision: 12, input: -math.MaxFloat64, expected: -math.MaxFloat64},
+		{name: "input_without_fraction", precision: 6, input: 1e10, expected: 1e10},
+		{name: "infinity", precision: 6, input: math.Inf(1), expected: math.Inf(1)},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			result := roundCoordinate(tt.input, tt.precision)
 			require.Equal(t, tt.expected, result, "roundCoordinate failed for %s", tt.name)
+		})
+	}
+}
+
+func TestWkbToGeoJSON_NonFinite(t *testing.T) {
+	nan, inf := math.NaN(), math.Inf(1)
+	emptyPoint := map[string]any{"type": "Point", "coordinates": []float64{}}
+	tests := map[string]struct {
+		wkb  []byte
+		want map[string]any
+	}{
+		"empty_point":            {wkb: wkbPoint(1, nan, nan), want: emptyPoint},
+		"empty_point_big_endian": {wkb: wkbPoint(0, nan, nan), want: emptyPoint},
+		"collection_with_empty_point": {
+			wkb: buildWKBGeometryCollection([][]byte{wkbPoint(1, nan, nan), wkbPoint(1, 1, 2)}),
+			want: map[string]any{"type": "GeometryCollection", "geometries": []map[string]any{
+				emptyPoint, {"type": "Point", "coordinates": []float64{1, 2}},
+			}},
+		},
+		"large_point": {wkb: wkbPoint(1, 1e303, -1e303), want: map[string]any{"type": "Point", "coordinates": []float64{1e303, -1e303}}},
+		// An empty Z point has no position to carry its dimension, as for any empty Z geometry.
+		"empty_point_z": {wkb: wkbWithOrdinates(1001, nil, [][]float64{{nan, nan, nan}})},
+		// JSON has no NaN or infinity, and GeoJSON has no empty position inside another geometry.
+		"half_empty_point":         {wkb: wkbPoint(1, 1, nan)},
+		"infinite_point":           {wkb: wkbPoint(1, inf, 0)},
+		"linestring_nan_vertex":    {wkb: buildWKBLineString([][]float64{{0, 0}, {nan, nan}})},
+		"polygon_infinite_vertex":  {wkb: buildWKBPolygon([][][]float64{{{0, 0}, {inf, 0}, {0, 0}}})},
+		"multipoint_empty_member":  {wkb: buildWKBMultiPoint([][2]float64{{nan, nan}, {1, 2}})},
+		"multilinestring_nan":      {wkb: buildWKBMultiLineString([][][2]float64{{{0, 0}, {nan, 1}}})},
+		"multipolygon_nan":         {wkb: buildWKBMultiPolygon([][][][2]float64{{{{0, 0}, {1, nan}, {0, 0}}}})},
+		"collection_infinite_line": {wkb: buildWKBGeometryCollection([][]byte{buildWKBLineString([][]float64{{0, 0}, {-inf, 1}})})},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			for _, precision := range []int{6, -1} {
+				got, ok := wkbToGeoJSON(tc.wkb, precision)
+				require.Equal(t, tc.want != nil, ok, "precision %d", precision)
+				require.Equal(t, tc.want, got, "precision %d", precision)
+				if ok {
+					_, err := json.Marshal(got)
+					require.NoError(t, err)
+				}
+			}
 		})
 	}
 }

@@ -1,12 +1,14 @@
 package layout
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 // TestPopulateStatistics_EncodeErrors covers the min and max encoding errors for a value whose Go
@@ -66,16 +68,19 @@ func TestAggregatePageMetrics_EncodingsSorted(t *testing.T) {
 	}
 }
 
+// pageBounds is a page's bounds spanning x [xmin, xmax] and y [ymin, ymax].
+func pageBounds(xmin, xmax, ymin, ymax float64) *types.BoundingBoxCalculator {
+	bounds := types.NewBoundingBoxCalculator()
+	bounds.AddPoint(xmin, ymin)
+	bounds.AddPoint(xmax, ymax)
+	return bounds
+}
+
 func TestAggregateGeospatialStatistics(t *testing.T) {
 	t.Run("single_page_with_stats", func(t *testing.T) {
 		page := &Page{
-			GeospatialBBox: &format.BoundingBox{
-				Xmin: 0.0,
-				Xmax: 10.0,
-				Ymin: 5.0,
-				Ymax: 15.0,
-			},
-			GeospatialTypes: []int32{1, 2}, // Point, LineString
+			GeospatialBounds: pageBounds(0.0, 10.0, 5.0, 15.0),
+			GeospatialTypes:  []int32{1, 2}, // Point, LineString
 		}
 		pages := []*Page{page}
 
@@ -93,22 +98,12 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 
 	t.Run("multiple_pages_with_stats", func(t *testing.T) {
 		page1 := &Page{
-			GeospatialBBox: &format.BoundingBox{
-				Xmin: 0.0,
-				Xmax: 10.0,
-				Ymin: 0.0,
-				Ymax: 10.0,
-			},
-			GeospatialTypes: []int32{1}, // Point
+			GeospatialBounds: pageBounds(0.0, 10.0, 0.0, 10.0),
+			GeospatialTypes:  []int32{1}, // Point
 		}
 		page2 := &Page{
-			GeospatialBBox: &format.BoundingBox{
-				Xmin: 5.0,
-				Xmax: 20.0,
-				Ymin: -5.0,
-				Ymax: 5.0,
-			},
-			GeospatialTypes: []int32{2, 3}, // LineString, Polygon
+			GeospatialBounds: pageBounds(5.0, 20.0, -5.0, 5.0),
+			GeospatialTypes:  []int32{2, 3}, // LineString, Polygon
 		}
 		pages := []*Page{page1, page2}
 
@@ -127,22 +122,12 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 
 	t.Run("pages_with_overlapping_geometry_types", func(t *testing.T) {
 		page1 := &Page{
-			GeospatialBBox: &format.BoundingBox{
-				Xmin: 0.0,
-				Xmax: 10.0,
-				Ymin: 0.0,
-				Ymax: 10.0,
-			},
-			GeospatialTypes: []int32{1, 2}, // Point, LineString
+			GeospatialBounds: pageBounds(0.0, 10.0, 0.0, 10.0),
+			GeospatialTypes:  []int32{1, 2}, // Point, LineString
 		}
 		page2 := &Page{
-			GeospatialBBox: &format.BoundingBox{
-				Xmin: 5.0,
-				Xmax: 15.0,
-				Ymin: 5.0,
-				Ymax: 15.0,
-			},
-			GeospatialTypes: []int32{1, 3}, // Point (duplicate), Polygon
+			GeospatialBounds: pageBounds(5.0, 15.0, 5.0, 15.0),
+			GeospatialTypes:  []int32{1, 3}, // Point (duplicate), Polygon
 		}
 		pages := []*Page{page1, page2}
 
@@ -171,7 +156,7 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 	t.Run("pages_without_geospatial_stats", func(t *testing.T) {
 		page1 := &Page{} // No geospatial stats
 		page2 := &Page{
-			GeospatialBBox: nil, // Explicitly nil bbox
+			GeospatialBounds: nil, // Explicitly nil bbox
 		}
 		pages := []*Page{page1, page2}
 
@@ -184,16 +169,11 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 	t.Run("mixed_pages_some_with_stats", func(t *testing.T) {
 		page1 := &Page{} // No geospatial stats
 		page2 := &Page{
-			GeospatialBBox: &format.BoundingBox{
-				Xmin: 10.0,
-				Xmax: 20.0,
-				Ymin: 10.0,
-				Ymax: 20.0,
-			},
-			GeospatialTypes: []int32{3}, // Polygon
+			GeospatialBounds: pageBounds(10.0, 20.0, 10.0, 20.0),
+			GeospatialTypes:  []int32{3}, // Polygon
 		}
 		page3 := &Page{
-			GeospatialBBox: nil, // Nil bbox
+			GeospatialBounds: nil, // Nil bbox
 		}
 		pages := []*Page{page1, page2, page3}
 
@@ -209,13 +189,8 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 
 	t.Run("pages_with_nil_pointers", func(t *testing.T) {
 		page1 := &Page{
-			GeospatialBBox: &format.BoundingBox{
-				Xmin: 0.0,
-				Xmax: 5.0,
-				Ymin: 0.0,
-				Ymax: 5.0,
-			},
-			GeospatialTypes: []int32{1},
+			GeospatialBounds: pageBounds(0.0, 5.0, 0.0, 5.0),
+			GeospatialTypes:  []int32{1},
 		}
 		pages := []*Page{nil, page1, nil}
 
@@ -231,13 +206,8 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 
 	t.Run("negative_coordinates", func(t *testing.T) {
 		page := &Page{
-			GeospatialBBox: &format.BoundingBox{
-				Xmin: -180.0,
-				Xmax: -170.0,
-				Ymin: -90.0,
-				Ymax: -80.0,
-			},
-			GeospatialTypes: []int32{1},
+			GeospatialBounds: pageBounds(-180.0, -170.0, -90.0, -80.0),
+			GeospatialTypes:  []int32{1},
 		}
 		pages := []*Page{page}
 
@@ -250,6 +220,37 @@ func TestAggregateGeospatialStatistics(t *testing.T) {
 		require.Equal(t, -80.0, bbox.Ymax)
 		require.Equal(t, []int32{1}, geoTypes)
 	})
+}
+
+func TestAggregateGeospatialStatisticsAcrossPages(t *testing.T) {
+	nan := math.NaN()
+	tests := map[string]struct {
+		values []any
+		want   *format.BoundingBox
+	}{
+		"x_only_page":         {values: []any{wkbPointAt(100, nan), wkbPointAt(1, 2)}, want: &format.BoundingBox{Xmin: 1, Xmax: 100, Ymin: 2, Ymax: 2}},
+		"y_only_page":         {values: []any{wkbPointAt(1, 2), wkbPointAt(nan, -50)}, want: &format.BoundingBox{Xmin: 1, Xmax: 1, Ymin: -50, Ymax: 2}},
+		"complementary_pages": {values: []any{wkbPointAt(1, nan), wkbPointAt(nan, 2)}, want: &format.BoundingBox{Xmin: 1, Xmax: 1, Ymin: 2, Ymax: 2}},
+		"empty_point_pages":   {values: []any{wkbPointAt(nan, nan), wkbPointAt(1, 2), wkbPointAt(nan, nan)}, want: &format.BoundingBox{Xmin: 1, Xmax: 1, Ymin: 2, Ymax: 2}},
+		"only_empty_points":   {values: []any{wkbPointAt(nan, nan), wkbPointAt(nan, nan)}},
+		"only_x":              {values: []any{wkbPointAt(1, nan), wkbPointAt(3, nan)}},
+	}
+	// A one-byte page size puts every value on a page of its own.
+	opt := PageWriteOption{PageSize: 1, CompressType: format.CompressionCodec_UNCOMPRESSED}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			plain, _, err := TableToDataPagesWithOption(geospatialTable(tc.values), opt)
+			require.NoError(t, err)
+			dict, _, err := TableToDictDataPagesWithOption(NewDictRec(format.Type_BYTE_ARRAY), geospatialTable(tc.values), opt)
+			require.NoError(t, err)
+			for encoding, pages := range map[string][]*Page{"plain": plain, "dictionary": dict} {
+				require.Len(t, pages, len(tc.values), encoding)
+				bbox, geoTypes := aggregateGeospatialStatistics(pages)
+				require.Equal(t, tc.want, bbox, encoding)
+				require.Equal(t, []int32{1}, geoTypes, encoding)
+			}
+		})
+	}
 }
 
 func TestAggregateSizeStatistics(t *testing.T) {
@@ -355,8 +356,8 @@ func TestAggregateSizeStatistics(t *testing.T) {
 // the chunk's box, which would skip matching rows, but keeps its types.
 func TestAggregateGeospatialStatisticsUnknownBounds(t *testing.T) {
 	measured := &Page{
-		GeospatialBBox:  &format.BoundingBox{Xmin: 0, Xmax: 10, Ymin: 0, Ymax: 10},
-		GeospatialTypes: []int32{1},
+		GeospatialBounds: pageBounds(0, 10, 0, 10),
+		GeospatialTypes:  []int32{1},
 	}
 	unreadable := &Page{GeospatialTypes: []int32{1001}, GeospatialBoundsUnknown: true}
 	allNull := &Page{}
@@ -368,7 +369,7 @@ func TestAggregateGeospatialStatisticsUnknownBounds(t *testing.T) {
 	// A page with unreadable types withholds the chunk's list too, which the format
 	// spells as an empty list.
 	unknownTypes := &Page{
-		GeospatialBBox:          &format.BoundingBox{Xmin: 0, Xmax: 1, Ymin: 0, Ymax: 1},
+		GeospatialBounds:        pageBounds(0, 1, 0, 1),
 		GeospatialBoundsUnknown: true,
 		GeospatialTypesUnknown:  true,
 	}

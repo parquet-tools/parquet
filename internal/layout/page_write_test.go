@@ -141,12 +141,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 				// Add geospatial statistics if it's a geospatial type
 				if tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY()) {
-					page.GeospatialBBox = &format.BoundingBox{
-						Xmin: 10.5,
-						Xmax: 10.5,
-						Ymin: 20.3,
-						Ymax: 20.3,
-					}
+					page.GeospatialBounds = pageBounds(10.5, 10.5, 20.3, 20.3)
 					page.GeospatialTypes = []int32{1} // WKB Point type
 				}
 
@@ -180,7 +175,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 				// Verify geospatial statistics are preserved for geospatial types
 				if tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY()) {
-					require.NotNil(t, page.GeospatialBBox)
+					require.NotNil(t, page.GeospatialBounds)
 					require.NotNil(t, page.GeospatialTypes)
 				}
 			})
@@ -217,12 +212,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 				// Add geospatial statistics if it's a geospatial type
 				if tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY()) {
-					page.GeospatialBBox = &format.BoundingBox{
-						Xmin: 10.5,
-						Xmax: 10.5,
-						Ymin: 20.3,
-						Ymax: 20.3,
-					}
+					page.GeospatialBounds = pageBounds(10.5, 10.5, 20.3, 20.3)
 					page.GeospatialTypes = []int32{1} // WKB Point type
 				}
 
@@ -256,7 +246,7 @@ func TestGeospatialFields_SkipMinMaxStatistics(t *testing.T) {
 
 				// Verify geospatial statistics are preserved for geospatial types
 				if tt.logicalType != nil && (tt.logicalType.IsSetGEOMETRY() || tt.logicalType.IsSetGEOGRAPHY()) {
-					require.NotNil(t, page.GeospatialBBox)
+					require.NotNil(t, page.GeospatialBounds)
 					require.NotNil(t, page.GeospatialTypes)
 				}
 			})
@@ -921,11 +911,10 @@ func TestTableToDataPagesWithVersion(t *testing.T) {
 					require.Nil(t, page.Header.DataPageHeaderV2)
 				}
 
-				// Check if geospatial statistics were computed
+				// Both geospatial types get a type list, and only GEOMETRY a box.
 				logT := tc.table.Schema.LogicalType
 				if logT != nil && (logT.IsSetGEOMETRY() || logT.IsSetGEOGRAPHY()) {
-					require.NotNil(t, page.GeospatialBBox, "GeospatialBBox should be set for geospatial types")
-					require.NotNil(t, page.GeospatialTypes, "GeospatialTypes should be set for geospatial types")
+					require.Equal(t, logT.IsSetGEOMETRY(), page.GeospatialBounds != nil)
 					require.NotEmpty(t, page.GeospatialTypes, "GeospatialTypes should not be empty")
 				}
 			}
@@ -1016,8 +1005,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		require.False(t, boundsUnknown)
 		require.NotNil(t, bbox)
@@ -1050,8 +1039,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1, 1, 1}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		require.False(t, boundsUnknown)
 		require.NotNil(t, bbox)
@@ -1077,8 +1066,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{0, 1, 0} // Only middle value is non-null
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		require.False(t, boundsUnknown)
 		require.NotNil(t, bbox)
@@ -1095,8 +1084,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		require.False(t, boundsUnknown)
 		require.NotNil(t, bbox)
@@ -1112,8 +1101,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		require.Nil(t, bbox)
 		require.Nil(t, geoTypes)
@@ -1127,8 +1116,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{0, 0} // All null
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		require.Nil(t, bbox)
 		require.Nil(t, geoTypes)
@@ -1144,8 +1133,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1, 1}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		// An unreadable value leaves no bounding box, which would skip matching rows;
 		// two bytes have no type either, so both halves are unknown.
@@ -1167,8 +1156,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1, 1}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		require.NotNil(t, bbox)
 		require.False(t, boundsUnknown)
@@ -1187,9 +1176,9 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1, 1}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
 
-		require.Nil(t, stats.BBox)
+		require.Nil(t, boundingBox(stats.Bounds))
 		require.True(t, stats.BoundsUnknown)
 		require.True(t, stats.TypesUnknown)
 		require.Nil(t, stats.Types)
@@ -1209,9 +1198,9 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1, 1}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
 
-		require.Nil(t, stats.BBox)
+		require.Nil(t, boundingBox(stats.Bounds))
 		require.True(t, stats.BoundsUnknown)
 		require.True(t, stats.TypesUnknown)
 		require.Nil(t, stats.Types)
@@ -1222,8 +1211,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1, 1, 1}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		require.Nil(t, bbox)
 		require.Nil(t, geoTypes)
@@ -1241,8 +1230,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1} // Shorter than values
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		// Should process both values: first one checks definition level, second one has no definition level so gets processed
 		require.False(t, boundsUnknown)
@@ -1264,8 +1253,8 @@ func TestComputePageGeospatialStatistics(t *testing.T) {
 		definitionLevels := []int32{1, 1, 1}
 		maxDefinitionLevel := int32(1)
 
-		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel)
-		bbox, geoTypes, boundsUnknown := stats.BBox, stats.Types, stats.BoundsUnknown
+		stats := computePageGeospatialStatistics(values, definitionLevels, maxDefinitionLevel, true)
+		bbox, geoTypes, boundsUnknown := boundingBox(stats.Bounds), stats.Types, stats.BoundsUnknown
 
 		require.False(t, boundsUnknown)
 		require.NotNil(t, bbox)
@@ -2020,13 +2009,13 @@ func TestPageGeospatialStatisticsKeepsTypesWithNoReader(t *testing.T) {
 
 	stats := computePageGeospatialStatistics(
 		[]any{string(point), string(triangle), string(tin)},
-		[]int32{1, 1, 1}, 1,
+		[]int32{1, 1, 1}, 1, true,
 	)
 
 	require.False(t, stats.TypesUnknown)
 	require.Equal(t, []int32{1, 16, 17}, stats.Types)
 	require.True(t, stats.BoundsUnknown)
-	require.Nil(t, stats.BBox)
+	require.Nil(t, boundingBox(stats.Bounds))
 }
 
 // TestPageGeospatialStatisticsEmptyValue pins that an empty value is read as one the column
@@ -2062,12 +2051,12 @@ func TestPageGeospatialStatisticsEmptyValue(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			stats := computePageGeospatialStatistics(tt.values, tt.defLevels, 1)
+			stats := computePageGeospatialStatistics(tt.values, tt.defLevels, 1, true)
 
 			require.Equal(t, tt.wantBothUnknown, stats.BoundsUnknown)
 			require.Equal(t, tt.wantBothUnknown, stats.TypesUnknown)
 			require.Equal(t, tt.wantTypes, stats.Types)
-			require.Equal(t, tt.wantBBox, stats.BBox)
+			require.Equal(t, tt.wantBBox, boundingBox(stats.Bounds))
 		})
 	}
 }
@@ -2087,7 +2076,7 @@ func TestPageGeospatialTypesAreSorted(t *testing.T) {
 	defLevels := []int32{1, 1, 1, 1, 1, 1}
 
 	for i := 0; i < 64; i++ {
-		stats := computePageGeospatialStatistics(values, defLevels, 1)
+		stats := computePageGeospatialStatistics(values, defLevels, 1, true)
 		require.Equal(t, []int32{1, 2, 3, 4, 6, 7}, stats.Types, "run %d", i)
 	}
 }
@@ -2207,6 +2196,32 @@ func TestScanPageValues_LargeElement(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 1, res.endIdx)
 			require.Equal(t, int64(math.MaxInt32)+1, res.size)
+		})
+	}
+}
+
+func TestSetPageStatsGeospatial(t *testing.T) {
+	nan := math.NaN()
+	values := []any{wkbPointAt(1, 2), wkbPointAt(nan, nan), wkbPointAt(3, 4)}
+	testCases := map[string]struct {
+		logical  *format.LogicalType
+		wantBBox *format.BoundingBox
+	}{
+		"geometry": {
+			logical:  &format.LogicalType{GEOMETRY: &format.GeometryType{}},
+			wantBBox: &format.BoundingBox{Xmin: 1, Xmax: 3, Ymin: 2, Ymax: 4},
+		},
+		// Its edges are not straight lines, so the vertices' box can be smaller than the data.
+		"geography": {logical: &format.LogicalType{GEOGRAPHY: &format.GeographyType{}}},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			page := NewDataPage()
+			el := &format.SchemaElement{Type: common.ToPtr(format.Type_BYTE_ARRAY), LogicalType: tc.logical}
+			setPageStats(page, pageStats{values: values, nullCount: 0}, false, el)
+			require.Equal(t, tc.wantBBox, boundingBox(page.GeospatialBounds))
+			require.Equal(t, []int32{1}, page.GeospatialTypes)
+			require.False(t, page.GeospatialTypesUnknown)
 		})
 	}
 }
