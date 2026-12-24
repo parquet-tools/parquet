@@ -53,7 +53,7 @@ func RenderGeography(val any, geo *format.GeographyType, cfg *GeospatialConfig) 
 	case GeospatialModeGeoJSON:
 		gj, ok := wkbToGeoJSON(b, int(cfg.CoordPrecision))
 		if !ok {
-			return hexForm(), errNotWKB("GEOGRAPHY")
+			return hexForm(), errNoGeoJSON("GEOGRAPHY")
 		}
 		gj = reproject(gj)
 		if cfg.GeoJSONAsFeature {
@@ -65,7 +65,7 @@ func RenderGeography(val any, geo *format.GeographyType, cfg *GeospatialConfig) 
 	case GeospatialModeHybrid:
 		gj, ok := wkbToGeoJSON(b, int(cfg.CoordPrecision))
 		if !ok {
-			return hexForm(), errNotWKB("GEOGRAPHY")
+			return hexForm(), errNoGeoJSON("GEOGRAPHY")
 		}
 		m := wrapGeoJSONHybrid(reproject(gj), b, cfg.HybridUseBase64, true)
 		m["crs"], m["algorithm"] = crs, algo

@@ -39,9 +39,9 @@ func errUnrenderableCause(typeName string, cause error) error {
 	return fmt.Errorf("%s: %w: %w", typeName, ErrUnrenderable, cause)
 }
 
-// errNotWKB reports bytes the GeoJSON conversion cannot read.
-func errNotWKB(typeName string) error {
-	return errUnrenderable(typeName, "bytes are not WKB this parser understands")
+// errNoGeoJSON reports bytes the GeoJSON conversion cannot render.
+func errNoGeoJSON(typeName string) error {
+	return errUnrenderable(typeName, "no GeoJSON form: bytes are not WKB this parser reads, or carry a measure or a NaN or infinite ordinate")
 }
 
 // The convert*Value functions return ConvertToJSONType's substitution and the reason for it;

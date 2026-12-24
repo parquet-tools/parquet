@@ -7,6 +7,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encoding"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 func aggregatePageMetrics(pages []*Page, statsStartIdx int, funcTable common.FuncTable, omitStats bool) (numValues, totalUncompressed, totalCompressed int64, minVal, maxVal any, nullCount int64, encodings []format.Encoding) {
@@ -144,6 +145,18 @@ func aggregateSizeStatistics(pages []*Page, statsStartIdx int) *format.SizeStati
 	return ss
 }
 
+// boundingBox is the box b reports, nil when it reports none.
+func boundingBox(b *types.BoundingBoxCalculator) *format.BoundingBox {
+	if b == nil {
+		return nil
+	}
+	minX, minY, maxX, maxY, ok := b.GetBounds()
+	if !ok {
+		return nil
+	}
+	return &format.BoundingBox{Xmin: minX, Xmax: maxX, Ymin: minY, Ymax: maxY}
+}
+
 // aggregateGeospatialStatistics combines pages' bounds and types, withholding either if any page
 // could not read it; Z and M geometries have readable types but unread bounds.
 func aggregateGeospatialStatistics(pages []*Page) (*format.BoundingBox, []int32) {
@@ -151,7 +164,7 @@ func aggregateGeospatialStatistics(pages []*Page) (*format.BoundingBox, []int32)
 		return nil, nil
 	}
 
-	var combinedBBox *format.BoundingBox
+	bounds := types.NewBoundingBoxCalculator()
 	geoTypesMap := make(map[int32]bool)
 	boundsUnknown, typesUnknown := false, false
 
@@ -168,27 +181,12 @@ func aggregateGeospatialStatistics(pages []*Page) (*format.BoundingBox, []int32)
 		for _, gType := range page.GeospatialTypes {
 			geoTypesMap[gType] = true
 		}
-		if page.GeospatialBBox == nil {
-			continue
-		}
-
-		if combinedBBox == nil {
-			combinedBBox = &format.BoundingBox{
-				Xmin: page.GeospatialBBox.Xmin,
-				Xmax: page.GeospatialBBox.Xmax,
-				Ymin: page.GeospatialBBox.Ymin,
-				Ymax: page.GeospatialBBox.Ymax,
-			}
-			continue
-		}
-		combinedBBox.Xmin = min(combinedBBox.Xmin, page.GeospatialBBox.Xmin)
-		combinedBBox.Xmax = max(combinedBBox.Xmax, page.GeospatialBBox.Xmax)
-		combinedBBox.Ymin = min(combinedBBox.Ymin, page.GeospatialBBox.Ymin)
-		combinedBBox.Ymax = max(combinedBBox.Ymax, page.GeospatialBBox.Ymax)
+		bounds.Merge(page.GeospatialBounds)
 	}
 
-	if boundsUnknown {
-		combinedBBox = nil
+	var combinedBBox *format.BoundingBox
+	if !boundsUnknown {
+		combinedBBox = boundingBox(bounds)
 	}
 	if typesUnknown {
 		// The format spells an unknown type list as an empty one.

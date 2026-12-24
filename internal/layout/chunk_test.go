@@ -609,8 +609,9 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 	})
 
 	t.Run("geography_logical_type_with_stats", func(t *testing.T) {
-		// Create pages with geospatial statistics
+		// A GEOGRAPHY page carries types and no box, so the chunk keeps the types alone.
 		page := createTestPage(-180, 180, -90, 90, []int32{1, 3})
+		page.GeospatialBounds = nil
 		pages := []*Page{page}
 
 		// Set up page with GEOGRAPHY logical type
@@ -629,11 +630,7 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 		require.NotNil(t, chunk.ChunkHeader.MetaData.GeospatialStatistics)
 
 		geoStats := chunk.ChunkHeader.MetaData.GeospatialStatistics
-		require.NotNil(t, geoStats.Bbox)
-		require.Equal(t, -180.0, geoStats.Bbox.Xmin)
-		require.Equal(t, 180.0, geoStats.Bbox.Xmax)
-		require.Equal(t, -90.0, geoStats.Bbox.Ymin)
-		require.Equal(t, 90.0, geoStats.Bbox.Ymax)
+		require.Nil(t, geoStats.Bbox)
 
 		require.Len(t, geoStats.GeospatialTypes, 2)
 		require.Contains(t, geoStats.GeospatialTypes, int32(1)) // Point
@@ -692,9 +689,9 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 					GEOMETRY: &format.GeometryType{},
 				},
 			},
-			Info:            &schema.Tag{},
-			GeospatialBBox:  nil, // No geospatial stats
-			GeospatialTypes: nil,
+			Info:             &schema.Tag{},
+			GeospatialBounds: nil, // No geospatial stats
+			GeospatialTypes:  nil,
 		}
 		pages := []*Page{page1}
 
@@ -715,9 +712,9 @@ func TestPagesToChunk_GeospatialStatistics(t *testing.T) {
 					GEOMETRY: &format.GeometryType{},
 				},
 			},
-			Info:            &schema.Tag{},
-			GeospatialBBox:  nil, // No stats
-			GeospatialTypes: nil,
+			Info:             &schema.Tag{},
+			GeospatialBounds: nil, // No stats
+			GeospatialTypes:  nil,
 		}
 		page2 := createTestPage(10, 20, 10, 20, []int32{3})
 		page2.Schema = &format.SchemaElement{
@@ -989,9 +986,9 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 
 				// Add geospatial statistics if it's a geospatial type
 				if isGeospatial {
-					page1.GeospatialBBox = &format.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
+					page1.GeospatialBounds = pageBounds(10.5, 10.5, 20.3, 20.3)
 					page1.GeospatialTypes = []int32{1}
-					page2.GeospatialBBox = &format.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
+					page2.GeospatialBounds = pageBounds(10.5, 10.5, 20.3, 20.3)
 					page2.GeospatialTypes = []int32{1}
 				}
 
@@ -1074,7 +1071,7 @@ func TestChunkLevel_SkipMinMaxStatistics_ForGeospatialTypes(t *testing.T) {
 
 				// Add geospatial statistics if it's a geospatial type
 				if isGeospatial {
-					dataPage.GeospatialBBox = &format.BoundingBox{Xmin: 10.5, Xmax: 10.5, Ymin: 20.3, Ymax: 20.3}
+					dataPage.GeospatialBounds = pageBounds(10.5, 10.5, 20.3, 20.3)
 					dataPage.GeospatialTypes = []int32{1}
 				}
 
@@ -1122,13 +1119,8 @@ func createTestPage(xmin, xmax, ymin, ymax float64, geoTypes []int32) *Page {
 		Header: &format.PageHeader{
 			Type: format.PageType_DATA_PAGE,
 		},
-		GeospatialBBox: &format.BoundingBox{
-			Xmin: xmin,
-			Xmax: xmax,
-			Ymin: ymin,
-			Ymax: ymax,
-		},
-		GeospatialTypes: geoTypes,
+		GeospatialBounds: pageBounds(xmin, xmax, ymin, ymax),
+		GeospatialTypes:  geoTypes,
 	}
 }
 

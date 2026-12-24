@@ -49,7 +49,7 @@ func RenderGeometry(val any, geom *format.GeometryType, cfg *GeospatialConfig) (
 	case GeospatialModeGeoJSON:
 		gj, ok := wkbToGeoJSON(b, int(cfg.CoordPrecision))
 		if !ok {
-			return hexForm(), errNotWKB("GEOMETRY")
+			return hexForm(), errNoGeoJSON("GEOMETRY")
 		}
 		gj = reproject(gj)
 		if cfg.GeoJSONAsFeature {
@@ -61,7 +61,7 @@ func RenderGeometry(val any, geom *format.GeometryType, cfg *GeospatialConfig) (
 	case GeospatialModeHybrid:
 		gj, ok := wkbToGeoJSON(b, int(cfg.CoordPrecision))
 		if !ok {
-			return hexForm(), errNotWKB("GEOMETRY")
+			return hexForm(), errNoGeoJSON("GEOMETRY")
 		}
 		// Unlike GEOGRAPHY's hybrid branch, this one does not reproject. The difference
 		// predates the strict path and changing it would change output, so it stays.

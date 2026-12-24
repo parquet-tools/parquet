@@ -883,7 +883,7 @@ Encoding notes:
 - For a fully dictionary-encoded column chunk, `distinct_count` gives the exact number of distinct non-null values in that column for that row group alone. The writer omits the statistic for columns tagged `omitstats=true` and for chunks that fall back to `PLAIN` because adding a dictionary entry would exceed the limit set by `parquet.WithMaxDictionarySize`. It also omits the count for `BYTE_ARRAY` decimals (one number can have several byte widths), `FLOAT16` (two zero encodings), and `GEOMETRY`/`GEOGRAPHY` (two WKB byte orders). Fixed-width decimals retain the count.
 - `FLOAT` and `DOUBLE` dictionaries preserve both signs of zero. The two signs compare equal and contribute one value to `distinct_count`.
 - `FLOAT` and `DOUBLE` NaNs with identical bits share a dictionary entry. Different NaN bit patterns retain separate entries. The writer omits `distinct_count` when a chunk contains a NaN because NaN never compares equal to itself.
-- A column with no sort order under the declared `TYPE_ORDER` carries no `min`/`max` statistics: `INT96`, whose bounds the specification tells readers to ignore under that order, the `INTERVAL` converted type, whose ordering the specification leaves undefined, and `GEOMETRY`/`GEOGRAPHY`, for which `GeospatialStatistics` carries the bounds instead. Its null counts are still written. A chunk with no min/max carries no `ColumnIndex`, since the index requires bounds for every page that holds a value, so its per-page null counts and level histograms go with them. A chunk whose pages are all null keeps its `ColumnIndex`, which marks each page null in place of bounds.
+- A column with no sort order under the declared `TYPE_ORDER` carries no `min`/`max` statistics: `INT96`, whose bounds the specification tells readers to ignore under that order, the `INTERVAL` converted type, whose ordering the specification leaves undefined, and `GEOMETRY`/`GEOGRAPHY`, whose bounds belong in `GeospatialStatistics`. Its null counts are still written. A chunk with no min/max carries no `ColumnIndex`, since the index requires bounds for every page that holds a value, so its per-page null counts and level histograms go with them. A chunk whose pages are all null keeps its `ColumnIndex`, which marks each page null in place of bounds.
 - For `FLOAT`, `DOUBLE`, and `FLOAT16`, the writer stores a zero minimum as `-0.0` and a zero maximum as `+0.0` in page statistics, column indexes, and chunk statistics, even when the column contains only one sign of zero. Both signs compare equal under Parquet's type-defined order, so the bounds remain marked exact.
 - Column indexes advertise `ASCENDING` or `DESCENDING` boundary order when both page-level minimum and maximum bounds are monotonic under the column's Parquet sort order. Null-only pages are ignored when determining the order; non-monotonic bound sequences are marked `UNORDERED`. NaN never appears as a bound, so it cannot make a sequence non-monotonic.
 
@@ -1381,7 +1381,16 @@ Member headers: one structure walk measures a value for every reader here, so a 
 
 Nesting depth: every walk over a `GeometryCollection` recurses once per level, and a level costs nine bytes, so a crafted value could ask for as many stack frames as its length allows. All four walks — the GeoJSON rendering, the bounding box, the structure measure the write path validates with, and the GeoJSON-to-WKB encoder — refuse a value nesting collections more than 32 deep. Data does not nest anywhere near that far.
 
-`parquet.BoundingBoxCalculator` follows the same rule as the statistics below: `GetBounds` reports no bounds once a value has been added whose coordinates could not be read, and `BoundsUnknown` tells that apart from having been given nothing to measure.
+Empty and non-finite points in GeoJSON:
+
+- `POINT EMPTY`, which WKB spells with NaN ordinates, renders as `{"type":"Point","coordinates":[]}`, as GEOS does, and writes back as `POINT EMPTY`.
+- Any other NaN or infinite ordinate has no GeoJSON form, since a JSON number cannot be either, and nor does an empty point inside a `MultiPoint`. Like an M geometry, such a value is reported with `parquet.ErrUnrenderable`: `parquet.ConvertValue` returns the `wkb_hex` substitute with the error, and `parquet.ConvertToJSONFriendly` returns the error alone.
+
+`parquet.BoundingBoxCalculator` follows the same rules as the statistics below:
+
+- `GetBounds` reports no bounds once a value has been added whose coordinates could not be read, and `BoundsUnknown` tells that apart from having been given nothing to measure.
+- A NaN ordinate is skipped on its own axis, and `GetBounds` reports no bounds until X and Y each have one.
+- `Merge` adds another calculator's bounds one axis at a time, so the bounds of several batches merged equal those of all their values; the writer merges its pages' bounds this way.
 
 Column chunk statistics: the writer reads each value's WKB to build the `GeospatialStatistics` bounding box and geometry type list, on dictionary-encoded and plain pages alike, so a column's statistics do not depend on its encoding. A value the reader cannot read leaves both halves incomplete, and an incomplete statistic is worse than none: a bounding box smaller than the data makes a reader pushing a spatial filter down to it skip rows that match, and a short type list tells a reader the chunk holds only the types it could read.
 
@@ -1396,6 +1405,11 @@ What each unreadable value costs the chunk:
 | A null, or a page holding no geometries | unaffected | unaffected |
 
 The type list is written in ascending order, so it is identical on every run.
+
+The bounding box leaves out:
+
+- NaN ordinates, one axis at a time as the spec requires, so `POINT EMPTY` adds nothing. A chunk with no X or no Y ordinate has no box.
+- `GEOGRAPHY` columns entirely. Their edges are not straight lines, so a box over the vertices can be smaller than the data, and their chunks carry the type list alone. Arrow C++ and parquet-java write no `GeospatialStatistics` for `GEOGRAPHY` at all.
 
 An empty value is not an absent one: parquet spells absence with a null, which is skipped, while WKB has no zero-byte form, so an empty value is one the column holds that neither half can read.
 

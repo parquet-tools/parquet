@@ -2,12 +2,14 @@ package types
 
 import (
 	"encoding/binary"
+	"math"
 )
 
 // BoundingBoxCalculator accumulates coordinate bounds from geospatial data
 type BoundingBoxCalculator struct {
 	minX, minY, maxX, maxY float64
-	initialized            bool
+	// hasX and hasY record an ordinate seen on each axis, as the spec skips NaN per axis.
+	hasX, hasY bool
 	// unreadable records a value whose coordinates this walk could not read: bytes that
 	// are not WKB it understands, or a geometry type it has no reader for.
 	unreadable bool
@@ -18,19 +20,38 @@ func NewBoundingBoxCalculator() *BoundingBoxCalculator {
 	return &BoundingBoxCalculator{}
 }
 
-// AddPoint adds a coordinate point to the bounding box calculation
+// AddPoint adds a coordinate point to the bounding box calculation, skipping a NaN ordinate.
 func (b *BoundingBoxCalculator) AddPoint(x, y float64) {
-	if !b.initialized {
-		b.minX, b.maxX = x, x
-		b.minY, b.maxY = y, y
-		b.initialized = true
+	addOrdinate(&b.minX, &b.maxX, &b.hasX, x)
+	addOrdinate(&b.minY, &b.maxY, &b.hasY, y)
+}
+
+// addOrdinate widens one axis's range to v unless v is NaN.
+func addOrdinate(lo, hi *float64, seen *bool, v float64) {
+	switch {
+	case math.IsNaN(v):
+	case !*seen:
+		*lo, *hi, *seen = v, v, true
+	default:
+		*lo, *hi = min(*lo, v), max(*hi, v)
+	}
+}
+
+// Merge adds other's bounds to b one axis at a time, and withdraws b's bounds if other's are unknown.
+func (b *BoundingBoxCalculator) Merge(other *BoundingBoxCalculator) {
+	if other == nil {
 		return
 	}
-
-	b.minX = min(b.minX, x)
-	b.maxX = max(b.maxX, x)
-	b.minY = min(b.minY, y)
-	b.maxY = max(b.maxY, y)
+	// An axis other never saw holds zeros, not NaN, so it is skipped by its flag.
+	if other.hasX {
+		addOrdinate(&b.minX, &b.maxX, &b.hasX, other.minX)
+		addOrdinate(&b.minX, &b.maxX, &b.hasX, other.maxX)
+	}
+	if other.hasY {
+		addOrdinate(&b.minY, &b.maxY, &b.hasY, other.minY)
+		addOrdinate(&b.minY, &b.maxY, &b.hasY, other.maxY)
+	}
+	b.unreadable = b.unreadable || other.unreadable
 }
 
 // markUnreadable records a value whose coordinates could not be read, withdrawing the bounds.
@@ -47,10 +68,10 @@ func (b *BoundingBoxCalculator) BoundsUnknown() bool {
 	return b.unreadable
 }
 
-// GetBounds returns the calculated bounding box coordinates, and false where there are
-// none to report or a value in the set was one the walk could not read.
+// GetBounds returns the calculated bounding box coordinates, and false where X or Y has no
+// ordinate to report or a value in the set was one the walk could not read.
 func (b *BoundingBoxCalculator) GetBounds() (minX, minY, maxX, maxY float64, ok bool) {
-	if !b.initialized || b.unreadable {
+	if !b.hasX || !b.hasY || b.unreadable {
 		return 0, 0, 0, 0, false
 	}
 	return b.minX, b.minY, b.maxX, b.maxY, true
@@ -83,16 +104,7 @@ func (b *BoundingBoxCalculator) addPointsFromRings(rings [][][]float64) {
 	}
 }
 
-// mergeTempBounds merges bounds from a temporary calculator into this one.
-func (b *BoundingBoxCalculator) mergeTempBounds(temp *BoundingBoxCalculator) {
-	if minX, minY, maxX, maxY, ok := temp.GetBounds(); ok {
-		b.AddPoint(minX, minY)
-		b.AddPoint(maxX, maxY)
-	}
-}
-
 func (b *BoundingBoxCalculator) addMultiPointWKB(wkb []byte, off int, be bool, gType uint32) {
-	tempCalc := NewBoundingBoxCalculator()
 	n, ok := u32(wkb, off, be)
 	if !ok {
 		b.markUnreadable()
@@ -111,15 +123,13 @@ func (b *BoundingBoxCalculator) addMultiPointWKB(wkb []byte, off int, be bool, g
 			return
 		}
 		if len(coords) >= 2 {
-			tempCalc.AddPoint(coords[0], coords[1])
+			b.AddPoint(coords[0], coords[1])
 		}
 		off = ptOff
 	}
-	b.mergeTempBounds(tempCalc)
 }
 
 func (b *BoundingBoxCalculator) addMultiLineStringWKB(wkb []byte, off int, be bool, gType uint32) {
-	tempCalc := NewBoundingBoxCalculator()
 	n, ok := u32(wkb, off, be)
 	if !ok {
 		b.markUnreadable()
@@ -137,14 +147,12 @@ func (b *BoundingBoxCalculator) addMultiLineStringWKB(wkb []byte, off int, be bo
 			b.markUnreadable()
 			return
 		}
-		tempCalc.addPointsFromCoords(coords)
+		b.addPointsFromCoords(coords)
 		off = lineOff
 	}
-	b.mergeTempBounds(tempCalc)
 }
 
 func (b *BoundingBoxCalculator) addMultiPolygonWKB(wkb []byte, off int, be bool, gType uint32) {
-	tempCalc := NewBoundingBoxCalculator()
 	n, ok := u32(wkb, off, be)
 	if !ok {
 		b.markUnreadable()
@@ -162,10 +170,9 @@ func (b *BoundingBoxCalculator) addMultiPolygonWKB(wkb []byte, off int, be bool,
 			b.markUnreadable()
 			return
 		}
-		tempCalc.addPointsFromRings(rings)
+		b.addPointsFromRings(rings)
 		off = polyOff
 	}
-	b.mergeTempBounds(tempCalc)
 }
 
 func (b *BoundingBoxCalculator) addGeometryCollectionWKB(wkb []byte, off int, be bool, depth int) {

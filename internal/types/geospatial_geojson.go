@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"math"
+	"slices"
 )
 
 // roundCoordinate rounds coordinates based on precision setting.
@@ -16,7 +17,12 @@ func roundCoordinate(v float64, precision int) float64 {
 		precision = maxCoordPrecision
 	}
 	pow := math.Pow(10, float64(precision))
-	return math.Round(v*pow) / pow
+	// Past 2^52 a float64 has no fraction to round, and scaling a large v could overflow it.
+	scaled := v * pow
+	if math.Abs(scaled) >= 1<<52 {
+		return v
+	}
+	return math.Round(scaled) / pow
 }
 
 func multiPointToGeoJSON(b []byte, off int, be bool, precision int, gType uint32) (map[string]any, bool) {
@@ -31,8 +37,9 @@ func multiPointToGeoJSON(b []byte, off int, be bool, precision int, gType uint32
 		if !ok {
 			return nil, false
 		}
+		// GeoJSON has no empty position for a member, so an empty point keeps the hex form.
 		pt, ptOff, ok := parsePoint(b, pointBE, newOff, precision, gType)
-		if !ok {
+		if !ok || !finitePositions(pt) {
 			return nil, false
 		}
 		coords = append(coords, pt)
@@ -54,7 +61,7 @@ func multiLineStringToGeoJSON(b []byte, off int, be bool, precision int, gType u
 			return nil, false
 		}
 		coords, lineOff, ok := parseLineString(b, lineBE, newOff, precision, gType)
-		if !ok {
+		if !ok || !finitePositions(coords...) {
 			return nil, false
 		}
 		lines = append(lines, coords)
@@ -76,7 +83,7 @@ func multiPolygonToGeoJSON(b []byte, off int, be bool, precision int, gType uint
 			return nil, false
 		}
 		rings, polyOff, ok := parsePolygon(b, polyBE, newOff, precision, gType)
-		if !ok {
+		if !ok || !finiteRings(rings) {
 			return nil, false
 		}
 		polygons = append(polygons, rings)
@@ -149,16 +156,23 @@ func wkbToGeoJSONAt(b []byte, precision, depth int) (map[string]any, bool) {
 		if !ok {
 			return nil, false
 		}
+		// WKB spells POINT EMPTY with NaN ordinates, and GeoJSON with no coordinates. JSON has
+		// no NaN or infinity, so any other non-finite ordinate keeps the hex form.
+		if !slices.ContainsFunc(coords, func(v float64) bool { return !math.IsNaN(v) }) {
+			coords = []float64{}
+		} else if !finitePositions(coords) {
+			return nil, false
+		}
 		return map[string]any{"type": "Point", "coordinates": coords}, true
 	case WKBLineString:
 		coords, _, ok := parseLineString(b, be, off, precision, gType)
-		if !ok {
+		if !ok || !finitePositions(coords...) {
 			return nil, false
 		}
 		return map[string]any{"type": "LineString", "coordinates": coords}, true
 	case WKBPolygon:
 		coords, _, ok := parsePolygon(b, be, off, precision, gType)
-		if !ok {
+		if !ok || !finiteRings(coords) {
 			return nil, false
 		}
 		return map[string]any{"type": "Polygon", "coordinates": coords}, true
@@ -176,6 +190,28 @@ func wkbToGeoJSONAt(b []byte, precision, depth int) (map[string]any, bool) {
 	default:
 		return nil, false
 	}
+}
+
+// finitePositions reports whether every ordinate is finite, as a JSON number must be.
+func finitePositions(positions ...[]float64) bool {
+	for _, p := range positions {
+		for _, v := range p {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// finiteRings reports finitePositions for every ring of a polygon.
+func finiteRings(rings [][][]float64) bool {
+	for _, ring := range rings {
+		if !finitePositions(ring...) {
+			return false
+		}
+	}
+	return true
 }
 
 func wrapGeoJSONHybrid(geo map[string]any, raw []byte, useBase64, include bool) map[string]any {
