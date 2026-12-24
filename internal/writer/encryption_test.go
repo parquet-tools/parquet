@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/encoding"
 	internalEncryption "github.com/parquet-tools/parquet/internal/encryption"
@@ -55,11 +56,11 @@ func TestEncryptedWriterRoundTrip(t *testing.T) {
 				WithAADPrefix([]byte("writer-test")),
 				WithAADFileUnique([]byte("file-unique2")),
 				WithPlaintextFooter(true),
-				WithColumnEncrypted("name", ColumnKey([]byte("abcdef0123456789"), []byte(testNameKeyID))),
+				WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey([]byte("abcdef0123456789"), []byte(testNameKeyID))),
 			},
 			readerOptions: []reader.ReaderOption{
 				reader.WithFooterKey([]byte("0123456789abcdef")),
-				reader.WithColumnKey("name", []byte("abcdef0123456789")),
+				reader.WithColumnKey(columnpath.Path{"name"}, []byte("abcdef0123456789")),
 			},
 			wantTailMagic: common.MagicBytes,
 		},
@@ -136,7 +137,7 @@ func TestEncryptedWriterRoundTrip(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, columnIndex)
 
-			found, err := pr.BloomFilterCheck(context.Background(), "name", 0, "alpha")
+			found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "alpha")
 			require.NoError(t, err)
 			require.True(t, found)
 		})
@@ -196,14 +197,14 @@ func TestEncryptedWriterAuthFailure(t *testing.T) {
 		data := writeRows(
 			t,
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("name", ColumnKey([]byte("abcdef0123456789"), []byte(testNameKeyID))),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey([]byte("abcdef0123456789"), []byte(testNameKeyID))),
 			WithAADPrefix([]byte("auth-test")),
 			WithAADFileUnique([]byte("authtest-002")),
 		)
 		err := tryRead(
 			data,
 			reader.WithFooterKey([]byte("0123456789abcdef")),
-			reader.WithColumnKey("name", []byte("1234567890abcdef")),
+			reader.WithColumnKey(columnpath.Path{"name"}, []byte("1234567890abcdef")),
 		)
 		require.Error(t, err)
 	})
@@ -241,7 +242,7 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 		WithPageSize(32),
 		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("name", ColumnKey(nameKey, []byte(testNameKeyID))),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey, []byte(testNameKeyID))),
 		WithAADPrefix([]byte("bloom-index-test")),
 		WithAADFileUnique([]byte("bi-test-001")),
 	)
@@ -258,7 +259,7 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("name", nameKey),
+		reader.WithColumnKey(columnpath.Path{"name"}, nameKey),
 	)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
@@ -271,11 +272,11 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 		}
 	}
 
-	found, err := pr.BloomFilterCheck(context.Background(), "name", 0, "alpha")
+	found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "alpha")
 	require.NoError(t, err)
 	require.True(t, found)
 
-	notFound, err := pr.BloomFilterCheck(context.Background(), "name", 0, "nosuchvalue")
+	notFound, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "nosuchvalue")
 	require.NoError(t, err)
 	require.False(t, notFound)
 
@@ -292,7 +293,7 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 	_, err = prMissingNameKey.ReadColumnIndex(context.Background(), 0, 1)
 	require.ErrorContains(t, err, "decryption key required for column name")
 
-	_, err = prMissingNameKey.BloomFilterCheck(context.Background(), "name", 0, "alpha")
+	_, err = prMissingNameKey.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "alpha")
 	require.ErrorContains(t, err, "decryption key required for column name")
 }
 
@@ -312,8 +313,8 @@ func TestEncryptedFooterColumnMetadataLayout(t *testing.T) {
 			name: "all columns use footer key",
 			opts: []WriterOption{
 				WithFooterKey(footerKey),
-				WithColumnEncrypted("id", ColumnFooterKey()),
-				WithColumnEncrypted("name", ColumnFooterKey()),
+				WithColumnEncrypted(columnpath.Path{"id"}, ColumnFooterKey()),
+				WithColumnEncrypted(columnpath.Path{"name"}, ColumnFooterKey()),
 				WithAADFileUnique([]byte("layout-001")),
 			},
 			wantFooterKeyCol:  "id", // both columns
@@ -323,8 +324,8 @@ func TestEncryptedFooterColumnMetadataLayout(t *testing.T) {
 			name: "mixed footer-key and column-key columns",
 			opts: []WriterOption{
 				WithFooterKey(footerKey),
-				WithColumnEncrypted("id", ColumnFooterKey()),
-				WithColumnEncrypted("name", ColumnKey(nameKey)),
+				WithColumnEncrypted(columnpath.Path{"id"}, ColumnFooterKey()),
+				WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey)),
 				WithAADFileUnique([]byte("layout-002")),
 			},
 			wantFooterKeyCol:  "id",
@@ -393,8 +394,8 @@ func TestPlaintextFooterColumnMetadataLayout(t *testing.T) {
 		WithPageSize(32),
 		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("id", ColumnFooterKey()),
-		WithColumnEncrypted("name", ColumnKey(nameKey)),
+		WithColumnEncrypted(columnpath.Path{"id"}, ColumnFooterKey()),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey)),
 		WithPlaintextFooter(true),
 		WithAADFileUnique([]byte("pf-layout-001")),
 	)
@@ -670,7 +671,7 @@ func TestWithColumnEncryptedRejectsGoFieldName(t *testing.T) {
 	_, _, err := createTestParquetWriter(
 		new(encryptedWriterRecord),
 		WithFooterKey([]byte("0123456789abcdef")),
-		WithColumnEncrypted("Name", ColumnKey([]byte("abcdef0123456789"))),
+		WithColumnEncrypted(columnpath.Path{"Name"}, ColumnKey([]byte("abcdef0123456789"))),
 	)
 	require.Error(t, err)
 	require.ErrorContains(t, err, `WithColumnEncrypted: path Name`)
@@ -709,7 +710,6 @@ func TestEncryptionPathHelpersWithoutGeneratedSchema(t *testing.T) {
 	t.Run("leaf path set without schema", func(t *testing.T) {
 		t.Parallel()
 		pw := &ParquetWriter{}
-		require.Empty(t, pw.leafColumnFullInternalPaths())
 		_, ok := pw.internalColumnPath([]string{"name"})
 		require.False(t, ok)
 		require.Nil(t, pw.fileColumnPath("name"))
@@ -725,10 +725,8 @@ func TestEncryptionPathHelpersWithoutGeneratedSchema(t *testing.T) {
 		pw := &ParquetWriter{
 			SchemaHandler: sh,
 		}
-		valid := pw.leafColumnFullInternalPaths()
 		fullInternal := common.PathToStr([]string{common.ParGoRootInName, "Name"})
 
-		require.Contains(t, valid, fullInternal)
 		got, ok := pw.internalColumnPath([]string{"name"})
 		require.True(t, ok)
 		require.Equal(t, fullInternal, got)
@@ -738,23 +736,11 @@ func TestEncryptionPathHelpersWithoutGeneratedSchema(t *testing.T) {
 		require.False(t, ok, "an empty path is not the schema root")
 		require.Equal(t, []string{"name"}, pw.fileColumnPath(fullInternal))
 		require.Nil(t, pw.fileColumnPath("missing"))
-
-		got, ok = pw.fullInternalOptionPath("name", valid)
-		require.True(t, ok)
-		require.Equal(t, fullInternal, got)
-
-		_, ok = pw.fullInternalOptionPath("Name", valid)
-		require.False(t, ok, "Go field name must not resolve; only external Parquet names are accepted")
-
-		_, ok = pw.fullInternalOptionPath("missing", valid)
-		require.False(t, ok)
 		_, ok = pw.internalColumnPath([]string{"missing"})
 		require.False(t, ok)
 
 		pw.encryptionState = &encryptionState{
-			columnKeyOptions: map[string]EncryptionColumnKey{
-				"name": {Key: []byte("abcdef0123456789")},
-			},
+			columnKeyOptions: []EncryptionColumnKey{{Path: columnpath.Path{"name"}, Key: []byte("abcdef0123456789")}},
 		}
 		require.NoError(t, pw.validateEncryptionColumnKeys())
 		entry, ok := pw.lookupConfiguredColumn(fullInternal)
@@ -831,7 +817,7 @@ func TestEncryptedWriterRowGroupOrdinal(t *testing.T) {
 func TestEncryptedDataPageOrdinalBackstop(t *testing.T) {
 	const limit = 1 << 15
 	pw, buf, err := createTestParquetWriter(new(encryptedWriterRecord),
-		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted("name"))
+		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(columnpath.Path{"name"}))
 	require.NoError(t, err)
 	id, name := pw.SchemaHandler.ValueColumns[0], pw.SchemaHandler.ValueColumns[1]
 	pages := make([]*layout.Page, limit+1)
@@ -852,7 +838,7 @@ func TestEncryptedDictionaryPageOrdinalBoundary(t *testing.T) {
 	}
 	ctx := t.Context()
 	key := []byte("0123456789abcdef")
-	pw, buf, err := createTestParquetWriter(new(record), WithFooterKey(key), WithColumnEncrypted("id"),
+	pw, buf, err := createTestParquetWriter(new(record), WithFooterKey(key), WithColumnEncrypted(columnpath.Path{"id"}),
 		WithPageSize(4), WithNP(16), WithRowGroupSize(1<<30))
 	require.NoError(t, err)
 	want := make([]record, pages+2)

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/reader"
 )
@@ -33,7 +34,7 @@ func TestEncryptedWriterKeyRetriever(t *testing.T) {
 		WithPageSize(32),
 		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKeyMetadata([]byte(testFooterKeyID)),
-		WithColumnEncrypted("name", ColumnKeyByMetadata([]byte(testNameKeyID))),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKeyByMetadata([]byte(testNameKeyID))),
 		WithKeyRetriever(keyRetriever),
 		WithAADPrefix([]byte("writer-test")),
 		WithAADFileUnique([]byte("file-unique3")),
@@ -122,7 +123,7 @@ func TestEncryptedWriterColumnKeyPrecedence(t *testing.T) {
 		WithPageSize(32),
 		WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("name", ColumnKey(nameKey, []byte(testNameKeyID))),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey, []byte(testNameKeyID))),
 		WithKeyRetriever(keyRetriever),
 		WithAADPrefix([]byte("writer-test")),
 		WithAADFileUnique([]byte("file-unique5")),
@@ -135,7 +136,7 @@ func TestEncryptedWriterColumnKeyPrecedence(t *testing.T) {
 		context.Background(), bytes.NewReader(buf.Bytes()), int64(len(buf.Bytes())),
 		new(encryptedWriterRecord),
 		reader.WithFooterKey(footerKey),
-		reader.WithColumnKey("name", nameKey),
+		reader.WithColumnKey(columnpath.Path{"name"}, nameKey),
 	)
 	require.NoError(t, err)
 	defer func() {
@@ -161,7 +162,7 @@ func TestWithEncryptionValidatesKeys(t *testing.T) {
 		_, _, err := createTestParquetWriter(
 			new(encryptedWriterRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("name", ColumnKey([]byte("short"))),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey([]byte("short"))),
 		)
 		require.ErrorContains(t, err, `column name has invalid AES key size`)
 	})
@@ -171,7 +172,7 @@ func TestWithEncryptionValidatesKeys(t *testing.T) {
 		_, _, err := createTestParquetWriter(
 			new(encryptedWriterRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("name", ColumnKeyByMetadata([]byte(testNameKeyID))),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKeyByMetadata([]byte(testNameKeyID))),
 			WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return []byte("short"), nil }),
 		)
 		require.ErrorContains(t, err, `column name resolved key has invalid AES size`)
@@ -209,7 +210,7 @@ func TestEncryptedWriterKeyRetrieverErrors(t *testing.T) {
 		_, _, err := createTestParquetWriter(
 			new(encryptedWriterRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("name", ColumnKeyByMetadata([]byte(testNameKeyID))),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKeyByMetadata([]byte(testNameKeyID))),
 			WithKeyRetriever(func(context.Context, []byte) ([]byte, error) { return nil, retrieverErr }),
 		)
 		require.ErrorContains(t, err, "retrieve column key")
@@ -238,7 +239,7 @@ func TestWithColumnEncryptedValidatesPathAgainstSchema(t *testing.T) {
 		_, _, err := createTestParquetWriter(
 			new(encryptedWriterRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("invalid_name", ColumnKey([]byte("abcdef0123456789"))),
+			WithColumnEncrypted(columnpath.Path{"invalid_name"}, ColumnKey([]byte("abcdef0123456789"))),
 		)
 		require.ErrorContains(t, err, "WithColumnEncrypted")
 		require.ErrorContains(t, err, "invalid_name")
@@ -247,11 +248,11 @@ func TestWithColumnEncryptedValidatesPathAgainstSchema(t *testing.T) {
 	t.Run("intermediate path is rejected", func(t *testing.T) {
 		t.Parallel()
 		_, _, err := createTestParquetWriter(
-			new(encryptedWriterRecord),
+			new(encryptedWriterRootNamedRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted(common.ParGoRootExName, ColumnKey([]byte("abcdef0123456789"))),
+			WithColumnEncrypted(columnpath.Path{common.ParGoRootExName}, ColumnKey([]byte("abcdef0123456789"))),
 		)
-		require.Error(t, err)
+		require.EqualError(t, err, "validate encryption column keys: WithColumnEncrypted: path "+common.ParGoRootExName+" does not match any schema column")
 	})
 
 	t.Run("root-prefixed path is rejected", func(t *testing.T) {
@@ -259,7 +260,7 @@ func TestWithColumnEncryptedValidatesPathAgainstSchema(t *testing.T) {
 		_, _, err := createTestParquetWriter(
 			new(encryptedWriterRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted(common.PathToStr([]string{common.ParGoRootExName, "name"}), ColumnKey([]byte("abcdef0123456789"))),
+			WithColumnEncrypted(columnpath.Path{common.ParGoRootExName, "name"}, ColumnKey([]byte("abcdef0123456789"))),
 		)
 		require.ErrorContains(t, err, "WithColumnEncrypted")
 		require.ErrorContains(t, err, common.ParGoRootExName+".name")
@@ -270,7 +271,7 @@ func TestWithColumnEncryptedValidatesPathAgainstSchema(t *testing.T) {
 		_, _, err := createTestParquetWriter(
 			new(encryptedWriterRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("name", ColumnKey([]byte("abcdef0123456789"))),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey([]byte("abcdef0123456789"))),
 		)
 		require.NoError(t, err)
 	})
@@ -280,7 +281,7 @@ func TestWithColumnEncryptedValidatesPathAgainstSchema(t *testing.T) {
 		_, _, err := createTestParquetWriter(
 			new(encryptedWriterRootNamedRecord),
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted(common.PathToStr([]string{common.ParGoRootExName, "name"}), ColumnKey([]byte("abcdef0123456789"))),
+			WithColumnEncrypted(columnpath.Path{common.ParGoRootExName, "name"}, ColumnKey([]byte("abcdef0123456789"))),
 		)
 		require.NoError(t, err)
 	})
@@ -292,7 +293,7 @@ func TestWithColumnEncryptedValidatesPathAgainstSchema(t *testing.T) {
 			context.Background(), &buf,
 			nil,
 			WithFooterKey([]byte("0123456789abcdef")),
-			WithColumnEncrypted("invalid_name", ColumnKey([]byte("abcdef0123456789"))),
+			WithColumnEncrypted(columnpath.Path{"invalid_name"}, ColumnKey([]byte("abcdef0123456789"))),
 		)
 		require.NoError(t, err) // no schema yet, validation deferred
 		err = pw.SetSchemaHandlerFromJSON(`{"Tag": "name=parquet_go_root", "Fields": [{"Tag": "name=id, type=INT32"}, {"Tag": "name=name, type=BYTE_ARRAY, convertedtype=UTF8"}]}`)
@@ -319,8 +320,8 @@ func TestWithEncryptionOwnsItsConfig(t *testing.T) {
 			FooterKeyMetadata: grow("footer-id"),
 			AADPrefix:         grow("prefix"),
 			AADFileUnique:     grow("file-unique"),
-			ColumnKeys: map[string]EncryptionColumnKey{
-				"name": {Key: grow("fedcba9876543210"), KeyMetadata: grow("name-id")},
+			ColumnKeys: []EncryptionColumnKey{
+				{Path: append(make(columnpath.Path, 0, 4), "name"), Key: grow("fedcba9876543210"), KeyMetadata: grow("name-id")},
 			},
 		}
 	}
@@ -329,7 +330,7 @@ func TestWithEncryptionOwnsItsConfig(t *testing.T) {
 		WithFooterKeyMetadata([]byte("newer-footer-id")),
 		WithAADPrefix([]byte("other-prefix")),
 		WithAADFileUnique([]byte("other-unique")),
-		WithColumnEncrypted("score", ColumnKey([]byte("ABCDEFGHIJKLMNOP"))),
+		WithColumnEncrypted(columnpath.Path{"score"}, ColumnKey([]byte("ABCDEFGHIJKLMNOP"))),
 	}
 
 	t.Run("later options leave the caller's config alone", func(t *testing.T) {
@@ -338,7 +339,7 @@ func TestWithEncryptionOwnsItsConfig(t *testing.T) {
 		cfg, errs := applyOptionsForTest(append([]WriterOption{WithEncryption(config)}, later...)...)
 		require.Empty(t, errs)
 		require.Equal(t, []byte("ABCDEFGHIJKLMNOP"), cfg.FooterKey)
-		require.Contains(t, cfg.ColumnKeys, "score")
+		require.Equal(t, columnpath.Path{"score"}, cfg.ColumnKeys[1].Path)
 		require.Equal(t, callerConfig(), config)
 	})
 
@@ -357,8 +358,9 @@ func TestWithEncryptionOwnsItsConfig(t *testing.T) {
 		config := callerConfig()
 		opt := WithEncryption(config)
 		config.FooterKey[0] = 'X'
-		config.ColumnKeys["name"].Key[0] = 'X'
-		config.ColumnKeys["score"] = EncryptionColumnKey{}
+		config.ColumnKeys[0].Path[0] = "X"
+		config.ColumnKeys[0].Key[0] = 'X'
+		config.ColumnKeys[0] = EncryptionColumnKey{}
 		cfg, errs := applyOptionsForTest(opt)
 		require.Empty(t, errs)
 		require.Equal(t, callerConfig(), *cfg)
@@ -404,7 +406,7 @@ func TestWithEncryptionReplacesEarlierOptions(t *testing.T) {
 	t.Parallel()
 
 	first, second := []byte("0123456789abcdef"), []byte("ABCDEFGHIJKLMNOP")
-	cfg, errs := applyOptionsForTest(WithFooterKey(first), WithColumnEncrypted("name"), WithEncryption(EncryptionConfig{FooterKey: second}))
+	cfg, errs := applyOptionsForTest(WithFooterKey(first), WithColumnEncrypted(columnpath.Path{"name"}), WithEncryption(EncryptionConfig{FooterKey: second}))
 	require.Empty(t, errs)
 	require.Equal(t, EncryptionConfig{FooterKey: second}, *cfg)
 

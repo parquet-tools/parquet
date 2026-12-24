@@ -7,8 +7,10 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // NewParquetColumnReader creates a parquet column reader over r of byte length size using ctx; the caller retains ownership of r.
@@ -105,8 +107,8 @@ func (pr *ParquetReader) visitColumns(visit func(string) error) (bool, error) {
 	return started, dispatchErr
 }
 
-// SkipRowsByPath skips rows in a column using ctx. See [ErrResetRequired] for cursor recovery.
-func (pr *ParquetReader) SkipRowsByPath(ctx context.Context, pathStr string, num int64) error {
+// SkipRowsByPath skips rows in the leaf column at path using ctx. See [ErrResetRequired] for cursor recovery.
+func (pr *ParquetReader) SkipRowsByPath(ctx context.Context, path columnpath.Path, num int64) error {
 	if err := pr.setCursorContext(ctx); err != nil {
 		return err
 	}
@@ -115,12 +117,21 @@ func (pr *ParquetReader) SkipRowsByPath(ctx context.Context, pathStr string, num
 		return fmt.Errorf("SchemaHandler is nil")
 	}
 
-	pathStr, err := pr.SchemaHandler.ConvertToInPathStr(pathStr)
+	pathStr, err := pr.leafInPath(path)
 	if err != nil {
-		return fmt.Errorf("convert path: %w", err)
+		return err
 	}
 
 	return pr.skipColumn(pathStr, num)
+}
+
+// leafInPath returns the internal path of the leaf column at path in the reader schema.
+func (pr *ParquetReader) leafInPath(path columnpath.Path) (string, error) {
+	index, err := schema.LookupLeaf(pr.SchemaHandler, path)
+	if err != nil {
+		return "", err
+	}
+	return pr.SchemaHandler.IndexMap[index], nil
 }
 
 func (pr *ParquetReader) skipColumn(pathStr string, num int64) error {
@@ -173,15 +184,15 @@ func (pr *ParquetReader) SkipRowsByIndex(ctx context.Context, index, num int64) 
 	return nil
 }
 
-// ReadColumnByPath reads a column by path using ctx. See [ErrResetRequired] for cursor recovery.
-func (pr *ParquetReader) ReadColumnByPath(ctx context.Context, pathStr string, num int64) (values []any, rls, dls []int32, err error) {
+// ReadColumnByPath reads the leaf column at path using ctx. See [ErrResetRequired] for cursor recovery.
+func (pr *ParquetReader) ReadColumnByPath(ctx context.Context, path columnpath.Path, num int64) (values []any, rls, dls []int32, err error) {
 	if err := pr.setCursorContext(ctx); err != nil {
 		return nil, nil, nil, err
 	}
 
-	pathStr, err = pr.SchemaHandler.ConvertToInPathStr(pathStr)
+	pathStr, err := pr.leafInPath(path)
 	if err != nil {
-		return []any{}, []int32{}, []int32{}, fmt.Errorf("convert path: %w", err)
+		return []any{}, []int32{}, []int32{}, err
 	}
 
 	return pr.readColumn(pathStr, num)

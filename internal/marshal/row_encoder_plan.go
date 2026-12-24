@@ -8,7 +8,6 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/annotation"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -117,10 +116,10 @@ func newLeafTable(sh *schema.SchemaHandler, idx int32, pathStr string) (*layout.
 	table.Path = common.StrToPath(pathStr)
 	var err error
 	if table.MaxDefinitionLevel, err = sh.MaxDefinitionLevel(table.Path); err != nil {
-		return nil, fmt.Errorf("max definition level for %v: %w", columnpath.FromInternal(sh.InPathToExPath, pathStr), err)
+		return nil, fmt.Errorf("max definition level for %v: %w", schema.DisplayPath(sh, pathStr), err)
 	}
 	if table.MaxRepetitionLevel, err = sh.MaxRepetitionLevel(table.Path); err != nil {
-		return nil, fmt.Errorf("max repetition level for %v: %w", columnpath.FromInternal(sh.InPathToExPath, pathStr), err)
+		return nil, fmt.Errorf("max repetition level for %v: %w", schema.DisplayPath(sh, pathStr), err)
 	}
 	table.RepetitionType = se.GetRepetitionType()
 	table.Schema = se
@@ -140,18 +139,18 @@ func compilePathNode(sh *schema.SchemaHandler, pm *schema.PathMapType, inName st
 	pathParts := common.StrToPath(pm.Path)
 	maxDL, err := sh.MaxDefinitionLevel(pathParts)
 	if err != nil {
-		return nil, fmt.Errorf("max definition level for %s: %w", columnpath.FromInternal(sh.InPathToExPath, pm.Path), err)
+		return nil, fmt.Errorf("max definition level for %s: %w", schema.DisplayPath(sh, pm.Path), err)
 	}
 	maxRL, err := sh.MaxRepetitionLevel(pathParts)
 	if err != nil {
-		return nil, fmt.Errorf("max repetition level for %s: %w", columnpath.FromInternal(sh.InPathToExPath, pm.Path), err)
+		return nil, fmt.Errorf("max repetition level for %s: %w", schema.DisplayPath(sh, pm.Path), err)
 	}
 
 	cn := &compiledNode{
 		idx:             idx,
 		inName:          inName,
 		inNameVal:       reflect.ValueOf(inName),
-		exPath:          columnpath.FromInternal(sh.InPathToExPath, pm.Path),
+		exPath:          schema.DisplayPath(sh, pm.Path),
 		elem:            se,
 		binaryValue:     schema.IsBinaryValue(sh, idx),
 		isGroup:         isGroup(sh, idx),

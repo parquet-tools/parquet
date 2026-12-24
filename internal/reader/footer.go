@@ -11,7 +11,6 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
@@ -137,26 +136,7 @@ func (pr *ParquetReader) ReadFooter(ctx context.Context) error {
 	if err != nil {
 		return perr.Errorf(perr.ErrInvalidFile, "validate footer schema: %w", err)
 	}
-	// Reject ambiguous keys before using them to decrypt column metadata.
-	var leaves map[string]struct{}
-	for path := range fileSchema.AmbiguousPaths() {
-		_, configured, ok := pr.lookupColumnKeyPath(common.PathToStr(common.StrToPath(path)[1:]))
-		if !ok {
-			_, configured, ok = pr.lookupColumnKeyPath(path)
-			if !ok {
-				continue
-			}
-			// A group named after the root can make this a valid rootless key.
-			nested := common.PathToStr([]string{fileSchema.GetRootExName(), configured})
-			if leaves == nil {
-				leaves = leafColumnFullExternalPaths(fileSchema)
-			}
-			if _, ok, _ := pr.matchLeafColumnFullExternalPath(leaves, nested); ok {
-				continue
-			}
-		}
-		return perr.Errorf(perr.ErrSchemaMismatch, "WithColumnKey: ambiguous column path %s", columnpath.Format(common.StrToPath(configured)))
-	}
+	// Ambiguous keys are rejected here, before they decrypt column metadata.
 	if err := pr.resolveColumnKeyPaths(fileSchema); err != nil {
 		return err
 	}

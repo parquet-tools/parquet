@@ -5,8 +5,8 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"maps"
 	"math"
+	"slices"
 
 	"github.com/apache/thrift/lib/go/thrift"
 
@@ -16,6 +16,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 const maxEncryptedDataPages = math.MaxInt16 + 1
@@ -25,7 +26,7 @@ type encryptionState struct {
 	footerKey         []byte
 	footerKeyMetadata []byte
 	columnKeys        map[string]EncryptionColumnKey // by full internal path once a schema is set
-	columnKeyOptions  map[string]EncryptionColumnKey // by the external paths the options named
+	columnKeyOptions  []EncryptionColumnKey          // as the options named them
 	aadPrefix         []byte
 	aadFileUnique     []byte
 	supplyAADPrefix   bool
@@ -66,28 +67,40 @@ func newEncryptionState(ctx context.Context, config EncryptionConfig) (*encrypti
 		algorithm:         config.Algorithm,
 		footerKey:         append([]byte(nil), config.FooterKey...),
 		footerKeyMetadata: append([]byte(nil), config.FooterKeyMetadata...),
-		columnKeys:        make(map[string]EncryptionColumnKey, len(config.ColumnKeys)),
 		aadPrefix:         append([]byte(nil), config.AADPrefix...),
 		aadFileUnique:     fileUnique,
 		supplyAADPrefix:   config.SupplyAADPrefix,
 		plaintextFooter:   config.PlaintextFooter,
 	}
-	for path, entry := range config.ColumnKeys {
-		resolved, err := resolveColumnEntry(ctx, path, entry, config.KeyRetriever)
+	listed := make(map[string]struct{}, len(config.ColumnKeys))
+	for i, entry := range config.ColumnKeys {
+		if len(entry.Path) == 0 {
+			return nil, fmt.Errorf("WithEncryption: ColumnKeys entry %d has an empty path", i)
+		}
+		id := columnpath.Key(entry.Path)
+		if _, ok := listed[id]; ok {
+			return nil, fmt.Errorf("WithEncryption: ColumnKeys lists column %s more than once", entry.Path)
+		}
+		listed[id] = struct{}{}
+		resolved, err := resolveColumnEntry(ctx, entry, config.KeyRetriever)
 		if err != nil {
 			return nil, err
 		}
-		state.columnKeys[path] = resolved
+		state.columnKeyOptions = append(state.columnKeyOptions, resolved)
 	}
-	state.columnKeyOptions = maps.Clone(state.columnKeys)
 	return state, nil
 }
 
 // resolveColumnEntry resolves a ColumnKeys entry: no key or metadata means the footer key, a key is
 // used with any metadata stored, and metadata alone goes to the retriever.
-func resolveColumnEntry(ctx context.Context, path string, entry EncryptionColumnKey, retriever KeyRetriever) (EncryptionColumnKey, error) {
-	// Render the path for messages with "." between components, as other column-path errors do.
-	displayPath := columnpath.Format(common.StrToPath(path))
+func resolveColumnEntry(ctx context.Context, entry EncryptionColumnKey, retriever KeyRetriever) (EncryptionColumnKey, error) {
+	resolved, err := resolveColumnKey(ctx, entry, retriever)
+	resolved.Path = slices.Clone(entry.Path)
+	return resolved, err
+}
+
+func resolveColumnKey(ctx context.Context, entry EncryptionColumnKey, retriever KeyRetriever) (EncryptionColumnKey, error) {
+	displayPath := entry.Path.String()
 	switch {
 	case len(entry.Key) == 0 && len(entry.KeyMetadata) == 0:
 		// Footer-key sentinel.
@@ -300,7 +313,7 @@ func (pw *ParquetWriter) validateEncryptionOrdinals() error {
 	// Buffered pages are all data pages. buildDictionaryChunk adds the dictionary page later.
 	for path := range pw.encryptionState.columnKeys {
 		if last := len(pw.pagesMapBuf[path]) - 1; last > math.MaxInt16 {
-			name := columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, path)
+			name := schema.DisplayPath(pw.SchemaHandler, path)
 			return fmt.Errorf("column %s data page ordinal %d exceeds encryption limit %d", name, last, math.MaxInt16)
 		}
 	}

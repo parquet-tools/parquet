@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/reader"
@@ -1718,7 +1719,7 @@ func checkSignedZeroColumn(t *testing.T, data []byte, chunk *format.ColumnChunk,
 
 func TestMergePageResultsCountsOnlyEncryptedPages(t *testing.T) {
 	pw, _, err := createTestParquetWriter(new(encryptedWriterRecord),
-		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted("name"))
+		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(columnpath.Path{"name"}))
 	require.NoError(t, err)
 	plain, encrypted := pw.SchemaHandler.ValueColumns[0], pw.SchemaHandler.ValueColumns[1]
 	pw.mergePagesMap(map[string][]*layout.Page{encrypted: {layout.NewDataPage()}})

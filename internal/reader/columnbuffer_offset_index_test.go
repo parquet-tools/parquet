@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/writer"
@@ -136,7 +137,7 @@ func TestSkipRows_EncryptedOffsetIndex(t *testing.T) {
 				writer.WithPageSize(48),
 				algorithm.option,
 				writer.WithFooterKey(footerKey),
-				writer.WithColumnEncrypted("name", writer.ColumnKey(columnKey)),
+				writer.WithColumnEncrypted(columnpath.Path{"name"}, writer.ColumnKey(columnKey)),
 				writer.WithAADPrefix([]byte("offset-index-test")),
 				writer.WithAADFileUnique([]byte("offset-index-001")),
 			)
@@ -145,7 +146,7 @@ func TestSkipRows_EncryptedOffsetIndex(t *testing.T) {
 				new(record),
 				WithNP(2),
 				WithFooterKey(footerKey),
-				WithColumnKey("name", columnKey),
+				WithColumnKey(columnpath.Path{"name"}, columnKey),
 			)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()

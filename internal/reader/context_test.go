@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
 
@@ -85,11 +86,11 @@ func TestParquetReaderContextVariantsRejectCanceledContext(t *testing.T) {
 		{name: "read", run: func() error { return pr.Read(ctx, nil) }},
 		{name: "read by number", run: func() error { _, err := pr.ReadByNumber(ctx, 1); return err }},
 		{name: "skip", run: func() error { return pr.SkipRows(ctx, 1) }},
-		{name: "skip by path", run: func() error { return pr.SkipRowsByPath(ctx, "", 1) }},
+		{name: "skip by path", run: func() error { return pr.SkipRowsByPath(ctx, columnpath.Path{}, 1) }},
 		{name: "skip by index", run: func() error { return pr.SkipRowsByIndex(ctx, 0, 1) }},
-		{name: "column by path", run: func() error { _, _, _, err := pr.ReadColumnByPath(ctx, "", 1); return err }},
+		{name: "column by path", run: func() error { _, _, _, err := pr.ReadColumnByPath(ctx, columnpath.Path{}, 1); return err }},
 		{name: "column by index", run: func() error { _, _, _, err := pr.ReadColumnByIndex(ctx, 0, 1); return err }},
-		{name: "bloom filter", run: func() error { _, err := pr.BloomFilterCheck(ctx, "", 0, nil); return err }},
+		{name: "bloom filter", run: func() error { _, err := pr.BloomFilterCheck(ctx, columnpath.Path{}, 0, nil); return err }},
 		{name: "column index", run: func() error { _, err := pr.ReadColumnIndex(ctx, 0, 0); return err }},
 		{name: "offset index", run: func() error { _, err := pr.ReadOffsetIndex(ctx, 0, 0); return err }},
 		{name: "all page headers", run: func() error { _, err := pr.GetAllPageHeaders(ctx, 0, 0); return err }},

@@ -30,7 +30,7 @@ func TestUseSpecNamesMap(t *testing.T) {
 			// A handler without a cached children map builds one.
 			sh.childrenMap = nil
 			UseSpecNames(sh)
-			require.Equal(t, common.PathToStr(tt.inPath), sh.ExPathToInPath[common.PathToStr(tt.exPath)])
+			require.Equal(t, common.PathToStr(tt.inPath), exToIn(sh, tt.exPath))
 			require.Equal(t, format.ConvertedType_MAP, sh.SchemaElements[1].GetConvertedType())
 			lt := sh.SchemaElements[1].LogicalType
 			require.Equal(t, name == "legacy_map", lt != nil && lt.IsSetMAP())

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
@@ -84,7 +83,7 @@ func lookupSchemaElement(schemaHandler *schema.SchemaHandler, path string, conve
 		// the two have been mutated apart and no lookup on this handler can be trusted
 		if int(schemaIndex) < 0 || int(schemaIndex) >= len(schemaHandler.SchemaElements) {
 			return nil, fmt.Errorf("schema handler is inconsistent: path %q maps to element %d of %d",
-				columnpath.FromInternal(schemaHandler.InPathToExPath, path), schemaIndex, len(schemaHandler.SchemaElements))
+				schema.DisplayPath(schemaHandler, path), schemaIndex, len(schemaHandler.SchemaElements))
 		}
 		element = schemaHandler.SchemaElements[schemaIndex]
 	}
@@ -147,7 +146,7 @@ func keyOnlyMapKeys(val reflect.Value, schemaHandler *schema.SchemaHandler, path
 // inconsistentKeyPath reports a MAP key that the handler gives no usable path.
 func inconsistentKeyPath(schemaHandler *schema.SchemaHandler, pathPrefix string, keyIdx int32) error {
 	return fmt.Errorf("schema handler is inconsistent: the key of MAP %q, element %d, has no path",
-		columnpath.FromInternal(schemaHandler.InPathToExPath, pathPrefix), keyIdx)
+		schema.DisplayPath(schemaHandler, pathPrefix), keyIdx)
 }
 
 // isOldListStruct reports whether a struct is a LIST-annotated group whose repeated field is the element itself.

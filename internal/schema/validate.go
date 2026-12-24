@@ -3,19 +3,19 @@ package schema
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/parquet-tools/parquet/internal/perr"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/internal/common"
 )
 
 // ValidateUniqueNames rejects sibling fields sharing an external or internal name, which leaves one unaddressable.
 func (sh *SchemaHandler) ValidateUniqueNames() error {
 	type group struct {
 		remaining int32
-		path      string
+		path      columnpath.Path
 		exNames   map[string]bool
 		inNames   map[string]bool
 	}
@@ -31,16 +31,16 @@ func (sh *SchemaHandler) ValidateUniqueNames() error {
 		for len(stack) > 0 && stack[len(stack)-1].remaining == 0 {
 			stack = stack[:len(stack)-1]
 		}
-		path := exName
+		path := columnpath.Path{exName}
 		if len(stack) > 0 {
 			parent := stack[len(stack)-1]
 			parent.remaining--
 			if parent.exNames[exName] || parent.inNames[inName] {
-				return fmt.Errorf("duplicate column name %q under %s", exName, columnpath.Format(common.StrToPath(parent.path)))
+				return fmt.Errorf("duplicate column name %q under %s", exName, parent.path)
 			}
 			parent.exNames[exName], parent.inNames[inName] = true, true
 			if len(stack) > 1 {
-				path = parent.path + common.ParGoPathDelimiter + exName
+				path = append(slices.Clone(parent.path), exName)
 			}
 		}
 		if n := se.GetNumChildren(); n > 0 {

@@ -6,16 +6,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestFromInternal(t *testing.T) {
-	names := map[string]string{"Root": "root", "Root\x01Literal": "root\x01a.b", "Root\x01A\x01B": "root\x01a\x01b"}
-	for _, tc := range []struct{ path, want string }{
-		{"Root", "root"},
-		{"Root\x01Literal", `"a.b"`},
-		{"Root\x01A\x01B", "a.b"},
-		{"unknown\x01leaf", "unknown.leaf"},
+func TestPathString(t *testing.T) {
+	for _, tc := range []struct {
+		path Path
+		want string
+	}{
+		{nil, ""},
+		{Path{"a", "b"}, "a.b"},
+		{Path{"a.b"}, `"a.b"`},
+		{Path{"a\x01b"}, `"a\x01b"`},
 	} {
-		require.Equal(t, tc.want, FromInternal(names, tc.path))
+		require.Equal(t, tc.want, tc.path.String())
 	}
+}
+
+func TestKey(t *testing.T) {
+	// Paths that a joined or dotted spelling would merge keep distinct keys.
+	paths := []Path{nil, {""}, {"", ""}, {"a"}, {"a", "b"}, {"a.b"}, {"a\x01b"}, {"a:b"}, {"1:a"}, {"1:a", "b"}, {"1:a1:b"}}
+	keys := make(map[string]Path, len(paths))
+	for _, path := range paths {
+		key := Key(path)
+		require.NotContains(t, keys, key, "%q shares a key with %q", path, keys[key])
+		keys[key] = path
+	}
+	require.Equal(t, "1:a1:b", Key(Path{"a", "b"}))
+	require.Equal(t, Key(Path{}), Key(nil))
 }
 
 func TestFormat(t *testing.T) {

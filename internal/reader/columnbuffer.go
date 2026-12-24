@@ -10,7 +10,6 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -60,7 +59,7 @@ type ColumnBufferType struct {
 	prefetchRowGroup int64
 }
 
-// NewColumnBuffer opens the column at pathStr, built with schema.PathToStr, over r of byte length size.
+// NewColumnBuffer opens the column at internal path pathStr, built with common.PathToStr, over r of byte length size.
 func NewColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, pathStr string, opts *layout.PageReadOptions) (*ColumnBufferType, error) {
 	fileSchema := sync.OnceValue(func() *schema.SchemaHandler {
 		// A missing file schema leaves column lookup to the supplied handler.
@@ -89,8 +88,8 @@ func newColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, sch
 	// Validate the type of a path in the schema map to catch bad schemas early; some
 	// callers locate columns by footer path only.
 	if schemaHandler.MapIndex != nil {
-		if _, exists := schemaHandler.MapIndex[pathStr]; exists {
-			if _, err := schemaHandler.GetType(pathStr); err != nil {
+		if index, exists := schemaHandler.MapIndex[pathStr]; exists {
+			if _, err := schemaHandler.GetType(index); err != nil {
 				return nil, fmt.Errorf("get type for %s: %w", columnDisplayName(schemaHandler, pathStr), err)
 			}
 		}
@@ -259,8 +258,5 @@ func (cbt *ColumnBufferType) readMetaData() *format.ColumnMetaData {
 }
 
 func columnDisplayName(sh *schema.SchemaHandler, path string) string {
-	if sh == nil {
-		return columnpath.Format(common.StrToPath(path))
-	}
-	return columnpath.FromInternal(sh.InPathToExPath, path)
+	return schema.DisplayPath(sh, path)
 }

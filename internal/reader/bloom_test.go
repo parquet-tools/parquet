@@ -13,6 +13,7 @@ import (
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/pio"
 	"github.com/parquet-tools/parquet/internal/writer"
@@ -44,15 +45,15 @@ func TestBloomFilterCheck(t *testing.T) {
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		// Values that were written should return true (might contain)
-		found, err := pr.BloomFilterCheck(context.Background(), "id", 0, int64(0))
+		found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, 0, int64(0))
 		require.NoError(t, err)
 		require.True(t, found)
 
-		found, err = pr.BloomFilterCheck(context.Background(), "id", 0, int64(5000))
+		found, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, 0, int64(5000))
 		require.NoError(t, err)
 		require.True(t, found)
 
-		found, err = pr.BloomFilterCheck(context.Background(), "name", 0, "name-50")
+		found, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "name-50")
 		require.NoError(t, err)
 		require.True(t, found)
 	})
@@ -82,7 +83,7 @@ func TestBloomFilterCheck(t *testing.T) {
 		// With 10 values in a 1024-byte filter, false positive rate should be very low.
 		falsePositives := 0
 		for i := 1; i < 1000; i++ {
-			found, err := pr.BloomFilterCheck(context.Background(), "id", 0, int64(i))
+			found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, 0, int64(i))
 			require.NoError(t, err)
 			if found {
 				falsePositives++
@@ -111,7 +112,7 @@ func TestBloomFilterCheck(t *testing.T) {
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		// Column without bloom filter should return true (conservative)
-		found, err := pr.BloomFilterCheck(context.Background(), "name", 0, "test")
+		found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "test")
 		require.NoError(t, err)
 		require.True(t, found)
 	})
@@ -133,11 +134,11 @@ func TestBloomFilterCheck(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 
-		_, err = pr.BloomFilterCheck(context.Background(), "id", -1, int64(42))
+		_, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, -1, int64(42))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "out of range")
 
-		_, err = pr.BloomFilterCheck(context.Background(), "id", 5, int64(42))
+		_, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, 5, int64(42))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "out of range")
 	})
@@ -159,7 +160,7 @@ func TestBloomFilterCheck(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 
-		_, err = pr.BloomFilterCheck(context.Background(), "nonexistent", 0, int64(42))
+		_, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"nonexistent"}, 0, int64(42))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "not found")
 	})
@@ -190,11 +191,11 @@ func TestBloomFilterCheck(t *testing.T) {
 
 		// Verify all written values pass the bloom filter check
 		for i := range 50 {
-			found, err := pr.BloomFilterCheck(context.Background(), "id", 0, int64(i))
+			found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, 0, int64(i))
 			require.NoError(t, err)
 			require.True(t, found)
 
-			found, err = pr.BloomFilterCheck(context.Background(), "name", 0, fmt.Sprintf("user-%d", i))
+			found, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, fmt.Sprintf("user-%d", i))
 			require.NoError(t, err)
 			require.True(t, found)
 		}
@@ -231,14 +232,14 @@ func TestBloomFilterCheck(t *testing.T) {
 
 		// Each row group should support bloom filter checks
 		for rgIdx := range pr.Footer.RowGroups {
-			found, err := pr.BloomFilterCheck(context.Background(), "id", rgIdx, int64(0))
+			found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, rgIdx, int64(0))
 			require.NoError(t, err)
 			// ID 0 is in the first row group; other row groups may return false
 			_ = found
 		}
 
 		// First row group should definitely contain ID 0
-		found, err := pr.BloomFilterCheck(context.Background(), "id", 0, int64(0))
+		found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, 0, int64(0))
 		require.NoError(t, err)
 		require.True(t, found)
 	})
@@ -264,7 +265,7 @@ func TestBloomFilterCheck(t *testing.T) {
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 
 		// Pass a string value for an INT64 column → HashValue encoding error
-		_, err = pr.BloomFilterCheck(context.Background(), "id", 0, "not-an-int64")
+		_, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, 0, "not-an-int64")
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "hash value")
 	})
@@ -292,7 +293,7 @@ func TestBloomFilterCheck(t *testing.T) {
 		// Replace underlying reader with nil to exercise read error path
 		pr.r = nil
 		pr.coalesced = nil
-		_, err = pr.BloomFilterCheck(context.Background(), "id", 0, int64(42))
+		_, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, 0, int64(42))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "reader is nil")
 	})
@@ -324,7 +325,7 @@ func TestBloomFilterCheck(t *testing.T) {
 				cc.MetaData.BloomFilterOffset = &badOffset
 			}
 		}
-		_, err = pr.BloomFilterCheck(context.Background(), "id", 0, int64(42))
+		_, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, 0, int64(42))
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "read bloom filter")
 	})
@@ -352,7 +353,7 @@ func TestBloomFilterCheck(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 
-		found, err := pr.BloomFilterCheck(context.Background(), "a.b", 0, int64(0))
+		found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"a.b"}, 0, int64(0))
 		require.NoError(t, err)
 		require.True(t, found)
 	})
@@ -393,14 +394,14 @@ func TestBloomFilterCheckByteSlice(t *testing.T) {
 
 	for _, column := range []string{"bin", "fixed", "ts"} {
 		for _, v := range []any{value(50), string(value(50))} {
-			found, err := pr.BloomFilterCheck(context.Background(), column, 0, v)
+			found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{column}, 0, v)
 			require.NoError(t, err, column)
 			require.True(t, found, "%s %T", column, v)
 		}
 	}
 	// A BYTE_ARRAY has no fixed width, so a value of any length is a valid probe.
 	for _, v := range []any{value(50)[:11], string(value(50)) + "x"} {
-		found, err := pr.BloomFilterCheck(context.Background(), "bin", 0, v)
+		found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"bin"}, 0, v)
 		require.NoError(t, err)
 		require.False(t, found, "%q", v)
 	}
@@ -429,19 +430,19 @@ func TestBloomFilterCheckRejectsWrongWidth(t *testing.T) {
 	for column, width := range map[string]int{"fixed": 12, "ts": 12, "uuid": 16, "fixed_no_bf": 12, "ts_no_bf": 12, "interval_no_bf": 12} {
 		// A column without a filter answers true for any value of the right width; one of the
 		// wrong width cannot be in the column whether or not a filter is there to ask.
-		found, err := pr.BloomFilterCheck(context.Background(), column, 0, bytes.Repeat([]byte{'a'}, width))
+		found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{column}, 0, bytes.Repeat([]byte{'a'}, width))
 		require.NoError(t, err, column)
 		if strings.HasSuffix(column, "no_bf") {
 			require.True(t, found, column)
 		}
 		for _, bad := range []any{bytes.Repeat([]byte{'a'}, width-1), strings.Repeat("a", width+1)} {
-			_, err := pr.BloomFilterCheck(context.Background(), column, 0, bad)
+			_, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{column}, 0, bad)
 			require.ErrorContains(t, err, "does not match column length", column)
 		}
 	}
 
 	// A value that is not bytes at all has no width to check and fails in the hash instead.
-	_, err = pr.BloomFilterCheck(context.Background(), "ts", 0, int64(1))
+	_, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"ts"}, 0, int64(1))
 	require.ErrorContains(t, err, "is not a string or []byte")
 }
 
@@ -465,10 +466,10 @@ func TestBloomFilterCheckReorderedColumns(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	// Code is the first column in the file and the second field in the reader.
-	found, err := pr.BloomFilterCheck(context.Background(), "code", 0, "abcd")
+	found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"code"}, 0, "abcd")
 	require.NoError(t, err)
 	require.True(t, found)
-	_, err = pr.BloomFilterCheck(context.Background(), "code", 0, "abcdefgh")
+	_, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"code"}, 0, "abcdefgh")
 	require.ErrorContains(t, err, "value of length 8 does not match column length 4")
 }
 
@@ -500,11 +501,11 @@ func TestCheckFixedWidthInconsistentFooter(t *testing.T) {
 		{Name: "num", Type: &int32Type},
 	}}}
 
-	require.NoError(t, pr.checkFixedWidth("code", 0, fixed, "abcd"))
-	require.ErrorContains(t, pr.checkFixedWidth("code", 0, fixed, "abc"), "does not match column length 4")
+	require.NoError(t, pr.checkFixedWidth(columnpath.Path{"code"}, 0, fixed, "abcd"))
+	require.ErrorContains(t, pr.checkFixedWidth(columnpath.Path{"code"}, 0, fixed, "abc"), "does not match column length 4")
 	// a row group naming a chunk the footer has no matching leaf for is malformed, not a width to skip
 	for _, ordinal := range []int{1, 2} {
-		err := pr.checkFixedWidth("other", ordinal, fixed, "abcd")
+		err := pr.checkFixedWidth(columnpath.Path{"other"}, ordinal, fixed, "abcd")
 		require.ErrorContains(t, err, "column [other]: chunk "+fmt.Sprint(ordinal)+" has no FIXED_LEN_BYTE_ARRAY leaf in the file schema")
 	}
 }
@@ -632,7 +633,7 @@ func TestBloomFilterSize(t *testing.T) {
 
 		for rgIndex, rg := range pr.Footer.RowGroups {
 			for column, want := range map[string]int32{"id": bloomfilter.DefaultNumBytes, "name": 4096} {
-				size, err := pr.BloomFilterSize(ctx, column, rgIndex)
+				size, err := pr.BloomFilterSize(ctx, columnpath.Path{column}, rgIndex)
 				require.NoError(t, err)
 				require.Equal(t, want, size, "column %s row group %d", column, rgIndex)
 
@@ -655,11 +656,11 @@ func TestBloomFilterSize(t *testing.T) {
 		bigOffset := rg1.Columns[columnIndex(t, rg1, "big")].MetaData.GetBloomFilterOffset()
 		rg1.Columns[columnIndex(t, rg1, "id")].MetaData.BloomFilterOffset = &bigOffset
 
-		size, err := pr.BloomFilterSize(ctx, "id", 0)
+		size, err := pr.BloomFilterSize(ctx, columnpath.Path{"id"}, 0)
 		require.NoError(t, err)
 		require.Equal(t, int32(bloomfilter.DefaultNumBytes), size)
 
-		size, err = pr.BloomFilterSize(ctx, "id", 1)
+		size, err = pr.BloomFilterSize(ctx, columnpath.Path{"id"}, 1)
 		require.NoError(t, err)
 		require.Equal(t, int32(65536), size)
 	})
@@ -672,11 +673,11 @@ func TestBloomFilterSize(t *testing.T) {
 		rg0 := pr.Footer.RowGroups[0]
 		rg0.Columns[columnIndex(t, rg0, "id")].MetaData.BloomFilterOffset = nil
 
-		size, err := pr.BloomFilterSize(ctx, "id", 0)
+		size, err := pr.BloomFilterSize(ctx, columnpath.Path{"id"}, 0)
 		require.NoError(t, err)
 		require.Zero(t, size)
 
-		size, err = pr.BloomFilterSize(ctx, "id", 1)
+		size, err = pr.BloomFilterSize(ctx, columnpath.Path{"id"}, 1)
 		require.NoError(t, err)
 		require.Equal(t, int32(bloomfilter.DefaultNumBytes), size)
 	})
@@ -684,7 +685,7 @@ func TestBloomFilterSize(t *testing.T) {
 	t.Run("column_without_bloom_filter", func(t *testing.T) {
 		pr := openReader(t, writeMultiRowGroup(t, 1))
 
-		size, err := pr.BloomFilterSize(context.Background(), "age", 0)
+		size, err := pr.BloomFilterSize(context.Background(), columnpath.Path{"age"}, 0)
 		require.NoError(t, err)
 		require.Zero(t, size)
 	})
@@ -692,17 +693,17 @@ func TestBloomFilterSize(t *testing.T) {
 	t.Run("invalid_row_group_index", func(t *testing.T) {
 		pr := openReader(t, writeMultiRowGroup(t, 1))
 
-		_, err := pr.BloomFilterSize(context.Background(), "id", -1)
+		_, err := pr.BloomFilterSize(context.Background(), columnpath.Path{"id"}, -1)
 		require.ErrorContains(t, err, "out of range")
 
-		_, err = pr.BloomFilterSize(context.Background(), "id", 5)
+		_, err = pr.BloomFilterSize(context.Background(), columnpath.Path{"id"}, 5)
 		require.ErrorContains(t, err, "out of range")
 	})
 
 	t.Run("invalid_column_path", func(t *testing.T) {
 		pr := openReader(t, writeMultiRowGroup(t, 1))
 
-		_, err := pr.BloomFilterSize(context.Background(), "nonexistent", 0)
+		_, err := pr.BloomFilterSize(context.Background(), columnpath.Path{"nonexistent"}, 0)
 		require.ErrorContains(t, err, "not found")
 	})
 
@@ -712,7 +713,7 @@ func TestBloomFilterSize(t *testing.T) {
 		rg := pr.Footer.RowGroups[0]
 		rg.Columns[columnIndex(t, rg, "id")].MetaData = nil
 
-		_, err := pr.BloomFilterSize(context.Background(), "id", 0)
+		_, err := pr.BloomFilterSize(context.Background(), columnpath.Path{"id"}, 0)
 		require.ErrorContains(t, err, "has no metadata")
 	})
 
@@ -721,7 +722,7 @@ func TestBloomFilterSize(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, err := pr.BloomFilterSize(ctx, "id", 0)
+		_, err := pr.BloomFilterSize(ctx, columnpath.Path{"id"}, 0)
 		require.ErrorIs(t, err, context.Canceled)
 	})
 
@@ -731,7 +732,7 @@ func TestBloomFilterSize(t *testing.T) {
 
 		pr.r = nil
 		pr.coalesced = nil
-		_, err := pr.BloomFilterSize(context.Background(), "id", 0)
+		_, err := pr.BloomFilterSize(context.Background(), columnpath.Path{"id"}, 0)
 		require.ErrorContains(t, err, "reader is nil")
 	})
 
@@ -749,13 +750,13 @@ func TestBloomFilterSize(t *testing.T) {
 
 		var sizeBytes int64
 		pr.r = &countingReaderAt{r: raw, bytesRead: &sizeBytes}
-		size, err := pr.BloomFilterSize(context.Background(), "big", 0)
+		size, err := pr.BloomFilterSize(context.Background(), columnpath.Path{"big"}, 0)
 		require.NoError(t, err)
 		require.Equal(t, int32(65536), size)
 
 		var checkBytes int64
 		pr.r = &countingReaderAt{r: raw, bytesRead: &checkBytes}
-		_, err = pr.BloomFilterCheck(context.Background(), "big", 0, int64(0))
+		_, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"big"}, 0, int64(0))
 		require.NoError(t, err)
 
 		// The size lookup reads a bounded header prefetch; a membership check reads the whole bitset.
@@ -771,7 +772,7 @@ func TestBloomFilterSize(t *testing.T) {
 		badOffset := int64(0)
 		rg.Columns[columnIndex(t, rg, "id")].MetaData.BloomFilterOffset = &badOffset
 
-		_, err := pr.BloomFilterSize(context.Background(), "id", 0)
+		_, err := pr.BloomFilterSize(context.Background(), columnpath.Path{"id"}, 0)
 		require.ErrorContains(t, err, "read bloom filter")
 	})
 }
@@ -794,9 +795,9 @@ func TestBloomFilterGroupPath(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 
-	_, err = pr.BloomFilterSize(ctx, "X", 0)
+	_, err = pr.BloomFilterSize(ctx, columnpath.Path{"X"}, 0)
 	require.EqualError(t, err, `column X not found in row group 0`)
-	_, err = pr.BloomFilterCheck(ctx, "X", 0, int32(1))
+	_, err = pr.BloomFilterCheck(ctx, columnpath.Path{"X"}, 0, int32(1))
 	require.EqualError(t, err, `column X not found in row group 0`)
 
 	for _, tc := range []struct {
@@ -809,7 +810,7 @@ func TestBloomFilterGroupPath(t *testing.T) {
 		{[]string{"a\nb"}, `column "a\nb" not found in row group 0`},
 		{[]string{"x\tid "}, `column "x\tid " not found in row group 0`},
 	} {
-		_, err := pr.BloomFilterSize(ctx, common.PathToStr(tc.parts), 0)
+		_, err := pr.BloomFilterSize(ctx, tc.parts, 0)
 		require.EqualError(t, err, tc.want)
 	}
 }

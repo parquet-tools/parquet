@@ -272,7 +272,7 @@ func TestNewSchemaHandlerFromJSONPaths(t *testing.T) {
 			requirePathsMatchInfos(t, sh)
 			inPath := common.PathToStr(tc.inPath)
 			require.Equal(t, []string{inPath}, sh.ValueColumns)
-			require.Equal(t, common.PathToStr(tc.exPath), sh.InPathToExPath[inPath])
+			require.Equal(t, common.PathToStr(tc.exPath), inToEx(sh, inPath))
 			// reflect.StructOf panics on an unexported field name such as a raw inname=bar.
 			require.NotNil(t, sh.GetTypes()[0])
 		})
@@ -289,10 +289,13 @@ func requirePathsMatchInfos(t *testing.T, sh *SchemaHandler) {
 		require.Equal(t, int32(idx), sh.MapIndex[inPath])
 		inNames := common.StrToPath(inPath)
 		require.Equal(t, info.InName, inNames[len(inNames)-1])
-		exPath, ok := sh.InPathToExPath[inPath]
-		require.True(t, ok, "no external path for %q", inPath)
-		exNames := common.StrToPath(exPath)
-		require.Equal(t, info.ExName, exNames[len(exNames)-1])
-		require.Equal(t, inPath, sh.ExPathToInPath[exPath])
+		filePath := ColumnPath(sh, int32(idx))
+		require.NotNil(t, filePath, "no file path for %q", inPath)
+		if idx > 0 {
+			require.Equal(t, info.ExName, filePath[len(filePath)-1])
+		}
+		index, err := Lookup(sh, filePath)
+		require.NoError(t, err)
+		require.Equal(t, int32(idx), index)
 	}
 }

@@ -60,10 +60,10 @@ func main() {
 			name: "encrypted_footer.parquet",
 			writerOpts: []parquet.WriterOption{
 				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
-				parquet.WithColumnEncrypted("id", parquet.ColumnFooterKey()),
-				parquet.WithColumnEncrypted("name", parquet.ColumnFooterKey()),
-				parquet.WithColumnEncrypted("score", parquet.ColumnFooterKey()),
-				parquet.WithColumnEncrypted("active", parquet.ColumnFooterKey()),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"id"}, parquet.ColumnFooterKey()),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnFooterKey()),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"score"}, parquet.ColumnFooterKey()),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"active"}, parquet.ColumnFooterKey()),
 				parquet.WithAADPrefix([]byte("encrypt-write")),
 				parquet.WithAADFileUnique([]byte("encrypted01")),
 			},
@@ -79,15 +79,15 @@ func main() {
 			name: "encrypted_footer_column_keys.parquet",
 			writerOpts: []parquet.WriterOption{
 				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
-				parquet.WithColumnEncrypted("name", parquet.ColumnKey(nameKey, []byte(nameKeyID))),
-				parquet.WithColumnEncrypted("score", parquet.ColumnKey(scoreKey, []byte(scoreKeyID))),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnKey(nameKey, []byte(nameKeyID))),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"score"}, parquet.ColumnKey(scoreKey, []byte(scoreKeyID))),
 				parquet.WithAADPrefix([]byte("encrypt-write")),
 				parquet.WithAADFileUnique([]byte("columnkeys1")),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
-				parquet.WithColumnKey("name", nameKey),
-				parquet.WithColumnKey("score", scoreKey),
+				parquet.WithColumnKey(parquet.ColumnPath{"name"}, nameKey),
+				parquet.WithColumnKey(parquet.ColumnPath{"score"}, scoreKey),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -98,16 +98,16 @@ func main() {
 			name: "plaintext_footer_column_keys.parquet",
 			writerOpts: []parquet.WriterOption{
 				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
-				parquet.WithColumnEncrypted("name", parquet.ColumnKey(nameKey, []byte(nameKeyID))),
-				parquet.WithColumnEncrypted("score", parquet.ColumnKey(scoreKey, []byte(scoreKeyID))),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnKey(nameKey, []byte(nameKeyID))),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"score"}, parquet.ColumnKey(scoreKey, []byte(scoreKeyID))),
 				parquet.WithAADPrefix([]byte("encrypt-write")),
 				parquet.WithAADFileUnique([]byte("plaintext1")),
 				parquet.WithPlaintextFooter(true),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
-				parquet.WithColumnKey("name", nameKey),
-				parquet.WithColumnKey("score", scoreKey),
+				parquet.WithColumnKey(parquet.ColumnPath{"name"}, nameKey),
+				parquet.WithColumnKey(parquet.ColumnPath{"score"}, scoreKey),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -119,14 +119,14 @@ func main() {
 			writerOpts: []parquet.WriterOption{
 				parquet.WithEncryptionAlgorithm(parquet.EncryptionAESGCMCTRV1),
 				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
-				parquet.WithColumnEncrypted("name", parquet.ColumnKey(nameKey, []byte(nameKeyID))),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnKey(nameKey, []byte(nameKeyID))),
 				parquet.WithAADPrefix([]byte("external-prefix")),
 				parquet.WithAADFileUnique([]byte("gcmctrfile1")),
 				parquet.WithSupplyAADPrefix(true),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
-				parquet.WithColumnKey("name", nameKey),
+				parquet.WithColumnKey(parquet.ColumnPath{"name"}, nameKey),
 				parquet.WithAADPrefix([]byte("external-prefix")),
 			},
 			wantRows:    rows,
@@ -138,7 +138,7 @@ func main() {
 			name: "key_retriever.parquet",
 			writerOpts: []parquet.WriterOption{
 				parquet.WithFooterKeyMetadata([]byte(footerKeyID)),
-				parquet.WithColumnEncrypted("name", parquet.ColumnKeyByMetadata([]byte(nameKeyID))),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnKeyByMetadata([]byte(nameKeyID))),
 				parquet.WithKeyRetriever(keyRetriever),
 				parquet.WithAADPrefix([]byte("encrypt-write")),
 				parquet.WithAADFileUnique([]byte("retriever01")),
@@ -158,14 +158,14 @@ func main() {
 			name: "mixed_columns.parquet",
 			writerOpts: []parquet.WriterOption{
 				parquet.WithFooterKey(footerKey, []byte(footerKeyID)),
-				parquet.WithColumnEncrypted("name", parquet.ColumnKey(nameKey, []byte(nameKeyID))),
-				parquet.WithColumnEncrypted("score", parquet.ColumnFooterKey()),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnKey(nameKey, []byte(nameKeyID))),
+				parquet.WithColumnEncrypted(parquet.ColumnPath{"score"}, parquet.ColumnFooterKey()),
 				parquet.WithAADPrefix([]byte("encrypt-write")),
 				parquet.WithAADFileUnique([]byte("mixed-cols1")),
 			},
 			readerOpts: []parquet.ReaderOption{
 				parquet.WithFooterKey(footerKey),
-				parquet.WithColumnKey("name", nameKey),
+				parquet.WithColumnKey(parquet.ColumnPath{"name"}, nameKey),
 			},
 			wantRows:    rows,
 			checkBloom:  true,
@@ -274,7 +274,7 @@ func readBack(path string, example encryptedFile) error {
 	}
 
 	if example.checkBloom {
-		found, err := pr.BloomFilterCheck(context.Background(), "name", 0, example.wantRows[0].Name)
+		found, err := pr.BloomFilterCheck(context.Background(), parquet.ColumnPath{"name"}, 0, example.wantRows[0].Name)
 		if err != nil {
 			return fmt.Errorf("check encrypted bloom filter: %w", err)
 		}

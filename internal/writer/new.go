@@ -49,6 +49,7 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 	pw.offset = 4
 	pw.valueOptions = nil
 	pw.encryptionConfig = nil
+	pw.columnKeyIndex = nil
 	pw.encryptionState = nil
 	pw.optionErrors = nil
 	pw.PFile = w

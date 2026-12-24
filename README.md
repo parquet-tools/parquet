@@ -363,7 +363,8 @@ Readers check footer tree completeness even when a struct, JSON schema, or schem
 - `InName` is the Go field name. `ExName` is the Parquet field name.
 - Avoid field names that differ only by first-letter case. Sibling fields must have distinct names: schema construction rejects two siblings sharing a Parquet name, or names that map to the same Go name, while the same name under different parent groups is allowed.
 - `PARGO_PREFIX_` is reserved and should not be used as a field prefix.
-- Column paths separate their components with `\x01`; build a path with `parquet.PathToStr`. `.` is an ordinary character in a field name, never a separator, so a name may contain `.` (it stays a single path component). This applies to every path-taking API, including `ReadColumnByPath`, `SkipRowsByPath`, `BloomFilterCheck`, `BloomFilterSize`, `WithColumnKey`, and `WithColumnEncrypted`.
+- A column path is a `parquet.ColumnPath`: the Parquet field names below the schema root, one per component, such as `parquet.ColumnPath{"customer", "id"}`. A name may contain `.` or any other character and stays one component.
+- `ReadColumnByPath`, `SkipRowsByPath`, `BloomFilterCheck`, `BloomFilterSize`, `SetDistinctCount`, `WithColumnKey` and `WithColumnEncrypted` take a `ColumnPath`. They match Parquet names only, never Go field names, and the path leaves out the root.
 - Column errors use external Parquet names joined by dots, quoting empty names and names containing whitespace, dots, double quotes, or backslashes. Non-printable characters and invalid UTF-8 bytes appear as Go string escapes inside quotes. For example, `customer.id` identifies the field `id` inside `customer`, while `"customer.id"` identifies a single field with a literal dot in its name.
 - `UNKNOWN` columns represent always-null columns per the Parquet spec. The Go field must be `*int32` with `repetitiontype=OPTIONAL`. The writer rejects any non-nil value with an error. For a well-formed file every read returns `nil`; a malformed file that stores a non-null INT32 value in an UNKNOWN column will have that value returned as-is.
 
@@ -828,7 +829,7 @@ Writers always use the spec's LIST and MAP level names, whatever schema they are
 - A legacy LIST, such as a two-level one or one whose repeated group is named `array` or `<list>_tuple`, is rejected, as [Logical Types](#logical-types) describes. Such LISTs used to be written as given.
 - A JSON schema, `*parquet.SchemaHandler` or `[]*format.SchemaElement` with other names used to keep them. Examples are a schema copied from an Athena or Impala file, and a JSON `type=LIST` field whose element has another name.
 - A MAP annotated `MAP_KEY_VALUE` is written as `MAP`.
-- `WithColumnEncrypted` paths use these names too, so a MAP key column is `parquet.PathToStr([]string{"m", "key_value", "key"})` and a LIST element column is `parquet.PathToStr([]string{"l", "list", "element"})`.
+- `WithColumnEncrypted` paths use these names too, so a MAP key column is `parquet.ColumnPath{"m", "key_value", "key"}` and a LIST element column is `parquet.ColumnPath{"l", "list", "element"}`.
 
 #### MAPs without a value
 
@@ -955,9 +956,14 @@ A `map[string]any` row, and a map for a group inside one, is keyed by the schema
 
 When a reader infers its schema or a writer takes `[]*format.SchemaElement`, each sibling column gets a distinct Go field name. If multiple file names map to the same Go name, a unique exact spelling keeps it. Otherwise, the first sibling in schema order keeps it. The others get the first available numeric suffix starting at `_1`. For example, `foo` and `Foo` become `Foo_1` and `Foo`, while `a-b` and `a45b` in that order become `A45b` and `A45b_1`.
 
-If siblings have identical file names, use the zero-based leaf positions with `ReadColumnByIndex` and `SkipRowsByIndex`. Each position has its own cursor. If the repeated file name is also a Go field name, every occurrence gets a suffix. For example, two `Foo` columns become `Foo_1` and `Foo_2` when those names are available. An inferred reader keeps both fields, and its `InternalFooter` uses the same distinct Go names. An ambiguous file path returns `ErrSchemaMismatch` for column reads and skips, Bloom filter lookups, column keys, and typed projections that select it. A projection can still read other columns.
+If siblings have identical file names, an inferred reader keeps both fields:
 
-Inferred structs keep the original file names as JSON tags. The generated Go names serve as field names for a schema-element writer and form the reader’s internal paths. Include the generated root name in internal paths passed to `ReadColumnByPath` and `SkipRowsByPath`. On an inferred reader, `BloomFilterCheck` and `BloomFilterSize` accept either file names or generated Go names. Omit the root in both cases.
+- If the repeated file name is also a Go field name, every occurrence gets a suffix. For example, two `Foo` columns become `Foo_1` and `Foo_2` when those names are available, and `InternalFooter` uses the same distinct Go names.
+- A column path is ambiguous only when several columns share all of it. Under two groups named `g`, `ColumnPath{"g", "a"}` and `ColumnPath{"g", "b"}` still name one column each.
+- An ambiguous path returns `ErrSchemaMismatch` for column reads and skips, Bloom filter lookups, column keys, and typed projections that select it. A projection can still read other columns.
+- Read the columns an ambiguous path names by their zero-based leaf positions with `ReadColumnByIndex` and `SkipRowsByIndex`. Each position has its own cursor.
+
+Inferred structs keep the original file names as JSON tags. The generated Go names serve as field names for a schema-element writer and in `InternalFooter`. Column paths take file names only, so a generated name such as `Foo_1` reaches no column.
 
 For large files, read in chunks rather than loading all rows at once. `Reader.Rows` yields rows one at a time, fetching `WithBatchSize` rows (default 256) per batch; breaking out of the loop or cancelling its context stops it, and rows already fetched stay buffered for the next `Read`, `Rows`, or `SkipRows`. `Reader.Read` fills a slice the caller sizes:
 
@@ -1011,7 +1017,7 @@ func writeIDBatches(ctx context.Context, dst io.Writer, batches []idBatch) error
                 return err
             }
         }
-        if err := w.SetDistinctCount("id", batch.DistinctCount); err != nil {
+        if err := w.SetDistinctCount(parquet.ColumnPath{"id"}, batch.DistinctCount); err != nil {
             return err
         }
         if err := w.Flush(ctx); err != nil {
@@ -1153,7 +1159,10 @@ Footer mode and column classification interact as follows:
 | Encrypted footer (`PARE`) | Page/index/bloom modules are plaintext. The footer key is required to open the encrypted file metadata, regardless of column classification. | Page/index/bloom modules use the footer key; column metadata stays in the encrypted footer. | Page/index/bloom modules use the column key; column metadata is stored only in encrypted column metadata, so readers without the column key see none. |
 | Signed plaintext footer (`PAR1`) | Page/index/bloom modules and column statistics are plaintext; readers without keys can read projected plaintext columns. | Page/index/bloom modules use the footer key; plaintext footer metadata is present but statistics are stripped. | Page/index/bloom modules use the column key; plaintext footer metadata is present but statistics are stripped. |
 
-Writer column classification is selected with `parquet.WithColumnEncrypted(path, opts...)`, where `path` is the rootless leaf path in the file schema (without the root element). Path components are separated by `\x01`; build the value with `parquet.PathToStr` — `.` is an ordinary character in a name, not a separator. The path is matched against external Parquet names (the `name=` value in the struct tag); Go struct field names are not accepted, so the writer and `parquet.WithColumnKey` apply the same path-resolution rules. Once the writer has a schema, it prepends the external schema root internally for validation and lookup. Root names are not stripped from option values: `parquet.PathToStr([]string{"parquet_go_root", "ssn"})` will not match a rootless `ssn` column, but it can match a nested column whose first path component is actually named `parquet_go_root`.
+Writer column classification is selected with `parquet.WithColumnEncrypted(path, opts...)`, where `path` is the leaf's `parquet.ColumnPath`:
+
+- It matches Parquet names, the `name=` value in a struct tag, and never Go field names, the same as `parquet.WithColumnKey`.
+- It leaves out the schema root, so `parquet.ColumnPath{"parquet_go_root", "ssn"}` matches only a nested column whose first component is named `parquet_go_root`.
 
 ```go
 // Omitted path: column is plaintext. Only the footer is encrypted.
@@ -1166,7 +1175,7 @@ pw, err := parquet.NewWriter[Student](ctx, fw,
 // Footer-key column; sibling unkeyed columns remain plaintext.
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKey(footerKey),
-    parquet.WithColumnEncrypted("name", parquet.ColumnFooterKey()),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}, parquet.ColumnFooterKey()),
 )
 ```
 
@@ -1174,7 +1183,7 @@ pw, err := parquet.NewWriter[Student](ctx, fw,
 // Literal column key.
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKey(footerKey),
-    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey)),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnKey(ssnKey)),
 )
 ```
 
@@ -1182,7 +1191,7 @@ pw, err := parquet.NewWriter[Student](ctx, fw,
 // Literal column key plus stored key metadata for downstream KMS readers.
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKey(footerKey),
-    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey, []byte("kms://prod/ssn"))),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnKey(ssnKey, []byte("kms://prod/ssn"))),
 )
 ```
 
@@ -1190,32 +1199,32 @@ pw, err := parquet.NewWriter[Student](ctx, fw,
 // Writer resolves the column key from metadata through its KeyRetriever.
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKey(footerKey),
-    parquet.WithColumnEncrypted("ssn", parquet.ColumnKeyByMetadata([]byte("ssn-key"))),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnKeyByMetadata([]byte("ssn-key"))),
     parquet.WithKeyRetriever(keyRetriever),
 )
 ```
 
-For callers that build `EncryptionConfig` literally, `ColumnKeys[p] = parquet.EncryptionColumnKey{}` is equivalent to `WithColumnEncrypted(p)` and produces `ENCRYPTION_WITH_FOOTER_KEY`. To retrieve by metadata, set non-empty `KeyMetadata` and configure `KeyRetriever`; to use the footer key, keep the zero value or use `ColumnFooterKey()`.
+For callers that build `EncryptionConfig` literally, `ColumnKeys` lists each encrypted column once; an empty or repeated path is a construction error. `parquet.EncryptionColumnKey{Path: p}` is equivalent to `WithColumnEncrypted(p)` and produces `ENCRYPTION_WITH_FOOTER_KEY`. To retrieve by metadata, set non-empty `KeyMetadata` and configure `KeyRetriever`; to use the footer key, leave `Key` and `KeyMetadata` empty or use `ColumnFooterKey()`.
 
-| `ColumnKeys[p]` state | How to produce | Resolved behavior |
+| `ColumnKeys` entry for `p` | How to produce | Resolved behavior |
 | --- | --- | --- |
-| not in map | omit `WithColumnEncrypted(p, ...)` | plaintext |
-| `{}` | `WithColumnEncrypted(p)` or `WithColumnEncrypted(p, ColumnFooterKey())` | footer-key, no `KeyMetadata` stored |
-| `{Key: bytes}` | `WithColumnEncrypted(p, ColumnKey(key))` | column-key, no `KeyMetadata` stored |
-| `{Key: bytes, KeyMetadata: md}` | `WithColumnEncrypted(p, ColumnKey(key, md))` | column-key plus `KeyMetadata` stored in file |
-| `{Key: nil, KeyMetadata: md}` plus writer `KeyRetriever` | `WithColumnEncrypted(p, ColumnKeyByMetadata(md))` | retriever called at construction; empty result is an error |
-| `{Key: nil, KeyMetadata: md}` with no writer `KeyRetriever` | same call without retriever | construction error |
+| none | omit `WithColumnEncrypted(p, ...)` | plaintext |
+| `{Path: p}` | `WithColumnEncrypted(p)` or `WithColumnEncrypted(p, ColumnFooterKey())` | footer-key, no `KeyMetadata` stored |
+| `{Path: p, Key: bytes}` | `WithColumnEncrypted(p, ColumnKey(key))` | column-key, no `KeyMetadata` stored |
+| `{Path: p, Key: bytes, KeyMetadata: md}` | `WithColumnEncrypted(p, ColumnKey(key, md))` | column-key plus `KeyMetadata` stored in file |
+| `{Path: p, KeyMetadata: md}` plus writer `KeyRetriever` | `WithColumnEncrypted(p, ColumnKeyByMetadata(md))` | retriever called at construction; empty result is an error |
+| `{Path: p, KeyMetadata: md}` with no writer `KeyRetriever` | same call without retriever | construction error |
 
 - `ColumnKey` rejects a nil or empty key, so a missing key never falls back to the footer key or the retriever.
 - Encryption options copy their byte slices when called, so changing or zeroing a key afterwards reaches no reader or writer.
 - `WithEncryption` copies its config the same way. Later options change neither the caller's config nor another writer built from the same option.
 - `WithEncryption` replaces everything earlier encryption options set, so pass it before the options that adjust it.
 
-Repeated column options follow standard Go map semantics: the last call wins and no conflict detection runs. Applications that compose options dynamically should keep a single owner for each column path.
+Repeated column options for one path keep the last call, and no conflict detection runs. Applications that compose options dynamically should keep a single owner for each column path.
 
 ```go
-parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(oldKey))
-parquet.WithColumnEncrypted("ssn", parquet.ColumnFooterKey()) // final state
+parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnKey(oldKey))
+parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnFooterKey()) // final state
 ```
 
 Both `Reader[T]` and `ColumnReader` expose `FileCryptoMetaData()` for inspecting the encryption algorithm and footer key metadata. It returns `nil` for a plaintext footer, including when individual columns are encrypted.
@@ -1227,7 +1236,7 @@ Encrypted footer with one column-key column and the rest plaintext:
 ```go
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKey(footerKey),
-    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey)),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnKey(ssnKey)),
 )
 ```
 
@@ -1237,7 +1246,7 @@ Signed plaintext footer with one column-key column and the rest plaintext:
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKey(footerKey),
     parquet.WithPlaintextFooter(true),
-    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey)),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnKey(ssnKey)),
 )
 ```
 
@@ -1246,7 +1255,7 @@ Encrypted footer with a footer-key column and plaintext siblings:
 ```go
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKey(footerKey),
-    parquet.WithColumnEncrypted("name"),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}),
 )
 ```
 
@@ -1257,8 +1266,8 @@ Three-way mix in one file:
 ```go
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKey(footerKey),
-    parquet.WithColumnEncrypted("name"),
-    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey)),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"name"}),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnKey(ssnKey)),
 )
 ```
 
@@ -1275,7 +1284,7 @@ KMS pattern where the writer already has the key:
 ```go
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKey(footerKey),
-    parquet.WithColumnEncrypted("ssn", parquet.ColumnKey(ssnKey, []byte("ssn-key-id"))),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnKey(ssnKey, []byte("ssn-key-id"))),
 )
 ```
 
@@ -1288,7 +1297,7 @@ keyRetriever := func(ctx context.Context, keyMetadata []byte) ([]byte, error) {
 
 pw, err := parquet.NewWriter[Student](ctx, fw,
     parquet.WithFooterKeyMetadata([]byte("footer-key-id")),
-    parquet.WithColumnEncrypted("ssn", parquet.ColumnKeyByMetadata([]byte("ssn-key-id"))),
+    parquet.WithColumnEncrypted(parquet.ColumnPath{"ssn"}, parquet.ColumnKeyByMetadata([]byte("ssn-key-id"))),
     parquet.WithKeyRetriever(keyRetriever),
 )
 ```
@@ -1322,7 +1331,7 @@ Security guidance:
 - By default a reader configured with keys or an AAD prefix still reads an unencrypted file, so an encrypted file swapped for a plaintext one goes unnoticed. `parquet.WithRequireEncryption(true)` rejects unencrypted files at open. Because anyone can write a plaintext footer that claims encryption, the option also requires the footer key for plaintext-footer files and fails at open if the footer signature cannot be verified; readers holding only column keys cannot use it on such files.
 - `AES_GCM_CTR_V1` does not authenticate page bodies; use `AES_GCM_V1` when page-data tamper detection is required.
 
-Reader behavior is driven by the file's per-column `CryptoMetadata`: nil means plaintext, `ENCRYPTION_WITH_FOOTER_KEY` means footer-key column, and `ENCRYPTION_WITH_COLUMN_KEY` means column-key column. `parquet.WithColumnKey(path, key)` supplies a direct key for a rootless leaf path in the file schema, matched against the file's `PathInSchema` (external Parquet names); `WithCaseInsensitive(true)` accepts case-only differences, but Go struct field names with different spelling are not accepted. `parquet.WithKeyRetriever` resolves keys from stored `key_metadata`. The reader checks these paths against the file's own schema when it opens, so a reader schema that projects columns or names its root differently does not change which column a key belongs to. Like writer column options, reader column-key paths must omit the schema root; a root name in the option value is treated as an ordinary path component. If a writer intentionally stores `ENCRYPTION_WITH_COLUMN_KEY` while using bytes equal to the footer key, downstream readers can decrypt it either with `parquet.WithColumnKey(path, footerKey)` or with a retriever that returns `footerKey` for that column metadata.
+Reader behavior is driven by the file's per-column `CryptoMetadata`: nil means plaintext, `ENCRYPTION_WITH_FOOTER_KEY` means footer-key column, and `ENCRYPTION_WITH_COLUMN_KEY` means column-key column. `parquet.WithColumnKey(path, key)` supplies a direct key for the leaf at `path`, matched against the file's Parquet names; `WithCaseInsensitive(true)` accepts case-only differences, but Go struct field names with different spelling are not accepted. `parquet.WithKeyRetriever` resolves keys from stored `key_metadata`. The reader checks these paths against the file's own schema when it opens, so a reader schema that projects columns or names its root differently does not change which column a key belongs to. Like writer column options, reader column-key paths must omit the schema root; a root name in the option value is treated as an ordinary path component. If a writer intentionally stores `ENCRYPTION_WITH_COLUMN_KEY` while using bytes equal to the footer key, downstream readers can decrypt it either with `parquet.WithColumnKey(path, footerKey)` or with a retriever that returns `footerKey` for that column metadata.
 
 Writer metadata-based keys are strict: `ColumnKeyByMetadata(md)` requires the writer's `KeyRetriever` to return a non-empty AES key at construction time. The reader API still treats missing column-key material as a read-time decryption failure because `parquet.WithColumnKey` carries only key bytes, not expected key metadata.
 

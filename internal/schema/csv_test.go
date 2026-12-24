@@ -83,8 +83,6 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 
 				// Verify basic operations
 				require.NotEmpty(t, schema.GetRootExName())
-				require.NotEmpty(t, schema.InPathToExPath)
-				require.NotEmpty(t, schema.ExPathToInPath)
 			},
 		},
 		// Converted Types
@@ -235,7 +233,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				requirePathsMatchInfos(t, schema)
 				inPath := common.PathToStr([]string{common.ParGoRootInName, "Bar"})
-				require.Equal(t, common.PathToStr([]string{common.ParGoRootExName, "foo"}), schema.InPathToExPath[inPath])
+				require.Equal(t, common.PathToStr([]string{common.ParGoRootExName, "foo"}), inToEx(schema, inPath))
 			},
 		},
 		// Error Cases - Schema Element Errors

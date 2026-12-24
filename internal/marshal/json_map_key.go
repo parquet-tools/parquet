@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -60,7 +59,7 @@ func (d *jsonRowDecoder) writeMapKeys(keys []reflect.Value, keyPath string, sh *
 			err = tracker.add(key.String())
 		}
 		if err != nil {
-			return nil, fmt.Errorf("at %s: %w", columnpath.FromInternal(sh.InPathToExPath, keyPath), err)
+			return nil, fmt.Errorf("at %s: %w", schema.DisplayPath(sh, keyPath), err)
 		}
 	}
 	if sorted {

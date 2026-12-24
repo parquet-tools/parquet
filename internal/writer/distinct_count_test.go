@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/reader"
@@ -35,12 +36,12 @@ func TestSetDistinctCount(t *testing.T) {
 		require.NoError(t, pw.Write(ctx, record{ID: 2, DictCol: "a", OmitCol: "y", OptCol: nil, Sub: nested{Tag: "t2"}}))
 		require.NoError(t, pw.Write(ctx, record{ID: 3, DictCol: "b", OmitCol: "z", OptCol: nil, Sub: nested{Tag: "t1"}}))
 
-		require.NoError(t, pw.SetDistinctCount("id", 3))
+		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"id"}, 3))
 		// The dictionary has two entries.
-		require.NoError(t, pw.SetDistinctCount("dict_col", 1))
-		require.NoError(t, pw.SetDistinctCount("omit_col", 3))
-		require.NoError(t, pw.SetDistinctCount("opt_col", 1))
-		require.NoError(t, pw.SetDistinctCount("sub.tag", 2))
+		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"dict_col"}, 1))
+		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"omit_col"}, 3))
+		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"opt_col"}, 1))
+		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"sub", "tag"}, 2))
 		require.NoError(t, pw.Flush(ctx, true))
 
 		// Leave the second group’s counts unset.
@@ -78,32 +79,32 @@ func TestSetDistinctCount(t *testing.T) {
 		pw, err := NewParquetWriter(ctx, &buf, new(record), WithNP(1))
 		require.NoError(t, err)
 
-		require.ErrorIs(t, pw.SetDistinctCount("id", -1), perr.ErrInvalidOption)
-		require.ErrorIs(t, pw.SetDistinctCount("no_such_col", 1), perr.ErrSchemaMismatch)
-		require.ErrorIs(t, pw.SetDistinctCount("sub", 1), perr.ErrSchemaMismatch)
-		require.ErrorIs(t, pw.SetDistinctCount("", 1), perr.ErrSchemaMismatch)
-
-		require.NoError(t, pw.SetDistinctCount("ID", 1))
-		require.NoError(t, pw.SetDistinctCount("Sub.Tag", 1))
-		fullIn := pw.SchemaHandler.ValueColumns[0]
-		fullEx := pw.SchemaHandler.InPathToExPath[fullIn]
-		require.NoError(t, pw.SetDistinctCount(fullIn, 1))
-		require.NoError(t, pw.SetDistinctCount(fullEx, 1))
+		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{"id"}, -1), perr.ErrInvalidOption)
+		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{"no_such_col"}, 1), perr.ErrSchemaMismatch)
+		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{"sub"}, 1), perr.ErrSchemaMismatch)
+		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{}, 1), perr.ErrSchemaMismatch)
+		// Paths take file names below the root, so Go names, joined and rooted forms reach no column.
+		for _, path := range []columnpath.Path{{"ID"}, {"sub.tag"}, {"Sub", "Tag"}, {"parquet_go_root", "id"}} {
+			err := pw.SetDistinctCount(path, 1)
+			require.ErrorIs(t, err, perr.ErrSchemaMismatch, path)
+			require.EqualError(t, err, "SetDistinctCount: column "+path.String()+" not found")
+		}
+		require.EqualError(t, pw.SetDistinctCount(columnpath.Path{"sub"}, 1), "SetDistinctCount: column sub is not a leaf column")
 
 		require.NoError(t, pw.Write(ctx, record{ID: 1, DictCol: "a", OptCol: nil, Sub: nested{Tag: "t"}}))
-		require.NoError(t, pw.SetDistinctCount("opt_col", 1))
+		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"opt_col"}, 1))
 		err = pw.Flush(ctx, true)
 		require.ErrorIs(t, err, perr.ErrInvalidOption)
 		require.ErrorContains(t, err, "exceeds non-null value count 0")
 
-		require.NoError(t, pw.SetDistinctCount("opt_col", 0))
+		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"opt_col"}, 0))
 		require.NoError(t, pw.WriteStop(ctx))
 
-		require.ErrorIs(t, pw.SetDistinctCount("id", 0), perr.ErrWriterClosed)
+		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{"id"}, 0), perr.ErrWriterClosed)
 
 		pw3, err := NewParquetWriter(ctx, &buf, new(record), WithNP(1))
 		require.NoError(t, err)
-		require.NoError(t, pw3.SetDistinctCount("id", 1))
+		require.NoError(t, pw3.SetDistinctCount(columnpath.Path{"id"}, 1))
 		ch := &layout.Chunk{ChunkHeader: &format.ColumnChunk{MetaData: &format.ColumnMetaData{NumValues: 2}}}
 		require.NoError(t, pw3.applyDistinctCount(pw3.SchemaHandler.ValueColumns[0], ch))
 		require.NotNil(t, ch.ChunkHeader.MetaData.Statistics)

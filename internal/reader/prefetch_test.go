@@ -400,8 +400,9 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 		empty.releaseAllPrefetchedChunks()
 
 		// Zero-count skip/read and ColumnBufferType guard branches.
-		require.NoError(t, pr.SkipRowsByPath(ctx, pr.SchemaHandler.ValueColumns[0], 0))
-		vals, rls, dls, err := pr.ReadColumnByPath(ctx, pr.SchemaHandler.ValueColumns[0], 0)
+		first := leafFilePath(pr.SchemaHandler, pr.SchemaHandler.ValueColumns[0])
+		require.NoError(t, pr.SkipRowsByPath(ctx, first, 0))
+		vals, rls, dls, err := pr.ReadColumnByPath(ctx, first, 0)
 		require.NoError(t, err)
 		require.Empty(t, vals)
 		require.Empty(t, rls)

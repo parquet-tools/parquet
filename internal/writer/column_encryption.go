@@ -3,10 +3,9 @@ package writer
 import (
 	"errors"
 	"fmt"
-	"strings"
+	"slices"
 
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/internal/common"
 )
 
 // ColumnEncryptionOption selects how WithColumnEncrypted encrypts a column. Only
@@ -72,18 +71,16 @@ func ColumnKeyByMetadata(keyMetadata []byte) ColumnEncryptionOption {
 	return spec
 }
 
-// WithColumnEncrypted encrypts a rootless external path joined by common.ParGoPathDelimiter, with at
-// most one option, the footer key by default. The last call for a path wins.
-func WithColumnEncrypted(path string, opts ...ColumnEncryptionOption) WriterOption {
+// WithColumnEncrypted encrypts the column at path with at most one option, the footer key by
+// default. The last call for a path wins.
+func WithColumnEncrypted(path columnpath.Path, opts ...ColumnEncryptionOption) WriterOption {
+	path = slices.Clone(path)
 	return writerOptionFunc(func(pw *ParquetWriter) {
-		if strings.TrimSpace(path) == "" {
+		if len(path) == 0 {
 			pw.recordOptionError(errors.New("WithColumnEncrypted: path must be non-empty"))
 			return
 		}
 		config := pw.ensureEncryptionConfig()
-		if config.ColumnKeys == nil {
-			config.ColumnKeys = make(map[string]EncryptionColumnKey)
-		}
 		var spec columnEncryptionSpec
 		switch len(opts) {
 		case 0:
@@ -91,20 +88,20 @@ func WithColumnEncrypted(path string, opts ...ColumnEncryptionOption) WriterOpti
 		case 1:
 			// Falling back to the footer key would encrypt with a key the caller never chose.
 			if opts[0] == nil {
-				pw.recordOptionError(fmt.Errorf("WithColumnEncrypted %s: option must not be nil", columnpath.Format(common.StrToPath(path))))
+				pw.recordOptionError(fmt.Errorf("WithColumnEncrypted %s: option must not be nil", path))
 				return
 			}
 			spec = opts[0].columnEncryption()
 		default:
-			pw.recordOptionError(fmt.Errorf("WithColumnEncrypted %s: at most one sub-option allowed, got %d", columnpath.Format(common.StrToPath(path)), len(opts)))
+			pw.recordOptionError(fmt.Errorf("WithColumnEncrypted %s: at most one sub-option allowed, got %d", path, len(opts)))
 			return
 		}
 		if spec.err != nil {
-			pw.recordOptionError(fmt.Errorf("WithColumnEncrypted %s: %w", columnpath.Format(common.StrToPath(path)), spec.err))
+			pw.recordOptionError(fmt.Errorf("WithColumnEncrypted %s: %w", path, spec.err))
 			return
 		}
 
-		var entry EncryptionColumnKey
+		entry := EncryptionColumnKey{Path: slices.Clone(path)}
 		switch spec.kind {
 		case columnKindFooterKey:
 			// zero entry - footer-key sentinel
@@ -115,6 +112,23 @@ func WithColumnEncrypted(path string, opts ...ColumnEncryptionOption) WriterOpti
 			entry.KeyMetadata = spec.keyMetadata
 			// Key intentionally nil - signals retrieve via KeyRetriever.
 		}
-		config.ColumnKeys[path] = entry
+		pw.setColumnKey(config, entry)
 	})
+}
+
+// setColumnKey records entry in config, replacing an earlier entry for the same path.
+func (pw *ParquetWriter) setColumnKey(config *EncryptionConfig, entry EncryptionColumnKey) {
+	if pw.columnKeyIndex == nil {
+		pw.columnKeyIndex = make(map[string]int, len(config.ColumnKeys))
+		for i, prev := range config.ColumnKeys {
+			pw.columnKeyIndex[columnpath.Key(prev.Path)] = i
+		}
+	}
+	id := columnpath.Key(entry.Path)
+	if i, ok := pw.columnKeyIndex[id]; ok {
+		config.ColumnKeys[i] = entry
+		return
+	}
+	pw.columnKeyIndex[id] = len(config.ColumnKeys)
+	config.ColumnKeys = append(config.ColumnKeys, entry)
 }

@@ -10,9 +10,9 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // fileMetadata adds the writer-owned application identifier for serialization.
@@ -217,7 +217,7 @@ func (pw *ParquetWriter) buildChunkMap() (map[string]*layout.Chunk, error) {
 			var err error
 			chunkMap[name], err = layout.PagesToChunk(pages)
 			if err != nil {
-				return nil, fmt.Errorf("convert pages to chunk for column %s: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
+				return nil, fmt.Errorf("convert pages to chunk for column %s: %w", schema.DisplayPath(pw.SchemaHandler, name), err)
 			}
 		}
 		chunk := chunkMap[name]

@@ -68,8 +68,12 @@ type ParquetReader struct {
 	resolvedFooterKey []byte
 	aadPrefix         []byte
 	keyRetriever      KeyRetriever
-	columnKeys        map[string][]byte
+	columnKeys        []columnKeyOption
+	columnKeyIndex    map[string]int // positions in columnKeys by columnpath.Key
 	requireEncryption bool
+	// resolvedColumnKeys holds the configured keys by leaf index in columnKeySchema, the file schema.
+	resolvedColumnKeys map[int32][]byte
+	columnKeySchema    *schema.SchemaHandler
 
 	// Lazy runtime state.
 	keyCache         sync.Map

@@ -3,11 +3,13 @@ package writer
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 )
 
 // applyOptionsForTest applies options to a fresh ParquetWriter and returns its encryption config
@@ -20,24 +22,31 @@ func applyOptionsForTest(opts ...WriterOption) (*EncryptionConfig, []error) {
 	return pw.encryptionConfig, pw.optionErrors
 }
 
+// columnKeyEntry returns the entry keys holds for path, failing the test when there is none.
+func columnKeyEntry(t *testing.T, keys []EncryptionColumnKey, path ...string) EncryptionColumnKey {
+	t.Helper()
+	i := slices.IndexFunc(keys, func(entry EncryptionColumnKey) bool { return slices.Equal(entry.Path, path) })
+	require.GreaterOrEqual(t, i, 0, "no entry for %q", path)
+	return keys[i]
+}
+
 func TestColumnFooterKeyOption(t *testing.T) {
 	t.Parallel()
 
 	cfg, errs := applyOptionsForTest(
-		WithColumnEncrypted("name"),
-		WithColumnEncrypted("score", ColumnFooterKey()),
+		WithColumnEncrypted(columnpath.Path{"name"}),
+		WithColumnEncrypted(columnpath.Path{"score"}, ColumnFooterKey()),
 	)
 	require.Empty(t, errs)
 	require.NotNil(t, cfg)
-	require.Equal(t, EncryptionColumnKey{}, cfg.ColumnKeys[common.PathToStr([]string{"name"})])
-	require.Equal(t, EncryptionColumnKey{}, cfg.ColumnKeys[common.PathToStr([]string{"score"})])
+	require.Equal(t, []EncryptionColumnKey{{Path: columnpath.Path{"name"}}, {Path: columnpath.Path{"score"}}}, cfg.ColumnKeys)
 }
 
 func TestWithColumnEncryptedRejectsEmptyPath(t *testing.T) {
 	t.Parallel()
 
-	for _, path := range []string{"", "   "} {
-		t.Run(path, func(t *testing.T) {
+	for _, path := range []columnpath.Path{nil, {}} {
+		t.Run(fmt.Sprintf("%#v", path), func(t *testing.T) {
 			t.Parallel()
 			cfg, errs := applyOptionsForTest(WithColumnEncrypted(path))
 			require.Nil(t, cfg)
@@ -55,18 +64,18 @@ func TestColumnKeyOption(t *testing.T) {
 
 	t.Run("key only", func(t *testing.T) {
 		t.Parallel()
-		cfg, errs := applyOptionsForTest(WithColumnEncrypted("name", ColumnKey(key)))
+		cfg, errs := applyOptionsForTest(WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(key)))
 		require.Empty(t, errs)
-		entry := cfg.ColumnKeys[common.PathToStr([]string{"name"})]
+		entry := columnKeyEntry(t, cfg.ColumnKeys, "name")
 		require.Equal(t, key, entry.Key)
 		require.Empty(t, entry.KeyMetadata)
 	})
 
 	t.Run("key with stored metadata", func(t *testing.T) {
 		t.Parallel()
-		cfg, errs := applyOptionsForTest(WithColumnEncrypted("name", ColumnKey(key, kmd)))
+		cfg, errs := applyOptionsForTest(WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(key, kmd)))
 		require.Empty(t, errs)
-		entry := cfg.ColumnKeys[common.PathToStr([]string{"name"})]
+		entry := columnKeyEntry(t, cfg.ColumnKeys, "name")
 		require.Equal(t, key, entry.Key)
 		require.Equal(t, kmd, entry.KeyMetadata)
 	})
@@ -75,7 +84,7 @@ func TestColumnKeyOption(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// An empty key must not fall back to the footer key or the key retriever.
-			cfg, errs := applyOptionsForTest(WithColumnEncrypted("name", ColumnKey(empty, kmd)))
+			cfg, errs := applyOptionsForTest(WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(empty, kmd)))
 			require.Len(t, errs, 1)
 			require.ErrorContains(t, errs[0], `WithColumnEncrypted name`)
 			require.ErrorContains(t, errs[0], `ColumnKey: key must not be empty`)
@@ -85,7 +94,7 @@ func TestColumnKeyOption(t *testing.T) {
 
 	t.Run("two metadata args rejected", func(t *testing.T) {
 		t.Parallel()
-		_, errs := applyOptionsForTest(WithColumnEncrypted("name", ColumnKey(key, kmd, kmd)))
+		_, errs := applyOptionsForTest(WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(key, kmd, kmd)))
 		require.Len(t, errs, 1)
 		require.ErrorContains(t, errs[0], `WithColumnEncrypted name`)
 		require.ErrorContains(t, errs[0], "at most one keyMetadata argument accepted, got 2")
@@ -99,16 +108,16 @@ func TestColumnKeyByMetadataOption(t *testing.T) {
 
 	t.Run("valid metadata", func(t *testing.T) {
 		t.Parallel()
-		cfg, errs := applyOptionsForTest(WithColumnEncrypted("name", ColumnKeyByMetadata(kmd)))
+		cfg, errs := applyOptionsForTest(WithColumnEncrypted(columnpath.Path{"name"}, ColumnKeyByMetadata(kmd)))
 		require.Empty(t, errs)
-		entry := cfg.ColumnKeys[common.PathToStr([]string{"name"})]
+		entry := columnKeyEntry(t, cfg.ColumnKeys, "name")
 		require.Empty(t, entry.Key)
 		require.Equal(t, kmd, entry.KeyMetadata)
 	})
 
 	t.Run("nil metadata rejected", func(t *testing.T) {
 		t.Parallel()
-		_, errs := applyOptionsForTest(WithColumnEncrypted("name", ColumnKeyByMetadata(nil)))
+		_, errs := applyOptionsForTest(WithColumnEncrypted(columnpath.Path{"name"}, ColumnKeyByMetadata(nil)))
 		require.Len(t, errs, 1)
 		require.ErrorContains(t, errs[0], `WithColumnEncrypted name`)
 		require.ErrorContains(t, errs[0], "ColumnKeyByMetadata: keyMetadata must be non-empty")
@@ -116,7 +125,7 @@ func TestColumnKeyByMetadataOption(t *testing.T) {
 
 	t.Run("empty metadata rejected", func(t *testing.T) {
 		t.Parallel()
-		_, errs := applyOptionsForTest(WithColumnEncrypted("name", ColumnKeyByMetadata([]byte{})))
+		_, errs := applyOptionsForTest(WithColumnEncrypted(columnpath.Path{"name"}, ColumnKeyByMetadata([]byte{})))
 		require.Len(t, errs, 1)
 		require.ErrorContains(t, errs[0], "ColumnKeyByMetadata: keyMetadata must be non-empty")
 	})
@@ -126,7 +135,7 @@ func TestWithColumnEncryptedMultipleSubOptions(t *testing.T) {
 	t.Parallel()
 
 	_, errs := applyOptionsForTest(
-		WithColumnEncrypted("name", ColumnFooterKey(), ColumnKey([]byte("0123456789abcdef"))),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnFooterKey(), ColumnKey([]byte("0123456789abcdef"))),
 	)
 	require.Len(t, errs, 1)
 	require.ErrorContains(t, errs[0], `WithColumnEncrypted name`)
@@ -136,7 +145,7 @@ func TestWithColumnEncryptedMultipleSubOptions(t *testing.T) {
 func TestWithColumnEncryptedNilOption(t *testing.T) {
 	t.Parallel()
 
-	cfg, errs := applyOptionsForTest(WithColumnEncrypted("name", nil))
+	cfg, errs := applyOptionsForTest(WithColumnEncrypted(columnpath.Path{"name"}, nil))
 	require.Len(t, errs, 1)
 	require.EqualError(t, errs[0], "WithColumnEncrypted name: option must not be nil")
 	require.Empty(t, cfg.ColumnKeys)
@@ -151,34 +160,57 @@ func TestWithColumnEncryptedLastCallWins(t *testing.T) {
 	t.Run("footer-key then column-key", func(t *testing.T) {
 		t.Parallel()
 		cfg, errs := applyOptionsForTest(
-			WithColumnEncrypted("name"),
-			WithColumnEncrypted("name", ColumnKey(key2)),
+			WithColumnEncrypted(columnpath.Path{"name"}),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(key2)),
 		)
 		require.Empty(t, errs)
-		entry := cfg.ColumnKeys[common.PathToStr([]string{"name"})]
+		entry := columnKeyEntry(t, cfg.ColumnKeys, "name")
 		require.Equal(t, key2, entry.Key)
 	})
 
 	t.Run("column-key then footer-key", func(t *testing.T) {
 		t.Parallel()
 		cfg, errs := applyOptionsForTest(
-			WithColumnEncrypted("name", ColumnKey(key1)),
-			WithColumnEncrypted("name"),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(key1)),
+			WithColumnEncrypted(columnpath.Path{"name"}),
 		)
 		require.Empty(t, errs)
-		entry := cfg.ColumnKeys[common.PathToStr([]string{"name"})]
-		require.Equal(t, EncryptionColumnKey{}, entry)
+		require.Equal(t, []EncryptionColumnKey{{Path: columnpath.Path{"name"}}}, cfg.ColumnKeys)
 	})
 
 	t.Run("two column-keys", func(t *testing.T) {
 		t.Parallel()
 		cfg, errs := applyOptionsForTest(
-			WithColumnEncrypted("name", ColumnKey(key1)),
-			WithColumnEncrypted("name", ColumnKey(key2)),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(key1)),
+			WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(key2)),
 		)
 		require.Empty(t, errs)
-		entry := cfg.ColumnKeys[common.PathToStr([]string{"name"})]
+		entry := columnKeyEntry(t, cfg.ColumnKeys, "name")
 		require.Equal(t, key2, entry.Key)
+	})
+
+	t.Run("other paths keep their order", func(t *testing.T) {
+		t.Parallel()
+		cfg, errs := applyOptionsForTest(
+			WithColumnEncrypted(columnpath.Path{"a", "b"}),
+			WithColumnEncrypted(columnpath.Path{"a\x01b"}, ColumnKey(key1)),
+			WithColumnEncrypted(columnpath.Path{"a", "b"}, ColumnKey(key2)),
+		)
+		require.Empty(t, errs)
+		require.Equal(t, []EncryptionColumnKey{
+			{Path: columnpath.Path{"a", "b"}, Key: key2},
+			{Path: columnpath.Path{"a\x01b"}, Key: key1},
+		}, cfg.ColumnKeys)
+	})
+
+	t.Run("caller edits after the call are ignored", func(t *testing.T) {
+		t.Parallel()
+		path := columnpath.Path{"name"}
+		opt := WithColumnEncrypted(path)
+		path[0] = "score"
+		cfg, errs := applyOptionsForTest(opt)
+		require.Empty(t, errs)
+		require.Equal(t, []EncryptionColumnKey{{Path: columnpath.Path{"name"}}}, cfg.ColumnKeys)
 	})
 }
 
@@ -189,14 +221,13 @@ func TestStructLiteralFooterKeySentinel(t *testing.T) {
 	// must produce footer-key encryption, mirroring WithColumnEncrypted(p).
 	cfg := EncryptionConfig{
 		FooterKey: []byte("0123456789abcdef"),
-		ColumnKeys: map[string]EncryptionColumnKey{
-			common.PathToStr([]string{"name"}): {},
+		ColumnKeys: []EncryptionColumnKey{
+			{Path: columnpath.Path{"name"}},
 		},
 	}
 	state, err := newEncryptionState(t.Context(), cfg)
 	require.NoError(t, err)
-	require.Contains(t, state.columnKeys, common.PathToStr([]string{"name"}))
-	require.Equal(t, EncryptionColumnKey{}, state.columnKeys[common.PathToStr([]string{"name"})])
+	require.Equal(t, []EncryptionColumnKey{{Path: columnpath.Path{"name"}}}, state.columnKeyOptions)
 }
 
 func TestNewEncryptionStateAcceptsFooterKeySentinel(t *testing.T) {
@@ -204,13 +235,53 @@ func TestNewEncryptionStateAcceptsFooterKeySentinel(t *testing.T) {
 
 	cfg := EncryptionConfig{
 		FooterKey: []byte("0123456789abcdef"),
-		ColumnKeys: map[string]EncryptionColumnKey{
-			common.PathToStr([]string{"name"}): {}, // footer-key sentinel
+		ColumnKeys: []EncryptionColumnKey{
+			{Path: columnpath.Path{"name"}}, // footer-key sentinel
 		},
 	}
 	state, err := newEncryptionState(t.Context(), cfg)
 	require.NoError(t, err)
-	require.Equal(t, EncryptionColumnKey{}, state.columnKeys[common.PathToStr([]string{"name"})])
+	require.Equal(t, []EncryptionColumnKey{{Path: columnpath.Path{"name"}}}, state.columnKeyOptions)
+}
+
+func TestNewEncryptionStateRejectsDuplicateColumns(t *testing.T) {
+	t.Parallel()
+
+	cfg := EncryptionConfig{
+		FooterKey: []byte("0123456789abcdef"),
+		ColumnKeys: []EncryptionColumnKey{
+			{Path: columnpath.Path{"s", "x\x01y"}},
+			{Path: columnpath.Path{"s", "x", "y"}},
+			{Path: columnpath.Path{"s", "x\x01y"}, Key: []byte("abcdef0123456789")},
+		},
+	}
+	_, err := newEncryptionState(t.Context(), cfg)
+	require.EqualError(t, err, `WithEncryption: ColumnKeys lists column s."x\x01y" more than once`)
+
+	cfg.ColumnKeys = []EncryptionColumnKey{{Path: columnpath.Path{"name"}}, {}}
+	_, err = newEncryptionState(t.Context(), cfg)
+	require.EqualError(t, err, "WithEncryption: ColumnKeys entry 1 has an empty path")
+}
+
+// WithColumnEncrypted adjusts the ColumnKeys that an earlier WithEncryption set, and WithEncryption replaces them.
+func TestWithColumnEncryptedAfterWithEncryption(t *testing.T) {
+	t.Parallel()
+
+	key := []byte("0123456789abcdef")
+	config := EncryptionConfig{ColumnKeys: []EncryptionColumnKey{{Path: columnpath.Path{"a"}}, {Path: columnpath.Path{"b"}}}}
+	cfg, errs := applyOptionsForTest(
+		WithColumnEncrypted(columnpath.Path{"c"}),
+		WithEncryption(config),
+		WithColumnEncrypted(columnpath.Path{"b"}, ColumnKey(key)),
+		WithColumnEncrypted(columnpath.Path{"c"}),
+		WithColumnEncrypted(columnpath.Path{"a"}, ColumnKey(key)),
+	)
+	require.Empty(t, errs)
+	require.Equal(t, []EncryptionColumnKey{
+		{Path: columnpath.Path{"a"}, Key: key},
+		{Path: columnpath.Path{"b"}, Key: key},
+		{Path: columnpath.Path{"c"}},
+	}, cfg.ColumnKeys)
 }
 
 func TestNewEncryptionStateRejectsEmptyColumnRetrieverResult(t *testing.T) {
@@ -218,8 +289,8 @@ func TestNewEncryptionStateRejectsEmptyColumnRetrieverResult(t *testing.T) {
 
 	cfg := EncryptionConfig{
 		FooterKey: []byte("0123456789abcdef"),
-		ColumnKeys: map[string]EncryptionColumnKey{
-			common.PathToStr([]string{"name"}): {KeyMetadata: []byte("name-key")},
+		ColumnKeys: []EncryptionColumnKey{
+			{Path: columnpath.Path{"name"}, KeyMetadata: []byte("name-key")},
 		},
 		KeyRetriever: func(context.Context, []byte) ([]byte, error) { return nil, nil },
 	}
@@ -234,8 +305,8 @@ func TestNewEncryptionStatePropagatesColumnRetrieverError(t *testing.T) {
 	want := errors.New("kms unreachable")
 	cfg := EncryptionConfig{
 		FooterKey: []byte("0123456789abcdef"),
-		ColumnKeys: map[string]EncryptionColumnKey{
-			common.PathToStr([]string{"name"}): {KeyMetadata: []byte("name-key")},
+		ColumnKeys: []EncryptionColumnKey{
+			{Path: columnpath.Path{"name"}, KeyMetadata: []byte("name-key")},
 		},
 		KeyRetriever: func(context.Context, []byte) ([]byte, error) { return nil, want },
 	}
@@ -249,8 +320,8 @@ func TestNewEncryptionStateRejectsByMetadataWithoutRetriever(t *testing.T) {
 
 	cfg := EncryptionConfig{
 		FooterKey: []byte("0123456789abcdef"),
-		ColumnKeys: map[string]EncryptionColumnKey{
-			common.PathToStr([]string{"name"}): {KeyMetadata: []byte("name-key")},
+		ColumnKeys: []EncryptionColumnKey{
+			{Path: columnpath.Path{"name"}, KeyMetadata: []byte("name-key")},
 		},
 		// No KeyRetriever.
 	}
@@ -265,8 +336,8 @@ func TestNewEncryptionStateAcceptsColumnRetrieverSuccess(t *testing.T) {
 	resolved := []byte("abcdef0123456789")
 	cfg := EncryptionConfig{
 		FooterKey: []byte("0123456789abcdef"),
-		ColumnKeys: map[string]EncryptionColumnKey{
-			common.PathToStr([]string{"name"}): {KeyMetadata: []byte("name-key")},
+		ColumnKeys: []EncryptionColumnKey{
+			{Path: columnpath.Path{"name"}, KeyMetadata: []byte("name-key")},
 		},
 		KeyRetriever: func(_ context.Context, md []byte) ([]byte, error) {
 			require.Equal(t, []byte("name-key"), md)
@@ -275,7 +346,7 @@ func TestNewEncryptionStateAcceptsColumnRetrieverSuccess(t *testing.T) {
 	}
 	state, err := newEncryptionState(t.Context(), cfg)
 	require.NoError(t, err)
-	entry := state.columnKeys[common.PathToStr([]string{"name"})]
+	entry := columnKeyEntry(t, state.columnKeyOptions, "name")
 	require.Equal(t, resolved, entry.Key)
 	require.Equal(t, []byte("name-key"), entry.KeyMetadata)
 }
@@ -290,7 +361,7 @@ func TestColumnKeyByMetadataWritesColumnCryptoMetadata(t *testing.T) {
 	pw, _, err := createTestParquetWriter(
 		new(encryptedWriterRecord),
 		WithFooterKey(footerKey),
-		WithColumnEncrypted("name", ColumnKeyByMetadata(keyMetadata)),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKeyByMetadata(keyMetadata)),
 		WithKeyRetriever(func(_ context.Context, md []byte) ([]byte, error) {
 			require.Equal(t, keyMetadata, md)
 			return resolved, nil
@@ -318,7 +389,7 @@ func TestOptionErrorsSurfaceFromNewParquetWriter(t *testing.T) {
 	_, _, err := createTestParquetWriter(
 		new(encryptedWriterRecord),
 		WithFooterKey([]byte("0123456789abcdef")),
-		WithColumnEncrypted("name", ColumnKey(nil)),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nil)),
 	)
 	require.Error(t, err)
 	require.ErrorContains(t, err, `WithColumnEncrypted name`)
@@ -331,8 +402,8 @@ func TestOptionErrorsRenderOnOneLine(t *testing.T) {
 	_, _, err := createTestParquetWriter(
 		new(encryptedWriterRecord),
 		WithFooterKey([]byte("0123456789abcdef")),
-		WithColumnEncrypted("name", ColumnKey(nil)),
-		WithColumnEncrypted("a\nb", ColumnKey(nil)),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nil)),
+		WithColumnEncrypted(columnpath.Path{"a\nb"}, ColumnKey(nil)),
 	)
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "\n")

@@ -1578,7 +1578,6 @@ func TestColumnElement(t *testing.T) {
 	sh := &schema.SchemaHandler{
 		SchemaElements: []*format.SchemaElement{{Name: "root"}, col, nil},
 		MapIndex:       map[string]int32{"Root": 0, "Root\x01Col": 1, "Root\x01Nil": 2, "Root\x01Far": 3, "Root\x01Neg": -1},
-		InPathToExPath: map[string]string{"Root\x01Col": "root\x01col"},
 	}
 	testCases := map[string]struct {
 		path   string

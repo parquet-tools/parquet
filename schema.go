@@ -1,11 +1,12 @@
 package parquet
 
 import (
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	ischema "github.com/parquet-tools/parquet/internal/schema"
 )
 
-// PathDelimiter separates path segments in internal column path strings.
-const PathDelimiter = ischema.PathDelimiter
+// ColumnPath names a column by its file field names below the schema root, such as ColumnPath{"address", "city"}.
+type ColumnPath = columnpath.Path
 
 // SchemaHandler holds a Parquet schema tree, column index mappings, and value-column paths.
 type SchemaHandler = ischema.SchemaHandler
@@ -22,14 +23,7 @@ type Item = ischema.Item
 // JSONSchemaItemType represents a node in a JSON schema definition.
 type JSONSchemaItemType = ischema.JSONSchemaItemType
 
-// PathMapType maps hierarchical schema paths to internal indices.
-type PathMapType = ischema.PathMapType
-
 var (
-	// PathToStr joins path segments using PathDelimiter.
-	PathToStr = ischema.PathToStr
-	// StrToPath splits a PathDelimiter-separated path string into segments.
-	StrToPath = ischema.StrToPath
 	// StringToVariableName converts a schema field name to an exported Go identifier.
 	StringToVariableName = ischema.StringToVariableName
 	// NewSchemaHandlerFromJSON builds a SchemaHandler from a JSON schema document.
@@ -62,8 +56,6 @@ var (
 	NewItem = ischema.NewItem
 	// NewJSONSchemaItem creates an empty JSONSchemaItemType.
 	NewJSONSchemaItem = ischema.NewJSONSchemaItem
-	// NewPathMap creates a PathMapType rooted at path.
-	NewPathMap = ischema.NewPathMap
 	// GetKeyTagMap extracts the map-key Tag from a MAP column Tag.
 	GetKeyTagMap = ischema.GetKeyTagMap
 	// GetValueTagMap extracts the element/value Tag from a LIST or MAP column Tag.

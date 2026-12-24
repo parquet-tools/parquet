@@ -78,9 +78,9 @@ func main() {
 	cn := cr.NumRows()
 	// "." is an ordinary character in a name, so "b.c" is a single component:
 	// this addresses the column literally named b.c, distinct from the nested b -> c.
-	v1, _, _, _ := cr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b.c"}), cn)
-	v2, _, _, _ := cr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "b", "c"}), cn)
-	v3, _, _, _ := cr.ReadColumnByPath(context.Background(), parquet.PathToStr([]string{"parquet_go_root", "c"}), cn)
+	v1, _, _, _ := cr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"b.c"}, cn)
+	v2, _, _, _ := cr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"b", "c"}, cn)
+	v3, _, _, _ := cr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"c"}, cn)
 	log.Println(v1, v2, v3)
 
 	_ = cr.CloseContext(context.Background())

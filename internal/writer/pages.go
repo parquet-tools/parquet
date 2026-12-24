@@ -5,9 +5,9 @@ import (
 	"sync"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func (pw *ParquetWriter) tableCompressionCodec(table *layout.Table) format.CompressionCodec {
@@ -27,7 +27,7 @@ func (pw *ParquetWriter) tableToPlainPages(name string, table *layout.Table, com
 		Compressor:      compressor,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("build data pages for column [%s]: %w", columnpath.FromInternal(pw.SchemaHandler.InPathToExPath, name), err)
+		return nil, fmt.Errorf("build data pages for column [%s]: %w", schema.DisplayPath(pw.SchemaHandler, name), err)
 	}
 	return pages, nil
 }

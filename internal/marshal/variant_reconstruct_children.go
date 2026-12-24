@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func (r *variantReconstructor) findChildTables(pathPrefix string) map[string][]*layout.Table {
@@ -57,7 +57,7 @@ func (r *variantReconstructor) reconstructChildValues(pathPrefix, childName stri
 	childPath := pathPrefix + common.ParGoPathDelimiter + childName
 	val, err := r.reconstructValue(childPath, rowIdx, tableBgn, tableEnd, metadata)
 	if err != nil {
-		return nil, false, fmt.Errorf("reconstruct child %s: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, childPath), err)
+		return nil, false, fmt.Errorf("reconstruct child %s: %w", schema.DisplayPath(r.SchemaHandler, childPath), err)
 	}
 	if slice, ok := val.([]any); ok {
 		return slice, true, nil
@@ -73,7 +73,7 @@ func (r *variantReconstructor) isChildTablesRepeated(childTables map[string][]*l
 		for _, table := range tables {
 			maxRL, err := r.SchemaHandler.MaxRepetitionLevel(table.Path)
 			if err != nil {
-				return false, fmt.Errorf("max repetition level for %v: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, common.PathToStr(table.Path)), err)
+				return false, fmt.Errorf("max repetition level for %v: %w", schema.DisplayPath(r.SchemaHandler, common.PathToStr(table.Path)), err)
 			}
 			if maxRL > r.elementLevel {
 				return true, nil
@@ -89,7 +89,7 @@ func (r *variantReconstructor) reconstructElementChildren(
 ) (any, error) {
 	tableValues, maxLen, err := r.collectChildValues(pathPrefix, rowIdx, tableBgn, tableEnd, metadata, childTables)
 	if err != nil {
-		return nil, fmt.Errorf("collect child values for %s: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, pathPrefix), err)
+		return nil, fmt.Errorf("collect child values for %s: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
 	}
 	if maxLen == 0 {
 		return nil, nil
@@ -118,7 +118,7 @@ func (r *variantReconstructor) collectChildValues(
 		childPath := pathPrefix + common.ParGoPathDelimiter + childName
 		val, err := r.reconstructValue(childPath, rowIdx, tableBgn, tableEnd, metadata)
 		if err != nil {
-			return nil, 0, fmt.Errorf("reconstruct child %s: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, childPath), err)
+			return nil, 0, fmt.Errorf("reconstruct child %s: %w", schema.DisplayPath(r.SchemaHandler, childPath), err)
 		}
 		if slice, ok := val.([]any); ok {
 			tableValues[childName] = slice
@@ -155,7 +155,7 @@ func (r *variantReconstructor) reconstructMapChildren(
 		childPath := pathPrefix + common.ParGoPathDelimiter + childName
 		val, err := r.reconstructValue(childPath, rowIdx, tableBgn, tableEnd, metadata)
 		if err != nil {
-			return nil, fmt.Errorf("reconstruct map child %s: %w", columnpath.FromInternal(r.SchemaHandler.InPathToExPath, childPath), err)
+			return nil, fmt.Errorf("reconstruct map child %s: %w", schema.DisplayPath(r.SchemaHandler, childPath), err)
 		}
 		if val == nil {
 			continue

@@ -42,7 +42,7 @@ func TestNewColumnReader(t *testing.T) {
 
 func TestColumnReaderReadAndSkip(t *testing.T) {
 	data := writeSampleStudents(t, 25)
-	idPath := parquet.PathToStr([]string{"parquet_go_root", "id"})
+	idPath := parquet.ColumnPath{"id"}
 	testCases := map[string]struct {
 		skip func(ctx context.Context, cr *parquet.ColumnReader, num int64) error
 		read func(ctx context.Context, cr *parquet.ColumnReader, num int64) ([]any, []int32, []int32, error)
@@ -124,7 +124,7 @@ func TestColumnReaderReadAndSkip(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { require.NoError(t, cr.Close()) }()
 
-		missing := parquet.PathToStr([]string{"parquet_go_root", "missing"})
+		missing := parquet.ColumnPath{"missing"}
 		_, _, _, err = cr.ReadColumnByPath(ctx, missing, 1)
 		require.Error(t, err)
 		require.Error(t, cr.SkipRowsByPath(ctx, missing, 1))
@@ -136,7 +136,7 @@ func TestColumnReaderReadAndSkip(t *testing.T) {
 
 func TestOpenColumnFile(t *testing.T) {
 	path := writeSampleFile(t, 25)
-	idPath := parquet.PathToStr([]string{"parquet_go_root", "id"})
+	idPath := parquet.ColumnPath{"id"}
 	testCases := map[string]struct {
 		path   string
 		opts   []parquet.ReaderOption

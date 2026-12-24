@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/writer"
@@ -37,7 +37,7 @@ func TestApplyReaderDefaults_AppliesOptions(t *testing.T) {
 		WithFooterKey([]byte("footer-key")),
 		WithAADPrefix([]byte("aad")),
 		WithRequireEncryption(true),
-		WithColumnKey(common.PathToStr([]string{"a", "b"}), []byte("col-key")),
+		WithColumnKey(columnpath.Path{"a", "b"}, []byte("col-key")),
 	}
 	require.NoError(t, applyReaderDefaults(pr, opts))
 
@@ -47,7 +47,7 @@ func TestApplyReaderDefaults_AppliesOptions(t *testing.T) {
 	require.Equal(t, []byte("footer-key"), pr.footerKey)
 	require.Equal(t, []byte("aad"), pr.aadPrefix)
 	require.True(t, pr.requireEncryption)
-	require.Equal(t, []byte("col-key"), pr.columnKeys[common.PathToStr([]string{"a", "b"})])
+	require.Equal(t, []columnKeyOption{{path: columnpath.Path{"a", "b"}, key: []byte("col-key")}}, pr.columnKeys)
 }
 
 func TestApplyReaderDefaults_InvalidNP(t *testing.T) {
@@ -104,19 +104,20 @@ func TestWithColumnKey_MultipleColumns(t *testing.T) {
 
 	pr := &ParquetReader{}
 	opts := []ReaderOption{
-		WithColumnKey(common.PathToStr([]string{"a", "b"}), []byte("key1")),
-		WithColumnKey(common.PathToStr([]string{"c", "d"}), []byte("key2")),
+		WithColumnKey(columnpath.Path{"a", "b"}, []byte("key1")),
+		WithColumnKey(columnpath.Path{"c", "d"}, []byte("key2")),
 	}
 	require.NoError(t, applyReaderDefaults(pr, opts))
-	require.Len(t, pr.columnKeys, 2)
-	require.Equal(t, []byte("key1"), pr.columnKeys[common.PathToStr([]string{"a", "b"})])
-	require.Equal(t, []byte("key2"), pr.columnKeys[common.PathToStr([]string{"c", "d"})])
+	require.Equal(t, []columnKeyOption{
+		{path: columnpath.Path{"a", "b"}, key: []byte("key1")},
+		{path: columnpath.Path{"c", "d"}, key: []byte("key2")},
+	}, pr.columnKeys)
 }
 
 func TestKeyOptionsCopyInput(t *testing.T) {
 	t.Parallel()
 
-	path := common.PathToStr([]string{"a", "b"})
+	path := columnpath.Path{"a", "b"}
 	tests := []struct {
 		name   string
 		option func([]byte) ReaderOption
@@ -124,7 +125,7 @@ func TestKeyOptionsCopyInput(t *testing.T) {
 	}{
 		{"WithFooterKey", WithFooterKey, func(pr *ParquetReader) []byte { return pr.footerKey }},
 		{"WithAADPrefix", WithAADPrefix, func(pr *ParquetReader) []byte { return pr.aadPrefix }},
-		{"WithColumnKey", func(b []byte) ReaderOption { return WithColumnKey(path, b) }, func(pr *ParquetReader) []byte { return pr.columnKeys[path] }},
+		{"WithColumnKey", func(b []byte) ReaderOption { return WithColumnKey(path, b) }, func(pr *ParquetReader) []byte { return pr.columnKeys[0].key }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -218,7 +219,7 @@ func writeSizeLimitFile(t *testing.T, footerKey []byte, codec format.Compression
 	}
 	if footerKey != nil {
 		opts = append(opts, writer.WithFooterKey(footerKey), writer.WithAADFileUnique([]byte("size-limit-test")),
-			writer.WithColumnEncrypted("delta"), writer.WithColumnEncrypted("plain"), writer.WithColumnEncrypted("dict"))
+			writer.WithColumnEncrypted(columnpath.Path{"delta"}), writer.WithColumnEncrypted(columnpath.Path{"plain"}), writer.WithColumnEncrypted(columnpath.Path{"dict"}))
 	}
 	ctx := context.Background()
 	pw, err := writer.NewParquetWriter(ctx, &buf, new(sizeLimitRecord), opts...)

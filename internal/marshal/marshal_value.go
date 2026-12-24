@@ -6,7 +6,6 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -14,7 +13,7 @@ import (
 )
 
 func unknownColumnError(sh *schema.SchemaHandler, path string) error {
-	return fmt.Errorf("UNKNOWN column %s must have nil value, got non-nil", columnpath.FromInternal(sh.InPathToExPath, path))
+	return fmt.Errorf("UNKNOWN column %s must have nil value, got non-nil", schema.DisplayPath(sh, path))
 }
 
 // handleUnknown enforces that UNKNOWN logical type columns always receive nil values.
@@ -34,16 +33,16 @@ func handleUnknown(node *jsonNode, se *format.SchemaElement, res map[string]*lay
 }
 
 // handleVariant writes a JSON value to a VARIANT column's metadata and value.
-func handleVariant(node *jsonNode, schema *format.SchemaElement, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler) (bool, error) {
-	if schema.LogicalType == nil || schema.LogicalType.VARIANT == nil {
+func handleVariant(node *jsonNode, element *format.SchemaElement, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler) (bool, error) {
+	if element.LogicalType == nil || element.LogicalType.VARIANT == nil {
 		return false, nil
 	}
 
 	childDL, err := schemaHandler.MaxDefinitionLevel(common.StrToPath(node.PathMap.Path))
 	if err != nil {
-		return true, fmt.Errorf("max definition level for variant %s: %w", columnpath.FromInternal(schemaHandler.InPathToExPath, node.PathMap.Path), err)
+		return true, fmt.Errorf("max definition level for variant %s: %w", schema.DisplayPath(schemaHandler, node.PathMap.Path), err)
 	}
-	if schema.GetRepetitionType() == format.FieldRepetitionType_REPEATED && node.DL < childDL && node.Val.Kind() == reflect.Slice {
+	if element.GetRepetitionType() == format.FieldRepetitionType_REPEATED && node.DL < childDL && node.Val.Kind() == reflect.Slice {
 		// processJSONNode stacks the elements as for any REPEATED field, and each comes back here.
 		return false, nil
 	}
@@ -74,7 +73,7 @@ func handleVariant(node *jsonNode, schema *format.SchemaElement, res map[string]
 	appendChild := func(path string, value []byte) error {
 		table := res[path]
 		if table == nil {
-			return fmt.Errorf("VARIANT child %s has no table", columnpath.FromInternal(schemaHandler.InPathToExPath, path))
+			return fmt.Errorf("VARIANT child %s has no table", schema.DisplayPath(schemaHandler, path))
 		}
 		table.Values = append(table.Values, string(value))
 		table.DefinitionLevels = append(table.DefinitionLevels, childDL)

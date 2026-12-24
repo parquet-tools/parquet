@@ -4,31 +4,45 @@ import (
 	"bytes"
 	"context"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
 
-func TestResolveColumnKeyMatchesPathForms(t *testing.T) {
+func TestResolveColumnKey(t *testing.T) {
 	t.Parallel()
 
 	key := []byte("0123456789abcdef")
+	fileSchema, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+		{Name: common.ParGoRootExName, NumChildren: common.ToPtr(int32(3))},
+		{Name: "name", Type: common.ToPtr(format.Type_BYTE_ARRAY)},
+		{Name: "a\x01b", Type: common.ToPtr(format.Type_INT32)},
+		{Name: "a", NumChildren: common.ToPtr(int32(1))},
+		{Name: "b", Type: common.ToPtr(format.Type_INT32)},
+	})
+	require.NoError(t, err)
 	tests := []struct {
-		name           string
-		configuredPath string
-		cryptoPath     []string
+		name       string
+		configured columnpath.Path
+		cryptoPath []string
+		resolveErr string // from resolving the configured path against the file schema
+		found      bool
 	}{
-		{
-			name:           "leaf path",
-			configuredPath: "name",
-			cryptoPath:     []string{"name"},
-		},
+		{name: "leaf path", configured: columnpath.Path{"name"}, cryptoPath: []string{"name"}, found: true},
+		{name: "delimiter in a name", configured: columnpath.Path{"a\x01b"}, cryptoPath: []string{"a\x01b"}, found: true},
+		{name: "nested path beside a delimiter name", configured: columnpath.Path{"a", "b"}, cryptoPath: []string{"a", "b"}, found: true},
+		{name: "delimiter name does not match the nested path", configured: columnpath.Path{"a\x01b"}, cryptoPath: []string{"a", "b"}},
+		{name: "metadata root prefix does not match leaf path", configured: columnpath.Path{"name"}, cryptoPath: []string{common.ParGoRootExName, "name"}},
+		{name: "configured root prefix", configured: columnpath.Path{common.ParGoRootExName, "name"}, resolveErr: "WithColumnKey: path parquet_go_root.name does not match any schema column"},
+		{name: "go field name", configured: columnpath.Path{"Name"}, resolveErr: "WithColumnKey: path Name does not match any schema column"},
+		{name: "group", configured: columnpath.Path{"a"}, resolveErr: "WithColumnKey: path a does not match any schema column"},
 	}
 
 	for _, tt := range tests {
@@ -36,51 +50,122 @@ func TestResolveColumnKeyMatchesPathForms(t *testing.T) {
 			t.Parallel()
 
 			pr := &ParquetReader{}
-			applyReaderOptionsForTest(t, pr, WithColumnKey(tt.configuredPath, key))
-
+			applyReaderOptionsForTest(t, pr, WithColumnKey(tt.configured, key))
+			err := pr.resolveColumnKeyPaths(fileSchema)
+			if tt.resolveErr != "" {
+				require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+				require.EqualError(t, err, tt.resolveErr)
+				return
+			}
+			require.NoError(t, err)
 			got, err := pr.resolveColumnKey(columnKeyChunk(tt.cryptoPath))
+			if !tt.found {
+				require.ErrorIs(t, err, ErrColumnKeyRequired)
+				require.ErrorContains(t, err, "for column "+columnpath.Format(tt.cryptoPath))
+				return
+			}
 			require.NoError(t, err)
 			require.Equal(t, key, got)
 		})
 	}
 }
 
-func TestResolveColumnKeyDoesNotStripRootNames(t *testing.T) {
-	t.Parallel()
-
-	key := []byte("0123456789abcdef")
-
-	t.Run("configured root prefix does not match leaf path", func(t *testing.T) {
-		t.Parallel()
-
-		pr := &ParquetReader{}
-		applyReaderOptionsForTest(t, pr, WithColumnKey(common.PathToStr([]string{common.ParGoRootExName, "name"}), key))
-
-		_, err := pr.resolveColumnKey(columnKeyChunk([]string{"name"}))
-		require.ErrorIs(t, err, ErrColumnKeyRequired)
+// Siblings sharing a name leave the paths below them usable, and a key resolved by case still serves the chunk.
+func TestColumnKeySharedParent(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+		{Name: "root", NumChildren: common.ToPtr(int32(2))},
+		{Name: "g", NumChildren: common.ToPtr(int32(1))},
+		{Name: "a", Type: common.ToPtr(format.Type_INT64)},
+		{Name: "g", NumChildren: common.ToPtr(int32(1))},
+		{Name: "b", Type: common.ToPtr(format.Type_INT64)},
 	})
-
-	t.Run("metadata root prefix does not match leaf path", func(t *testing.T) {
-		t.Parallel()
-
-		pr := &ParquetReader{}
-		applyReaderOptionsForTest(t, pr, WithColumnKey("name", key))
-
-		_, err := pr.resolveColumnKey(columnKeyChunk([]string{common.ParGoRootExName, "name"}))
-		require.ErrorIs(t, err, ErrColumnKeyRequired)
-		require.ErrorContains(t, err, "for column "+common.ParGoRootExName+".name")
-	})
+	require.NoError(t, err)
+	keyA, keyB := []byte("0123456789abcdef"), []byte("abcdef0123456789")
+	for _, tc := range []struct {
+		name            string
+		caseInsensitive bool
+		pathA           columnpath.Path
+	}{
+		{"exact", false, columnpath.Path{"g", "a"}},
+		{"case-folded", true, columnpath.Path{"G", "A"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pr := &ParquetReader{}
+			applyReaderOptionsForTest(t, pr, WithCaseInsensitive(tc.caseInsensitive),
+				WithColumnKey(tc.pathA, keyA), WithColumnKey(columnpath.Path{"g", "b"}, keyB))
+			require.NoError(t, pr.resolveColumnKeyPaths(sh))
+			for path, want := range map[string][]byte{"a": keyA, "b": keyB} {
+				got, err := pr.resolveColumnKey(columnKeyChunk([]string{"g", path}))
+				require.NoError(t, err)
+				require.Equal(t, want, got)
+			}
+		})
+	}
+	pr := &ParquetReader{}
+	applyReaderOptionsForTest(t, pr, WithColumnKey(columnpath.Path{"g"}, keyA))
+	// Both g elements are groups, so g names no column rather than several.
+	require.EqualError(t, pr.resolveColumnKeyPaths(sh), "WithColumnKey: path g does not match any schema column")
 }
 
-func TestResolveColumnKeyRejectsGoFieldName(t *testing.T) {
-	t.Parallel()
+// A leaf sharing its path with a group keeps its key, both when the key is resolved and when it is looked up.
+func TestColumnKeyLeafBesideGroup(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+		{Name: "root", NumChildren: common.ToPtr(int32(2))},
+		{Name: "c", NumChildren: common.ToPtr(int32(1))},
+		{Name: "d", Type: common.ToPtr(format.Type_INT32)},
+		{Name: "c", Type: common.ToPtr(format.Type_INT32)},
+	})
+	require.NoError(t, err)
+	key := []byte("0123456789abcdef")
+	for _, caseInsensitive := range []bool{false, true} {
+		pr := &ParquetReader{}
+		applyReaderOptionsForTest(t, pr, WithCaseInsensitive(caseInsensitive), WithColumnKey(columnpath.Path{"c"}, key))
+		require.NoError(t, pr.resolveColumnKeyPaths(sh))
+		got, err := pr.resolveColumnKey(columnKeyChunk([]string{"c"}))
+		require.NoError(t, err)
+		require.Equal(t, key, got)
+		_, err = pr.resolveColumnKey(columnKeyChunk([]string{"c", "d"}))
+		require.ErrorIs(t, err, ErrColumnKeyRequired)
+	}
+}
 
+// A root without columns is no leaf, so an empty path names no column even when case is ignored.
+func TestColumnKeyColumnlessRoot(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{{Name: "root"}})
+	require.NoError(t, err)
+	for _, caseInsensitive := range []bool{false, true} {
+		pr := &ParquetReader{}
+		applyReaderOptionsForTest(t, pr, WithCaseInsensitive(caseInsensitive), WithColumnKey(nil, []byte("0123456789abcdef")))
+		err := pr.resolveColumnKeyPaths(sh)
+		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+		require.EqualError(t, err, "WithColumnKey: path  does not match any schema column")
+	}
+}
+
+func TestResolveColumnKeyPathsRejectsFoldedDuplicates(t *testing.T) {
 	pr := &ParquetReader{}
-	applyReaderOptionsForTest(t, pr, WithColumnKey("Name", []byte("0123456789abcdef")))
+	applyReaderOptionsForTest(t, pr, WithCaseInsensitive(true),
+		WithColumnKey(columnpath.Path{"leaf"}, []byte("0123456789abcdef")), WithColumnKey(columnpath.Path{"LEAF"}, []byte("abcdef0123456789")))
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+		{Name: "root", NumChildren: common.ToPtr(int32(1))},
+		{Name: "leaf", Type: common.ToPtr(format.Type_INT64)},
+	})
+	require.NoError(t, err)
+	err = pr.resolveColumnKeyPaths(sh)
+	require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+	require.EqualError(t, err, "WithColumnKey: multiple configured paths resolve to schema column leaf")
+}
 
-	_, err := pr.resolveColumnKey(columnKeyChunk([]string{"name"}))
-	require.ErrorIs(t, err, ErrColumnKeyRequired)
-	require.ErrorContains(t, err, "for column name")
+func TestWithColumnKeyLastCallWins(t *testing.T) {
+	pr := &ParquetReader{}
+	path := columnpath.Path{"a", "b"}
+	applyReaderOptionsForTest(t, pr, WithColumnKey(path, []byte("first")), WithColumnKey(columnpath.Path{"a\x01b"}, []byte("other")), WithColumnKey(path, []byte("second")))
+	// The option copies its path, so a later change by the caller has no effect.
+	path[0] = "z"
+	require.Equal(t, []columnKeyOption{
+		{path: columnpath.Path{"a", "b"}, key: []byte("second")},
+		{path: columnpath.Path{"a\x01b"}, key: []byte("other")},
+	}, pr.columnKeys)
 }
 
 func TestNewParquetReaderRejectsUnknownColumnKeyPath(t *testing.T) {
@@ -92,12 +177,13 @@ func TestNewParquetReaderRejectsUnknownColumnKeyPath(t *testing.T) {
 
 	tests := []struct {
 		name string
-		path string
+		path columnpath.Path
 	}{
-		{name: "invalid leaf", path: "invalid_name"},
-		{name: "bare root", path: common.ParGoRootExName},
-		{name: "root-prefixed leaf", path: common.PathToStr([]string{common.ParGoRootExName, "name"})},
-		{name: "go field name", path: "Name"},
+		{name: "invalid leaf", path: columnpath.Path{"invalid_name"}},
+		{name: "bare root", path: columnpath.Path{common.ParGoRootExName}},
+		{name: "root-prefixed leaf", path: columnpath.Path{common.ParGoRootExName, "name"}},
+		{name: "go field name", path: columnpath.Path{"Name"}},
+		{name: "empty path", path: columnpath.Path{}},
 	}
 
 	for _, tt := range tests {
@@ -112,7 +198,7 @@ func TestNewParquetReaderRejectsUnknownColumnKeyPath(t *testing.T) {
 			require.Error(t, err)
 			require.ErrorContains(t, err, "WithColumnKey")
 			// Errors display path components joined by "." for readability.
-			require.ErrorContains(t, err, strings.ReplaceAll(tt.path, common.ParGoPathDelimiter, "."))
+			require.ErrorContains(t, err, "path "+tt.path.String()+" does not match")
 		})
 	}
 }
@@ -127,7 +213,7 @@ func TestNewParquetColumnReaderRejectsUnknownColumnKeyPath(t *testing.T) {
 	_, err := NewParquetColumnReader(
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		WithFooterKey(footerKey),
-		WithColumnKey("invalid_name", nameKey),
+		WithColumnKey(columnpath.Path{"invalid_name"}, nameKey),
 	)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "WithColumnKey")
@@ -143,44 +229,44 @@ func TestNewParquetReaderColumnKeyCaseInsensitiveCombinations(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		path    string
+		path    columnpath.Path
 		opts    []ReaderOption
 		wantErr bool
 	}{
 		{
 			name: "exact path default case-sensitive",
-			path: "name",
+			path: columnpath.Path{"name"},
 		},
 		{
 			name:    "case mismatch default case-sensitive",
-			path:    "NAME",
+			path:    columnpath.Path{"NAME"},
 			wantErr: true,
 		},
 		{
 			name:    "case mismatch explicitly case-sensitive",
-			path:    "NAME",
+			path:    columnpath.Path{"NAME"},
 			opts:    []ReaderOption{WithCaseInsensitive(false)},
 			wantErr: true,
 		},
 		{
 			name: "case mismatch case-insensitive",
-			path: "NAME",
+			path: columnpath.Path{"NAME"},
 			opts: []ReaderOption{WithCaseInsensitive(true)},
 		},
 		{
 			name:    "case mismatch last false wins",
-			path:    "NAME",
+			path:    columnpath.Path{"NAME"},
 			opts:    []ReaderOption{WithCaseInsensitive(true), WithCaseInsensitive(false)},
 			wantErr: true,
 		},
 		{
 			name: "case mismatch last true wins",
-			path: "NAME",
+			path: columnpath.Path{"NAME"},
 			opts: []ReaderOption{WithCaseInsensitive(false), WithCaseInsensitive(true)},
 		},
 		{
 			name:    "nonmatching path rejected",
-			path:    "invalid_name",
+			path:    columnpath.Path{"invalid_name"},
 			opts:    []ReaderOption{WithCaseInsensitive(true)},
 			wantErr: true,
 		},
@@ -203,7 +289,7 @@ func TestNewParquetReaderColumnKeyCaseInsensitiveCombinations(t *testing.T) {
 			if tt.wantErr {
 				require.Error(t, err)
 				require.ErrorContains(t, err, "WithColumnKey")
-				require.ErrorContains(t, err, tt.path)
+				require.ErrorContains(t, err, tt.path.String())
 				return
 			}
 			require.NoError(t, err)
@@ -227,7 +313,7 @@ func TestNewParquetReaderAcceptsColumnNamedLikeRoot(t *testing.T) {
 		context.Background(), bytes.NewReader(data), int64(len(data)),
 		new(columnKeyRootNamedTestRecord),
 		WithFooterKey(footerKey),
-		WithColumnKey(common.PathToStr([]string{common.ParGoRootExName, "name"}), nameKey),
+		WithColumnKey(columnpath.Path{common.ParGoRootExName, "name"}, nameKey),
 	)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
@@ -260,7 +346,7 @@ func TestColumnKeysNameFileColumns(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
 			pr, err := NewParquetReader(ctx, bytes.NewReader(tt.data), int64(len(tt.data)), tt.obj,
-				WithFooterKey(footerKey), WithColumnKey("name", nameKey))
+				WithFooterKey(footerKey), WithColumnKey(columnpath.Path{"name"}, nameKey))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 			if tt.setSchema != "" {
@@ -302,7 +388,7 @@ func writeColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []byte {
 		context.Background(), &buf,
 		new(columnKeyTestRecord),
 		writer.WithFooterKey(footerKey),
-		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey)),
+		writer.WithColumnEncrypted(columnpath.Path{"name"}, writer.ColumnKey(nameKey)),
 		writer.WithAADFileUnique([]byte("column-key-test")),
 	)
 	require.NoError(t, err)
@@ -326,7 +412,7 @@ func writeJSONColumnKeyTestFile(t *testing.T, root string, footerKey, nameKey []
 	var buf bytes.Buffer
 	pw, err := writer.NewJSONWriter(ctx, columnKeyJSONSchema(root), &buf,
 		writer.WithFooterKey(footerKey),
-		writer.WithColumnEncrypted("name", writer.ColumnKey(nameKey)),
+		writer.WithColumnEncrypted(columnpath.Path{"name"}, writer.ColumnKey(nameKey)),
 	)
 	require.NoError(t, err)
 	require.NoError(t, pw.Write(ctx, `{"ID":1,"Name":"alpha"}`))
@@ -343,7 +429,7 @@ func writeRootNamedColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []
 		context.Background(), &buf,
 		new(columnKeyRootNamedTestRecord),
 		writer.WithFooterKey(footerKey),
-		writer.WithColumnEncrypted(common.PathToStr([]string{common.ParGoRootExName, "name"}), writer.ColumnKey(nameKey)),
+		writer.WithColumnEncrypted(columnpath.Path{common.ParGoRootExName, "name"}, writer.ColumnKey(nameKey)),
 		writer.WithAADFileUnique([]byte("root-named-column-key-test")),
 	)
 	require.NoError(t, err)
@@ -352,6 +438,18 @@ func writeRootNamedColumnKeyTestFile(t *testing.T, footerKey, nameKey []byte) []
 	//nolint:staticcheck
 	require.NoError(t, pw.WriteStop(context.Background()))
 	return buf.Bytes()
+}
+
+// resolveTestColumnKeys resolves pr's configured keys, as ReadFooter does, against a file schema whose root holds the named leaves.
+func resolveTestColumnKeys(t *testing.T, pr *ParquetReader, leaves ...string) {
+	t.Helper()
+	elements := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(len(leaves)))}}
+	for _, name := range leaves {
+		elements = append(elements, &format.SchemaElement{Name: name, Type: common.ToPtr(format.Type_INT64)})
+	}
+	sh, err := schema.NewSchemaHandlerFromSchemaList(elements)
+	require.NoError(t, err)
+	require.NoError(t, pr.resolveColumnKeyPaths(sh))
 }
 
 func columnKeyChunk(path []string) *format.ColumnChunk {
@@ -383,17 +481,15 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 	footerKey := []byte("0123456789abcdef")
 	colKey := []byte("abcdef0123456789")
 
-	literalRootless := common.PathToStr([]string{"a.b"})
-	nestedRootless := common.PathToStr([]string{"a", "b"})
-	literalFull := common.PathToStr([]string{common.ParGoRootExName, "a.b"})
-	nestedFull := common.PathToStr([]string{common.ParGoRootExName, "a", "b"})
+	literal := columnpath.Path{"a.b"}
+	nested := columnpath.Path{"a", "b"}
 
 	const literalV0, literalV1 = int32(100), int32(101)
 	const nestedV0, nestedV1 = int32(200), int32(201)
 
-	// Encrypts exactly the column named by encRootless; a plaintext footer lets a
+	// Encrypts exactly the column at encrypted; a plaintext footer lets a
 	// keyless reader still open the file and touch the other, plaintext column.
-	writeFile := func(t *testing.T, encRootless string) []byte {
+	writeFile := func(t *testing.T, encrypted columnpath.Path) []byte {
 		t.Helper()
 		var buf bytes.Buffer
 		//nolint:staticcheck
@@ -404,7 +500,7 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 			writer.WithCompressionCodec(format.CompressionCodec_UNCOMPRESSED),
 			writer.WithPlaintextFooter(true),
 			writer.WithFooterKey(footerKey),
-			writer.WithColumnEncrypted(encRootless, writer.ColumnKey(colKey)),
+			writer.WithColumnEncrypted(encrypted, writer.ColumnKey(colKey)),
 			writer.WithAADFileUnique([]byte("dot-ambiguity")),
 		)
 		require.NoError(t, err)
@@ -417,47 +513,47 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 		return buf.Bytes()
 	}
 
-	probe := func(t *testing.T, data []byte, fullPath string) error {
+	probe := func(t *testing.T, data []byte, path columnpath.Path) error {
 		t.Helper()
 		pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(dotAmbiguityRecord), WithNP(1))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
-		_, _, _, e := pr.ReadColumnByPath(context.Background(), fullPath, pr.GetNumRows())
+		_, _, _, e := pr.ReadColumnByPath(context.Background(), path, pr.GetNumRows())
 		return e
 	}
 
-	readWithKey := func(t *testing.T, data []byte, keyRootless, fullPath string) []any {
+	readWithKey := func(t *testing.T, data []byte, path columnpath.Path) []any {
 		t.Helper()
 		pr, err := NewParquetReader(
 			context.Background(), bytes.NewReader(data), int64(len(data)),
 			new(dotAmbiguityRecord),
 			WithNP(1),
 			WithFooterKey(footerKey),
-			WithColumnKey(keyRootless, colKey),
+			WithColumnKey(path, colKey),
 		)
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
-		values, _, _, e := pr.ReadColumnByPath(context.Background(), fullPath, pr.GetNumRows())
+		values, _, _, e := pr.ReadColumnByPath(context.Background(), path, pr.GetNumRows())
 		require.NoError(t, e)
 		return values
 	}
 
 	t.Run("encrypt literal a.b only", func(t *testing.T) {
 		t.Parallel()
-		data := writeFile(t, literalRootless)
+		data := writeFile(t, literal)
 
-		require.NoError(t, probe(t, data, nestedFull))
-		require.ErrorContains(t, probe(t, data, literalFull), `decryption key required for column "a.b"`)
-		require.Equal(t, []any{literalV0, literalV1}, readWithKey(t, data, literalRootless, literalFull))
+		require.NoError(t, probe(t, data, nested))
+		require.ErrorContains(t, probe(t, data, literal), `decryption key required for column "a.b"`)
+		require.Equal(t, []any{literalV0, literalV1}, readWithKey(t, data, literal))
 	})
 
 	t.Run("encrypt nested a -> b only", func(t *testing.T) {
 		t.Parallel()
-		data := writeFile(t, nestedRootless)
+		data := writeFile(t, nested)
 
-		require.NoError(t, probe(t, data, literalFull))
-		require.ErrorContains(t, probe(t, data, nestedFull), "decryption key required for column a.b")
-		require.Equal(t, []any{nestedV0, nestedV1}, readWithKey(t, data, nestedRootless, nestedFull))
+		require.NoError(t, probe(t, data, literal))
+		require.ErrorContains(t, probe(t, data, nested), "decryption key required for column a.b")
+		require.Equal(t, []any{nestedV0, nestedV1}, readWithKey(t, data, nested))
 	})
 }
 
@@ -474,12 +570,12 @@ func TestDuplicateKeyWithRootNamedGroup(t *testing.T) {
 	footerKey := []byte("0123456789abcdef")
 	nestedKey := []byte("abcdef0123456789")
 	otherKey := []byte("fedcba9876543210")
-	path := common.PathToStr([]string{"Root", "Foo"})
+	path := columnpath.Path{"Root", "Foo"}
 	var buf bytes.Buffer
 	w, err := writer.NewParquetWriter(ctx, &buf, new(record),
 		writer.WithFooterKey(footerKey),
-		writer.WithColumnEncrypted("first", writer.ColumnKey(otherKey)),
-		writer.WithColumnEncrypted("second", writer.ColumnKey(otherKey)),
+		writer.WithColumnEncrypted(columnpath.Path{"first"}, writer.ColumnKey(otherKey)),
+		writer.WithColumnEncrypted(columnpath.Path{"second"}, writer.ColumnKey(otherKey)),
 		writer.WithColumnEncrypted(path, writer.ColumnKey(nestedKey)))
 	require.NoError(t, err)
 	require.NoError(t, w.Write(ctx, record{1, 2, group{3}}))
@@ -507,9 +603,10 @@ func TestDuplicateKeyWithRootNamedGroup(t *testing.T) {
 				}
 			})
 			cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), int64(len(data)), WithFooterKey(footerKey), WithCaseInsensitive(tc.fold), WithColumnKey(path, nestedKey))
+			// The path walks from the root by components, so the two top-level Foo columns never match it.
 			if !tc.fold && tc.group != "Root" {
 				require.ErrorIs(t, err, perr.ErrSchemaMismatch)
-				require.ErrorContains(t, err, "WithColumnKey: ambiguous column path Root.Foo")
+				require.ErrorContains(t, err, "WithColumnKey: path Root.Foo does not match any schema column")
 				return
 			}
 			require.NoError(t, err)

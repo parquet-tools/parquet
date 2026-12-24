@@ -40,12 +40,12 @@ func OpenColumnFile(ctx context.Context, path string, opts ...ReaderOption) (*Co
 	return &ColumnReader{baseReader: baseReader{pr: pr}}, nil
 }
 
-// ReadColumnByPath reads up to num values from the column at pathStr along with its repetition and definition levels.
-func (cr *ColumnReader) ReadColumnByPath(ctx context.Context, pathStr string, num int64) (values []any, rls, dls []int32, err error) {
+// ReadColumnByPath reads up to num values from the leaf column at path along with its repetition and definition levels.
+func (cr *ColumnReader) ReadColumnByPath(ctx context.Context, path ColumnPath, num int64) (values []any, rls, dls []int32, err error) {
 	if err := cr.checkOpen(ctx); err != nil {
 		return nil, nil, nil, err
 	}
-	return cr.pr.ReadColumnByPath(ctx, pathStr, num)
+	return cr.pr.ReadColumnByPath(ctx, path, num)
 }
 
 // ReadColumnByIndex reads up to num values from the leaf column at index along with its repetition and definition levels.
@@ -56,12 +56,12 @@ func (cr *ColumnReader) ReadColumnByIndex(ctx context.Context, index, num int64)
 	return cr.pr.ReadColumnByIndex(ctx, index, num)
 }
 
-// SkipRowsByPath skips num rows in the column at pathStr.
-func (cr *ColumnReader) SkipRowsByPath(ctx context.Context, pathStr string, num int64) error {
+// SkipRowsByPath skips num rows in the leaf column at path.
+func (cr *ColumnReader) SkipRowsByPath(ctx context.Context, path ColumnPath, num int64) error {
 	if err := cr.checkOpen(ctx); err != nil {
 		return err
 	}
-	return cr.pr.SkipRowsByPath(ctx, pathStr, num)
+	return cr.pr.SkipRowsByPath(ctx, path, num)
 }
 
 // SkipRowsByIndex skips num rows in the leaf column at index.
