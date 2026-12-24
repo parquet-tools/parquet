@@ -81,6 +81,67 @@ func TestEncodeVariantMetadata_Sorted(t *testing.T) {
 	}
 }
 
+func TestEncodeVariantMetadata_OffsetSize(t *testing.T) {
+	testCases := map[string]struct {
+		dictionary []string
+		offsetSize int
+	}{
+		"255_empty_keys":   {dictionary: make([]string, 255), offsetSize: 1},
+		"256_empty_keys":   {dictionary: make([]string, 256), offsetSize: 2},
+		"255_key_bytes":    {dictionary: []string{strings.Repeat("k", 255)}, offsetSize: 1},
+		"256_key_bytes":    {dictionary: []string{strings.Repeat("k", 256)}, offsetSize: 2},
+		"65535_empty_keys": {dictionary: make([]string, 65535), offsetSize: 2},
+		"65536_empty_keys": {dictionary: make([]string, 65536), offsetSize: 4},
+		"65536_key_bytes":  {dictionary: []string{strings.Repeat("k", 65536)}, offsetSize: 4},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			metadata := EncodeVariantMetadata(tc.dictionary)
+			require.Equal(t, tc.offsetSize, int(metadata[0]>>6)+1)
+			require.Equal(t, uint64(len(tc.dictionary)), readLittleEndianUint(metadata[1:], tc.offsetSize))
+
+			meta, err := decodeVariantMetadata(metadata)
+			require.NoError(t, err)
+			require.Equal(t, tc.dictionary, meta.dictionary)
+		})
+	}
+}
+
+func TestEncodeVariantMetadata_SortedFlag(t *testing.T) {
+	testCases := map[string]struct {
+		dictionary []string
+		sorted     bool
+	}{
+		"single":            {dictionary: []string{"a"}, sorted: true},
+		"increasing":        {dictionary: []string{"a", "b", "c"}, sorted: true},
+		"unsigned_bytes":    {dictionary: []string{"z", "é"}, sorted: true},
+		"decreasing":        {dictionary: []string{"b", "a"}, sorted: false},
+		"duplicate":         {dictionary: []string{"a", "a"}, sorted: false},
+		"sorted_duplicate":  {dictionary: []string{"a", "b", "b", "c"}, sorted: false},
+		"duplicate_empties": {dictionary: []string{"", ""}, sorted: false},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			meta, err := decodeVariantMetadata(EncodeVariantMetadata(tc.dictionary))
+			require.NoError(t, err)
+			require.Equal(t, tc.sorted, meta.sorted)
+			require.Equal(t, tc.dictionary, meta.dictionary)
+		})
+	}
+}
+
+func TestEncodeVariantMetadataSorted_Duplicates(t *testing.T) {
+	metadata, fieldIDs := EncodeVariantMetadataSorted([]string{"b", "a", "b", "a"})
+
+	meta, err := decodeVariantMetadata(metadata)
+	require.NoError(t, err)
+	require.True(t, meta.sorted)
+	require.Equal(t, []string{"a", "b"}, meta.dictionary)
+	require.Equal(t, map[string]uint32{"a": 0, "b": 1}, fieldIDs)
+}
+
 func TestEncodeVariantMetadataSorted(t *testing.T) {
 	// Unsorted input
 	fieldNames := []string{"zebra", "apple", "mango"}
