@@ -465,6 +465,71 @@ func TestUnmarshal_NestedTwoLevelList(t *testing.T) {
 	}
 }
 
+// A repeated group that is also a LIST or MAP fills one element of its slice per repetition.
+func TestUnmarshal_RepeatedCollectionGroup(t *testing.T) {
+	type element struct {
+		Element *int32 `parquet:"name=element, type=INT32"`
+	}
+	type list struct {
+		List []element `parquet:"name=list, repetitiontype=REPEATED"`
+	}
+	type keyValue struct {
+		Key   string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
+		Value *int32 `parquet:"name=value, type=INT32"`
+	}
+	type mapGroup struct {
+		Key_value []keyValue `parquet:"name=key_value, repetitiontype=REPEATED"`
+	}
+	type group struct {
+		Inner []list     `parquet:"name=inner, repetitiontype=REPEATED"`
+		M     []mapGroup `parquet:"name=m, repetitiontype=REPEATED"`
+	}
+	type row struct {
+		G *group `parquet:"name=g"`
+	}
+	// The types inference gives once inner is annotated LIST and m MAP.
+	type inferred struct {
+		G *struct {
+			Inner [][]*int32
+			M     []map[string]*int32
+		}
+	}
+	one, two := int32(1), int32(2)
+	src := []any{
+		row{G: &group{
+			Inner: []list{{List: []element{{&one}, {&two}}}, {}, {List: []element{{}}}},
+			M:     []mapGroup{{Key_value: []keyValue{{"a", &one}, {"b", nil}}}, {}},
+		}},
+		row{},
+		row{G: &group{}},
+	}
+	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
+	require.NoError(t, err)
+	tmap, err := encodeRows(src, sh)
+	require.NoError(t, err)
+	root := common.ParGoRootInName + common.ParGoPathDelimiter + "G" + common.ParGoPathDelimiter
+	sh.SchemaElements[sh.MapIndex[root+"Inner"]].ConvertedType = common.ToPtr(format.ConvertedType_LIST)
+	sh.SchemaElements[sh.MapIndex[root+"M"]].ConvertedType = common.ToPtr(format.ConvertedType_MAP)
+	require.True(t, schema.ReadsAsList(sh, sh.MapIndex[root+"Inner"]))
+	require.True(t, schema.ReadsAsMap(sh, sh.MapIndex[root+"M"]))
+
+	dst := []inferred{}
+	require.NoError(t, Unmarshal(tmap, 0, len(src), &dst, sh))
+	want := make([]inferred, 3)
+	want[0].G = &struct {
+		Inner [][]*int32
+		M     []map[string]*int32
+	}{
+		Inner: [][]*int32{{&one, &two}, {}, {nil}},
+		M:     []map[string]*int32{{"a": &one, "b": nil}, {}},
+	}
+	want[2].G = &struct {
+		Inner [][]*int32
+		M     []map[string]*int32
+	}{}
+	require.Equal(t, want, dst)
+}
+
 func TestUnmarshal_NilOptionalValue(t *testing.T) {
 	type TestStruct struct {
 		Value *int32 `parquet:"name=value, type=INT32, repetitiontype=OPTIONAL"`

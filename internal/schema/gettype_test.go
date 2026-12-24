@@ -696,6 +696,40 @@ func TestSchemaHandler_GetTypes(t *testing.T) {
 			},
 		},
 		{
+			// A repeated group that is also a LIST or MAP holds one of them per repetition.
+			name: "repeated_list_group",
+			setupHandler: func() *SchemaHandler {
+				return newSchemaHandlerFromSchemaList([]*format.SchemaElement{
+					{Name: "root", NumChildren: common.ToPtr(int32(1))},
+					{Name: "l", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
+					{Name: "inner", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
+					{Name: "list", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), NumChildren: common.ToPtr(int32(1))},
+					{Name: "element", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL), Type: common.ToPtr(format.Type_INT32)},
+				})
+			},
+			expectedCount: 5,
+			validateTypes: func(t *testing.T, types []reflect.Type) {
+				require.Equal(t, reflect.TypeFor[[][]*int32](), types[2])
+			},
+		},
+		{
+			name: "repeated_map_group",
+			setupHandler: func() *SchemaHandler {
+				return newSchemaHandlerFromSchemaList([]*format.SchemaElement{
+					{Name: "root", NumChildren: common.ToPtr(int32(1))},
+					{Name: "l", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL), ConvertedType: common.ToPtr(format.ConvertedType_LIST), NumChildren: common.ToPtr(int32(1))},
+					{Name: "m", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), ConvertedType: common.ToPtr(format.ConvertedType_MAP), NumChildren: common.ToPtr(int32(1))},
+					{Name: "key_value", RepetitionType: common.ToPtr(format.FieldRepetitionType_REPEATED), NumChildren: common.ToPtr(int32(2))},
+					{Name: "key", RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED), Type: common.ToPtr(format.Type_INT32)},
+					{Name: "value", RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL), Type: common.ToPtr(format.Type_INT64)},
+				})
+			},
+			expectedCount: 6,
+			validateTypes: func(t *testing.T, types []reflect.Type) {
+				require.Equal(t, reflect.TypeFor[[]map[int32]*int64](), types[2])
+			},
+		},
+		{
 			name: "repeated_root_stays_struct",
 			setupHandler: func() *SchemaHandler {
 				return newSchemaHandlerFromSchemaList([]*format.SchemaElement{

@@ -45,21 +45,25 @@ func isPrimitiveByteSlice(val reflect.Value, schemaHandler *schema.SchemaHandler
 }
 
 // listElementPath returns the path of a slice's elements, "" for a rootless slice: a REPEATED
-// column's own path, or List/Element under a three-level LIST.
-func listElementPath(schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (string, error) {
+// column's own path, or List/Element under a three-level LIST. A REPEATED three-level LIST also
+// returns listPath, the List/Element path of the LIST each element holds.
+func listElementPath(schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (elementPath, listPath string, err error) {
 	if pathPrefix == "" {
-		return "", nil
+		return "", "", nil
 	}
 	// checked before List/Element, so a repeated group whose own fields happen to be named
 	// List and Element is not mistaken for a three-level LIST
 	element, err := lookupSchemaElement(schemaHandler, pathPrefix, converter)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if element != nil && element.GetRepetitionType() == format.FieldRepetitionType_REPEATED {
-		return pathPrefix, nil
+		if schema.ReadsAsList(schemaHandler, schemaHandler.MapIndex[pathPrefix]) {
+			listPath = pathPrefix + common.ParGoPathDelimiter + "List" + common.ParGoPathDelimiter + "Element"
+		}
+		return pathPrefix, listPath, nil
 	}
-	return pathPrefix + common.ParGoPathDelimiter + "List" + common.ParGoPathDelimiter + "Element", nil
+	return pathPrefix + common.ParGoPathDelimiter + "List" + common.ParGoPathDelimiter + "Element", "", nil
 }
 
 // lookupSchemaElement resolves a conversion path, named from the root the data sits at.

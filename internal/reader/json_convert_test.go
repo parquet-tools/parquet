@@ -1,10 +1,13 @@
 package reader
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
 	"strings"
@@ -1815,4 +1818,157 @@ func TestConvertToJSONFriendlyValueMode(t *testing.T) {
 
 	_, err = ConvertToJSONFriendly(row, sh, WithValueMode(types.ValueMode(7)))
 	require.ErrorIs(t, err, types.ErrUnsupportedValueMode)
+}
+
+// repeatedList and repeatedColumn wrap E in a legacy LIST c whose element inner is a REPEATED three-level LIST.
+type (
+	repeatedList[E any] struct {
+		List []E `parquet:"name=list, repetitiontype=REPEATED"`
+	}
+	repeatedColumn[E any] struct {
+		Inner []repeatedList[E] `parquet:"name=inner, repetitiontype=REPEATED"`
+	}
+	repeatedRow[E any] struct {
+		C *repeatedColumn[E] `parquet:"name=c"`
+	}
+)
+
+func TestConvertToJSONFriendly_RepeatedList(t *testing.T) {
+	type dateElement struct {
+		Element *int32 `parquet:"name=element, type=INT32, convertedtype=DATE"`
+	}
+	type textElement struct {
+		Element *string `parquet:"name=element, type=BYTE_ARRAY, convertedtype=UTF8"`
+	}
+	type binaryElement struct {
+		Element *[]byte `parquet:"name=element, type=BYTE_ARRAY"`
+	}
+	type day struct {
+		Day int32 `parquet:"name=day, type=INT32, convertedtype=DATE"`
+	}
+	type structElement struct {
+		Element *day `parquet:"name=element"`
+	}
+	type listElement struct {
+		Element *repeatedList[dateElement] `parquet:"name=element"`
+	}
+	type keyValue struct {
+		Key   string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
+		Value *int32 `parquet:"name=value, type=INT32, convertedtype=DATE"`
+	}
+	type mapGroup struct {
+		Key_value []keyValue `parquet:"name=key_value, repetitiontype=REPEATED"`
+	}
+	type mapRow struct {
+		C *struct {
+			M []mapGroup `parquet:"name=m, repetitiontype=REPEATED"`
+		} `parquet:"name=c"`
+	}
+	date, text, invalid, raw := int32(19723), "hi", "\xff", []byte("hi")
+	dates := repeatedRow[dateElement]{C: &repeatedColumn[dateElement]{Inner: []repeatedList[dateElement]{{List: []dateElement{{&date}, {}}}, {}}}}
+	ctx := context.Background()
+	// read writes row with c, inner and groups annotated, then reads it as obj, or as the inferred type for nil.
+	read := func(t *testing.T, row any, groups map[string]format.ConvertedType, obj any) ([]any, *schema.SchemaHandler) {
+		t.Helper()
+		annotations := map[string]format.ConvertedType{"c": format.ConvertedType_LIST, "inner": format.ConvertedType_LIST}
+		maps.Copy(annotations, groups)
+		data := rewriteFooter(t, writeFooterTestParquet(t, reflect.New(reflect.TypeOf(row)).Interface(), row), func(footer *format.FileMetaData) {
+			for _, element := range footer.Schema {
+				if annotation, ok := annotations[element.Name]; ok && element.NumChildren != nil {
+					element.ConvertedType = common.ToPtr(annotation)
+				}
+			}
+		})
+		pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), obj, WithNP(1))
+		require.NoError(t, err)
+		rows, err := pr.ReadByNumber(ctx, int(pr.GetNumRows()))
+		require.NoError(t, err)
+		require.NoError(t, pr.ReadStop(ctx))
+		return rows, pr.SchemaHandler
+	}
+	toJSON := func(t *testing.T, rows any, sh *schema.SchemaHandler) string {
+		t.Helper()
+		friendly, err := ConvertToJSONFriendly(rows, sh)
+		require.NoError(t, err)
+		got, err := json.Marshal(friendly)
+		require.NoError(t, err)
+		return string(got)
+	}
+
+	tests := map[string]struct {
+		row    any
+		groups map[string]format.ConvertedType
+		opts   []JSONConvertOption
+		want   string
+		errMsg string
+	}{
+		"date": {
+			row:  dates,
+			want: `[{"c":[["2024-01-01",null],[]]}]`,
+		},
+		"text": {
+			row:  repeatedRow[textElement]{C: &repeatedColumn[textElement]{Inner: []repeatedList[textElement]{{List: []textElement{{&text}}}}}},
+			want: `[{"c":[["hi"]]}]`,
+		},
+		"binary": {
+			row:  repeatedRow[binaryElement]{C: &repeatedColumn[binaryElement]{Inner: []repeatedList[binaryElement]{{List: []binaryElement{{&raw}}}}}},
+			want: `[{"c":[["aGk="]]}]`,
+		},
+		"struct": {
+			row:  repeatedRow[structElement]{C: &repeatedColumn[structElement]{Inner: []repeatedList[structElement]{{List: []structElement{{&day{Day: date}}}}}}},
+			want: `[{"c":[[{"day":"2024-01-01"}]]}]`,
+		},
+		"list": {
+			row: repeatedRow[listElement]{C: &repeatedColumn[listElement]{Inner: []repeatedList[listElement]{
+				{List: []listElement{{&repeatedList[dateElement]{List: []dateElement{{&date}}}}}},
+			}}},
+			groups: map[string]format.ConvertedType{"element": format.ConvertedType_LIST},
+			want:   `[{"c":[[["2024-01-01"]]]}]`,
+		},
+		"map": {
+			row: mapRow{C: &struct {
+				M []mapGroup `parquet:"name=m, repetitiontype=REPEATED"`
+			}{M: []mapGroup{{Key_value: []keyValue{{"k", &date}}}}}},
+			groups: map[string]format.ConvertedType{"m": format.ConvertedType_MAP},
+			want:   `[{"c":[{"k":"2024-01-01"}]}]`,
+		},
+		"enforce_utf8": {
+			row:    repeatedRow[textElement]{C: &repeatedColumn[textElement]{Inner: []repeatedList[textElement]{{List: []textElement{{&invalid}}}}}},
+			opts:   []JSONConvertOption{WithEnforceUTF8(true)},
+			errMsg: "UTF-8",
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			rows, sh := read(t, tc.row, tc.groups, nil)
+			if tc.errMsg != "" {
+				_, err := ConvertToJSONFriendly(rows, sh, tc.opts...)
+				require.ErrorContains(t, err, tc.errMsg)
+				return
+			}
+			require.JSONEq(t, tc.want, toJSON(t, rows, sh))
+		})
+	}
+
+	// A caller's rows may hold each LIST in an interface.
+	t.Run("interface_elements", func(t *testing.T) {
+		_, sh := read(t, dates, nil, nil)
+		type anyColumn struct {
+			Inner []any `json:"inner"`
+		}
+		rows := []any{struct {
+			C *anyColumn `json:"c"`
+		}{C: &anyColumn{Inner: []any{[]any{date, nil}, []any{}}}}}
+		require.JSONEq(t, `[{"c":[["2024-01-01",null],[]]}]`, toJSON(t, rows, sh))
+	})
+	// Typed rows hold each LIST as the wrapper struct the tags spell out.
+	t.Run("typed_wrapper", func(t *testing.T) {
+		type typedRow struct {
+			C *struct {
+				Inner []repeatedList[dateElement] `parquet:"name=inner, convertedtype=LIST, repetitiontype=REPEATED"`
+			} `parquet:"name=c"`
+		}
+		rows, sh := read(t, dates, nil, new(typedRow))
+		require.JSONEq(t, `[{"C":{"Inner":[{"List":[{"Element":"2024-01-01"},{"Element":null}]},{"List":[]}]}}]`, toJSON(t, rows, sh))
+	})
 }
