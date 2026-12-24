@@ -6,35 +6,32 @@ import (
 	"slices"
 )
 
-// EncodeVariantMetadata encodes variant metadata for the dictionary in the given order,
-// setting the sorted_strings flag, which speeds up lookups, when it is already sorted.
+// EncodeVariantMetadata encodes variant metadata for the dictionary in the given order, setting
+// the sorted_strings flag, which speeds up lookups, when it is already sorted and unique.
 func EncodeVariantMetadata(dictionary []string) []byte {
 	if len(dictionary) == 0 {
 		// Empty dictionary: header (version=1, offset_size=1) + dict_size(0) + one offset(0)
 		return []byte{0x01, 0x00, 0x00}
 	}
 
-	// Check if dictionary is already sorted and unique
-	isSorted := slices.IsSorted(dictionary)
-
-	// Calculate total string length and determine offset size
 	totalLen := 0
 	for _, s := range dictionary {
 		totalLen += len(s)
 	}
 
-	// Determine offset size (1, 2, 3, or 4 bytes)
+	// offset_size bytes hold dictionary_size as well as every offset.
+	widest := max(len(dictionary), totalLen)
 	offsetSize := 1
-	if totalLen > 255 {
+	if widest > 255 {
 		offsetSize = 2
 	}
-	if totalLen > 65535 {
+	if widest > 65535 {
 		offsetSize = 4
 	}
 
 	// header = version | sorted_strings << 4 | offset_size_minus_one << 6
 	header := byte(0x01 | ((offsetSize - 1) << 6))
-	if isSorted {
+	if sortedAndUnique(dictionary) {
 		header |= 0x10
 	}
 
@@ -60,6 +57,16 @@ func EncodeVariantMetadata(dictionary []string) []byte {
 	return result
 }
 
+// sortedAndUnique reports whether the strings strictly increase in byte order.
+func sortedAndUnique(dictionary []string) bool {
+	for i := 1; i < len(dictionary); i++ {
+		if dictionary[i-1] >= dictionary[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // appendLittleEndianUint appends an unsigned integer in little-endian order
 func appendLittleEndianUint(buf []byte, val uint64, size int) []byte {
 	for i := range size {
@@ -68,17 +75,16 @@ func appendLittleEndianUint(buf []byte, val uint64, size int) []byte {
 	return buf
 }
 
-// EncodeVariantMetadataSorted sorts the field names and returns the encoded metadata and each
-// name's field ID; sorted metadata is canonical and fastest to look up.
+// EncodeVariantMetadataSorted sorts the field names, dropping duplicates, and returns the encoded
+// metadata and each name's field ID; sorted metadata is canonical and fastest to look up.
 func EncodeVariantMetadataSorted(fieldNames []string) ([]byte, map[string]uint32) {
 	if len(fieldNames) == 0 {
 		return []byte{0x01, 0x00, 0x00}, map[string]uint32{}
 	}
 
-	// Create sorted copy
-	sorted := make([]string, len(fieldNames))
-	copy(sorted, fieldNames)
+	sorted := slices.Clone(fieldNames)
 	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
 
 	// Build field ID map
 	fieldIDs := make(map[string]uint32, len(sorted))
