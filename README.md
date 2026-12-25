@@ -962,7 +962,14 @@ If siblings have identical file names, an inferred reader keeps both fields:
 - An ambiguous path returns `ErrSchemaMismatch` for column reads and skips, Bloom filter lookups, column keys, and typed projections that select it. A projection can still read other columns.
 - Read the columns an ambiguous path names by their zero-based leaf positions with `ReadColumnByIndex` and `SkipRowsByIndex`. Each position has its own cursor.
 
-Inferred structs keep the original file names as JSON tags. The generated Go names serve as field names for a schema-element writer. Column paths take file names only, so a generated name such as `Foo_1` reaches no column.
+Inferred structs keep the file names as JSON tags, and `parquet.ConvertToJSONFriendly` uses them as object keys:
+
+- When siblings share a file name, the first keeps it. Each later one gets the first numeric suffix from `_1` that no sibling's file name uses. For example, `Foo`, `Foo` and `Foo_1` get the keys `Foo`, `Foo_2` and `Foo_1`.
+- Suffixes are counted within each group, so a group's keys do not depend on names in other groups.
+- The keys travel in `json` struct tags, which read a comma as the start of options and a lone `-` as "skip", and the reader does not escape quotes or backslashes in them. So a name with a comma, a quote or a backslash, or a name that is just `-`, can get a wrong key even after a suffix. For example, `a,b` renders as `a`, which collides with a column named `a`.
+- `encoding/json` on raw rows is stricter still and cuts keys at characters such as `"`, `\` and `'`.
+- The generated Go names serve as field names for a schema-element writer.
+- Column paths take file names only, so neither a generated Go name nor a suffixed key reaches a column.
 
 For large files, read in chunks rather than loading all rows at once. `Reader.Rows` yields rows one at a time, fetching `WithBatchSize` rows (default 256) per batch; breaking out of the loop or cancelling its context stops it, and rows already fetched stay buffered for the next `Read`, `Rows`, or `SkipRows`. `Reader.Read` fills a slice the caller sizes:
 

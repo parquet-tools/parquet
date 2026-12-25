@@ -3,6 +3,7 @@ package schema
 import (
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -156,6 +157,30 @@ func Display(sh *SchemaHandler, index int32) string {
 		return columnpath.Format([]string{sh.Infos[0].ExName})
 	}
 	return ColumnPath(sh, index).String()
+}
+
+// jsonKeys returns each sibling's file name, suffixing a later repeat with the first number no sibling's name uses.
+func (sh *SchemaHandler) jsonKeys(siblings []int32) []string {
+	keys := make([]string, len(siblings))
+	taken := make(map[string]bool, len(siblings))
+	for _, idx := range siblings {
+		taken[sh.Infos[idx].ExName] = true
+	}
+	first, next := make(map[string]bool, len(siblings)), map[string]int{}
+	for i, idx := range siblings {
+		name := sh.Infos[idx].ExName
+		keys[i] = name
+		if !first[name] {
+			first[name] = true
+			continue
+		}
+		for taken[keys[i]] {
+			next[name]++
+			keys[i] = name + "_" + strconv.Itoa(next[name])
+		}
+		taken[keys[i]] = true
+	}
+	return keys
 }
 
 // Children returns the indexes of the children of the element at index.

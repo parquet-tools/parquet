@@ -19,6 +19,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
+	"github.com/parquet-tools/parquet/internal/writer"
 )
 
 func TestConvertToJSONFriendly_OldListFormat(t *testing.T) {
@@ -1918,4 +1919,77 @@ func TestConvertToJSONFriendly_RepeatedList(t *testing.T) {
 		rows, sh := read(t, dates, nil, new(typedRow))
 		require.JSONEq(t, `[{"C":{"Inner":[{"List":[{"Element":"2024-01-01"},{"Element":null}]},{"List":[]}]}}]`, toJSON(t, rows, sh))
 	})
+}
+
+// Sibling columns that share a file name keep every value, the later ones under a suffixed key.
+func TestConvertToJSONFriendly_DuplicateNames(t *testing.T) {
+	data := duplicateNameFile(t)
+	pr, err := NewParquetReader(t.Context(), bytes.NewReader(data), int64(len(data)), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
+	rows, err := pr.ReadByNumber(t.Context(), 2)
+	require.NoError(t, err)
+
+	want := `[{"Foo":1,"Foo_1":2,"Bar":3},{"Foo":4,"Foo_1":5,"Bar":6}]`
+	friendly, err := ConvertToJSONFriendly(rows, pr.SchemaHandler)
+	require.NoError(t, err)
+	got, err := json.Marshal(friendly)
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(got))
+
+	// The inferred row type carries the same keys, so encoding/json no longer drops both Foo fields.
+	got, err = json.Marshal(rows)
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(got))
+}
+
+// Suffixes are counted per group: duplicate groups, and duplicate fields inside a group or a LIST element.
+func TestConvertToJSONFriendly_NestedDuplicateNames(t *testing.T) {
+	type group struct {
+		A int32 `parquet:"name=a, type=INT32"`
+		B int32 `parquet:"name=b, type=INT32"`
+	}
+	type item struct {
+		X int32 `parquet:"name=x, type=INT32"`
+		Y int32 `parquet:"name=y, type=INT32"`
+	}
+	type record struct {
+		G1 group  `parquet:"name=g1"`
+		G2 group  `parquet:"name=g2"`
+		L  []item `parquet:"name=l, type=LIST"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(record))
+	require.NoError(t, err)
+	require.NoError(t, pw.Write(ctx, record{group{1, 2}, group{3, 4}, []item{{5, 6}, {7, 8}}}))
+	require.NoError(t, pw.WriteStop(ctx))
+	data := rewriteFooter(t, buf.Bytes(), func(f *format.FileMetaData) {
+		var names []string
+		for _, se := range f.Schema {
+			names = append(names, se.Name)
+		}
+		require.Equal(t, []string{"parquet_go_root", "g1", "a", "b", "g2", "a", "b", "l", "list", "element", "x", "y"}, names)
+		// g1 and g2 become g, g1's b becomes a, and each element's y becomes x.
+		f.Schema[1].Name, f.Schema[3].Name, f.Schema[4].Name, f.Schema[11].Name = "g", "a", "g", "x"
+		paths := [][]string{{"g", "a"}, {"g", "a"}, {"g", "a"}, {"g", "b"}, {"l", "list", "element", "x"}, {"l", "list", "element", "x"}}
+		for i, chunk := range f.RowGroups[0].Columns {
+			chunk.MetaData.PathInSchema = paths[i]
+		}
+	})
+	pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
+	rows, err := pr.ReadByNumber(ctx, 1)
+	require.NoError(t, err)
+
+	want := `[{"g":{"a":1,"a_1":2},"g_1":{"a":3,"b":4},"l":[{"x":5,"x_1":6},{"x":7,"x_1":8}]}]`
+	friendly, err := ConvertToJSONFriendly(rows, pr.SchemaHandler)
+	require.NoError(t, err)
+	got, err := json.Marshal(friendly)
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(got))
+	got, err = json.Marshal(rows)
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(got))
 }
