@@ -38,4 +38,4 @@ require (
 	golang.org/x/sync v0.22.0 // indirect
 )
 
-require github.com/parquet-tools/parquet v0.3.0
+require github.com/parquet-tools/parquet v0.7.0
