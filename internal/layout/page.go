@@ -82,7 +82,7 @@ type Page struct {
 	CompressType format.CompressionCodec
 	// Schema
 	Schema *format.SchemaElement
-	// Path in schema(include the root)
+	// Path names the column: by file names below the root when written, by the rooted internal path when read.
 	Path []string
 	// Maximum of the values
 	MaxVal any

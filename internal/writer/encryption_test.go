@@ -480,20 +480,19 @@ func TestKeyForEncryptedColumnErrors(t *testing.T) {
 		t.Parallel()
 		column := format.NewColumnChunk()
 		column.CryptoMetadata = &format.ColumnCryptoMetaData{}
-		_, err := pw.keyForEncryptedColumn(column)
+		_, err := pw.keyForEncryptedColumn(0, column)
 		require.ErrorContains(t, err, "unsupported column crypto metadata")
 	})
 
 	t.Run("missing column key", func(t *testing.T) {
 		t.Parallel()
+		// The writer has only a footer key, so no leaf has a column key.
 		column := format.NewColumnChunk()
 		column.CryptoMetadata = &format.ColumnCryptoMetaData{
-			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
-				PathInSchema: []string{"nonexistent_column"},
-			},
+			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{PathInSchema: []string{"name"}},
 		}
-		_, err := pw.keyForEncryptedColumn(column)
-		require.ErrorContains(t, err, "missing encryption key for column")
+		_, err := pw.keyForEncryptedColumn(1, column)
+		require.EqualError(t, err, "missing encryption key for column name")
 	})
 }
 
@@ -641,28 +640,6 @@ func TestEncryptionHelpersNoopWithoutState(t *testing.T) {
 	require.Equal(t, common.MagicBytes, gotMagic)
 }
 
-func TestEncryptColumnMetadataRejectsUnknownPath(t *testing.T) {
-	t.Parallel()
-
-	pw, _, err := createTestParquetWriter(new(encryptedWriterRecord), WithFooterKey([]byte("0123456789abcdef")))
-	require.NoError(t, err)
-	tests := []struct {
-		name string
-		path []string
-		want string
-	}{
-		{"path not in the schema", []string{"missing"}, `path "missing" is not in the schema`},
-		{"empty path", []string{}, `path "" is not in the schema`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			column := &format.ColumnChunk{MetaData: &format.ColumnMetaData{PathInSchema: tt.path}}
-			require.EqualError(t, pw.encryptColumnMetadata(0, 1, column), tt.want)
-		})
-	}
-}
-
 func TestWithColumnEncryptedRejectsGoFieldName(t *testing.T) {
 	t.Parallel()
 
@@ -710,14 +687,14 @@ func TestEncryptionPathHelpersWithoutGeneratedSchema(t *testing.T) {
 	t.Run("leaf path set without schema", func(t *testing.T) {
 		t.Parallel()
 		pw := &ParquetWriter{}
-		_, ok := pw.internalColumnPath([]string{"name"})
+		_, ok := pw.leafOf([]string{"name"})
 		require.False(t, ok)
-		require.Nil(t, pw.fileColumnPath("name"))
-		_, ok = pw.lookupConfiguredColumn("name")
+		require.Nil(t, pw.fileColumnPath(1))
+		_, ok = pw.lookupConfiguredColumn(1)
 		require.False(t, ok)
 	})
 
-	t.Run("column paths canonicalize to full schema paths", func(t *testing.T) {
+	t.Run("column paths resolve to leaves", func(t *testing.T) {
 		t.Parallel()
 
 		sh, err := schema.NewSchemaHandlerFromStruct(new(encryptedWriterRecord))
@@ -725,34 +702,35 @@ func TestEncryptionPathHelpersWithoutGeneratedSchema(t *testing.T) {
 		pw := &ParquetWriter{
 			SchemaHandler: sh,
 		}
-		fullInternal := common.PathToStr([]string{common.ParGoRootInName, "Name"})
+		const nameLeaf = 1
 
-		got, ok := pw.internalColumnPath([]string{"name"})
+		got, ok := pw.leafOf([]string{"name"})
 		require.True(t, ok)
-		require.Equal(t, fullInternal, got)
-		_, ok = pw.internalColumnPath([]string{"Name"})
+		require.Equal(t, nameLeaf, got)
+		_, ok = pw.leafOf([]string{"Name"})
 		require.False(t, ok, "a Go field name is not a file path")
-		_, ok = pw.internalColumnPath(nil)
+		_, ok = pw.leafOf(nil)
 		require.False(t, ok, "an empty path is not the schema root")
-		require.Equal(t, []string{"name"}, pw.fileColumnPath(fullInternal))
-		require.Nil(t, pw.fileColumnPath("missing"))
-		_, ok = pw.internalColumnPath([]string{"missing"})
+		require.Equal(t, []string{"name"}, pw.fileColumnPath(nameLeaf))
+		require.Nil(t, pw.fileColumnPath(2))
+		require.Nil(t, pw.fileColumnPath(-1))
+		_, ok = pw.leafOf([]string{"missing"})
 		require.False(t, ok)
 
 		pw.encryptionState = &encryptionState{
 			columnKeyOptions: []EncryptionColumnKey{{Path: columnpath.Path{"name"}, Key: []byte("abcdef0123456789")}},
 		}
 		require.NoError(t, pw.validateEncryptionColumnKeys())
-		entry, ok := pw.lookupConfiguredColumn(fullInternal)
+		entry, ok := pw.lookupConfiguredColumn(nameLeaf)
 		require.True(t, ok)
 		require.Equal(t, []byte("abcdef0123456789"), entry.Key)
 
-		require.NotNil(t, pw.columnCryptoMetadata(fullInternal, columnEncryptionClassification{Kind: columnEncryptionFooterKey}))
-		require.Equal(t, []string{"name"}, pw.columnCryptoMetadata(fullInternal, columnEncryptionClassification{
+		require.NotNil(t, pw.columnCryptoMetadata(nameLeaf, columnEncryptionClassification{Kind: columnEncryptionFooterKey}))
+		require.Equal(t, []string{"name"}, pw.columnCryptoMetadata(nameLeaf, columnEncryptionClassification{
 			Kind:        columnEncryptionColumnKey,
 			KeyMetadata: []byte(testNameKeyID),
 		}).GetENCRYPTION_WITH_COLUMN_KEY().GetPathInSchema())
-		require.Nil(t, pw.columnCryptoMetadata(fullInternal, columnEncryptionClassification{Kind: columnEncryptionPlaintext}))
+		require.Nil(t, pw.columnCryptoMetadata(nameLeaf, columnEncryptionClassification{Kind: columnEncryptionPlaintext}))
 	})
 }
 
@@ -819,12 +797,13 @@ func TestEncryptedDataPageOrdinalBackstop(t *testing.T) {
 	pw, buf, err := createTestParquetWriter(new(encryptedWriterRecord),
 		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(columnpath.Path{"name"}))
 	require.NoError(t, err)
-	id, name := pw.SchemaHandler.ValueColumns[0], pw.SchemaHandler.ValueColumns[1]
+	const id, name = 0, 1
 	pages := make([]*layout.Page, limit+1)
-	pw.pagesMapBuf[id] = pages // Plaintext column in a mixed file.
-	pw.pagesMapBuf[name] = pages[:limit]
+	pw.pagesBuf = make([][]*layout.Page, 2)
+	pw.pagesBuf[id] = pages // Plaintext column in a mixed file.
+	pw.pagesBuf[name] = pages[:limit]
 	require.NoError(t, pw.validateEncryptionOrdinals())
-	pw.pagesMapBuf[name] = pages
+	pw.pagesBuf[name] = pages
 	start := buf.Len()
 	require.ErrorContains(t, pw.Flush(t.Context(), true), "data page ordinal 32768")
 	require.Equal(t, start, buf.Len())

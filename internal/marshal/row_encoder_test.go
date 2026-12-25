@@ -47,8 +47,37 @@ func encodeRowsWith(rows []any, sh *schema.SchemaHandler, add func(*RowEncoder, 
 			return nil, err
 		}
 	}
-	tables := enc.Tables()
-	return &tables, nil
+	return inPathTables(sh, enc.Tables()), nil
+}
+
+// encodeTables builds leaf-ordered column tables from rows with add.
+func encodeTables(t *testing.T, sh *schema.SchemaHandler, rows []any, add func(*RowEncoder, any) error) []*layout.Table {
+	t.Helper()
+	enc, err := NewRowEncoder(sh)
+	require.NoError(t, err)
+	for _, row := range rows {
+		require.NoError(t, add(enc, row))
+	}
+	return enc.Tables()
+}
+
+// tableAt returns the table of the leaf column at the file path names.
+func tableAt(t *testing.T, sh *schema.SchemaHandler, tables []*layout.Table, names ...string) *layout.Table {
+	t.Helper()
+	idx, err := schema.LookupLeaf(sh, names)
+	require.NoError(t, err)
+	return tables[schema.LeafOrdinal(sh, idx)]
+}
+
+// inPathTables names leaf-ordered tables by internal path, the way Unmarshal still reads them.
+func inPathTables(sh *schema.SchemaHandler, tables []*layout.Table) *map[string]*layout.Table {
+	byPath := make(map[string]*layout.Table, len(tables))
+	for leaf, idx := range schema.Leaves(sh) {
+		table := *tables[leaf]
+		table.Path = common.StrToPath(sh.IndexMap[idx])
+		byPath[sh.IndexMap[idx]] = &table
+	}
+	return &byPath
 }
 
 func makeFlatRows(n int) []benchFlatRow {
@@ -86,15 +115,15 @@ func TestRowEncoderFlatRows(t *testing.T) {
 	want := map[string][]any{}
 	var ageDL []int32
 	for _, row := range rows {
-		want["ID"] = append(want["ID"], row.ID)
-		want["Name"] = append(want["Name"], row.Name)
-		want["Score"] = append(want["Score"], row.Score)
-		want["Active"] = append(want["Active"], row.Active)
+		want["id"] = append(want["id"], row.ID)
+		want["name"] = append(want["name"], row.Name)
+		want["score"] = append(want["score"], row.Score)
+		want["active"] = append(want["active"], row.Active)
 		if row.Age == nil {
-			want["Age"] = append(want["Age"], nil)
+			want["age"] = append(want["age"], nil)
 			ageDL = append(ageDL, 0)
 		} else {
-			want["Age"] = append(want["Age"], *row.Age)
+			want["age"] = append(want["age"], *row.Age)
 			ageDL = append(ageDL, 1)
 		}
 	}
@@ -102,11 +131,10 @@ func TestRowEncoderFlatRows(t *testing.T) {
 	require.Len(t, got, len(want))
 	zeros := make([]int32, len(rows))
 	for name, values := range want {
-		tbl := got[sh.GetRootInName()+common.ParGoPathDelimiter+name]
-		require.NotNil(t, tbl, "missing column %s", name)
+		tbl := tableAt(t, sh, got, name)
 		require.Equal(t, values, tbl.Values, "values of %s", name)
 		require.Equal(t, zeros, tbl.RepetitionLevels, "RL of %s", name)
-		if name == "Age" {
+		if name == "age" {
 			require.Equal(t, ageDL, tbl.DefinitionLevels)
 		} else {
 			require.Equal(t, zeros, tbl.DefinitionLevels, "DL of %s", name)
@@ -140,10 +168,8 @@ func TestRowEncoderRollbackOnError(t *testing.T) {
 	for _, tbl := range got {
 		require.Len(t, tbl.Values, 2)
 	}
-	idPath := sh.GetRootInName() + "\x01ID"
-	codePath := sh.GetRootInName() + "\x01Code"
-	require.Equal(t, []any{int64(1), int64(3)}, got[idPath].Values)
-	require.Equal(t, []any{"ABCD", "EFGH"}, got[codePath].Values)
+	require.Equal(t, []any{int64(1), int64(3)}, tableAt(t, sh, got, "id").Values)
+	require.Equal(t, []any{"ABCD", "EFGH"}, tableAt(t, sh, got, "code").Values)
 }
 
 func TestRowEncoderAllTypesContainersAndErrors(t *testing.T) {
@@ -537,7 +563,7 @@ func TestRowEncoderDefinitionLevels(t *testing.T) {
 			}
 			require.NoError(t, err)
 			// The last leaf is the one each case checks: the only one, or a MAP's value.
-			tbl := re.Tables()[sh.ValueColumns[len(sh.ValueColumns)-1]]
+			tbl := re.Tables()[len(sh.ValueColumns)-1]
 			require.Equal(t, tc.values, tbl.Values)
 			require.Equal(t, tc.dls, tbl.DefinitionLevels)
 		})
@@ -584,7 +610,7 @@ func TestRowEncoderRepeatedVariant(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			tbl := re.Tables()[sh.ValueColumns[len(sh.ValueColumns)-1]]
+			tbl := re.Tables()[len(sh.ValueColumns)-1]
 			require.Equal(t, tc.dls, tbl.DefinitionLevels)
 			require.Len(t, tbl.Values, len(tc.dls))
 		})
@@ -908,7 +934,7 @@ func TestRowEncoderVariantErrors(t *testing.T) {
 		require.Contains(t, err.Error(), "convert to variant")
 	})
 
-	t.Run("missing_pathmap_children", func(t *testing.T) {
+	t.Run("missing_children", func(t *testing.T) {
 		type MyStruct struct {
 			Var any `parquet:"name=var, type=VARIANT"`
 		}
@@ -916,18 +942,10 @@ func TestRowEncoderVariantErrors(t *testing.T) {
 		sh, err := schema.NewSchemaHandlerFromStruct(new(MyStruct))
 		require.NoError(t, err)
 
-		// Manually break PathMap for the variant field
-		pathMap := sh.PathMap.Children["Var"]
-		require.NotNil(t, pathMap)
-
-		// Save original children and delete one
-		origChildren := pathMap.Children
-		pathMap.Children = make(map[string]*schema.PathMapType)
-		for k, v := range origChildren {
-			if k != "Value" { // missing "Value"
-				pathMap.Children[k] = v
-			}
-		}
+		// A VARIANT entry without its value stands in for a schema the writer would refuse.
+		idx, err := schema.Lookup(sh, []string{"var"})
+		require.NoError(t, err)
+		schema.VariantInfo(sh, idx).ValueIdx = -1
 
 		data := []any{MyStruct{Var: types.Variant{
 			Metadata: types.EncodeVariantMetadata([]string{"a"}),

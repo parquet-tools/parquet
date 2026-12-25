@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -57,25 +58,29 @@ func TestRowEncoderPlanHelpers(t *testing.T) {
 	require.Equal(t, fkGeneric, classifyFastField(cn, reflect.TypeFor[*int32]()))
 }
 
-func TestRowEncoderRejectsInconsistentPaths(t *testing.T) {
-	type row struct {
+func TestRowEncoderRejectsInconsistentSchema(t *testing.T) {
+	type group struct {
 		ID int32 `parquet:"name=id, type=INT32"`
 	}
+	type row struct {
+		G group `parquet:"name=g"`
+	}
+	// Each damage leaves the handler's indexes describing a schema it no longer has.
 	for _, tc := range []struct {
 		name   string
 		damage func(*schema.SchemaHandler)
+		want   string
 	}{
-		{"missing-root", func(sh *schema.SchemaHandler) { sh.PathMap = nil }},
-		{"unknown-child", func(sh *schema.SchemaHandler) { sh.PathMap.Children["ID"].Path = "unknown" }},
-		{"missing-leaf-path", func(sh *schema.SchemaHandler) { delete(sh.MapIndex, sh.IndexMap[1]) }},
-		{"missing-table", func(sh *schema.SchemaHandler) { sh.IndexMap[1] = sh.IndexMap[0] }},
+		{"nil-element", func(sh *schema.SchemaHandler) { sh.SchemaElements[1] = nil }, "no schema element at index 1"},
+		{"nil-info", func(sh *schema.SchemaHandler) { sh.Infos[1] = nil }, "no schema element at index 1"},
+		{"group-turned-leaf", func(sh *schema.SchemaHandler) { sh.SchemaElements[1].NumChildren = nil }, "missing leaf table for g"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 			require.NoError(t, err)
 			tc.damage(sh)
 			_, err = NewRowEncoder(sh)
-			require.Error(t, err)
+			require.EqualError(t, err, tc.want)
 		})
 	}
 }
@@ -86,10 +91,10 @@ func TestRowEncoderListWithoutElement(t *testing.T) {
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	// A LIST whose repeated group lost its Element child has nowhere to put a slice's elements.
-	list := sh.PathMap.Children["List"].Children["List"]
-	list.Children["Item"] = list.Children["Element"]
-	delete(list.Children, "Element")
+	// A LIST whose level holding the elements is no longer repeated has nowhere to put a slice's elements.
+	wrapper, err := schema.Lookup(sh, []string{"list", "list"})
+	require.NoError(t, err)
+	sh.SchemaElements[wrapper].RepetitionType = common.ToPtr(format.FieldRepetitionType_REQUIRED)
 	re, err := NewRowEncoder(sh)
 	require.NoError(t, err)
 	require.EqualError(t, re.Append(row{List: []int32{1, 2}}), "unexpected slice for column list")

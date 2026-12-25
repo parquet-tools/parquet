@@ -1394,4 +1394,13 @@ func TestEncodeJSONNulls(t *testing.T) {
 	require.ErrorContains(t, err, "column r is REPEATED and cannot take a JSON null element")
 	_, err = encodeJSONRows([]any{`{"r":[1]}`}, strict)
 	require.ErrorContains(t, err, "column g is REQUIRED and missing from the JSON object")
+
+	// With several fields missing, the first in schema order is the one reported.
+	pair, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
+		{"Tag":"name=z, type=INT32"}, {"Tag":"name=a, type=INT32"}]}`)
+	require.NoError(t, err)
+	for range 5 {
+		_, err = encodeJSONRows([]any{`{}`}, pair)
+		require.EqualError(t, err, "process JSON node: column z is REQUIRED and missing from the JSON object")
+	}
 }

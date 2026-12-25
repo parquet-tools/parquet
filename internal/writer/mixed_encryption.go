@@ -29,13 +29,13 @@ type columnEncryptionClassification struct {
 	KeyMetadata []byte
 }
 
-// classifyColumn looks up a full internal path in ColumnKeys: an empty entry means the footer key,
-// a key means that column key with its metadata, and an unlisted path is plaintext.
-func (pw *ParquetWriter) classifyColumn(inPath string) columnEncryptionClassification {
+// classifyColumn looks up a leaf in ColumnKeys: an empty entry means the footer key,
+// a key means that column key with its metadata, and an unlisted leaf is plaintext.
+func (pw *ParquetWriter) classifyColumn(leaf int) columnEncryptionClassification {
 	if pw.encryptionState == nil {
 		return columnEncryptionClassification{Kind: columnEncryptionPlaintext}
 	}
-	entry, ok := pw.lookupConfiguredColumn(inPath)
+	entry, ok := pw.lookupConfiguredColumn(leaf)
 	if !ok {
 		return columnEncryptionClassification{Kind: columnEncryptionPlaintext}
 	}
@@ -52,18 +52,19 @@ func (pw *ParquetWriter) classifyColumn(inPath string) columnEncryptionClassific
 	}
 }
 
-func (pw *ParquetWriter) lookupConfiguredColumn(inPath string) (EncryptionColumnKey, bool) {
+func (pw *ParquetWriter) lookupConfiguredColumn(leaf int) (EncryptionColumnKey, bool) {
 	if pw.encryptionState == nil {
 		return EncryptionColumnKey{}, false
 	}
-	entry, ok := pw.encryptionState.columnKeys[inPath]
+	entry, ok := pw.encryptionState.columnKeys[leaf]
 	if ok && len(entry.Key) > 0 {
 		return entry, true
 	}
 	return EncryptionColumnKey{}, ok
 }
 
-func (pw *ParquetWriter) keyForEncryptedColumn(column *format.ColumnChunk) ([]byte, error) {
+// keyForEncryptedColumn returns the key for column, the chunk of leaf in its row group.
+func (pw *ParquetWriter) keyForEncryptedColumn(leaf int, column *format.ColumnChunk) ([]byte, error) {
 	if column.GetCryptoMetadata().IsSetENCRYPTION_WITH_FOOTER_KEY() {
 		return pw.encryptionState.footerKey, nil
 	}
@@ -71,16 +72,10 @@ func (pw *ParquetWriter) keyForEncryptedColumn(column *format.ColumnChunk) ([]by
 	if columnKey == nil {
 		return nil, perr.Errorf(perr.ErrUnsupported, "unsupported column crypto metadata")
 	}
-	// Crypto metadata names the column by its file path.
-	if inPath, ok := pw.internalColumnPath(columnKey.GetPathInSchema()); ok {
-		if entry, ok := pw.lookupConfiguredColumn(inPath); ok && len(entry.Key) > 0 {
-			return entry.Key, nil
-		}
+	if entry, ok := pw.lookupConfiguredColumn(leaf); ok && len(entry.Key) > 0 {
+		return entry.Key, nil
 	}
-	return nil, fmt.Errorf(
-		"missing encryption key for column %s",
-		columnpath.Format(columnKey.GetPathInSchema()),
-	)
+	return nil, fmt.Errorf("missing encryption key for column %s", pw.leafName(leaf))
 }
 
 // validateEncryptionColumnKeys checks every column-key path against the schema's leaves, so a typo
@@ -96,40 +91,37 @@ func (pw *ParquetWriter) validateEncryptionColumnKeys() error {
 	if len(pw.encryptionState.columnKeyOptions) == 0 {
 		return nil
 	}
-	normalized := make(map[string]EncryptionColumnKey, len(pw.encryptionState.columnKeyOptions))
+	normalized := make(map[int]EncryptionColumnKey, len(pw.encryptionState.columnKeyOptions))
 	for _, entry := range pw.encryptionState.columnKeyOptions {
-		inPath, ok := pw.internalColumnPath(entry.Path)
+		leaf, ok := pw.leafOf(entry.Path)
 		if !ok {
 			return fmt.Errorf("WithColumnEncrypted: path %s does not match any schema column", entry.Path)
 		}
-		normalized[inPath] = entry
+		normalized[leaf] = entry
 	}
 	pw.encryptionState.columnKeys = normalized
 	return nil
 }
 
-// internalColumnPath maps a leaf column's file path to its full internal path.
-func (pw *ParquetWriter) internalColumnPath(filePath columnpath.Path) (string, bool) {
+// leafOf returns the position among the schema's leaves of the column at file path filePath.
+func (pw *ParquetWriter) leafOf(filePath columnpath.Path) (int, bool) {
 	index, err := schema.LookupLeaf(pw.SchemaHandler, filePath)
 	if err != nil {
-		return "", false
+		return -1, false
 	}
-	return pw.SchemaHandler.IndexMap[index], true
+	return schema.LeafOrdinal(pw.SchemaHandler, index), true
 }
 
-// fileColumnPath maps a full internal path to the column's file path, or nil if none matches.
-func (pw *ParquetWriter) fileColumnPath(inPath string) []string {
-	if pw.SchemaHandler == nil {
+// fileColumnPath returns the file path of the column at leaf, or nil if there is none.
+func (pw *ParquetWriter) fileColumnPath(leaf int) []string {
+	leaves := schema.Leaves(pw.SchemaHandler)
+	if leaf < 0 || leaf >= len(leaves) {
 		return nil
 	}
-	index, ok := pw.SchemaHandler.MapIndex[inPath]
-	if !ok {
-		return nil
-	}
-	return schema.ColumnPath(pw.SchemaHandler, index)
+	return schema.ColumnPath(pw.SchemaHandler, leaves[leaf])
 }
 
-func (pw *ParquetWriter) columnCryptoMetadata(inPath string, classification columnEncryptionClassification) *format.ColumnCryptoMetaData {
+func (pw *ParquetWriter) columnCryptoMetadata(leaf int, classification columnEncryptionClassification) *format.ColumnCryptoMetaData {
 	switch classification.Kind {
 	case columnEncryptionFooterKey:
 		return &format.ColumnCryptoMetaData{
@@ -138,7 +130,7 @@ func (pw *ParquetWriter) columnCryptoMetadata(inPath string, classification colu
 	case columnEncryptionColumnKey:
 		return &format.ColumnCryptoMetaData{
 			ENCRYPTION_WITH_COLUMN_KEY: &format.EncryptionWithColumnKey{
-				PathInSchema: pw.fileColumnPath(inPath),
+				PathInSchema: pw.fileColumnPath(leaf),
 				KeyMetadata:  append([]byte(nil), classification.KeyMetadata...),
 			},
 		}
@@ -151,20 +143,15 @@ func (pw *ParquetWriter) encryptColumnMetadata(rowGroupOrdinal, columnOrdinal in
 	if pw.encryptionState == nil || column == nil || column.MetaData == nil {
 		return nil
 	}
-	// WriteStop has run RenameSchema, so the chunk names its column by file path.
-	filePath := column.MetaData.GetPathInSchema()
-	inPath, ok := pw.internalColumnPath(filePath)
-	if !ok {
-		return fmt.Errorf("path %q is not in the schema", columnpath.Format(filePath))
-	}
-	classification := pw.classifyColumn(inPath)
+	leaf := int(columnOrdinal)
+	classification := pw.classifyColumn(leaf)
 	if classification.Kind == columnEncryptionPlaintext {
 		// Plaintext columns have no CryptoMetadata and keep their statistics in the
 		// clear, as the spec allows.
 		return nil
 	}
 	footerKey := classification.Kind == columnEncryptionFooterKey
-	column.CryptoMetadata = pw.columnCryptoMetadata(inPath, classification)
+	column.CryptoMetadata = pw.columnCryptoMetadata(leaf, classification)
 	plaintextFooter := pw.encryptionState.plaintextFooter
 	// The encrypted footer protects a footer-key column's metadata, and the spec
 	// forbids encrypted_column_metadata here.

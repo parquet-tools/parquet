@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
@@ -21,15 +20,17 @@ func TestHandleUnknown(t *testing.T) {
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(record))
 	require.NoError(t, err)
-	node := &jsonNode{Val: reflect.ValueOf(1), PathMap: sh.PathMap.Children["Client"].Children["ID"]}
-	se := sh.SchemaElements[sh.MapIndex[node.PathMap.Path]]
+	idx, err := schema.LookupLeaf(sh, []string{"customer", "id"})
+	require.NoError(t, err)
+	node := &jsonNode{Val: reflect.ValueOf(1), Index: idx}
+	se := sh.SchemaElements[idx]
 	table := layout.NewEmptyTable()
-	tables := map[string]*layout.Table{node.PathMap.Path: table}
-	_, err = handleUnknown(node, se, tables)
+	tables := []*layout.Table{table}
+	_, err = handleUnknown(node, se, tables, sh)
 	require.EqualError(t, err, "UNKNOWN column must have nil value, got non-nil")
 
 	node.Val = reflect.Value{}
-	handled, err := handleUnknown(node, se, tables)
+	handled, err := handleUnknown(node, se, tables, sh)
 	require.NoError(t, err)
 	require.True(t, handled)
 	require.Equal(t, []any{nil}, table.Values)
@@ -59,23 +60,21 @@ func TestHandleVariantMatchesGoValues(t *testing.T) {
 		row{R: []any{}, G: []inner{}},
 		row{R: []any{map[string]any{}}, G: []inner{{V: []any{nil}}}},
 	}
-	fromJSON, err := encodeJSONRows(jsonRows, sh)
-	require.NoError(t, err)
-	fromGo, err := encodeRows(goRows, sh)
-	require.NoError(t, err)
-	require.Len(t, *fromJSON, 4)
-	require.Len(t, *fromGo, 4)
-	for path, want := range *fromGo {
-		got := (*fromJSON)[path]
-		require.NotNil(t, got, "missing column %s", path)
-		require.Equal(t, want.Values, got.Values, "values of %s", path)
-		require.Equal(t, want.DefinitionLevels, got.DefinitionLevels, "DL of %s", path)
-		require.Equal(t, want.RepetitionLevels, got.RepetitionLevels, "RL of %s", path)
+	fromJSON := encodeTables(t, sh, jsonRows, func(enc *RowEncoder, row any) error { return enc.AppendJSON(row) })
+	fromGo := encodeTables(t, sh, goRows, (*RowEncoder).Append)
+	require.Len(t, fromJSON, 4)
+	require.Len(t, fromGo, 4)
+	for leaf, want := range fromGo {
+		got := fromJSON[leaf]
+		require.Equal(t, want.Path, got.Path)
+		require.Equal(t, want.Values, got.Values, "values of %s", want.Path)
+		require.Equal(t, want.DefinitionLevels, got.DefinitionLevels, "DL of %s", want.Path)
+		require.Equal(t, want.RepetitionLevels, got.RepetitionLevels, "RL of %s", want.Path)
 	}
 	// The nested column repeats at two levels, and an object element carries its keys in the metadata.
-	nested := (*fromJSON)[common.PathToStr([]string{sh.GetRootInName(), "G", "V", "Value"})]
+	nested := tableAt(t, sh, fromJSON, "g", "v", "value")
 	require.Equal(t, []int32{0, 2, 1, 1, 0, 0}, nested.RepetitionLevels)
-	metadata := (*fromJSON)[common.PathToStr([]string{sh.GetRootInName(), "G", "V", "Metadata"})]
+	metadata := tableAt(t, sh, fromJSON, "g", "v", "metadata")
 	require.Equal(t, string(types.EncodeVariantMetadata([]string{"b"})), metadata.Values[0])
 }
 
@@ -90,64 +89,53 @@ func TestHandleVariant(t *testing.T) {
 	require.NoError(t, re.AppendJSON(`{"r":[1,null,"x"],"o":null}`))
 	require.NoError(t, re.AppendJSON(`{"r":[],"o":{"a":true}}`))
 	tables := re.Tables()
-	path := func(names ...string) string {
-		return common.PathToStr(append([]string{sh.GetRootInName()}, names...))
-	}
 	encoded := func(v any) string {
 		variant, err := types.AnyToVariant(v)
 		require.NoError(t, err)
 		return string(variant.Value)
 	}
 	// Each element of a REPEATED VARIANT is its own VARIANT, a null one included; an empty array writes only a null.
-	values := tables[path("R", "Value")]
+	values := tableAt(t, sh, tables, "r", "value")
 	require.Equal(t, []any{encoded(int64(1)), encoded(nil), encoded("x"), nil}, values.Values)
 	require.Equal(t, []int32{1, 1, 1, 0}, values.DefinitionLevels)
 	require.Equal(t, []int32{0, 1, 1, 0}, values.RepetitionLevels)
 	// A null OPTIONAL VARIANT is absent, not the VARIANT null.
-	optional := tables[path("O", "Value")]
+	optional := tableAt(t, sh, tables, "o", "value")
 	require.Equal(t, []any{nil, encoded(map[string]any{"a": true})}, optional.Values)
 	require.Equal(t, []int32{0, 1}, optional.DefinitionLevels)
 
+	optionalIdx, err := schema.Lookup(sh, []string{"o"})
+	require.NoError(t, err)
 	t.Run("unencodable_value", func(t *testing.T) {
-		pathMap := sh.PathMap.Children["O"]
-		node := &jsonNode{Val: reflect.ValueOf(complex(1, 2)), PathMap: pathMap, DL: 1}
-		handled, err := handleVariant(node, sh.SchemaElements[sh.MapIndex[pathMap.Path]], nil, sh)
+		node := &jsonNode{Val: reflect.ValueOf(complex(1, 2)), Index: optionalIdx, DL: 1}
+		handled, err := handleVariant(node, sh.SchemaElements[optionalIdx], nil, sh)
 		require.True(t, handled)
 		require.ErrorContains(t, err, "convert to variant")
 	})
 
-	t.Run("missing_pathmap_children", func(t *testing.T) {
-		pathMap := &schema.PathMapType{Path: sh.PathMap.Children["O"].Path, Children: map[string]*schema.PathMapType{}}
-		node := &jsonNode{Val: reflect.ValueOf("x"), PathMap: pathMap, DL: 1}
-		handled, err := handleVariant(node, sh.SchemaElements[sh.MapIndex[pathMap.Path]], nil, sh)
+	// A broken VARIANT entry stands in for schemas the writer would refuse.
+	info := schema.VariantInfo(sh, optionalIdx)
+	require.NotNil(t, info)
+	t.Run("missing_children", func(t *testing.T) {
+		defer func(metadata int32) { info.MetadataIdx = metadata }(info.MetadataIdx)
+		info.MetadataIdx = -1
+		node := &jsonNode{Val: reflect.ValueOf("x"), Index: optionalIdx, DL: 1}
+		handled, err := handleVariant(node, sh.SchemaElements[optionalIdx], tables, sh)
 		require.True(t, handled)
 		require.ErrorContains(t, err, "missing required children")
 	})
 
-	t.Run("missing_child_table", func(t *testing.T) {
-		type MyStruct struct {
-			Var any `parquet:"name=var, type=VARIANT"`
-		}
-
-		sh, err := schema.NewSchemaHandlerFromStruct(new(MyStruct))
-		require.NoError(t, err)
-
-		pathMap := sh.PathMap.Children["Var"]
-		require.NotNil(t, pathMap)
-		se := sh.SchemaElements[sh.MapIndex[pathMap.Path]]
-
-		node := &jsonNode{
-			Val:     reflect.ValueOf(map[string]any{"a": int32(1)}),
-			PathMap: pathMap,
-		}
-		// The variant children are appended straight to their tables, so a table map
-		// that does not describe them is reported rather than dereferenced.
-		for _, present := range []string{"", "Metadata"} {
-			res := map[string]*layout.Table{}
-			if present != "" {
-				res[pathMap.Children[present].Path] = layout.NewEmptyTable()
+	t.Run("child_not_a_column", func(t *testing.T) {
+		for _, metadata := range []bool{true, false} {
+			child := &info.ValueIdx
+			if metadata {
+				child = &info.MetadataIdx
 			}
-			handled, err := handleVariant(node, se, res, sh)
+			saved := *child
+			*child = optionalIdx
+			node := &jsonNode{Val: reflect.ValueOf("x"), Index: optionalIdx, DL: 1}
+			handled, err := handleVariant(node, sh.SchemaElements[optionalIdx], tables, sh)
+			*child = saved
 			require.True(t, handled)
 			require.ErrorContains(t, err, "has no table")
 		}

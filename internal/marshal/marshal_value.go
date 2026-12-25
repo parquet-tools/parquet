@@ -6,18 +6,17 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
-func unknownColumnError(sh *schema.SchemaHandler, path string) error {
-	return fmt.Errorf("UNKNOWN column %s must have nil value, got non-nil", schema.DisplayPath(sh, path))
+func unknownColumnError(sh *schema.SchemaHandler, idx int32) error {
+	return fmt.Errorf("UNKNOWN column %s must have nil value, got non-nil", schema.Display(sh, idx))
 }
 
 // handleUnknown enforces that UNKNOWN logical type columns always receive nil values.
-func handleUnknown(node *jsonNode, se *format.SchemaElement, res map[string]*layout.Table) (bool, error) {
+func handleUnknown(node *jsonNode, se *format.SchemaElement, res []*layout.Table, sh *schema.SchemaHandler) (bool, error) {
 	if se.LogicalType == nil || se.LogicalType.UNKNOWN == nil {
 		return false, nil
 	}
@@ -25,7 +24,7 @@ func handleUnknown(node *jsonNode, se *format.SchemaElement, res map[string]*lay
 	if node.Val.IsValid() {
 		return false, errors.New("UNKNOWN column must have nil value, got non-nil")
 	}
-	table := res[node.PathMap.Path]
+	table := res[schema.LeafOrdinal(sh, node.Index)]
 	table.Values = append(table.Values, nil)
 	table.DefinitionLevels = append(table.DefinitionLevels, node.DL)
 	table.RepetitionLevels = append(table.RepetitionLevels, node.RL)
@@ -33,15 +32,12 @@ func handleUnknown(node *jsonNode, se *format.SchemaElement, res map[string]*lay
 }
 
 // handleVariant writes a JSON value to a VARIANT column's metadata and value.
-func handleVariant(node *jsonNode, element *format.SchemaElement, res map[string]*layout.Table, schemaHandler *schema.SchemaHandler) (bool, error) {
+func handleVariant(node *jsonNode, element *format.SchemaElement, res []*layout.Table, schemaHandler *schema.SchemaHandler) (bool, error) {
 	if element.LogicalType == nil || element.LogicalType.VARIANT == nil {
 		return false, nil
 	}
 
-	childDL, err := schemaHandler.MaxDefinitionLevel(common.StrToPath(node.PathMap.Path))
-	if err != nil {
-		return true, fmt.Errorf("max definition level for variant %s: %w", schema.DisplayPath(schemaHandler, node.PathMap.Path), err)
-	}
+	childDL, _ := schema.MaxLevels(schemaHandler, node.Index)
 	if element.GetRepetitionType() == format.FieldRepetitionType_REPEATED && node.DL < childDL && node.Val.Kind() == reflect.Slice {
 		// processJSONNode stacks the elements as for any REPEATED field, and each comes back here.
 		return false, nil
@@ -49,7 +45,7 @@ func handleVariant(node *jsonNode, element *format.SchemaElement, res map[string
 	value := node.Val
 	// A JSON null, like any JSON value, arrives unwrapped, so it is an invalid value.
 	if node.DL < childDL && !value.IsValid() {
-		appendNilToChildTables(node.PathMap.Path, node, res)
+		appendNilToChildTables(schemaHandler, node.Index, node, res)
 		return true, nil
 	}
 	var input any
@@ -61,29 +57,28 @@ func handleVariant(node *jsonNode, element *format.SchemaElement, res map[string
 		return true, fmt.Errorf("convert to variant: %w", err)
 	}
 
-	// Validate that PathMap has the expected VARIANT children
-	valuePathMap := node.PathMap.Children["Value"]
-	metadataPathMap := node.PathMap.Children["Metadata"]
-	if valuePathMap == nil || metadataPathMap == nil {
-		return true, fmt.Errorf("VARIANT schema missing required children (Value and/or Metadata) in PathMap")
+	info := schema.VariantInfo(schemaHandler, node.Index)
+	if info == nil || info.MetadataIdx < 0 || info.ValueIdx < 0 {
+		return true, fmt.Errorf("VARIANT schema missing required children (value and/or metadata)")
 	}
 
 	// Both children already hold the encoded bytes. Routing them back through the value
 	// conversion would read them as a BYTE_ARRAY column's text, which is base64.
-	appendChild := func(path string, value []byte) error {
-		table := res[path]
-		if table == nil {
-			return fmt.Errorf("VARIANT child %s has no table", schema.DisplayPath(schemaHandler, path))
+	appendChild := func(idx int32, value []byte) error {
+		leaf := schema.LeafOrdinal(schemaHandler, idx)
+		if leaf < 0 {
+			return fmt.Errorf("VARIANT child %s has no table", schema.Display(schemaHandler, idx))
 		}
+		table := res[leaf]
 		table.Values = append(table.Values, string(value))
 		table.DefinitionLevels = append(table.DefinitionLevels, childDL)
 		table.RepetitionLevels = append(table.RepetitionLevels, node.RL)
 		return nil
 	}
-	if err := appendChild(metadataPathMap.Path, v.Metadata); err != nil {
+	if err := appendChild(info.MetadataIdx, v.Metadata); err != nil {
 		return true, err
 	}
-	if err := appendChild(valuePathMap.Path, v.Value); err != nil {
+	if err := appendChild(info.ValueIdx, v.Value); err != nil {
 		return true, err
 	}
 

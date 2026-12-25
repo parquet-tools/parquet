@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
 	"strconv"
@@ -487,61 +488,64 @@ func (w *failOnWriteN) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func TestBuildChunkMapMissingDictionaryRecorder(t *testing.T) {
+// dictColumnSchema returns a schema of one dictionary-encoded column, dict_col.
+func dictColumnSchema(t *testing.T) *schema.SchemaHandler {
+	t.Helper()
+	sh, err := schema.NewSchemaHandlerFromJSON(`{"Tag": "name=root", "Fields": [{"Tag": "name=dict_col, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY"}]}`)
+	require.NoError(t, err)
+	return sh
+}
+
+func TestBuildChunksMissingDictionaryRecorder(t *testing.T) {
 	tag, err := schema.StringToTag("name=dict_col, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY")
 	require.NoError(t, err)
 
 	pw := &ParquetWriter{
-		SchemaHandler: &schema.SchemaHandler{
-			MapIndex: map[string]int32{},
-		},
-		pagesMapBuf: map[string][]*layout.Page{
-			"dict_col": {
-				{
-					Info: tag,
-				},
-			},
-		},
+		SchemaHandler: dictColumnSchema(t),
+		pagesBuf:      [][]*layout.Page{{{Info: tag}}},
 	}
 
-	chunkMap, err := pw.buildChunkMap()
-	require.Error(t, err)
-	require.Nil(t, chunkMap)
-	require.Contains(t, err.Error(), "missing dictionary recorder")
+	chunks, err := pw.buildChunks()
+	require.Nil(t, chunks)
+	require.EqualError(t, err, "missing dictionary recorder for column dict_col")
 }
 
-func TestBuildChunkMapPagesToChunkError(t *testing.T) {
+func TestBuildChunksPagesToChunkError(t *testing.T) {
 	pw := &ParquetWriter{
-		SchemaHandler: &schema.SchemaHandler{
-			MapIndex: map[string]int32{},
-		},
-		pagesMapBuf: map[string][]*layout.Page{
-			"empty_col": {},
-		},
+		SchemaHandler: dictColumnSchema(t),
+		pagesBuf:      [][]*layout.Page{{}},
 	}
 
-	chunkMap, err := pw.buildChunkMap()
+	chunks, err := pw.buildChunks()
 	require.Error(t, err)
-	require.Nil(t, chunkMap)
-	require.Contains(t, err.Error(), "convert pages to chunk")
+	require.Nil(t, chunks)
+	require.Contains(t, err.Error(), "convert pages to chunk for column dict_col")
 }
 
-func TestFlushBuildChunkMapError(t *testing.T) {
+// TestBuildChunksRejectsColumnCountMismatch pins that a row group needs one chunk per leaf,
+// as chunk k is taken for leaf k when choosing its encryption.
+func TestBuildChunksRejectsColumnCountMismatch(t *testing.T) {
+	for name, pagesBuf := range map[string][][]*layout.Page{
+		"fewer": {},
+		"more":  {{}, {}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pw := &ParquetWriter{SchemaHandler: dictColumnSchema(t), pagesBuf: pagesBuf}
+			chunks, err := pw.buildChunks()
+			require.Nil(t, chunks)
+			require.EqualError(t, err, fmt.Sprintf("buffered pages for %d columns, but the schema has 1", len(pagesBuf)))
+		})
+	}
+}
+
+func TestFlushBuildChunksError(t *testing.T) {
 	tag, err := schema.StringToTag("name=dict_col, type=BYTE_ARRAY, encoding=PLAIN_DICTIONARY")
 	require.NoError(t, err)
 	tag.Encoding = format.Encoding_RLE_DICTIONARY
 
 	pw := &ParquetWriter{
-		SchemaHandler: &schema.SchemaHandler{
-			MapIndex: map[string]int32{},
-		},
-		pagesMapBuf: map[string][]*layout.Page{
-			"dict_col": {
-				{
-					Info: tag,
-				},
-			},
-		},
+		SchemaHandler: dictColumnSchema(t),
+		pagesBuf:      [][]*layout.Page{{{Info: tag}}},
 	}
 
 	err = pw.Flush(context.Background(), true)
@@ -882,10 +886,9 @@ func TestFlushTables_AtomicRollbackOnError(t *testing.T) {
 	require.NoError(t, pw.Write(ctx, rec{Dict: "alpha", Plain: "p1"}))
 	require.NoError(t, pw.Flush(ctx, false))
 	require.Equal(t, int64(1), pw.numRows)
-	dictCol := pw.SchemaHandler.ValueColumns[0]
-	v, ok := pw.DictRecs.Load(dictCol)
-	require.True(t, ok)
-	dictRec := v.(*layout.DictRecType)
+	const dictCol = 0
+	dictRec := pw.dictRecs[dictCol]
+	require.NotNil(t, dictRec)
 	require.Equal(t, []any{"alpha"}, dictRec.DictSlice)
 
 	// An invalid codec fails the second batch's flush while the dict column adds "beta";
@@ -899,7 +902,7 @@ func TestFlushTables_AtomicRollbackOnError(t *testing.T) {
 	require.Equal(t, int64(1), pw.numRows)
 	require.Equal(t, int64(1), pw.Footer.NumRows)
 	require.Equal(t, []any{"alpha"}, dictRec.DictSlice)
-	require.Len(t, pw.pagesMapBuf[dictCol], 1)
+	require.Len(t, pw.pagesBuf[dictCol], 1)
 
 	// Writer remains usable after failed flushTables.
 	require.NoError(t, pw.Write(ctx, rec{Dict: "gamma", Plain: "p3"}))
@@ -913,9 +916,8 @@ func TestFlushTables_AtomicRollbackOnError(t *testing.T) {
 	require.NoError(t, pw2.Write(ctx, rec{Dict: "first", Plain: "p1"}))
 	pw2.compressionType = format.CompressionCodec(99)
 	require.Error(t, pw2.flushTables())
-	_, exists := pw2.DictRecs.Load(dictCol)
-	require.False(t, exists)
-	require.Empty(t, pw2.pagesMapBuf)
+	require.Nil(t, pw2.dictRecs[dictCol])
+	require.Empty(t, pw2.pagesBuf)
 }
 
 func TestFlushThreshold(t *testing.T) {

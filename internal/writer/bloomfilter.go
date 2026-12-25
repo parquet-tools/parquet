@@ -2,12 +2,11 @@ package writer
 
 import (
 	"fmt"
-	"sync"
 
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
-	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -38,13 +37,11 @@ func (pw *ParquetWriter) writeBloomFilters() error {
 	return nil
 }
 
-func (pw *ParquetWriter) insertBloomValues(name string, table *layout.Table, bloomMu *sync.Mutex) {
-	bf, ok := pw.bloomFilters[name]
+func (pw *ParquetWriter) insertBloomValues(leaf int, table *layout.Table) {
+	bf, ok := pw.bloomFilters[leaf]
 	if !ok || table.Schema.Type == nil {
 		return
 	}
-	bloomMu.Lock()
-	defer bloomMu.Unlock()
 	for _, val := range table.Values {
 		if val == nil {
 			continue
@@ -66,33 +63,32 @@ func (pw *ParquetWriter) serializeBloomFilters() error {
 	if rowGroup.IsSetOrdinal() {
 		rowGroupOrdinal = rowGroup.GetOrdinal()
 	}
-	// Walk rg.Columns so columnOrdinal matches the reader's index; SchemaElements
-	// would also count the leaves buildRowGroup skips.
-	for columnOrdinal, cc := range rowGroup.Columns {
-		path := common.PathToStr(cc.MetaData.GetPathInSchema())
-		bf, ok := pw.bloomFilters[path]
+	// Column k of a row group is leaf k, as buildChunks makes it.
+	for leaf, cc := range rowGroup.Columns {
+		path := columnpath.Format(cc.MetaData.GetPathInSchema())
+		bf, ok := pw.bloomFilters[leaf]
 		if !ok {
 			pw.bloomFilterData = append(pw.bloomFilterData, nil)
 			continue
 		}
 		headerBuf, err := ts.Write(pw.context(), bf.Header())
 		if err != nil {
-			return fmt.Errorf("serialize bloom filter header for column %s: %w", schema.DisplayPath(pw.SchemaHandler, path), err)
+			return fmt.Errorf("serialize bloom filter header for column %s: %w", path, err)
 		}
-		classification := pw.classifyColumn(path)
+		classification := pw.classifyColumn(leaf)
 		if classification.Kind == columnEncryptionPlaintext {
 			// Plaintext columns get plain bloom filter modules: serialized
 			// header followed by the raw bitset, no AAD-wrapped encryption.
 			pw.bloomFilterData = append(pw.bloomFilterData, append(headerBuf, bf.Bitset()...))
 			continue
 		}
-		headerModule, err := pw.encryptThriftModule(classification.Key, encryption.ModuleBloomFilterHeader, rowGroupOrdinal, int16(columnOrdinal), headerBuf)
+		headerModule, err := pw.encryptThriftModule(classification.Key, encryption.ModuleBloomFilterHeader, rowGroupOrdinal, int16(leaf), headerBuf)
 		if err != nil {
-			return fmt.Errorf("encrypt bloom filter header for column %s: %w", schema.DisplayPath(pw.SchemaHandler, path), err)
+			return fmt.Errorf("encrypt bloom filter header for column %s: %w", path, err)
 		}
-		bitsetModule, err := pw.encryptThriftModule(classification.Key, encryption.ModuleBloomFilterBitset, rowGroupOrdinal, int16(columnOrdinal), bf.Bitset())
+		bitsetModule, err := pw.encryptThriftModule(classification.Key, encryption.ModuleBloomFilterBitset, rowGroupOrdinal, int16(leaf), bf.Bitset())
 		if err != nil {
-			return fmt.Errorf("encrypt bloom filter bitset for column %s: %w", schema.DisplayPath(pw.SchemaHandler, path), err)
+			return fmt.Errorf("encrypt bloom filter bitset for column %s: %w", path, err)
 		}
 		pw.bloomFilterData = append(pw.bloomFilterData, append(headerModule, bitsetModule...))
 	}
@@ -105,7 +101,7 @@ func (pw *ParquetWriter) initBloomFilters() error {
 	if pw.SchemaHandler == nil {
 		return nil
 	}
-	pw.bloomFilters = make(map[string]*bloomfilter.Filter)
+	pw.bloomFilters = make(map[int]*bloomfilter.Filter)
 	for i, info := range pw.SchemaHandler.Infos {
 		if info == nil {
 			continue
@@ -114,15 +110,17 @@ func (pw *ParquetWriter) initBloomFilters() error {
 		if !enabled {
 			continue
 		}
-		path := pw.SchemaHandler.IndexMap[int32(i)]
 		numBytes := int(size)
 		if numBytes <= 0 {
 			numBytes = bloomfilter.DefaultNumBytes
 		} else if numBytes < bloomfilter.MinBytes || numBytes > bloomfilter.MaxBytes {
 			return fmt.Errorf("column %s: bloomfiltersize %d is out of valid range [%d, %d]",
-				schema.DisplayPath(pw.SchemaHandler, path), numBytes, bloomfilter.MinBytes, bloomfilter.MaxBytes)
+				schema.Display(pw.SchemaHandler, int32(i)), numBytes, bloomfilter.MinBytes, bloomfilter.MaxBytes)
 		}
-		pw.bloomFilters[path] = bloomfilter.New(numBytes)
+		// Only a leaf has a column chunk to filter.
+		if leaf := schema.LeafOrdinal(pw.SchemaHandler, int32(i)); leaf >= 0 {
+			pw.bloomFilters[leaf] = bloomfilter.New(numBytes)
+		}
 	}
 	return nil
 }

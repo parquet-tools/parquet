@@ -21,7 +21,7 @@ func (re *RowEncoder) AppendCSV(row []any) error {
 		if cn.isUnknown {
 			if v != nil {
 				re.rollback(prevBytes)
-				return unknownColumnError(re.sh, re.paths[i])
+				return unknownColumnError(re.sh, cn.idx)
 			}
 			re.appendLeaf(i, nil, 0, 0, 0)
 			continue
@@ -112,7 +112,7 @@ func (re *RowEncoder) AppendJSON(src any, opts ...types.ValueOption) error {
 	defer re.jsonNodeBuf.reset()
 	re.jsonStack = re.jsonStack[:0]
 
-	decoder := jsonRowDecoder{enforceUTF8: types.NewValueConfig(opts...).EnforceUTF8}
+	decoder := jsonRowDecoder{enforceUTF8: types.NewValueConfig(opts...).EnforceUTF8, fields: &re.jsonFields}
 	ui, err := decoder.decode(src)
 	if err != nil {
 		re.rollback(prevBytes)
@@ -121,10 +121,10 @@ func (re *RowEncoder) AppendJSON(src any, opts ...types.ValueOption) error {
 
 	node := re.jsonNodeBuf.get()
 	node.Val = reflect.ValueOf(ui)
-	node.PathMap = re.sh.PathMap
+	node.Index = 0
 	node.DL = 0
 	node.RL = 0
-	if re.jsonStack, err = decoder.processJSONSubtree(node, re.tableMap, re.sh, re.jsonNodeBuf, re.jsonStack, opts); err != nil {
+	if re.jsonStack, err = decoder.processJSONSubtree(node, re.tables, re.sh, re.jsonNodeBuf, re.jsonStack, opts); err != nil {
 		re.rollback(prevBytes)
 		return fmt.Errorf("process JSON node: %w", err)
 	}

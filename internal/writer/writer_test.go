@@ -589,21 +589,26 @@ func TestWriterCompressionLevel(t *testing.T) {
 func TestParquetWriter_PerColumnCompressionLevel(t *testing.T) {
 	t.Parallel()
 
+	type Inner struct {
+		X int64 `parquet:"name=x, type=INT64"`
+	}
 	type Row struct {
 		Name  string `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8, compression=GZIP:5"`
 		Value int32  `parquet:"name=value, type=INT32, compression=ZSTD:3"`
+		Inner Inner  `parquet:"name=inner, compression=GZIP:1"`
 	}
 
 	pw, buf, err := createTestParquetWriter(new(Row), WithNP(1))
 	require.NoError(t, err)
 
-	// Column compressors should be populated for columns with explicit levels
-	require.NotNil(t, pw.columnCompressors, "columnCompressors should be built")
+	// Only the leaves with explicit levels get compressors; the group's level compresses nothing.
 	require.Len(t, pw.columnCompressors, 2)
+	require.Contains(t, pw.columnCompressors, 0)
+	require.Contains(t, pw.columnCompressors, 1)
 
 	want := []Row{
-		{Name: "alice", Value: 1},
-		{Name: "bob", Value: 2},
+		{Name: "alice", Value: 1, Inner: Inner{X: 7}},
+		{Name: "bob", Value: 2, Inner: Inner{X: 8}},
 	}
 	for _, r := range want {
 		require.NoError(t, pw.Write(context.Background(), r))
@@ -627,14 +632,19 @@ func TestParquetWriter_PerColumnCompressionLevel(t *testing.T) {
 func TestParquetWriter_PerColumnCompressionLevelInvalidLevel(t *testing.T) {
 	t.Parallel()
 
-	// An invalid compression level (e.g., GZIP level 99) should fail at writer creation
-	type Row struct {
-		Name string `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8, compression=GZIP:99"`
+	// An invalid level fails at writer creation on any element, though only leaves are compressed.
+	tests := map[string]string{
+		"leaf":   `{"Tag": "name=root", "Fields": [{"Tag": "name=name, type=BYTE_ARRAY, convertedtype=UTF8, compression=GZIP:99"}]}`,
+		"struct": `{"Tag": "name=root", "Fields": [{"Tag": "name=s, compression=GZIP:99", "Fields": [{"Tag": "name=x, type=INT64"}]}]}`,
+		"list":   `{"Tag": "name=root", "Fields": [{"Tag": "name=l, type=LIST, compression=SNAPPY:5", "Fields": [{"Tag": "name=element, type=INT64"}]}]}`,
 	}
-
-	_, _, err := createTestParquetWriter(new(Row), WithNP(1))
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "build column compressor")
+	for name, jsonSchema := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := NewJSONWriter(context.Background(), jsonSchema, &bytes.Buffer{}, WithNP(1))
+			require.ErrorContains(t, err, "build column compressor")
+		})
+	}
 }
 
 func TestParquetWriter_UnknownLogicalType(t *testing.T) {

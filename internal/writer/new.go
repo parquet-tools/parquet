@@ -13,7 +13,6 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
-	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/marshal"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -53,8 +52,8 @@ func (pw *ParquetWriter) initBase(ctx context.Context, w io.Writer, opts ...Writ
 	pw.encryptionState = nil
 	pw.optionErrors = nil
 	pw.PFile = w
-	pw.pagesMapBuf = make(map[string][]*layout.Page)
-	// DictRecs sync.Map zero value is ready to use
+	pw.pagesBuf = nil
+	pw.dictRecs = nil
 	pw.Footer = &WriterFooter{Version: 1}
 	pw.columnIndexes = make([]*format.ColumnIndex, 0)
 	pw.offsetIndexes = make([]*format.OffsetIndex, 0)
@@ -144,8 +143,7 @@ func (pw *ParquetWriter) buildColumnCompressors() error {
 	}
 
 	shared := make(map[columnCompressorKey]*compress.Compressor)
-	for name, idx := range pw.SchemaHandler.MapIndex {
-		info := pw.SchemaHandler.Infos[idx]
+	for idx, info := range pw.SchemaHandler.Infos {
 		if info == nil || info.CompressionCodec == nil || info.CompressionLevel == nil {
 			continue
 		}
@@ -157,20 +155,22 @@ func (pw *ParquetWriter) buildColumnCompressors() error {
 			}
 			shared[k] = c
 		}
-		if pw.columnCompressors == nil {
-			pw.columnCompressors = make(map[string]*compress.Compressor)
+		// A level on a group is checked but compresses nothing, as only leaves have pages.
+		leaf := schema.LeafOrdinal(pw.SchemaHandler, int32(idx))
+		if leaf < 0 {
+			continue
 		}
-		k2 := columnCompressorKey{*info.CompressionCodec, *info.CompressionLevel}
-		pw.columnCompressors[name] = shared[k2]
+		if pw.columnCompressors == nil {
+			pw.columnCompressors = make(map[int]*compress.Compressor)
+		}
+		pw.columnCompressors[leaf] = shared[k]
 	}
 	return nil
 }
 
-func (pw *ParquetWriter) compressorForColumn(name string) *compress.Compressor {
-	if pw.columnCompressors != nil {
-		if c, ok := pw.columnCompressors[name]; ok {
-			return c
-		}
+func (pw *ParquetWriter) compressorForColumn(leaf int) *compress.Compressor {
+	if c, ok := pw.columnCompressors[leaf]; ok {
+		return c
 	}
 	return pw.compressor
 }

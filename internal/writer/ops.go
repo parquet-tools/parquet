@@ -10,6 +10,7 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -197,53 +198,50 @@ func (pw *ParquetWriter) WriteValue(ctx context.Context, val reflect.Value) erro
 	return pw.maybeAutoFlush()
 }
 
-func (pw *ParquetWriter) buildChunkMap() (map[string]*layout.Chunk, error) {
-	chunkMap := make(map[string]*layout.Chunk)
-	for name, pages := range pw.pagesMapBuf {
+// buildChunks turns the buffered pages into column chunks, by leaf.
+func (pw *ParquetWriter) buildChunks() ([]*layout.Chunk, error) {
+	leaves := schema.Leaves(pw.SchemaHandler)
+	// Writing pages, bloom filters and encryption take chunk k of a row group as leaf k.
+	if len(pw.pagesBuf) != len(leaves) {
+		return nil, fmt.Errorf("buffered pages for %d columns, but the schema has %d", len(pw.pagesBuf), len(leaves))
+	}
+	chunks := make([]*layout.Chunk, len(pw.pagesBuf))
+	for leaf, pages := range pw.pagesBuf {
 		compressionType := pw.compressionType
-		if idx, ok := pw.SchemaHandler.MapIndex[name]; ok {
-			if info := pw.SchemaHandler.Infos[idx]; info != nil && info.CompressionCodec != nil {
-				compressionType = *info.CompressionCodec
-			}
+		if info := pw.SchemaHandler.Infos[leaves[leaf]]; info != nil && info.CompressionCodec != nil {
+			compressionType = *info.CompressionCodec
 		}
 
+		var chunk *layout.Chunk
+		var err error
 		if hasDictionaryDataPage(pages) {
-			var err error
-			chunkMap[name], err = pw.buildDictionaryChunk(name, pages, compressionType)
-			if err != nil {
+			if chunk, err = pw.buildDictionaryChunk(leaf, pages, compressionType); err != nil {
 				return nil, err
 			}
-		} else {
-			var err error
-			chunkMap[name], err = layout.PagesToChunk(pages)
-			if err != nil {
-				return nil, fmt.Errorf("convert pages to chunk for column %s: %w", schema.DisplayPath(pw.SchemaHandler, name), err)
-			}
+		} else if chunk, err = layout.PagesToChunk(pages); err != nil {
+			return nil, fmt.Errorf("convert pages to chunk for column %s: %w", pw.leafName(leaf), err)
 		}
-		chunk := chunkMap[name]
+		chunks[leaf] = chunk
 		if chunk != nil && len(chunk.Pages) > 0 {
 			layout.TruncateBinaryStatistics(chunk.ChunkHeader.MetaData.Statistics, chunk.Pages[len(chunk.Pages)-1].Schema, pw.binaryMinMaxTruncateLength)
 		}
-		if err := pw.applyDistinctCount(name, chunk); err != nil {
+		if err := pw.applyDistinctCount(leaf, chunk); err != nil {
 			return nil, err
 		}
 	}
-	return chunkMap, nil
+	return chunks, nil
 }
 
-func (pw *ParquetWriter) buildRowGroup(chunkMap map[string]*layout.Chunk) *layout.RowGroup {
+// leafName formats the file path of the column at leaf for a message.
+func (pw *ParquetWriter) leafName(leaf int) string {
+	return columnpath.Format(pw.fileColumnPath(leaf))
+}
+
+func (pw *ParquetWriter) buildRowGroup(chunks []*layout.Chunk) *layout.RowGroup {
 	rowGroup := layout.NewRowGroup()
 	rowGroup.RowGroupHeader.Columns = make([]*format.ColumnChunk, 0)
 
-	for k := range len(pw.SchemaHandler.SchemaElements) {
-		se := pw.SchemaHandler.SchemaElements[k]
-		if se.GetNumChildren() > 0 {
-			continue
-		}
-		chunk := chunkMap[pw.SchemaHandler.IndexMap[int32(k)]]
-		if chunk == nil {
-			continue
-		}
+	for _, chunk := range chunks {
 		rowGroup.Chunks = append(rowGroup.Chunks, chunk)
 		rowGroup.RowGroupHeader.TotalByteSize += chunk.ChunkHeader.MetaData.TotalUncompressedSize
 		rowGroup.RowGroupHeader.Columns = append(rowGroup.RowGroupHeader.Columns, chunk.ChunkHeader)
@@ -294,7 +292,7 @@ func (pw *ParquetWriter) flushBuffered(flag bool) error {
 	}
 
 	noColumns := pw.SchemaHandler.GetColumnNum() == 0
-	hasRows := len(pw.pagesMapBuf) > 0 || (noColumns && pw.numRows > 0)
+	hasRows := len(pw.pagesBuf) > 0 || (noColumns && pw.numRows > 0)
 	rgLimit := pw.rowGroupSize
 	if pw.flushThreshold > 0 && pw.flushThreshold < rgLimit {
 		rgLimit = pw.flushThreshold
@@ -306,13 +304,13 @@ func (pw *ParquetWriter) flushBuffered(flag bool) error {
 				return err
 			}
 		}
-		chunkMap, err := pw.buildChunkMap()
+		chunks, err := pw.buildChunks()
 		if err != nil {
-			return fmt.Errorf("build chunk map: %w", err)
+			return fmt.Errorf("build chunks: %w", err)
 		}
-		pw.DictRecs.Clear()
+		clear(pw.dictRecs)
 
-		rowGroup := pw.buildRowGroup(chunkMap)
+		rowGroup := pw.buildRowGroup(chunks)
 
 		rowGroupOrdinal := int16(len(pw.Footer.RowGroups))
 		if pw.encryptionState != nil {
@@ -334,7 +332,7 @@ func (pw *ParquetWriter) flushBuffered(flag bool) error {
 
 		pw.maxEncryptedPagesBuffered = 0
 		pw.size = 0
-		pw.pagesMapBuf = make(map[string][]*layout.Page)
+		pw.pagesBuf = nil
 		pw.distinctCounts = nil
 	}
 	return nil

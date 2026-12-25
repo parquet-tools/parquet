@@ -1,14 +1,11 @@
 package marshal
 
 import (
-	"cmp"
 	"fmt"
 	"reflect"
-	"slices"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/annotation"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
@@ -78,79 +75,46 @@ type structPlanKey struct {
 	typ  reflect.Type
 }
 
-func compileSchema(sh *schema.SchemaHandler) (*compiledNode, []string, []*layout.Table, []*compiledNode, error) {
+func compileSchema(sh *schema.SchemaHandler) (*compiledNode, []*layout.Table, []*compiledNode, error) {
 	if sh == nil || len(sh.SchemaElements) == 0 {
-		return nil, nil, nil, nil, fmt.Errorf("schema handler is empty")
+		return nil, nil, nil, fmt.Errorf("schema handler is empty")
 	}
-
-	var (
-		paths  []string
-		tables []*layout.Table
-		byPath = make(map[string]int)
-	)
-	for i := range len(sh.SchemaElements) {
-		if isGroup(sh, int32(i)) {
-			continue
-		}
-		pathStr := sh.IndexMap[int32(i)]
-		tbl, err := newLeafTable(sh, int32(i), pathStr)
-		if err != nil {
-			return nil, nil, nil, nil, err
-		}
-		byPath[pathStr] = len(tables)
-		paths = append(paths, pathStr)
-		tables = append(tables, tbl)
+	leaves := schema.Leaves(sh)
+	tables := make([]*layout.Table, len(leaves))
+	for i, idx := range leaves {
+		tables[i] = newLeafTable(sh, idx)
 	}
-
 	leafNodes := make([]*compiledNode, len(tables))
-	root, err := compilePathNode(sh, sh.PathMap, sh.GetRootInName(), byPath, leafNodes)
+	root, err := compileNode(sh, 0, leafNodes)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, err
 	}
-	return root, paths, tables, leafNodes, nil
+	return root, tables, leafNodes, nil
 }
 
-func newLeafTable(sh *schema.SchemaHandler, idx int32, pathStr string) (*layout.Table, error) {
+func newLeafTable(sh *schema.SchemaHandler, idx int32) *layout.Table {
 	se := sh.SchemaElements[idx]
 	table := layout.NewEmptyTable()
-	table.Path = common.StrToPath(pathStr)
-	var err error
-	if table.MaxDefinitionLevel, err = sh.MaxDefinitionLevel(table.Path); err != nil {
-		return nil, fmt.Errorf("max definition level for %v: %w", schema.DisplayPath(sh, pathStr), err)
-	}
-	if table.MaxRepetitionLevel, err = sh.MaxRepetitionLevel(table.Path); err != nil {
-		return nil, fmt.Errorf("max repetition level for %v: %w", schema.DisplayPath(sh, pathStr), err)
-	}
+	table.Path = schema.ColumnPath(sh, idx)
+	table.MaxDefinitionLevel, table.MaxRepetitionLevel = schema.MaxLevels(sh, idx)
 	table.RepetitionType = se.GetRepetitionType()
 	table.Schema = se
 	table.Info = sh.Infos[idx]
-	return table, nil
+	return table
 }
 
-func compilePathNode(sh *schema.SchemaHandler, pm *schema.PathMapType, inName string, leafByPath map[string]int, leafNodes []*compiledNode) (*compiledNode, error) {
-	if pm == nil {
-		return nil, fmt.Errorf("missing schema path for %q", inName)
+// compileNode compiles the element at idx and its subtree; struct fields bind to it by its Go name.
+func compileNode(sh *schema.SchemaHandler, idx int32, leafNodes []*compiledNode) (*compiledNode, error) {
+	if sh.SchemaElements[idx] == nil || sh.Infos[idx] == nil {
+		return nil, fmt.Errorf("no schema element at index %d", idx)
 	}
-	idx, ok := sh.MapIndex[pm.Path]
-	if !ok || idx < 0 || int(idx) >= len(sh.SchemaElements) {
-		return nil, fmt.Errorf("unknown schema path %q", pm.Path)
-	}
-	se := sh.SchemaElements[idx]
-	pathParts := common.StrToPath(pm.Path)
-	maxDL, err := sh.MaxDefinitionLevel(pathParts)
-	if err != nil {
-		return nil, fmt.Errorf("max definition level for %s: %w", schema.DisplayPath(sh, pm.Path), err)
-	}
-	maxRL, err := sh.MaxRepetitionLevel(pathParts)
-	if err != nil {
-		return nil, fmt.Errorf("max repetition level for %s: %w", schema.DisplayPath(sh, pm.Path), err)
-	}
-
+	se, inName := sh.SchemaElements[idx], sh.Infos[idx].InName
+	maxDL, maxRL := schema.MaxLevels(sh, idx)
 	cn := &compiledNode{
 		idx:             idx,
 		inName:          inName,
 		inNameVal:       reflect.ValueOf(inName),
-		exPath:          schema.DisplayPath(sh, pm.Path),
+		exPath:          schema.Display(sh, idx),
 		elem:            se,
 		binaryValue:     schema.IsBinaryValue(sh, idx),
 		isGroup:         isGroup(sh, idx),
@@ -169,57 +133,45 @@ func compilePathNode(sh *schema.SchemaHandler, pm *schema.PathMapType, inName st
 	}
 
 	if !cn.isGroup {
-		cn.leafIdx, ok = leafByPath[pm.Path]
-		if !ok {
-			return nil, fmt.Errorf("missing leaf table for %q", pm.Path)
+		cn.leafIdx = schema.LeafOrdinal(sh, idx)
+		if cn.leafIdx < 0 {
+			return nil, fmt.Errorf("missing leaf table for %s", cn.exPath)
 		}
 		cn.childLeaves = []int{cn.leafIdx}
 		leafNodes[cn.leafIdx] = cn
 		return cn, nil
 	}
 
-	if len(pm.Children) > 0 {
-		cn.children = make(map[string]*compiledNode, len(pm.Children))
-		cn.childrenList = make([]*compiledNode, 0, len(pm.Children))
-		for name, childPM := range pm.Children {
-			child, err := compilePathNode(sh, childPM, name, leafByPath, leafNodes)
+	children := schema.Children(sh, idx)
+	if len(children) > 0 {
+		cn.children = make(map[string]*compiledNode, len(children))
+		cn.childrenList = make([]*compiledNode, 0, len(children))
+		for _, childIdx := range children {
+			child, err := compileNode(sh, childIdx, leafNodes)
 			if err != nil {
 				return nil, err
 			}
-			cn.children[name] = child
+			cn.children[child.inName] = child
 			cn.childrenList = append(cn.childrenList, child)
 			cn.childLeaves = append(cn.childLeaves, child.childLeaves...)
 		}
-		slices.SortFunc(cn.childrenList, func(a, b *compiledNode) int { return cmp.Compare(a.idx, b.idx) })
 	}
 
-	if !cn.isRepeated {
-		if listChild := cn.children["List"]; listChild != nil {
-			if elemChild := listChild.children["Element"]; elemChild != nil {
-				cn.listElem = elemChild
-				cn.listElemRL = elemChild.maxRL
-			}
-		}
+	if _, ok := schema.ListElement(sh, idx); ok && !cn.isRepeated {
+		cn.listElem = cn.childrenList[0].childrenList[0]
+		cn.listElemRL = cn.listElem.maxRL
 	}
-	cn.bindMapChildren()
-	if cn.isVariant {
-		if metaChild := cn.children["Metadata"]; metaChild != nil {
-			cn.variantMetaLeaf = metaChild.leafIdx
-		}
-		if valChild := cn.children["Value"]; valChild != nil {
-			cn.variantValLeaf = valChild.leafIdx
-		}
+	// A MAP binds its key and value only when it has both; a key alone reads as its group.
+	if _, ok := schema.MapField(sh, idx, 1); ok {
+		kv := cn.childrenList[0]
+		cn.mapKVRL = kv.maxRL
+		cn.mapKey, cn.mapVal = kv.childrenList[0], kv.childrenList[1]
 	}
-
+	if info := schema.VariantInfo(sh, idx); cn.isVariant && info != nil {
+		cn.variantMetaLeaf = schema.LeafOrdinal(sh, info.MetadataIdx)
+		cn.variantValLeaf = schema.LeafOrdinal(sh, info.ValueIdx)
+	}
 	return cn, nil
-}
-
-func (cn *compiledNode) bindMapChildren() {
-	if kvChild := cn.children["Key_value"]; kvChild != nil {
-		cn.mapKVRL = kvChild.maxRL
-		cn.mapKey = kvChild.children["Key"]
-		cn.mapVal = kvChild.children["Value"]
-	}
 }
 
 func leafFixedWidth(se *format.SchemaElement) int {

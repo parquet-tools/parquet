@@ -22,10 +22,9 @@ type RowEncoder struct {
 	textColumns   []int
 	sh            *schema.SchemaHandler
 	root          *compiledNode
-	paths         []string
 	tables        []*layout.Table
+	jsonFields    fieldIndex
 	leafNodes     []*compiledNode
-	tableMap      map[string]*layout.Table
 	marks         []int
 	structPlans   map[structPlanKey]*structPlan
 	jsonNodeBuf   *nodePool
@@ -36,13 +35,9 @@ type RowEncoder struct {
 
 // NewRowEncoder compiles sh into a reusable per-row encoder.
 func NewRowEncoder(sh *schema.SchemaHandler, opts ...types.ValueOption) (*RowEncoder, error) {
-	root, paths, tables, leafNodes, err := compileSchema(sh)
+	root, tables, leafNodes, err := compileSchema(sh)
 	if err != nil {
 		return nil, err
-	}
-	tableMap := make(map[string]*layout.Table, len(tables))
-	for i, tbl := range tables {
-		tableMap[paths[i]] = tbl
 	}
 	var textColumns []int
 	if types.NewValueConfig(opts...).EnforceUTF8 {
@@ -56,10 +51,8 @@ func NewRowEncoder(sh *schema.SchemaHandler, opts ...types.ValueOption) (*RowEnc
 		textColumns: textColumns,
 		sh:          sh,
 		root:        root,
-		paths:       paths,
 		tables:      tables,
 		leafNodes:   leafNodes,
-		tableMap:    tableMap,
 		marks:       make([]int, len(tables)),
 		structPlans: make(map[structPlanKey]*structPlan),
 	}, nil
@@ -136,8 +129,8 @@ func (re *RowEncoder) rollback(prevBytes int64) {
 	re.bufferedBytes = prevBytes
 }
 
-// Tables returns the current column buffers for page construction.
-func (re *RowEncoder) Tables() map[string]*layout.Table { return re.tableMap }
+// Tables returns the current column buffers for page construction, one per leaf in schema order.
+func (re *RowEncoder) Tables() []*layout.Table { return re.tables }
 
 // Reset releases buffered values after all columns have been converted into pages.
 func (re *RowEncoder) Reset() {

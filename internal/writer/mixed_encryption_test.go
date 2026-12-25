@@ -788,33 +788,81 @@ func TestEncryptedWriterColumnOrdinalLimit(t *testing.T) {
 	require.NoError(t, pw.validateEncryptionColumnKeys())
 }
 
-// TestColumnKeysFollowReplacedSchema pins that column keys are resolved against each schema set later, so a column keeps its key.
-func TestColumnKeysFollowReplacedSchema(t *testing.T) {
-	const first = `{"Tag": "name=first_root", "Fields": [{"Tag": "name=id, type=INT64"}, {"Tag": "name=name, type=BYTE_ARRAY, convertedtype=UTF8"}]}`
-	// The same external columns under another root, with other Go names.
-	const second = `{"Tag": "name=second_root", "Fields": [{"Tag": "name=id, inname=Ident, type=INT64"}, {"Tag": "name=name, inname=Label, type=BYTE_ARRAY, convertedtype=UTF8"}]}`
-	const missing = `{"Tag": "name=third_root", "Fields": [{"Tag": "name=id, type=INT64"}]}`
+// TestColumnStateFollowsReplacedSchema pins that per-column state is rebuilt by leaf for each schema set
+// later, even one that reorders the columns, and restored when a replacement is rejected.
+func TestColumnStateFollowsReplacedSchema(t *testing.T) {
+	const first = `{"Tag": "name=first_root", "Fields": [
+		{"Tag": "name=id, type=INT64, bloomfilter=true"},
+		{"Tag": "name=name, type=BYTE_ARRAY, convertedtype=UTF8, compression=GZIP:1"}]}`
+	// The columns in the other order, under another root, with other Go names and options.
+	const second = `{"Tag": "name=second_root", "Fields": [
+		{"Tag": "name=name, inname=Label, type=BYTE_ARRAY, convertedtype=UTF8, compression=ZSTD:3"},
+		{"Tag": "name=id, inname=Ident, type=INT64, bloomfilter=true"}]}`
+	// Lacking the encrypted column, this is rejected after its compressors and bloom filters are built.
+	const missing = `{"Tag": "name=third_root", "Fields": [{"Tag": "name=id, type=INT64, compression=GZIP:9, bloomfilter=true"}]}`
 	type row struct {
 		Ident int64
 		Label string
 	}
-	pw, _, err := createTestParquetWriter(nil,
-		WithFooterKey([]byte("0123456789abcdef")),
-		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey([]byte("abcdef0123456789"), []byte("name-key"))),
+	ctx := t.Context()
+	footerKey, nameKey := []byte("0123456789abcdef"), []byte("abcdef0123456789")
+	pw, buf, err := createTestParquetWriter(nil, WithNP(1), WithFooterKey(footerKey),
+		WithColumnEncrypted(columnpath.Path{"name"}, ColumnKey(nameKey, []byte("name-key"))),
 	)
 	require.NoError(t, err)
 	require.NoError(t, pw.SetSchemaHandlerFromJSON(first))
+	// A count set for the first schema's leaf 0 is dropped, so it cannot land on the next schema's leaf 0.
+	require.NoError(t, pw.SetDistinctCount(columnpath.Path{"id"}, 0))
 	require.NoError(t, pw.SetSchemaHandlerFromJSON(second))
-	// A schema without the encrypted column is rejected, and the keys stay with the current schema.
+	require.NoError(t, pw.SetDistinctCount(columnpath.Path{"id"}, 2))
+	// A compressor sets only the level, so check it here: reading back would not notice a wrong one.
+	require.Len(t, pw.columnCompressors, 1)
+	nameCompressor := pw.columnCompressors[0]
+	require.NotNil(t, nameCompressor)
 	require.ErrorContains(t, pw.SetSchemaHandlerFromJSON(missing), "WithColumnEncrypted: path name does not match any schema column")
+	require.Len(t, pw.columnCompressors, 1)
+	require.Same(t, nameCompressor, pw.columnCompressors[0])
 
-	require.NoError(t, pw.Write(t.Context(), row{1, "alpha"}))
-	require.NoError(t, pw.WriteStop(t.Context()))
-	columns := pw.Footer.RowGroups[0].Columns
+	for _, r := range []row{{1, "alpha"}, {2, "beta"}} {
+		require.NoError(t, pw.Write(ctx, r))
+	}
+	require.NoError(t, pw.WriteStop(ctx))
+
+	type readRow struct {
+		Name string `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8"`
+		ID   int64  `parquet:"name=id, type=INT64"`
+	}
+	data := buf.Bytes()
+	//nolint:staticcheck
+	pr, err := reader.NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), new(readRow),
+		reader.WithFooterKey(footerKey), reader.WithColumnKey(columnpath.Path{"name"}, nameKey))
+	require.NoError(t, err)
+	//nolint:staticcheck
+	defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
+	got := make([]readRow, 2)
+	//nolint:staticcheck
+	require.NoError(t, pr.Read(ctx, &got), "each column decompresses with the codec its chunk names")
+	require.Equal(t, []readRow{{"alpha", 1}, {"beta", 2}}, got)
+
+	columns := pr.Footer.RowGroups[0].Columns
 	require.Len(t, columns, 2)
-	require.Equal(t, []string{"name"}, columns[1].CryptoMetadata.GetENCRYPTION_WITH_COLUMN_KEY().GetPathInSchema())
-	require.Equal(t, []byte("name-key"), columns[1].CryptoMetadata.GetENCRYPTION_WITH_COLUMN_KEY().GetKeyMetadata())
-	require.Nil(t, columns[0].CryptoMetadata, "the id column is not listed, so it is plaintext")
+	name, id := columns[0], columns[1]
+	require.Equal(t, []string{"name"}, name.MetaData.PathInSchema)
+	require.Equal(t, []byte("name-key"), name.CryptoMetadata.GetENCRYPTION_WITH_COLUMN_KEY().GetKeyMetadata())
+	require.Nil(t, id.CryptoMetadata, "the id column is not listed, so it is plaintext")
+	require.Equal(t, format.CompressionCodec_ZSTD, name.MetaData.GetCodec())
+
+	require.False(t, name.MetaData.IsSetBloomFilterOffset())
+	require.True(t, id.MetaData.IsSetBloomFilterOffset())
+	for value, want := range map[int64]bool{2: true, 99: false} {
+		found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"id"}, 0, value)
+		require.NoError(t, err)
+		require.Equal(t, want, found, value)
+	}
+
+	require.NotNil(t, name.MetaData.Statistics)
+	require.False(t, name.MetaData.Statistics.IsSetDistinctCount())
+	require.Equal(t, int64(2), id.MetaData.GetStatistics().GetDistinctCount())
 }
 
 // collidingRecord gives Go field Foo the file name Bar while Go field Bar is file column baz, so
