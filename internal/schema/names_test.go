@@ -228,6 +228,15 @@ func TestChildrenAndParent(t *testing.T) {
 	require.Equal(t, int32(-1), Parent(nil, 1))
 }
 
+func TestDisplay(t *testing.T) {
+	sh := namesSchema(t)
+	for index, want := range map[int32]string{0: "root", 1: `"a\x01b"`, 2: "a", 3: "a.b", 4: `"c.d"`, 6: `s."x\x01y"`, 7: ""} {
+		require.Equal(t, want, Display(sh, index), "element %d", index)
+	}
+	require.Empty(t, Display(nil, 0))
+	require.Empty(t, Display(&SchemaHandler{Infos: []*Tag{nil}, parents: []int32{-1}}, 0))
+}
+
 func TestDisplayPath(t *testing.T) {
 	sh := namesSchema(t)
 	for _, tc := range []struct {

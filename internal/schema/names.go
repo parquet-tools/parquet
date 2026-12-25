@@ -41,6 +41,7 @@ func (sh *SchemaHandler) indexNames() {
 		}
 		sh.childNames[parent] = names
 	}
+	sh.indexLeaves()
 }
 
 // ColumnPath returns the file path of the element at index, empty for the root and nil for no element.
@@ -144,6 +145,14 @@ func (sh *SchemaHandler) appendChildren(dst []int32, parent int32, name string) 
 		}
 	}
 	return dst
+}
+
+// Display formats the element at index by its file names, naming the root by its own.
+func Display(sh *SchemaHandler, index int32) string {
+	if index == 0 && sh != nil && len(sh.Infos) > 0 && sh.Infos[0] != nil {
+		return columnpath.Format([]string{sh.Infos[0].ExName})
+	}
+	return ColumnPath(sh, index).String()
 }
 
 // Children returns the indexes of the children of the element at index.

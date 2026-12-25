@@ -5,7 +5,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
@@ -70,11 +69,11 @@ func TestRowEncoderAppendCSVByteSlices(t *testing.T) {
 
 	require.NoError(t, re.AppendCSV([]any{[]byte{0x00, 0xff}, []byte{0xfe, 0x01}, make([]byte, 12), int32(1)}))
 	column := func(name string) any {
-		return re.Tables()[sch.GetRootInName()+common.ParGoPathDelimiter+name].Values[0]
+		return tableAt(t, sch, re.Tables(), name).Values[0]
 	}
-	require.Equal(t, "\x00\xff", column("Binary"))
-	require.Equal(t, "\xfe\x01", column("Fixed"))
-	require.Equal(t, string(make([]byte, 12)), column("Int96"))
+	require.Equal(t, "\x00\xff", column("binary"))
+	require.Equal(t, "\xfe\x01", column("fixed"))
+	require.Equal(t, string(make([]byte, 12)), column("int96"))
 	// Only byte-backed columns take a byte slice.
 	require.ErrorContains(t, re.AppendCSV([]any{[]byte{0}, []byte{0, 0}, make([]byte, 12), []byte{1}}), "convert value for age")
 }
@@ -123,11 +122,11 @@ func TestRowEncoderReusesDictionaryColumn(t *testing.T) {
 	enc, err := NewRowEncoder(sh)
 	require.NoError(t, err)
 	require.NoError(t, enc.AppendCSV([]any{"present"}))
-	levels := enc.Tables()[sh.ValueColumns[0]].DefinitionLevels
+	levels := enc.Tables()[0].DefinitionLevels
 	enc.Reset()
 	require.NoError(t, enc.AppendCSV([]any{nil}))
 	require.Equal(t, []int32{1}, levels)
-	require.Equal(t, []int32{0}, enc.Tables()[sh.ValueColumns[0]].DefinitionLevels)
+	require.Equal(t, []int32{0}, enc.Tables()[0].DefinitionLevels)
 	require.Error(t, enc.AppendJSON(nil))
 	var missing any
 	require.Error(t, enc.Append(&missing))
@@ -148,10 +147,10 @@ func TestRowEncoderAppendJSONRollsBackRepeatedVariant(t *testing.T) {
 		t.Helper()
 		require.Equal(t, want.NumRows(), got.NumRows())
 		require.Equal(t, want.BufferedBytes(), got.BufferedBytes())
-		for path, tbl := range want.Tables() {
-			require.Equal(t, tbl.Values, got.Tables()[path].Values, "values of %s", path)
-			require.Equal(t, tbl.DefinitionLevels, got.Tables()[path].DefinitionLevels, "DL of %s", path)
-			require.Equal(t, tbl.RepetitionLevels, got.Tables()[path].RepetitionLevels, "RL of %s", path)
+		for leaf, tbl := range want.Tables() {
+			require.Equal(t, tbl.Values, got.Tables()[leaf].Values, "values of %s", tbl.Path)
+			require.Equal(t, tbl.DefinitionLevels, got.Tables()[leaf].DefinitionLevels, "DL of %s", tbl.Path)
+			require.Equal(t, tbl.RepetitionLevels, got.Tables()[leaf].RepetitionLevels, "RL of %s", tbl.Path)
 		}
 	}
 	for _, row := range []string{

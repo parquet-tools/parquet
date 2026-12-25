@@ -6,12 +6,33 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// jsonNode is a JSON value waiting to be written at its schema path and levels.
+// jsonNode is a JSON value waiting to be written at the schema element at Index and its levels.
 type jsonNode struct {
-	Val     reflect.Value
-	PathMap *schema.PathMapType
-	RL      int32
-	DL      int32
+	Val   reflect.Value
+	Index int32
+	RL    int32
+	DL    int32
+}
+
+// fieldIndex finds a group's fields by the Go names JSON property names are matched with.
+type fieldIndex map[int32]map[string]int
+
+// find returns the position among the children of group of the field named name.
+func (f *fieldIndex) find(sh *schema.SchemaHandler, group int32, name string) (int, bool) {
+	fields, ok := (*f)[group]
+	if !ok {
+		if *f == nil {
+			*f = fieldIndex{}
+		}
+		children := schema.Children(sh, group)
+		fields = make(map[string]int, len(children))
+		for pos, child := range children {
+			fields[sh.Infos[child].InName] = pos
+		}
+		(*f)[group] = fields
+	}
+	pos, ok := fields[name]
+	return pos, ok
 }
 
 // nodePool hands out reusable nodes, and reset takes them all back for the next row.

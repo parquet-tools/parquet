@@ -59,6 +59,14 @@ type SchemaHandler struct {
 	childNames   []map[string]int32 // childNames[i] finds a child of group i by file name
 	elementTypes []reflect.Type     // cached types from GetTypes()
 
+	leaves           []int32 // leaf column indexes in schema order
+	leafOrdinals     []int32 // leafOrdinals[i] is element i's position in leaves, -1 for a group
+	leafStarts       []int32 // leaves under element i run from leafStarts[i] up to leafEnds[i]
+	leafEnds         []int32
+	definitionLevels []int32 // maximum definition level of each element
+	repetitionLevels []int32 // maximum repetition level of each element
+	variantInfos     map[int32]*VariantSchemaInfo
+
 	// VariantSchemas maps variant group paths to their schema info.
 	// Populated during schema initialization for efficient lookup during unmarshaling.
 	VariantSchemas map[string]*VariantSchemaInfo
@@ -120,6 +128,7 @@ func (sh *SchemaHandler) setPathMap() {
 // indexGroups records MAP key subtrees and VARIANT groups.
 func (sh *SchemaHandler) indexGroups() {
 	sh.VariantSchemas = make(map[string]*VariantSchemaInfo)
+	sh.variantInfos = make(map[int32]*VariantSchemaInfo)
 
 	// Build children map if not already done
 	if sh.childrenMap == nil {
@@ -142,9 +151,18 @@ func (sh *SchemaHandler) indexGroups() {
 			if info := sh.getVariantSchemaInfo(int32(i), children); info != nil {
 				path := sh.IndexMap[int32(i)]
 				sh.VariantSchemas[path] = info
+				sh.variantInfos[int32(i)] = info
 			}
 		}
 	}
+}
+
+// VariantInfo returns the VARIANT group at index, or nil if it is not one.
+func VariantInfo(sh *SchemaHandler, index int32) *VariantSchemaInfo {
+	if sh == nil {
+		return nil
+	}
+	return sh.variantInfos[index]
 }
 
 // GetVariantSchemaInfo returns the VariantSchemaInfo for a given path, or nil if not a variant.

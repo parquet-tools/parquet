@@ -21,21 +21,19 @@ func (pw *ParquetWriter) SetDistinctCount(path columnpath.Path, count int64) err
 		return perr.Errorf(perr.ErrSchemaMismatch, "SetDistinctCount: %w", err)
 	}
 	if pw.distinctCounts == nil {
-		pw.distinctCounts = make(map[string]int64)
+		pw.distinctCounts = make(map[int]int64)
 	}
-	pw.distinctCounts[pw.SchemaHandler.IndexMap[index]] = count
+	pw.distinctCounts[schema.LeafOrdinal(pw.SchemaHandler, index)] = count
 	return nil
 }
 
-func (pw *ParquetWriter) applyDistinctCount(name string, chunk *layout.Chunk) error {
-	count, ok := pw.distinctCounts[name]
+func (pw *ParquetWriter) applyDistinctCount(leaf int, chunk *layout.Chunk) error {
+	count, ok := pw.distinctCounts[leaf]
 	if !ok || chunk == nil || chunk.ChunkHeader == nil || chunk.ChunkHeader.MetaData == nil {
 		return nil
 	}
-	if idx, exists := pw.SchemaHandler.MapIndex[name]; exists && int(idx) < len(pw.SchemaHandler.Infos) {
-		if info := pw.SchemaHandler.Infos[idx]; info != nil && info.OmitStats {
-			return nil
-		}
+	if info := pw.SchemaHandler.Infos[schema.Leaves(pw.SchemaHandler)[leaf]]; info != nil && info.OmitStats {
+		return nil
 	}
 	md := chunk.ChunkHeader.MetaData
 	var nullCount int64
@@ -47,7 +45,7 @@ func (pw *ParquetWriter) applyDistinctCount(name string, chunk *layout.Chunk) er
 		return perr.Errorf(
 			perr.ErrInvalidOption,
 			"SetDistinctCount: column %s distinct count %d exceeds non-null value count %d",
-			schema.DisplayPath(pw.SchemaHandler, name),
+			pw.leafName(leaf),
 			count,
 			nonNull,
 		)

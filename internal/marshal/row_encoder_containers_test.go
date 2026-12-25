@@ -28,7 +28,7 @@ func TestRowEncoderMissingStructFieldsAndCyclicSlice(t *testing.T) {
 	}{Items: items}), "a REPEATED field takes one level of elements")
 	require.NoError(t, enc.Append(struct{ ID int64 }{ID: 4}))
 	require.Equal(t, int64(1), enc.NumRows())
-	tag := enc.Tables()[sh.ValueColumns[1]]
+	tag := enc.Tables()[1]
 	require.Equal(t, []any{nil}, tag.Values)
 	require.Equal(t, []int32{0}, tag.DefinitionLevels)
 	enc.Reset()
@@ -78,7 +78,7 @@ func TestRowEncoderMapRowUnknownKey(t *testing.T) {
 			require.Zero(t, enc.NumRows())
 			require.NoError(t, enc.Append(map[string]any{"Id": int32(2), "Opt_name": "y", "Sub": map[string]any{"K": int32(4)}}))
 			require.Equal(t, int64(1), enc.NumRows())
-			require.Equal(t, []any{int32(2)}, enc.Tables()[sh.ValueColumns[0]].Values)
+			require.Equal(t, []any{int32(2)}, enc.Tables()[0].Values)
 		})
 	}
 

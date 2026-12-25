@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"sync"
 	"testing"
 
 	"github.com/apache/thrift/lib/go/thrift"
@@ -19,16 +18,20 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-func makeBloomPW(size int32) *ParquetWriter {
-	info := &schema.Tag{}
-	info.SetBloomFilter(true, size)
-	return &ParquetWriter{
-		SchemaHandler: &schema.SchemaHandler{
-			SchemaElements: []*format.SchemaElement{{}, {}},
-			IndexMap:       map[int32]string{0: "root", 1: "root.col"},
-			Infos:          []*schema.Tag{nil, info},
-		},
-	}
+// bloomSchema returns a schema of one INT64 column, col, whose bloom filter is enabled or not.
+func bloomSchema(t *testing.T, enabled bool, size int32) *schema.SchemaHandler {
+	t.Helper()
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+		{Name: "root", NumChildren: common.ToPtr(int32(1))},
+		{Name: "col", Type: common.ToPtr(format.Type_INT64), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)},
+	})
+	require.NoError(t, err)
+	sh.Infos[1].SetBloomFilter(enabled, size)
+	return sh
+}
+
+func makeBloomPW(t *testing.T, size int32) *ParquetWriter {
+	return &ParquetWriter{SchemaHandler: bloomSchema(t, true, size)}
 }
 
 func TestInitBloomFilters(t *testing.T) {
@@ -39,65 +42,76 @@ func TestInitBloomFilters(t *testing.T) {
 	})
 
 	t.Run("bloom_filter_true_default_size", func(t *testing.T) {
-		pw := makeBloomPW(0) // 0 = use default
+		pw := makeBloomPW(t, 0) // 0 = use default
 		require.NoError(t, pw.initBloomFilters())
 		require.NotNil(t, pw.bloomFilters)
-		bf, ok := pw.bloomFilters["root.col"]
+		bf, ok := pw.bloomFilters[0]
 		require.True(t, ok)
 		require.NotNil(t, bf)
 		require.Equal(t, int32(bloomfilter.DefaultNumBytes), bf.NumBytes())
 	})
 
 	t.Run("bloom_filter_true_custom_size", func(t *testing.T) {
-		pw := makeBloomPW(2048)
+		pw := makeBloomPW(t, 2048)
 		require.NoError(t, pw.initBloomFilters())
 		require.NotNil(t, pw.bloomFilters)
-		bf, ok := pw.bloomFilters["root.col"]
+		bf, ok := pw.bloomFilters[0]
 		require.True(t, ok)
 		require.Equal(t, int32(2048), bf.NumBytes())
 	})
 
 	t.Run("bloom_filter_false_skipped", func(t *testing.T) {
-		info := &schema.Tag{}
-		info.SetBloomFilter(false, 0)
-		pw := &ParquetWriter{
-			SchemaHandler: &schema.SchemaHandler{
-				SchemaElements: []*format.SchemaElement{{}, {}},
-				IndexMap:       map[int32]string{0: "root", 1: "root.col"},
-				Infos:          []*schema.Tag{nil, info},
-			},
-		}
+		pw := &ParquetWriter{SchemaHandler: bloomSchema(t, false, 0)}
 		require.NoError(t, pw.initBloomFilters())
 		require.NotNil(t, pw.bloomFilters)
 		require.Empty(t, pw.bloomFilters)
 	})
 
+	t.Run("nil_info_skipped", func(t *testing.T) {
+		pw := makeBloomPW(t, 0)
+		pw.SchemaHandler.Infos[0] = nil
+		require.NoError(t, pw.initBloomFilters())
+		require.Len(t, pw.bloomFilters, 1)
+	})
+
+	t.Run("group_tag_skipped", func(t *testing.T) {
+		// Only a leaf has a column chunk to filter, so a group's tag adds nothing.
+		sh, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
+			{"Tag":"name=g, bloomfilter=true","Fields":[{"Tag":"name=col, type=INT64"}]}]}`)
+		require.NoError(t, err)
+		enabled, _ := sh.Infos[1].BloomFilterConfig()
+		require.True(t, enabled)
+		pw := &ParquetWriter{SchemaHandler: sh}
+		require.NoError(t, pw.initBloomFilters())
+		require.Empty(t, pw.bloomFilters)
+	})
+
 	t.Run("size_below_min_returns_error", func(t *testing.T) {
-		pw := makeBloomPW(bloomfilter.MinBytes - 1)
+		pw := makeBloomPW(t, bloomfilter.MinBytes-1)
 		err := pw.initBloomFilters()
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "bloomfiltersize")
 	})
 
 	t.Run("size_above_max_returns_error", func(t *testing.T) {
-		pw := makeBloomPW(bloomfilter.MaxBytes + 1)
+		pw := makeBloomPW(t, bloomfilter.MaxBytes+1)
 		err := pw.initBloomFilters()
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "bloomfiltersize")
 	})
 
 	t.Run("size_at_min_is_valid", func(t *testing.T) {
-		pw := makeBloomPW(bloomfilter.MinBytes)
+		pw := makeBloomPW(t, bloomfilter.MinBytes)
 		require.NoError(t, pw.initBloomFilters())
-		bf, ok := pw.bloomFilters["root.col"]
+		bf, ok := pw.bloomFilters[0]
 		require.True(t, ok)
 		require.Equal(t, int32(bloomfilter.MinBytes), bf.NumBytes())
 	})
 
 	t.Run("size_at_max_is_valid", func(t *testing.T) {
-		pw := makeBloomPW(bloomfilter.MaxBytes)
+		pw := makeBloomPW(t, bloomfilter.MaxBytes)
 		require.NoError(t, pw.initBloomFilters())
-		bf, ok := pw.bloomFilters["root.col"]
+		bf, ok := pw.bloomFilters[0]
 		require.True(t, ok)
 		require.Equal(t, int32(bloomfilter.MaxBytes), bf.NumBytes())
 	})
@@ -106,7 +120,7 @@ func TestInitBloomFilters(t *testing.T) {
 func TestSerializeBloomFilters(t *testing.T) {
 	t.Run("empty_bloom_filters_returns_nil", func(t *testing.T) {
 		pw := &ParquetWriter{
-			bloomFilters: map[string]*bloomfilter.Filter{},
+			bloomFilters: map[int]*bloomfilter.Filter{},
 		}
 		err := pw.serializeBloomFilters()
 		require.NoError(t, err)
@@ -114,41 +128,21 @@ func TestSerializeBloomFilters(t *testing.T) {
 	})
 
 	t.Run("happy_path", func(t *testing.T) {
-		numChildren := int32(0)
-		leafType := format.Type_INT64
-
-		// Without BloomFilter, the initBloomFilters call ending serializeBloomFilters adds
-		// no entry, so the map must be empty but non-nil.
-		info := &schema.Tag{}
-		info.SetBloomFilter(false, 0)
-
 		bf := bloomfilter.New(bloomfilter.DefaultNumBytes)
 		h, err := bloomfilter.HashValue(int64(42), format.Type_INT64)
 		require.NoError(t, err)
 		bf.Insert(h)
 
-		// PathInSchema uses the \x01 delimiter (common.PathToStr format).
-		pathInSchema := []string{"root", "col"}
-		internalPath := common.PathToStr(pathInSchema)
-
+		// Without BloomFilter, the initBloomFilters call ending serializeBloomFilters adds
+		// no entry, so the map must be empty but non-nil.
 		pw := &ParquetWriter{
-			SchemaHandler: &schema.SchemaHandler{
-				SchemaElements: []*format.SchemaElement{
-					{NumChildren: &numChildren, Type: &leafType},
-				},
-				IndexMap: map[int32]string{
-					0: internalPath,
-				},
-				Infos: []*schema.Tag{info},
-			},
-			bloomFilters: map[string]*bloomfilter.Filter{
-				internalPath: bf,
-			},
+			SchemaHandler: bloomSchema(t, false, 0),
+			bloomFilters:  map[int]*bloomfilter.Filter{0: bf},
 			Footer: &WriterFooter{
 				RowGroups: []*format.RowGroup{
 					{
 						Columns: []*format.ColumnChunk{
-							{MetaData: &format.ColumnMetaData{PathInSchema: pathInSchema}},
+							{MetaData: &format.ColumnMetaData{PathInSchema: []string{"col"}}},
 						},
 					},
 				},
@@ -169,32 +163,28 @@ func TestSerializeBloomFilters(t *testing.T) {
 func TestInsertBloomValues(t *testing.T) {
 	t.Run("missing_path_is_noop", func(t *testing.T) {
 		pw := &ParquetWriter{
-			bloomFilters: map[string]*bloomfilter.Filter{},
+			bloomFilters: map[int]*bloomfilter.Filter{},
 		}
 		typ := format.Type_INT64
 		table := &layout.Table{
 			Schema: &format.SchemaElement{Type: &typ},
 			Values: []any{int64(1), int64(2)},
 		}
-		var mu sync.Mutex
 		// Should not panic
-		pw.insertBloomValues("nonexistent", table, &mu)
+		pw.insertBloomValues(5, table)
 	})
 
 	t.Run("nil_schema_type_is_noop", func(t *testing.T) {
 		bf := bloomfilter.New(bloomfilter.DefaultNumBytes)
 		pw := &ParquetWriter{
-			bloomFilters: map[string]*bloomfilter.Filter{
-				"root.col": bf,
-			},
+			bloomFilters: map[int]*bloomfilter.Filter{0: bf},
 		}
 		table := &layout.Table{
 			Schema: &format.SchemaElement{Type: nil},
 			Values: []any{int64(1)},
 		}
-		var mu sync.Mutex
 		// Should not panic or insert anything
-		pw.insertBloomValues("root.col", table, &mu)
+		pw.insertBloomValues(0, table)
 		// The filter should still be empty (no inserts)
 		h, err := bloomfilter.HashValue(int64(1), format.Type_INT64)
 		require.NoError(t, err)
@@ -204,17 +194,14 @@ func TestInsertBloomValues(t *testing.T) {
 	t.Run("non_nil_values_get_inserted", func(t *testing.T) {
 		bf := bloomfilter.New(bloomfilter.DefaultNumBytes)
 		pw := &ParquetWriter{
-			bloomFilters: map[string]*bloomfilter.Filter{
-				"root.col": bf,
-			},
+			bloomFilters: map[int]*bloomfilter.Filter{0: bf},
 		}
 		typ := format.Type_INT64
 		table := &layout.Table{
 			Schema: &format.SchemaElement{Type: &typ},
 			Values: []any{int64(10), int64(20), int64(30)},
 		}
-		var mu sync.Mutex
-		pw.insertBloomValues("root.col", table, &mu)
+		pw.insertBloomValues(0, table)
 
 		for _, v := range []int64{10, 20, 30} {
 			h, err := bloomfilter.HashValue(v, format.Type_INT64)
@@ -226,17 +213,14 @@ func TestInsertBloomValues(t *testing.T) {
 	t.Run("nil_values_are_skipped", func(t *testing.T) {
 		bf := bloomfilter.New(bloomfilter.DefaultNumBytes)
 		pw := &ParquetWriter{
-			bloomFilters: map[string]*bloomfilter.Filter{
-				"root.col": bf,
-			},
+			bloomFilters: map[int]*bloomfilter.Filter{0: bf},
 		}
 		typ := format.Type_INT64
 		table := &layout.Table{
 			Schema: &format.SchemaElement{Type: &typ},
 			Values: []any{int64(99), nil, int64(88)},
 		}
-		var mu sync.Mutex
-		pw.insertBloomValues("root.col", table, &mu)
+		pw.insertBloomValues(0, table)
 
 		// Non-nil values should be found
 		for _, v := range []int64{99, 88} {

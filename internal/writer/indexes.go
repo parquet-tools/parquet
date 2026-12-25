@@ -170,12 +170,12 @@ func chunkOmitsStats(pages []*layout.Page) bool {
 func (pw *ParquetWriter) writeChunkPages(chunk *layout.Chunk, rowGroupOrdinal, columnOrdinal int16) error {
 	chunk.ChunkHeader.MetaData.DataPageOffset = -1
 	chunk.ChunkHeader.FileOffset = pw.offset
-	// Chunks keep full internal paths until WriteStop renames them.
-	inPath := common.PathToStr(chunk.ChunkHeader.MetaData.GetPathInSchema())
-	classification := pw.classifyColumn(inPath)
+	// buildChunks makes chunk k of a row group leaf k.
+	leaf := int(columnOrdinal)
+	classification := pw.classifyColumn(leaf)
 	encryptPages := classification.Kind != columnEncryptionPlaintext
 	if encryptPages {
-		chunk.ChunkHeader.CryptoMetadata = pw.columnCryptoMetadata(inPath, classification)
+		chunk.ChunkHeader.CryptoMetadata = pw.columnCryptoMetadata(leaf, classification)
 	}
 
 	pages := chunk.Pages

@@ -28,7 +28,7 @@ func (pw *ParquetWriter) writeColumnIndexes(ts *thrift.TSerializer) error {
 				return fmt.Errorf("serialize column index: %w", err)
 			}
 			if pw.encryptionState != nil && columnChunk.GetCryptoMetadata() != nil {
-				key, err := pw.keyForEncryptedColumn(columnChunk)
+				key, err := pw.keyForEncryptedColumn(columnOrdinal, columnChunk)
 				if err != nil {
 					return fmt.Errorf("column index key row group %d column %d: %w", rowGroupIndex, columnOrdinal, err)
 				}
@@ -69,7 +69,7 @@ func (pw *ParquetWriter) writeOffsetIndexes(ts *thrift.TSerializer) error {
 				return fmt.Errorf("serialize offset index: %w", err)
 			}
 			if pw.encryptionState != nil && columnChunk.GetCryptoMetadata() != nil {
-				key, err := pw.keyForEncryptedColumn(columnChunk)
+				key, err := pw.keyForEncryptedColumn(columnOrdinal, columnChunk)
 				if err != nil {
 					return fmt.Errorf("offset index key row group %d column %d: %w", rowGroupIndex, columnOrdinal, err)
 				}

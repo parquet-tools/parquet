@@ -106,7 +106,7 @@ func TestSetDistinctCount(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, pw3.SetDistinctCount(columnpath.Path{"id"}, 1))
 		ch := &layout.Chunk{ChunkHeader: &format.ColumnChunk{MetaData: &format.ColumnMetaData{NumValues: 2}}}
-		require.NoError(t, pw3.applyDistinctCount(pw3.SchemaHandler.ValueColumns[0], ch))
+		require.NoError(t, pw3.applyDistinctCount(0, ch))
 		require.NotNil(t, ch.ChunkHeader.MetaData.Statistics)
 		require.Equal(t, int64(1), *ch.ChunkHeader.MetaData.Statistics.DistinctCount)
 	})

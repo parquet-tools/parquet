@@ -421,6 +421,23 @@ func TestGetRepetitionType(t *testing.T) {
 	})
 }
 
+func TestVariantInfo(t *testing.T) {
+	sh, err := NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
+		{"Tag":"name=id, type=INT32"},
+		{"Tag":"name=g","Fields":[{"Tag":"name=v, type=VARIANT, logicaltype=VARIANT, repetitiontype=OPTIONAL"}]}]}`)
+	require.NoError(t, err)
+	v, err := Lookup(sh, []string{"g", "v"})
+	require.NoError(t, err)
+	info := VariantInfo(sh, v)
+	require.NotNil(t, info)
+	require.Equal(t, []string{"g", "v", "metadata"}, []string(ColumnPath(sh, info.MetadataIdx)))
+	require.Equal(t, []string{"g", "v", "value"}, []string(ColumnPath(sh, info.ValueIdx)))
+	for _, index := range []int32{-1, 0, 1, 2, 99} {
+		require.Nil(t, VariantInfo(sh, index), "element %d", index)
+	}
+	require.Nil(t, VariantInfo(nil, v))
+}
+
 func TestSchemaHandler_GetVariantSchemaInfo(t *testing.T) {
 	t.Run("returns nil when VariantSchemas is nil", func(t *testing.T) {
 		sh := &SchemaHandler{

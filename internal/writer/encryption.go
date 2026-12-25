@@ -16,7 +16,6 @@ import (
 	"github.com/parquet-tools/parquet/internal/encoding"
 	"github.com/parquet-tools/parquet/internal/encryption"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 const maxEncryptedDataPages = math.MaxInt16 + 1
@@ -25,8 +24,8 @@ type encryptionState struct {
 	algorithm         EncryptionAlgorithm
 	footerKey         []byte
 	footerKeyMetadata []byte
-	columnKeys        map[string]EncryptionColumnKey // by full internal path once a schema is set
-	columnKeyOptions  []EncryptionColumnKey          // as the options named them
+	columnKeys        map[int]EncryptionColumnKey // by leaf once a schema is set
+	columnKeyOptions  []EncryptionColumnKey       // as the options named them
 	aadPrefix         []byte
 	aadFileUnique     []byte
 	supplyAADPrefix   bool
@@ -311,10 +310,10 @@ func (pw *ParquetWriter) validateEncryptionOrdinals() error {
 		return fmt.Errorf("row group ordinal %d exceeds encryption limit %d", ordinal, math.MaxInt16)
 	}
 	// Buffered pages are all data pages. buildDictionaryChunk adds the dictionary page later.
-	for path := range pw.encryptionState.columnKeys {
-		if last := len(pw.pagesMapBuf[path]) - 1; last > math.MaxInt16 {
-			name := schema.DisplayPath(pw.SchemaHandler, path)
-			return fmt.Errorf("column %s data page ordinal %d exceeds encryption limit %d", name, last, math.MaxInt16)
+	// A row group is written only once a batch has filled pagesBuf for every leaf.
+	for leaf := range pw.encryptionState.columnKeys {
+		if last := len(pw.pagesBuf[leaf]) - 1; last > math.MaxInt16 {
+			return fmt.Errorf("column %s data page ordinal %d exceeds encryption limit %d", pw.leafName(leaf), last, math.MaxInt16)
 		}
 	}
 	return nil

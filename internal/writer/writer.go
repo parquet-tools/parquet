@@ -4,11 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"sync"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/marshal"
@@ -49,9 +47,9 @@ type ParquetWriter struct {
 	compressionType               format.CompressionCodec
 	compressionLevels             map[format.CompressionCodec]int
 	compressor                    *compress.Compressor
-	columnCompressors             map[string]*compress.Compressor
-	dataPageVersion               int32 // 1 for DATA_PAGE (default), 2 for DATA_PAGE_V2
-	writeCRC                      bool  // compute and write CRC32 checksums on pages (default false)
+	columnCompressors             map[int]*compress.Compressor // by leaf, for columns tagged with a level
+	dataPageVersion               int32                        // 1 for DATA_PAGE (default), 2 for DATA_PAGE_V2
+	writeCRC                      bool                         // compute and write CRC32 checksums on pages (default false)
 	valueOptions                  []types.ValueOption
 	sortingColumns                []*format.SortingColumn
 	encryptionConfig              *EncryptionConfig
@@ -63,23 +61,20 @@ type ParquetWriter struct {
 	rowEncoder   *marshal.RowEncoder
 	rowsAccepted int64
 
-	pagesMapBuf               map[string][]*layout.Page
-	maxEncryptedPagesBuffered int // largest data page count among encrypted columns in this row group
+	pagesBuf                  [][]*layout.Page // by leaf, nil until a batch is flushed into the row group
+	maxEncryptedPagesBuffered int              // largest data page count among encrypted columns in this row group
 	size                      int64
 	numRows                   int64
 
-	// DictRecs stores dictionary recorders per column path
-	// key: path string, value: *layout.DictRecType
-	DictRecs sync.Map
+	dictRecs []*layout.DictRecType // dictionary recorders of the open row group by leaf
 
 	columnIndexes []*format.ColumnIndex
 	offsetIndexes []*format.OffsetIndex
 
-	distinctCounts map[string]int64
+	distinctCounts map[int]int64 // by leaf, for the open row group
 
-	// bloomFilters holds the active bloom filters being built for the current row group.
-	// Key is the column path string (e.g. common.ParGoRootInName + "\x01Name").
-	bloomFilters map[string]*bloomfilter.Filter
+	// bloomFilters holds the bloom filters being built for the open row group, by leaf.
+	bloomFilters map[int]*bloomfilter.Filter
 	// bloomFilterData holds serialized (header+bitset) per column chunk, parallel to ColumnIndexes/OffsetIndexes.
 	bloomFilterData [][]byte
 
@@ -132,7 +127,7 @@ func (pw *ParquetWriter) SetSchemaHandlerFromJSON(jsonSchema string) error {
 	}
 	// Row groups and buffered pages were laid out for the current schema, so the footer could not describe them.
 	if pw.rowsAccepted > 0 || (pw.rowEncoder != nil && pw.rowEncoder.NumRows() > 0) ||
-		len(pw.pagesMapBuf) > 0 || pw.numRows > 0 || (pw.Footer != nil && len(pw.Footer.RowGroups) > 0) {
+		len(pw.pagesBuf) > 0 || pw.numRows > 0 || (pw.Footer != nil && len(pw.Footer.RowGroups) > 0) {
 		return fmt.Errorf("set schema: cannot change the schema after rows were written")
 	}
 	sh, err := schema.NewSchemaHandlerFromJSON(jsonSchema)
@@ -141,7 +136,7 @@ func (pw *ParquetWriter) SetSchemaHandlerFromJSON(jsonSchema string) error {
 	}
 	handler, encoder, compressors, filters, validated := pw.SchemaHandler, pw.rowEncoder, pw.columnCompressors, pw.bloomFilters, pw.encodingsValidated
 	footerSchema := pw.Footer.Schema
-	var columnKeys map[string]EncryptionColumnKey
+	var columnKeys map[int]EncryptionColumnKey
 	if pw.encryptionState != nil {
 		columnKeys = pw.encryptionState.columnKeys
 	}
@@ -158,17 +153,9 @@ func (pw *ParquetWriter) SetSchemaHandlerFromJSON(jsonSchema string) error {
 	return nil
 }
 
-// Rename schema name to exname in tags
+// RenameSchema gives the footer's schema elements their file names.
 func (pw *ParquetWriter) RenameSchema() {
 	for i := range len(pw.Footer.Schema) {
 		pw.Footer.Schema[i].Name = pw.SchemaHandler.Infos[i].ExName
-	}
-	for _, rowGroup := range pw.Footer.RowGroups {
-		for _, chunk := range rowGroup.Columns {
-			// Each component is one element's file name, which may itself contain the path delimiter.
-			if index, ok := pw.SchemaHandler.MapIndex[common.PathToStr(chunk.MetaData.PathInSchema)]; ok {
-				chunk.MetaData.PathInSchema = schema.ColumnPath(pw.SchemaHandler, index)
-			}
-		}
 	}
 }

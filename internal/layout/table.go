@@ -31,7 +31,7 @@ type Table struct {
 	RepetitionType format.FieldRepetitionType
 	// Schema
 	Schema *format.SchemaElement
-	// Path of this column
+	// Path names the column: by file names below the root when written, by the rooted internal path when read.
 	Path []string
 	// Maximum of definition levels
 	MaxDefinitionLevel int32

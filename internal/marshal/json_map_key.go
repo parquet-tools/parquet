@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
@@ -40,11 +39,11 @@ type writtenKey struct {
 type mapKeyWriter func(j int, key reflect.Value, stack []*jsonNode) ([]*jsonNode, error)
 
 // writeMapKeys writes keys in turn and rejects two that write the same key; it may reorder keys.
-func (d *jsonRowDecoder) writeMapKeys(keys []reflect.Value, keyPath string, sh *schema.SchemaHandler, res map[string]*layout.Table, stack []*jsonNode, writeKey mapKeyWriter) ([]*jsonNode, error) {
+func (d *jsonRowDecoder) writeMapKeys(keys []reflect.Value, keyIndex int32, sh *schema.SchemaHandler, res []*layout.Table, stack []*jsonNode, writeKey mapKeyWriter) ([]*jsonNode, error) {
 	if len(keys) == 1 {
 		return writeKey(0, keys[0], stack)
 	}
-	tracker := d.keyTracker(keyPath, res, len(keys))
+	tracker := d.keyTracker(keyIndex, sh, res, len(keys))
 	// Inside another MAP's key, entry order is part of that key, so it cannot be Go map order.
 	sorted := d.keyDepth > 0
 	for j, key := range keys {
@@ -59,7 +58,7 @@ func (d *jsonRowDecoder) writeMapKeys(keys []reflect.Value, keyPath string, sh *
 			err = tracker.add(key.String())
 		}
 		if err != nil {
-			return nil, fmt.Errorf("at %s: %w", schema.DisplayPath(sh, keyPath), err)
+			return nil, fmt.Errorf("at %s: %w", schema.Display(sh, keyIndex), err)
 		}
 	}
 	if sorted {
@@ -69,29 +68,20 @@ func (d *jsonRowDecoder) writeMapKeys(keys []reflect.Value, keyPath string, sh *
 }
 
 // keyTracker returns the tracker for one MAP's keys, reset for a new set of n entries.
-func (d *jsonRowDecoder) keyTracker(keyPath string, res map[string]*layout.Table, n int) *mapKeyTracker {
-	// A key never contains its own MAP, so a tracker kept per key path is never in use twice.
-	if t, ok := d.keyTrackers[keyPath]; ok {
+func (d *jsonRowDecoder) keyTracker(keyIndex int32, sh *schema.SchemaHandler, res []*layout.Table, n int) *mapKeyTracker {
+	// A key never contains its own MAP, so a tracker kept per key is never in use twice.
+	if t, ok := d.keyTrackers[keyIndex]; ok {
 		t.values = resetKeyMap(t.values, &t.valuesPeak, n)
 		t.seen = resetKeyMap(t.seen, &t.seenPeak, n)
 		t.written, t.ends = t.written[:0], t.ends[:0]
 		return t
 	}
-	var paths []string
-	for path := range res {
-		if common.IsChildPath(keyPath, path) {
-			paths = append(paths, path)
-		}
-	}
-	slices.Sort(paths)
-	t := &mapKeyTracker{starts: make([]int, len(paths)), values: map[any]string{}, seen: map[string]string{}}
-	for _, path := range paths {
-		t.columns = append(t.columns, res[path])
-	}
+	first, end := schema.LeafRange(sh, keyIndex)
+	t := &mapKeyTracker{columns: res[first:end:end], starts: make([]int, end-first), values: map[any]string{}, seen: map[string]string{}}
 	if d.keyTrackers == nil {
-		d.keyTrackers = map[string]*mapKeyTracker{}
+		d.keyTrackers = map[int32]*mapKeyTracker{}
 	}
-	d.keyTrackers[keyPath] = t
+	d.keyTrackers[keyIndex] = t
 	return t
 }
 

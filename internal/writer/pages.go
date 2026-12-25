@@ -5,9 +5,9 @@ import (
 	"sync"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/compress"
 	"github.com/parquet-tools/parquet/internal/layout"
-	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func (pw *ParquetWriter) tableCompressionCodec(table *layout.Table) format.CompressionCodec {
@@ -17,7 +17,7 @@ func (pw *ParquetWriter) tableCompressionCodec(table *layout.Table) format.Compr
 	return pw.compressionType
 }
 
-func (pw *ParquetWriter) tableToPlainPages(name string, table *layout.Table, compressionType format.CompressionCodec, compressor *compress.Compressor) ([]*layout.Page, error) {
+func (pw *ParquetWriter) tableToPlainPages(table *layout.Table, compressionType format.CompressionCodec, compressor *compress.Compressor) ([]*layout.Page, error) {
 	pages, _, err := layout.TableToDataPagesWithOption(table, layout.PageWriteOption{
 		Context:         pw.context(),
 		PageSize:        int32(pw.pageSize),
@@ -27,26 +27,30 @@ func (pw *ParquetWriter) tableToPlainPages(name string, table *layout.Table, com
 		Compressor:      compressor,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("build data pages for column [%s]: %w", schema.DisplayPath(pw.SchemaHandler, name), err)
+		return nil, fmt.Errorf("build data pages for column [%s]: %w", columnpath.Format(table.Path), err)
 	}
 	return pages, nil
 }
 
-func (pw *ParquetWriter) convertTableToPages(name string, table *layout.Table) ([]*layout.Page, error) {
+func (pw *ParquetWriter) convertTableToPages(leaf int, table *layout.Table) ([]*layout.Page, error) {
 	compressionType := pw.tableCompressionCodec(table)
-	compressor := pw.compressorForColumn(name)
+	compressor := pw.compressorForColumn(leaf)
 	if usesDictionaryEncoding(table) {
-		return pw.tableToDictPages(name, table, compressionType, compressor)
+		return pw.tableToDictPages(leaf, table, compressionType, compressor)
 	}
-	return pw.tableToPlainPages(name, table, compressionType, compressor)
+	return pw.tableToPlainPages(table, compressionType, compressor)
 }
 
-func (pw *ParquetWriter) mergePagesMap(pagesMap map[string][]*layout.Page) {
-	for name, pages := range pagesMap {
-		pw.pagesMapBuf[name] = append(pw.pagesMapBuf[name], pages...)
+// mergePages adds each leaf's new pages to the row group's.
+func (pw *ParquetWriter) mergePages(pageLists [][]*layout.Page) {
+	if pw.pagesBuf == nil {
+		pw.pagesBuf = make([][]*layout.Page, len(pageLists))
+	}
+	for leaf, pages := range pageLists {
+		pw.pagesBuf[leaf] = append(pw.pagesBuf[leaf], pages...)
 		if state := pw.encryptionState; state != nil {
-			if _, encrypted := state.columnKeys[name]; encrypted {
-				pw.maxEncryptedPagesBuffered = max(pw.maxEncryptedPagesBuffered, len(pw.pagesMapBuf[name]))
+			if _, encrypted := state.columnKeys[leaf]; encrypted {
+				pw.maxEncryptedPagesBuffered = max(pw.maxEncryptedPagesBuffered, len(pw.pagesBuf[leaf]))
 			}
 		}
 		for _, page := range pages {
@@ -59,34 +63,35 @@ func (pw *ParquetWriter) mergePagesMap(pagesMap map[string][]*layout.Page) {
 }
 
 type dictColumnRollback struct {
-	name    string
-	existed bool
-	rec     *layout.DictRecType
-	snap    layout.DictSnapshot
+	leaf int
+	rec  *layout.DictRecType // nil when the column had no recorder yet
+	snap layout.DictSnapshot
 }
 
-func (pw *ParquetWriter) snapshotDictColumns(tableMap map[string]*layout.Table) []dictColumnRollback {
+func (pw *ParquetWriter) snapshotDictColumns(tables []*layout.Table) []dictColumnRollback {
+	if pw.dictRecs == nil {
+		pw.dictRecs = make([]*layout.DictRecType, len(tables))
+	}
 	var snaps []dictColumnRollback
-	for name, table := range tableMap {
+	for leaf, table := range tables {
 		if !usesDictionaryEncoding(table) {
 			continue
 		}
-		if v, ok := pw.DictRecs.Load(name); ok {
-			rec := v.(*layout.DictRecType)
-			snaps = append(snaps, dictColumnRollback{name: name, existed: true, rec: rec, snap: rec.Snapshot()})
-		} else {
-			snaps = append(snaps, dictColumnRollback{name: name, existed: false})
+		snap := dictColumnRollback{leaf: leaf, rec: pw.dictRecs[leaf]}
+		if snap.rec != nil {
+			snap.snap = snap.rec.Snapshot()
 		}
+		snaps = append(snaps, snap)
 	}
 	return snaps
 }
 
 func (pw *ParquetWriter) rollbackDictColumns(snaps []dictColumnRollback) {
 	for _, s := range snaps {
-		if s.existed {
+		if s.rec != nil {
 			s.rec.Restore(s.snap)
 		} else {
-			pw.DictRecs.Delete(s.name)
+			pw.dictRecs[s.leaf] = nil
 		}
 	}
 }
@@ -98,8 +103,8 @@ func (pw *ParquetWriter) flushTables() error {
 		return nil
 	}
 	batchBytes := pw.rowEncoder.BufferedBytes()
-	tableMap, batchRows := pw.rowEncoder.Tables(), pw.rowEncoder.NumRows()
-	if len(tableMap) == 0 {
+	tables, batchRows := pw.rowEncoder.Tables(), pw.rowEncoder.NumRows()
+	if len(tables) == 0 {
 		// Schema with zero columns: track buffered rows and size directly.
 		pw.rowEncoder.Reset()
 		pw.size += batchBytes
@@ -108,31 +113,27 @@ func (pw *ParquetWriter) flushTables() error {
 		return nil
 	}
 
-	snaps := pw.snapshotDictColumns(tableMap)
+	snaps := pw.snapshotDictColumns(tables)
 
-	names := make([]string, 0, len(tableMap))
-	for name := range tableMap {
-		names = append(names, name)
-	}
-	pageLists := make([][]*layout.Page, len(names))
-	errs := make([]error, len(names))
+	pageLists := make([][]*layout.Page, len(tables))
+	errs := make([]error, len(tables))
 
-	workers := min(int(pw.np), len(names))
+	workers := min(int(pw.np), len(tables))
 	if workers <= 1 {
-		for i, name := range names {
-			pageLists[i], errs[i] = pw.convertTableToPages(name, tableMap[name])
+		for leaf, table := range tables {
+			pageLists[leaf], errs[leaf] = pw.convertTableToPages(leaf, table)
 		}
 	} else {
 		sem := make(chan struct{}, workers)
 		var wg sync.WaitGroup
-		for i, name := range names {
+		for leaf, table := range tables {
 			sem <- struct{}{}
 			wg.Add(1)
-			go func(idx int, colName string, tbl *layout.Table) {
+			go func() {
 				defer wg.Done()
 				defer func() { <-sem }()
-				pageLists[idx], errs[idx] = pw.convertTableToPages(colName, tbl)
-			}(i, name, tableMap[name])
+				pageLists[leaf], errs[leaf] = pw.convertTableToPages(leaf, table)
+			}()
 		}
 		wg.Wait()
 	}
@@ -144,15 +145,12 @@ func (pw *ParquetWriter) flushTables() error {
 		}
 	}
 
-	pagesMap := make(map[string][]*layout.Page, len(names))
-	var bloomMu sync.Mutex
-	for i, name := range names {
-		pw.insertBloomValues(name, tableMap[name], &bloomMu)
-		pagesMap[name] = pageLists[i]
+	for leaf, table := range tables {
+		pw.insertBloomValues(leaf, table)
 	}
 
 	pw.rowEncoder.Reset()
-	pw.mergePagesMap(pagesMap)
+	pw.mergePages(pageLists)
 	pw.numRows += batchRows
 	pw.Footer.NumRows += batchRows
 	return nil

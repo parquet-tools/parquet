@@ -1721,13 +1721,14 @@ func TestMergePageResultsCountsOnlyEncryptedPages(t *testing.T) {
 	pw, _, err := createTestParquetWriter(new(encryptedWriterRecord),
 		WithFooterKey([]byte("0123456789abcdef")), WithColumnEncrypted(columnpath.Path{"name"}))
 	require.NoError(t, err)
-	plain, encrypted := pw.SchemaHandler.ValueColumns[0], pw.SchemaHandler.ValueColumns[1]
-	pw.mergePagesMap(map[string][]*layout.Page{encrypted: {layout.NewDataPage()}})
+	const plain, encrypted = 0, 1
+	pw.mergePages([][]*layout.Page{nil, {layout.NewDataPage()}})
 	remaining := pw.remainingEncryptedDataPages()
 	require.Equal(t, maxEncryptedDataPages-1, remaining)
 
-	pw.pagesMapBuf[plain] = make([]*layout.Page, maxEncryptedDataPages)
-	pw.mergePagesMap(map[string][]*layout.Page{plain: {layout.NewDataPage()}})
-	require.Len(t, pw.pagesMapBuf[plain], maxEncryptedDataPages+1)
+	pw.pagesBuf[plain] = make([]*layout.Page, maxEncryptedDataPages)
+	pw.mergePages([][]*layout.Page{{layout.NewDataPage()}, nil})
+	require.Len(t, pw.pagesBuf[plain], maxEncryptedDataPages+1)
+	require.Len(t, pw.pagesBuf[encrypted], 1)
 	require.Equal(t, remaining, pw.remainingEncryptedDataPages())
 }
