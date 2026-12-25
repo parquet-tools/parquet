@@ -28,4 +28,4 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-require github.com/parquet-tools/parquet v0.3.0
+require github.com/parquet-tools/parquet v0.7.0
