@@ -2,7 +2,6 @@ package schema
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -26,10 +25,6 @@ func NewSchemaHandlerFromSchemaHandler(sh *SchemaHandler) (*SchemaHandler, error
 		}
 		if info.InName == "" {
 			return nil, fmt.Errorf("schema info %d has empty InName", i)
-		}
-		// Internal paths join internal names with the delimiter, so a name must not contain it.
-		if strings.Contains(info.InName, common.ParGoPathDelimiter) {
-			return nil, fmt.Errorf("schema info %d InName %q contains the path delimiter \\x01", i, info.InName)
 		}
 		if info.ExName == "" {
 			return nil, fmt.Errorf("schema info %d has empty ExName", i)
@@ -58,6 +53,6 @@ func newSchemaHandlerFromSchemaHandler(sh *SchemaHandler) *SchemaHandler {
 		schemaHandler.Infos[i] = new(Tag)
 		DeepCopy(sh.Infos[i], schemaHandler.Infos[i])
 	}
-	schemaHandler.setPaths()
+	schemaHandler.buildIndexes()
 	return schemaHandler
 }

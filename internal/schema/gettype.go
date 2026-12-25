@@ -369,28 +369,27 @@ func (sh *SchemaHandler) GetType(idx int32) (reflect.Type, error) {
 
 		if sh.isLeaf(cur) {
 			elem := sh.SchemaElements[cur]
-			path := sh.IndexMap[cur]
 			if elem.LogicalType != nil && elem.LogicalType.UNKNOWN != nil {
 				if elem.Type == nil || *elem.Type != format.Type_INT32 {
-					return nil, fmt.Errorf("UNKNOWN column at %s must have INT32 physical type", DisplayPath(sh, path))
+					return nil, fmt.Errorf("UNKNOWN column at %s must have INT32 physical type", Display(sh, cur))
 				}
 				if elem.RepetitionType == nil || *elem.RepetitionType != format.FieldRepetitionType_OPTIONAL {
-					return nil, fmt.Errorf("UNKNOWN column at %s must have OPTIONAL repetition type", DisplayPath(sh, path))
+					return nil, fmt.Errorf("UNKNOWN column at %s must have OPTIONAL repetition type", Display(sh, cur))
 				}
 			}
 			if isUnknownLeafType(ts[cur]) {
-				return nil, fmt.Errorf("corrupt or unsupported schema at %s: unknown physical type", DisplayPath(sh, path))
+				return nil, fmt.Errorf("corrupt or unsupported schema at %s: unknown physical type", Display(sh, cur))
 			}
 			continue
 		}
 		if ts[cur] == nil && sh.isMapSchema(cur, children) {
-			return nil, fmt.Errorf("non-comparable MAP key at %s", DisplayPath(sh, sh.IndexMap[cur]))
+			return nil, fmt.Errorf("non-comparable MAP key at %s", Display(sh, cur))
 		}
 		toVisit = append(toVisit, children[cur]...)
 	}
 
 	if ts[idx] == nil {
-		return nil, fmt.Errorf("corrupt schema at %s: empty field name", DisplayPath(sh, sh.IndexMap[idx]))
+		return nil, fmt.Errorf("corrupt schema at %s: empty field name", Display(sh, idx))
 	}
 	return ts[idx], nil
 }

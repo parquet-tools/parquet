@@ -5,7 +5,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
@@ -16,26 +15,6 @@ func TestVariantReconstructor_reconstructElementChildren(t *testing.T) {
 	t.Run("list_of_struct_elements", func(t *testing.T) {
 		// Root.Var is a LIST whose Element holds A int32 and B string, with two
 		// values in row 0.
-
-		aPath := []string{common.ParGoRootInName, "Var", "List", "Element", "A"}
-		bPath := []string{common.ParGoRootInName, "Var", "List", "Element", "B"}
-		aKey := common.PathToStr(aPath)
-		bKey := common.PathToStr(bPath)
-
-		tableMap := map[string]*layout.Table{
-			aKey: {
-				Path:             aPath,
-				Values:           []any{int32(10), int32(20)},
-				RepetitionLevels: []int32{0, 1},
-				DefinitionLevels: []int32{1, 1},
-			},
-			bKey: {
-				Path:             bPath,
-				Values:           []any{"hello", "world"},
-				RepetitionLevels: []int32{0, 1},
-				DefinitionLevels: []int32{1, 1},
-			},
-		}
 
 		sh, _ := schema.NewSchemaHandlerFromStruct(new(struct {
 			Var struct {
@@ -48,19 +27,15 @@ func TestVariantReconstructor_reconstructElementChildren(t *testing.T) {
 			} `parquet:"name=Var, type=LIST"`
 		}))
 
-		r := &variantReconstructor{
-			Path:          common.ParGoRootInName + common.ParGoPathDelimiter + "Var",
-			tableMap:      &tableMap,
-			SchemaHandler: sh,
-		}
+		tables, tableBgn, tableEnd := leafTables(t, sh, map[string]*layout.Table{
+			"Var.List.Element.A": column([]any{int32(10), int32(20)}, []int32{0, 1}, []int32{1, 1}),
+			"Var.List.Element.B": column([]any{"hello", "world"}, []int32{0, 1}, []int32{1, 1}),
+		})
+		r := &variantReconstructor{index: elementAt(t, sh, "Var"), tables: tables, SchemaHandler: sh}
 
-		tableBgn := map[string]int{aKey: 0, bKey: 0}
-		tableEnd := map[string]int{aKey: 2, bKey: 2}
-
-		// Call reconstructValue at the Element path directly so the HasSuffix("/Element")
-		// branch routes to reconstructElementChildren without the ConvertedType=LIST detour.
-		elementPath := common.PathToStr(aPath[:4])
-		res, err := r.reconstructValue(elementPath, 0, tableBgn, tableEnd, nil)
+		// Call reconstructValue at the Element group directly so its Go name routes to
+		// reconstructElementChildren without the ConvertedType=LIST detour.
+		res, err := r.reconstructValue(elementAt(t, sh, "Var.List.Element"), 0, tableBgn, tableEnd, nil)
 		require.NoError(t, err)
 
 		slice, ok := res.([]any)
@@ -78,18 +53,6 @@ func TestVariantReconstructor_reconstructElementChildren(t *testing.T) {
 
 	t.Run("list_of_single_field_elements", func(t *testing.T) {
 		// Single non-variant child — exercises the len(elementMap)==1 branch in elementFromMap.
-		aPath := []string{common.ParGoRootInName, "Var", "List", "Element", "A"}
-		aKey := common.PathToStr(aPath)
-
-		tableMap := map[string]*layout.Table{
-			aKey: {
-				Path:             aPath,
-				Values:           []any{int32(7), int32(8)},
-				RepetitionLevels: []int32{0, 1},
-				DefinitionLevels: []int32{1, 1},
-			},
-		}
-
 		sh, _ := schema.NewSchemaHandlerFromStruct(new(struct {
 			Var struct {
 				List []struct {
@@ -100,18 +63,13 @@ func TestVariantReconstructor_reconstructElementChildren(t *testing.T) {
 			} `parquet:"name=Var, type=LIST"`
 		}))
 
-		r := &variantReconstructor{
-			Path:          common.ParGoRootInName + common.ParGoPathDelimiter + "Var",
-			tableMap:      &tableMap,
-			SchemaHandler: sh,
-		}
+		tables, tableBgn, tableEnd := leafTables(t, sh, map[string]*layout.Table{
+			"Var.List.Element.A": column([]any{int32(7), int32(8)}, []int32{0, 1}, []int32{1, 1}),
+		})
+		r := &variantReconstructor{index: elementAt(t, sh, "Var"), tables: tables, SchemaHandler: sh}
 
-		tableBgn := map[string]int{aKey: 0}
-		tableEnd := map[string]int{aKey: 2}
-
-		// Call at the Element path directly to exercise the HasSuffix("/Element") route.
-		elementPath := common.PathToStr(aPath[:4])
-		res, err := r.reconstructValue(elementPath, 0, tableBgn, tableEnd, nil)
+		// Call at the Element group directly to exercise the Element route.
+		res, err := r.reconstructValue(elementAt(t, sh, "Var.List.Element"), 0, tableBgn, tableEnd, nil)
 		require.NoError(t, err)
 
 		slice, ok := res.([]any)

@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
@@ -84,8 +85,7 @@ func TestNewSchemaHandlerFromSchemaHandlerWithErrorNames(t *testing.T) {
 		{name: "empty-root-external", infos: []*Tag{{InName: "Root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: "schema info 0 has empty ExName"},
 		{name: "duplicate-internal", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Value", ExName: "other"}}, errMsg: "duplicate column name"},
 		{name: "duplicate-external", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "value"}}, errMsg: "duplicate column name"},
-		{name: "delimiter-internal", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "A\x01b", ExName: "value"}, {InName: "Other", ExName: "other"}}, errMsg: `schema info 1 InName "A\x01b" contains the path delimiter \x01`},
-		{name: "delimiter-external", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "a\x01b"}, {InName: "Other", ExName: "other"}}},
+		{name: "control-character-external", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "a\x01b"}, {InName: "Other", ExName: "other"}}},
 		{name: "valid", infos: []*Tag{{InName: "Root", ExName: "root"}, {InName: "Value", ExName: "value"}, {InName: "Other", ExName: "other"}}},
 	}
 	for _, tt := range tests {
@@ -105,8 +105,8 @@ func TestNewSchemaHandlerFromSchemaHandlerWithErrorNames(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, int32(1), rebuilt.MapIndex[common.PathToStr([]string{"Root", "Value"})])
-			require.Equal(t, int32(2), rebuilt.MapIndex[common.PathToStr([]string{"Root", "Other"})])
+			require.Equal(t, int32(1), goLookup(rebuilt, []string{"Root", "Value"}))
+			require.Equal(t, int32(2), goLookup(rebuilt, []string{"Root", "Other"}))
 		})
 	}
 }
@@ -123,8 +123,7 @@ func TestNewSchemaHandlerFromSchemaHandlerWithErrorNamesAcrossGroups(t *testing.
 	require.NoError(t, err)
 	rebuilt, err := NewSchemaHandlerFromSchemaHandler(original)
 	require.NoError(t, err)
-	require.Len(t, rebuilt.ValueColumns, 2)
-	require.NotEqual(t, rebuilt.ValueColumns[0], rebuilt.ValueColumns[1])
+	require.Equal(t, []columnpath.Path{{"left", "value"}, {"right", "value"}}, rebuilt.Columns())
 }
 
 func TestWriterSnapshot(t *testing.T) {
@@ -136,6 +135,6 @@ func TestWriterSnapshot(t *testing.T) {
 	require.NotSame(t, sh.Infos[1].CompressionLevel, snap.Infos[1].CompressionLevel)
 	require.NotSame(t, sh.Infos[1].CompressionCodec, snap.Infos[1].CompressionCodec)
 	require.NotSame(t, sh.SchemaElements[1].Type, snap.SchemaElements[1].Type)
-	require.Equal(t, sh.MapIndex, snap.MapIndex)
-	require.Equal(t, sh.PathMap, snap.PathMap)
+	require.Equal(t, sh.Columns(), snap.Columns())
+	require.Equal(t, goPath(sh, 1), goPath(snap, 1))
 }

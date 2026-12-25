@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/writer"
@@ -225,7 +226,7 @@ func TestSkipRows(t *testing.T) {
 					DefinitionLevels: []int32{1, 1, 1},
 					RepetitionLevels: []int32{0, 0, 0},
 				}
-				return &ColumnBufferType{Footer: &format.FileMetaData{NumRows: 10}, SchemaHandler: sh, PathStr: common.PathToStr([]string{"root", "leaf"}), DataTable: dt, DataTableNumRows: 2}
+				return &ColumnBufferType{Footer: &format.FileMetaData{NumRows: 10}, SchemaHandler: sh, index: 1, DataTable: dt, DataTableNumRows: 2}
 			},
 			numRows:      2,
 			expectedRows: 2,
@@ -255,7 +256,7 @@ func TestSkipRows(t *testing.T) {
 						},
 					},
 					SchemaHandler:    sh,
-					PathStr:          common.PathToStr([]string{"root", "leaf"}),
+					index:            1,
 					DataTable:        dt,
 					DataTableNumRows: 2,
 					RowGroupIndex:    0,
@@ -302,7 +303,7 @@ func TestSkipRows_ReadPageForSkipErrorReturnsZero(t *testing.T) {
 	}
 	sh := newSchemaHandlerWithPath("leaf")
 
-	cb, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, sh, common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, sh, columnpath.Path{"leaf"}, nil)
 	require.NoError(t, err)
 	require.NotNil(t, cb)
 
@@ -331,7 +332,7 @@ func TestSkipRows_ReadRows_AgreeOnEmptyChunk(t *testing.T) {
 				}}}},
 			},
 		}
-		cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+		cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, nil)
 		require.NoError(t, err)
 		return cb
 	}
@@ -392,7 +393,7 @@ func TestReadPageForSkip_EmptyChunkReturnsCompletion(t *testing.T) {
 			}}}},
 		},
 	}
-	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, nil)
 	require.NoError(t, err)
 
 	page, err := cb.ReadPageForSkip()
@@ -418,7 +419,7 @@ func TestSkipRows_ConsecutiveSkipsOnEmptyChunk(t *testing.T) {
 				}}}},
 			},
 		}
-		cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+		cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, nil)
 		require.NoError(t, err)
 		return cb
 	}
@@ -502,7 +503,7 @@ func TestSkipRows_NoFabricationOnTruncatedPage(t *testing.T) {
 
 	// The page-body EOF surfaces as a real error (wrapping io.ErrUnexpectedEOF) and must not be
 	// mistaken for normal completion, nor fabricated into null rows.
-	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), int64(len(headerBytes)), newFooter(), newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), int64(len(headerBytes)), newFooter(), newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, nil)
 	require.NoError(t, err)
 	rerr := cb.ReadPage()
 	require.ErrorIs(t, rerr, io.ErrUnexpectedEOF)
@@ -511,7 +512,7 @@ func TestSkipRows_NoFabricationOnTruncatedPage(t *testing.T) {
 
 	// SkipRows sees the same truncated page and must surface the error rather than
 	// silently reporting a successful skip.
-	cb, err = NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), int64(len(headerBytes)), newFooter(), newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err = NewColumnBuffer(newMockColumnBufferFileReader(headerBytes), int64(len(headerBytes)), newFooter(), newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, nil)
 	require.NoError(t, err)
 	n, err := cb.SkipRows(1)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
@@ -537,7 +538,7 @@ func TestSkipRows_AfterReadRowsExhaustionReturnsZero(t *testing.T) {
 			},
 		}},
 	}
-	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.Columns()[0], nil)
 	require.NoError(t, err)
 
 	_, n, err := cb.ReadRows(3)
@@ -564,7 +565,7 @@ func TestSkipRows_ReportsCountAcrossPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, len(pr.Footer.RowGroups), "fixture should be a single multi-page row group")
 
-	cb, err := pr.newColumnBuffer(pr.SchemaHandler.ValueColumns[0])
+	cb, err := pr.newColumnBuffer(0)
 	require.NoError(t, err)
 
 	n, err := cb.SkipRows(50)
@@ -585,7 +586,7 @@ func TestSkipRows_ExactlyDrainsBuffer(t *testing.T) {
 	cb := &ColumnBufferType{
 		r: mockFile, fileSize: mockFile.Size(),
 		SchemaHandler: newSchemaHandlerWithPath("leaf"),
-		PathStr:       common.PathToStr([]string{"root", "leaf"}),
+		index:         1,
 		Footer: &format.FileMetaData{
 			NumRows: 3,
 			RowGroups: []*format.RowGroup{
@@ -620,7 +621,7 @@ func TestSkipRows_TruncatedChunkReportsPartialProgress(t *testing.T) {
 			{NumRows: 5, Columns: []*format.ColumnChunk{chunkFor(md, 0, 5, int64(len(pageBytes)))}},
 		},
 	}
-	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.Columns()[0], nil)
 	require.NoError(t, err)
 
 	n, err := cb.SkipRows(5)
@@ -669,7 +670,7 @@ func TestSkipRows_InsideEmptyChunk(t *testing.T) {
 				{NumRows: 3, Columns: []*format.ColumnChunk{{MetaData: md}}},
 			},
 		}
-		cb, err := NewColumnBuffer(bytes.NewReader(next), int64(len(next)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+		cb, err := NewColumnBuffer(bytes.NewReader(next), int64(len(next)), footer, src.SchemaHandler, src.SchemaHandler.Columns()[0], nil)
 		require.NoError(t, err)
 		return cb
 	}
@@ -710,7 +711,7 @@ func TestSkipRows_EmptyRowGroupThenPopulated(t *testing.T) {
 				{NumRows: 3, Columns: []*format.ColumnChunk{chunkFor(md, 0, 3, int64(len(pageBytes)))}},
 			},
 		}
-		cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+		cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.Columns()[0], nil)
 		require.NoError(t, err)
 		return cb
 	}
@@ -752,7 +753,7 @@ func TestReadPageForSkip_Conditions(t *testing.T) {
 				return &ColumnBufferType{
 					Footer:           &format.FileMetaData{NumRows: 0},
 					SchemaHandler:    newSchemaHandlerWithPath("leaf"),
-					PathStr:          common.PathToStr([]string{"root", "leaf"}),
+					index:            1,
 					ChunkHeader:      nil,
 					DataTableNumRows: -1,
 				}
@@ -765,7 +766,7 @@ func TestReadPageForSkip_Conditions(t *testing.T) {
 				return &ColumnBufferType{
 					Footer:        &format.FileMetaData{RowGroups: []*format.RowGroup{}},
 					SchemaHandler: newSchemaHandlerWithPath("leaf"),
-					PathStr:       common.PathToStr([]string{"root", "leaf"}),
+					index:         1,
 					ChunkHeader: &format.ColumnChunk{
 						MetaData: &format.ColumnMetaData{
 							PathInSchema:   []string{"leaf"},
@@ -830,7 +831,7 @@ func TestSkipRows_RowGroupSkipping(t *testing.T) {
 		r: mockFile, fileSize: mockFile.Size(),
 		Footer:           footer,
 		SchemaHandler:    sh,
-		PathStr:          common.PathToStr([]string{"root", "leaf"}),
+		index:            1,
 		DataTableNumRows: -1,
 		RowGroupIndex:    0,
 	}
@@ -863,7 +864,7 @@ func TestSkipRows_UnevenRowGroupsUsesCurrentSize(t *testing.T) {
 	require.Len(t, pr.Footer.RowGroups, 2)
 	require.Equal(t, int64(200), pr.Footer.RowGroups[0].NumRows)
 	require.Equal(t, int64(100), pr.Footer.RowGroups[1].NumRows)
-	cb, err := pr.newColumnBuffer(pr.SchemaHandler.ValueColumns[0])
+	cb, err := pr.newColumnBuffer(0)
 	require.NoError(t, err)
 
 	skipped, err := cb.SkipRows(150)
@@ -877,7 +878,7 @@ func TestSkipRows_UnevenRowGroupsUsesCurrentSize(t *testing.T) {
 
 	// Once a page from the current group has been read, the whole-group fast path
 	// must not subtract that group's original size again.
-	cb, err = pr.newColumnBuffer(pr.SchemaHandler.ValueColumns[0])
+	cb, err = pr.newColumnBuffer(0)
 	require.NoError(t, err)
 	table, n, err = cb.ReadRows(1)
 	require.NoError(t, err)
@@ -901,7 +902,7 @@ func TestReadPageForSkip_RecursiveCall(t *testing.T) {
 		r: mockFile, fileSize: mockFile.Size(),
 		Footer:        footer,
 		SchemaHandler: sh,
-		PathStr:       common.PathToStr([]string{"root", "leaf"}),
+		index:         1,
 		ChunkHeader: &format.ColumnChunk{
 			MetaData: &format.ColumnMetaData{
 				PathInSchema:   []string{"leaf"},

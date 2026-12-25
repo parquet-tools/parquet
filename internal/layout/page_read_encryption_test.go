@@ -58,7 +58,7 @@ func TestReadPageRawDataEncrypted(t *testing.T) {
 			t.Parallel()
 			headerModule := encryptPageGCMModule(t, key, pageTestAAD(aadPrefix, fileUnique, encryption.ModuleDataPageHeader), serializePageHeader(t, header))
 			thriftReader := encryptedPageReader(headerModule, tt.body)
-			page, err := ReadPageRawData(thriftReader, testSchemaHandler(t), testColumnMetaData(), &PageReadOptions{
+			page, err := ReadPageRawData(thriftReader, testSchemaHandler(t), metaLeaf(testSchemaHandler(t), testColumnMetaData()), testColumnMetaData(), &PageReadOptions{
 				MaxPageSize: 100,
 				Decryptor: &PageDecryptor{
 					Algorithm:     tt.algorithm,
@@ -113,12 +113,12 @@ func TestReadPageRawDataEncryptedDictionaryHeader(t *testing.T) {
 			AADFileUnique: fileUnique,
 		},
 	}
-	page, err := ReadPageRawData(pages, testSchemaHandler(t), testColumnMetaData(), opt)
+	page, err := ReadPageRawData(pages, testSchemaHandler(t), metaLeaf(testSchemaHandler(t), testColumnMetaData()), testColumnMetaData(), opt)
 	require.NoError(t, err)
 	require.Equal(t, format.PageType_DICTIONARY_PAGE, page.Header.GetType())
 	require.Equal(t, body, page.RawData)
 
-	_, err = ReadPageRawData(pages, testSchemaHandler(t), testColumnMetaData(), opt)
+	_, err = ReadPageRawData(pages, testSchemaHandler(t), metaLeaf(testSchemaHandler(t), testColumnMetaData()), testColumnMetaData(), opt)
 	require.ErrorContains(t, err, "decrypt page header")
 }
 
@@ -183,6 +183,12 @@ func TestEncryptedPageErrors(t *testing.T) {
 
 func testSchemaHandler(t *testing.T) *schema.SchemaHandler {
 	t.Helper()
+	return testSchemaHandlerWith(t, format.FieldRepetitionType_REQUIRED)
+}
+
+// testSchemaHandlerWith returns the test schema with its column at repetition, which sets the column's levels.
+func testSchemaHandlerWith(t *testing.T, repetition format.FieldRepetitionType) *schema.SchemaHandler {
+	t.Helper()
 	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
 		{
 			Name:           "parquet_go_root",
@@ -192,7 +198,7 @@ func testSchemaHandler(t *testing.T) *schema.SchemaHandler {
 		{
 			Name:           "test_col",
 			Type:           common.ToPtr(format.Type_INT32),
-			RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
+			RepetitionType: common.ToPtr(repetition),
 		},
 	})
 	require.NoError(t, err)
@@ -203,7 +209,7 @@ func testColumnMetaData() *format.ColumnMetaData {
 	return &format.ColumnMetaData{
 		Type:         format.Type_INT32,
 		Codec:        format.CompressionCodec_UNCOMPRESSED,
-		PathInSchema: []string{"Test_col"},
+		PathInSchema: []string{"test_col"},
 	}
 }
 

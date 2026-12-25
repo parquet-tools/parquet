@@ -10,7 +10,6 @@ import (
 	"maps"
 	"math"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -391,7 +390,7 @@ func TestConvertToJSONFriendlyKeyOnlyMap(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{"name": "alice", "Nums": []any{int32(1), int32(2)}}, got)
 
-	// A key missing from IndexMap is a handler mutated out of step, which no lookup can trust.
+	// A key without names is a handler mutated out of step, which no lookup can trust.
 	stale, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=m, convertedtype=MAP","Fields":[
 		{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[{"Tag":"name=k, type=INT32"}]}]}]}`)
 	require.NoError(t, err)
@@ -400,12 +399,41 @@ func TestConvertToJSONFriendlyKeyOnlyMap(t *testing.T) {
 			Entries []entry `json:"entries"`
 		} `json:"m"`
 	}{}
-	stale.IndexMap[3] = "K"
+	stale.Infos[3] = nil
 	_, err = ConvertToJSONFriendly(staleRow, stale)
-	require.ErrorContains(t, err, `schema handler is inconsistent: the key of MAP "m", element 3, has no path`)
-	delete(stale.IndexMap, 3)
+	require.ErrorContains(t, err, `schema handler is inconsistent: the key of MAP m, element 3, has no path`)
+	stale.Infos = stale.Infos[:3]
 	_, err = ConvertToJSONFriendly(staleRow, stale)
-	require.ErrorContains(t, err, `schema handler is inconsistent: the key of MAP "m", element 3, has no path`)
+	require.ErrorContains(t, err, `schema handler is inconsistent: 4 elements and 3 tags, indexed for 4`)
+
+	// A DATE past the end of the elements would otherwise print as its raw day count.
+	cut, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=a, type=INT32"},{"Tag":"name=d, type=INT32, convertedtype=DATE"}]}`)
+	require.NoError(t, err)
+	cut.SchemaElements = cut.SchemaElements[:2]
+	_, err = ConvertToJSONFriendly(struct {
+		A int32 `json:"a"`
+		D int32 `json:"d"`
+	}{1, 2}, cut)
+	require.ErrorContains(t, err, `schema handler is inconsistent: 2 elements and 3 tags, indexed for 3`)
+
+	// Cutting below a group leaves its cached children pointing past the end.
+	for _, tc := range []struct {
+		name, schema string
+		row          any
+	}{
+		{"key-only MAP", `{"Tag":"name=m, convertedtype=MAP","Fields":[{"Tag":"name=entries, repetitiontype=REPEATED","Fields":[{"Tag":"name=k, type=INT32"}]}]}`, staleRow},
+		{"LIST", `{"Tag":"name=l, type=LIST","Fields":[{"Tag":"name=element, type=INT32"}]}`, struct {
+			L []int32 `json:"l"`
+		}{[]int32{1}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sh, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[` + tc.schema + `]}`)
+			require.NoError(t, err)
+			sh.SchemaElements = sh.SchemaElements[:2]
+			_, err = ConvertToJSONFriendly(tc.row, sh)
+			require.ErrorContains(t, err, "schema handler is inconsistent: 2 elements")
+		})
+	}
 }
 
 func TestConvertToJSONFriendly_UnexportedFields(t *testing.T) {
@@ -674,12 +702,11 @@ func TestConvertValueToJSONFriendlyWithContext(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx := &jsonConverter{}
-	root := schemaHandler.GetRootInName()
 
 	tests := []struct {
 		name          string
 		input         any
-		pathPrefix    string
+		node          int32
 		expected      any
 		expectError   bool
 		useInvalidVal bool
@@ -687,7 +714,7 @@ func TestConvertValueToJSONFriendlyWithContext(t *testing.T) {
 		{
 			name:          "invalid_reflect_value",
 			input:         nil, // Will be ignored due to useInvalidVal
-			pathPrefix:    "",
+			node:          -1,
 			expected:      nil,
 			expectError:   false,
 			useInvalidVal: true,
@@ -695,21 +722,21 @@ func TestConvertValueToJSONFriendlyWithContext(t *testing.T) {
 		{
 			name:        "nil_interface",
 			input:       (interface{})(nil),
-			pathPrefix:  "",
+			node:        -1,
 			expected:    nil,
 			expectError: false,
 		},
 		{
 			name:        "non_nil_interface",
 			input:       interface{}("test_string"),
-			pathPrefix:  "",
+			node:        -1,
 			expected:    "test_string",
 			expectError: false,
 		},
 		{
 			name:        "nil_pointer",
 			input:       (*string)(nil),
-			pathPrefix:  "",
+			node:        -1,
 			expected:    nil,
 			expectError: false,
 		},
@@ -719,14 +746,14 @@ func TestConvertValueToJSONFriendlyWithContext(t *testing.T) {
 				s := "test_string"
 				return &s
 			}(),
-			pathPrefix:  "",
+			node:        -1,
 			expected:    "test_string",
 			expectError: false,
 		},
 		{
 			name:        "slice_conversion",
 			input:       []string{"a", "b", "c"},
-			pathPrefix:  "",
+			node:        -1,
 			expected:    []any{"a", "b", "c"},
 			expectError: false,
 		},
@@ -736,7 +763,7 @@ func TestConvertValueToJSONFriendlyWithContext(t *testing.T) {
 				"key1": 1,
 				"key2": 2,
 			},
-			pathPrefix: "",
+			node: -1,
 			expected: map[string]any{
 				"key1": 1,
 				"key2": 2,
@@ -749,8 +776,7 @@ func TestConvertValueToJSONFriendlyWithContext(t *testing.T) {
 				Name:  "test",
 				Value: 1234,
 			},
-			// A conversion path names the value from the root down.
-			pathPrefix: root,
+			node: 0,
 			expected: map[string]any{
 				"Name":  "test",
 				"Value": json.Number("12.34"), // Converted due to decimal type
@@ -760,7 +786,7 @@ func TestConvertValueToJSONFriendlyWithContext(t *testing.T) {
 		{
 			name:        "primitive_conversion",
 			input:       int32(42),
-			pathPrefix:  "",
+			node:        -1,
 			expected:    int32(42),
 			expectError: false,
 		},
@@ -776,7 +802,7 @@ func TestConvertValueToJSONFriendlyWithContext(t *testing.T) {
 				val = reflect.ValueOf(tt.input)
 			}
 
-			result, err := convertValueToJSONFriendlyWithContext(val, schemaHandler, tt.pathPrefix, ctx)
+			result, err := convertValueToJSONFriendlyWithContext(val, schemaHandler, tt.node, ctx)
 
 			if tt.expectError {
 				require.Error(t, err)
@@ -804,23 +830,6 @@ func TestConvertToJSONFriendly_NonDefaultRootName(t *testing.T) {
 	// Change the root name to test non-default scenario
 	customRootSchema.Infos[0].InName = "Custom_Root"
 	customRootSchema.Infos[0].ExName = "custom_root"
-
-	// Update the maps to reflect the new root name
-	oldMapIndex := make(map[string]int32)
-	for k, v := range customRootSchema.MapIndex {
-		oldMapIndex[k] = v
-	}
-
-	customRootSchema.MapIndex = make(map[string]int32)
-	for k, v := range oldMapIndex {
-		newKey := strings.Replace(k, common.ParGoRootInName, "Custom_Root", 1)
-		customRootSchema.MapIndex[newKey] = v
-	}
-
-	for k, v := range customRootSchema.IndexMap {
-		newValue := strings.Replace(v, common.ParGoRootInName, "Custom_Root", 1)
-		customRootSchema.IndexMap[k] = newValue
-	}
 
 	require.Equal(t, "Custom_Root", customRootSchema.GetRootInName())
 
@@ -875,7 +884,7 @@ func TestConvertValueToJSONFriendlyWithContext_NilCases(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			val := tt.setupValue()
-			result, err := convertValueToJSONFriendlyWithContext(val, schemaHandler, "", ctx)
+			result, err := convertValueToJSONFriendlyWithContext(val, schemaHandler, -1, ctx)
 
 			if tt.expectError {
 				require.Error(t, err)
@@ -988,14 +997,6 @@ func TestConvertToJSONFriendly_LegacyRepeated(t *testing.T) {
 func renameSchemaRoot(t *testing.T, sh *schema.SchemaHandler, inName, exName string) {
 	t.Helper()
 
-	renamed := make(map[string]int32, len(sh.MapIndex))
-	for path, index := range sh.MapIndex {
-		renamed[strings.Replace(path, common.ParGoRootInName, inName, 1)] = index
-	}
-	sh.MapIndex = renamed
-	for index, path := range sh.IndexMap {
-		sh.IndexMap[index] = strings.Replace(path, common.ParGoRootInName, inName, 1)
-	}
 	sh.Infos[0].InName, sh.Infos[0].ExName = inName, exName
 	require.Equal(t, inName, sh.GetRootInName())
 }
@@ -1083,48 +1084,6 @@ func TestConvertToJSONFriendly_RootNameEqualsFieldName(t *testing.T) {
 
 	_, err = json.Marshal(result)
 	require.NoError(t, err)
-}
-
-// A MapIndex entry pointing outside SchemaElements means the handler has been mutated apart;
-// that is a broken handler rather than a path without conversion, so it must not pass silently.
-func TestConvertToJSONFriendly_InconsistentSchemaHandler(t *testing.T) {
-	type Row struct {
-		Day    int32     `parquet:"name=day, type=INT32, convertedtype=DATE"`
-		Scores []float64 `parquet:"name=scores, type=DOUBLE, repetitiontype=REPEATED"`
-	}
-
-	tests := []struct {
-		name  string
-		field string
-		input Row
-	}{
-		{
-			name:  "primitive lookup",
-			field: "Day",
-			input: Row{Day: 19000},
-		},
-		{
-			name:  "list element lookup",
-			field: "Scores",
-			input: Row{Scores: []float64{1.5}},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			sh, err := schema.NewSchemaHandlerFromStruct(new(Row))
-			require.NoError(t, err)
-
-			path := common.ParGoRootInName + common.ParGoPathDelimiter + tt.field
-			require.Contains(t, sh.MapIndex, path)
-			sh.MapIndex[path] = int32(len(sh.SchemaElements))
-
-			_, err = ConvertToJSONFriendly(tt.input, sh)
-			require.ErrorContains(t, err, "schema handler is inconsistent")
-			// The broken entry has no element to name, so the message falls back to the internal path.
-			require.ErrorContains(t, err, `path "`+common.ParGoRootInName+"."+tt.field+`"`)
-		})
-	}
 }
 
 // TestConvertToJSONFriendly_ReportsUnrenderable covers the read path's half of ConvertValue:
@@ -1451,19 +1410,6 @@ func TestConvertToJSONFriendlySchemaRoot(t *testing.T) {
 	})
 }
 
-// TestConvertToJSONFriendly_InconsistentRootReported covers an inconsistent schema handler map.
-func TestConvertToJSONFriendly_InconsistentRootReported(t *testing.T) {
-	type Row struct {
-		Day int32 `parquet:"name=day, type=INT32, convertedtype=DATE"`
-	}
-	sh, err := schema.NewSchemaHandlerFromStruct(new(Row))
-	require.NoError(t, err)
-	sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+"Day"] = -1
-
-	_, err = ConvertToJSONFriendly([]any{Row{Day: 19000}}, sh)
-	require.ErrorContains(t, err, "schema handler is inconsistent")
-}
-
 // TestConvertToJSONFriendlyPrimitiveByteSlice pins a []byte at a primitive column as one value.
 func TestConvertToJSONFriendlyPrimitiveByteSlice(t *testing.T) {
 	type row struct {
@@ -1757,7 +1703,7 @@ func TestConvertStructToJSONFriendly(t *testing.T) {
 		schemaHandler, err := schema.NewSchemaHandlerFromStruct(new(oldListTestStruct))
 		require.NoError(t, err)
 
-		result, err := convertStructToJSONFriendly(val, schemaHandler, "root.nested", &jsonConverter{})
+		result, err := convertStructToJSONFriendly(val, schemaHandler, -1, &jsonConverter{})
 		require.NoError(t, err)
 		require.NotNil(t, result)
 	})
@@ -1775,7 +1721,7 @@ func TestConvertStructToJSONFriendly(t *testing.T) {
 
 		schemaHandler, err := schema.NewSchemaHandlerFromStruct(new(mixedFieldStruct))
 		require.NoError(t, err)
-		result, err := convertStructToJSONFriendly(val, schemaHandler, "", &jsonConverter{})
+		result, err := convertStructToJSONFriendly(val, schemaHandler, -1, &jsonConverter{})
 		require.NoError(t, err)
 
 		resultMap, ok := result.(map[string]any)

@@ -80,11 +80,9 @@ func (pr *ParquetReader) locateColumnChunk(columnPath columnpath.Path, rowGroupI
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("column %s not found in row group %d", columnPath, rowGroupIndex)
 	}
-	inPath := pr.SchemaHandler.IndexMap[index]
-
-	leaf := pr.columnSchema.leafOrdinal(pr.SchemaHandler, pr.fileSchemaHandler, inPath, pr.caseInsensitive)
+	leaf := pr.columnSchema.leafOrdinal(pr.SchemaHandler, pr.fileSchemaHandler, index, pr.caseInsensitive)
 	i, err := locateChunk(rg.Columns, int64(rowGroupIndex), pr.fileSchemaHandler(), leaf, func(path []string) bool {
-		return columnPathToInPath(pr.SchemaHandler, pr.fileSchemaHandler, path, pr.caseInsensitive) == inPath
+		return columnPathToIndex(pr.SchemaHandler, pr.fileSchemaHandler, path, pr.caseInsensitive) == index
 	})
 	if err != nil {
 		return nil, nil, 0, err

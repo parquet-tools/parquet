@@ -69,7 +69,7 @@ func (p *Page) initDecoder(buf, values []byte, sh *schema.SchemaHandler, chunkVa
 	if chunkValues > 0 && int64(count) > chunkValues {
 		return fmt.Errorf("data page value count %d exceeds column chunk total %d", count, chunkValues)
 	}
-	se, maxRL, maxDL, err := columnLevels(sh, p.Path)
+	se, maxRL, maxDL, err := columnLevels(sh, p.index)
 	if err != nil {
 		return err
 	}

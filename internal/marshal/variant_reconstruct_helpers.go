@@ -2,10 +2,7 @@ package marshal
 
 import (
 	"fmt"
-	"strings"
 
-	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
@@ -164,28 +161,25 @@ func elementFromMap(elementMap map[string]any, metadata []byte) any {
 }
 
 // indexShreddedPrimitive records a typed_value leaf's converter, so a refused type fails before any row is read.
-func (r *variantReconstructor) indexShreddedPrimitive(path string) error {
-	if !isTypedValueName(path[strings.LastIndex(path, common.ParGoPathDelimiter)+1:]) {
+func (r *variantReconstructor) indexShreddedPrimitive(leaf int) error {
+	index := schema.Leaves(r.SchemaHandler)[leaf]
+	if !isTypedValueName(r.SchemaHandler.Infos[index].InName) {
 		return nil
 	}
-	var se *format.SchemaElement
-	if idx, ok := r.SchemaHandler.MapIndex[path]; ok {
-		se = r.SchemaHandler.SchemaElements[idx]
-	}
-	primitive, err := types.NewShreddedPrimitive(se)
+	primitive, err := types.NewShreddedPrimitive(r.SchemaHandler.SchemaElements[index])
 	if err != nil {
-		return fmt.Errorf("typed_value column %s: %w", schema.DisplayPath(r.SchemaHandler, path), err)
+		return fmt.Errorf("typed_value column %s: %w", schema.Display(r.SchemaHandler, index), err)
 	}
 	if r.primitives == nil {
-		r.primitives = make(map[string]types.ShreddedPrimitive)
+		r.primitives = make(map[int]types.ShreddedPrimitive)
 	}
-	r.primitives[path] = primitive
+	r.primitives[leaf] = primitive
 	return nil
 }
 
 // shreddedValue gives a typed_value leaf's values, one or a slice of them, the VARIANT types its column stands for.
-func (r *variantReconstructor) shreddedValue(path string, val any) (any, error) {
-	primitive, ok := r.primitives[path]
+func (r *variantReconstructor) shreddedValue(leaf int, val any) (any, error) {
+	primitive, ok := r.primitives[leaf]
 	if !ok {
 		return val, nil
 	}

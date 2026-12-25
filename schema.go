@@ -8,7 +8,7 @@ import (
 // ColumnPath names a column by its file field names below the schema root, such as ColumnPath{"address", "city"}.
 type ColumnPath = columnpath.Path
 
-// SchemaHandler holds a Parquet schema tree, column index mappings, and value-column paths.
+// SchemaHandler holds a Parquet schema tree and finds its elements by [ColumnPath].
 type SchemaHandler = ischema.SchemaHandler
 
 // Tag holds parsed parquet struct-tag or metadata attributes for a schema field.

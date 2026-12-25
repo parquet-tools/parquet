@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/types"
 
@@ -27,17 +26,17 @@ type benchNestedMeta struct {
 	Val int32  `parquet:"name=val, type=INT32"`
 }
 
-// encodeRows builds column tables from Go rows with the row encoder, as writers do.
-func encodeRows(rows []any, sh *schema.SchemaHandler) (*map[string]*layout.Table, error) {
+// encodeRows builds leaf-ordered column tables from Go rows with the row encoder, as writers do.
+func encodeRows(rows []any, sh *schema.SchemaHandler) ([]*layout.Table, error) {
 	return encodeRowsWith(rows, sh, (*RowEncoder).Append)
 }
 
-// encodeJSONRows builds column tables from JSON rows with the row encoder, as JSONWriter does.
-func encodeJSONRows(rows []any, sh *schema.SchemaHandler, opts ...types.ValueOption) (*map[string]*layout.Table, error) {
+// encodeJSONRows builds leaf-ordered column tables from JSON rows with the row encoder, as JSONWriter does.
+func encodeJSONRows(rows []any, sh *schema.SchemaHandler, opts ...types.ValueOption) ([]*layout.Table, error) {
 	return encodeRowsWith(rows, sh, func(enc *RowEncoder, row any) error { return enc.AppendJSON(row, opts...) })
 }
 
-func encodeRowsWith(rows []any, sh *schema.SchemaHandler, add func(*RowEncoder, any) error) (*map[string]*layout.Table, error) {
+func encodeRowsWith(rows []any, sh *schema.SchemaHandler, add func(*RowEncoder, any) error) ([]*layout.Table, error) {
 	enc, err := NewRowEncoder(sh)
 	if err != nil {
 		return nil, err
@@ -47,7 +46,7 @@ func encodeRowsWith(rows []any, sh *schema.SchemaHandler, add func(*RowEncoder, 
 			return nil, err
 		}
 	}
-	return inPathTables(sh, enc.Tables()), nil
+	return enc.Tables(), nil
 }
 
 // encodeTables builds leaf-ordered column tables from rows with add.
@@ -67,17 +66,6 @@ func tableAt(t *testing.T, sh *schema.SchemaHandler, tables []*layout.Table, nam
 	idx, err := schema.LookupLeaf(sh, names)
 	require.NoError(t, err)
 	return tables[schema.LeafOrdinal(sh, idx)]
-}
-
-// inPathTables names leaf-ordered tables by internal path, the way Unmarshal still reads them.
-func inPathTables(sh *schema.SchemaHandler, tables []*layout.Table) *map[string]*layout.Table {
-	byPath := make(map[string]*layout.Table, len(tables))
-	for leaf, idx := range schema.Leaves(sh) {
-		table := *tables[leaf]
-		table.Path = common.StrToPath(sh.IndexMap[idx])
-		byPath[sh.IndexMap[idx]] = &table
-	}
-	return &byPath
 }
 
 func makeFlatRows(n int) []benchFlatRow {
@@ -563,7 +551,7 @@ func TestRowEncoderDefinitionLevels(t *testing.T) {
 			}
 			require.NoError(t, err)
 			// The last leaf is the one each case checks: the only one, or a MAP's value.
-			tbl := re.Tables()[len(sh.ValueColumns)-1]
+			tbl := re.Tables()[len(schema.Leaves(sh))-1]
 			require.Equal(t, tc.values, tbl.Values)
 			require.Equal(t, tc.dls, tbl.DefinitionLevels)
 		})
@@ -610,7 +598,7 @@ func TestRowEncoderRepeatedVariant(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			tbl := re.Tables()[len(sh.ValueColumns)-1]
+			tbl := re.Tables()[len(schema.Leaves(sh))-1]
 			require.Equal(t, tc.dls, tbl.DefinitionLevels)
 			require.Len(t, tbl.Values, len(tc.dls))
 		})
@@ -643,10 +631,9 @@ func TestRowEncoderMissingNestedGroupKey(t *testing.T) {
 	res, err := encodeRows(data, sch)
 	require.NoError(t, err)
 
-	root := common.ParGoRootInName + common.ParGoPathDelimiter
-	idTable := (*res)[root+"Id"]
-	cityTable := (*res)[root+"Info"+common.ParGoPathDelimiter+"City"]
-	zipTable := (*res)[root+"Info"+common.ParGoPathDelimiter+"Zip"]
+	idTable := tableAt(t, sch, res, "id")
+	cityTable := tableAt(t, sch, res, "info", "city")
+	zipTable := tableAt(t, sch, res, "info", "zip")
 	require.NotNil(t, idTable)
 	require.NotNil(t, cityTable)
 	require.NotNil(t, zipTable)
@@ -712,7 +699,7 @@ func TestRowEncoderByteArrayField(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, res)
 
-	table := (*res)[common.ParGoRootInName+common.ParGoPathDelimiter+"Data"]
+	table := tableAt(t, sh, res, "data")
 	require.NotNil(t, table)
 	require.Equal(t, 2, len(table.Values))
 	// Values should be non-nil strings (BYTE_ARRAY stored as string in parquet)
@@ -737,8 +724,8 @@ func TestRowEncoderEmptyContainer(t *testing.T) {
 	require.NotNil(t, res)
 
 	// An empty LIST is defined but has no element, so its one column holds a null.
-	require.Len(t, *res, 1)
-	for _, table := range *res {
+	require.Len(t, res, 1)
+	for _, table := range res {
 		require.Equal(t, []any{nil}, table.Values)
 		require.Equal(t, []int32{1}, table.DefinitionLevels)
 	}
@@ -765,7 +752,7 @@ func TestRowEncoderSchemaWithoutColumns(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Empty(t, *tables)
+			require.Empty(t, tables)
 		})
 	}
 }
@@ -798,12 +785,8 @@ func TestRowEncoderVariant(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, res)
 
-	// Check if all tables are present
-	require.Contains(t, *res, common.ParGoRootInName+common.ParGoPathDelimiter+"Var"+common.ParGoPathDelimiter+"Metadata")
-	require.Contains(t, *res, common.ParGoRootInName+common.ParGoPathDelimiter+"Var"+common.ParGoPathDelimiter+"Value")
-
-	metadataTable := (*res)[common.ParGoRootInName+common.ParGoPathDelimiter+"Var"+common.ParGoPathDelimiter+"Metadata"]
-	valueTable := (*res)[common.ParGoRootInName+common.ParGoPathDelimiter+"Var"+common.ParGoPathDelimiter+"Value"]
+	metadataTable := tableAt(t, sh, res, "var", "metadata")
+	valueTable := tableAt(t, sh, res, "var", "value")
 
 	require.Equal(t, 3, len(metadataTable.Values))
 	require.Equal(t, 3, len(valueTable.Values))
@@ -885,7 +868,7 @@ func TestRowEncoderIntegerRange(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, []any{tc.stored}, (*tables)[common.ParGoRootInName+common.ParGoPathDelimiter+"V"].Values)
+			require.Equal(t, []any{tc.stored}, tableAt(t, sh, tables, "v").Values)
 		})
 	}
 }

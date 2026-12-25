@@ -10,6 +10,7 @@ import (
 	"github.com/apache/thrift/lib/go/thrift"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -24,7 +25,7 @@ type ColumnBufferType struct {
 	Footer        *format.FileMetaData
 	SchemaHandler *schema.SchemaHandler
 
-	PathStr       string
+	index         int32 // the leaf of SchemaHandler read
 	RowGroupIndex int64
 	ColumnOrdinal int16
 	ChunkHeader   *format.ColumnChunk
@@ -41,10 +42,9 @@ type ColumnBufferType struct {
 	PageReadOptions layout.PageReadOptions
 	Reader          *ParquetReader
 
-	caseInsensitive   bool
-	chunkReadMetaData *format.ColumnMetaData
-	fileSchema        func() *schema.SchemaHandler // footer schema lookup
-	leafOrdinal       int                          // position of the file leaf read, and of its chunk in each row group
+	caseInsensitive bool
+	fileSchema      func() *schema.SchemaHandler // footer schema lookup
+	leafOrdinal     int                          // position of the file leaf read, and of its chunk in each row group
 
 	// dataTableNumRowsNormalized records that DataTableNumRows got its one-time increment to the
 	// real count, so calls past the end or a skip then read cannot add phantom rows.
@@ -59,40 +59,52 @@ type ColumnBufferType struct {
 	prefetchRowGroup int64
 }
 
-// NewColumnBuffer opens the column at internal path pathStr, built with common.PathToStr, over r of byte length size.
-func NewColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, pathStr string, opts *layout.PageReadOptions) (*ColumnBufferType, error) {
+// NewColumnBuffer opens the leaf column at path of schemaHandler over r of byte length size.
+func NewColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, path columnpath.Path, opts *layout.PageReadOptions) (*ColumnBufferType, error) {
+	if err := checkColumnBufferInputs(r, size, footer, schemaHandler); err != nil {
+		return nil, err
+	}
+	index, err := schema.LookupLeaf(schemaHandler, path)
+	if err != nil {
+		return nil, err
+	}
 	fileSchema := sync.OnceValue(func() *schema.SchemaHandler {
 		// A missing file schema leaves column lookup to the supplied handler.
 		sh, _ := newFileSchemaHandler(footer)
 		return sh
 	})
-	return newColumnBuffer(r, size, footer, schemaHandler, fileSchema, nil, pathStr, opts, false)
+	return newColumnBuffer(r, size, footer, schemaHandler, fileSchema, nil, index, opts, false)
 }
 
-func newColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, fileSchema func() *schema.SchemaHandler, mapping *columnSchemaMapping, pathStr string, opts *layout.PageReadOptions, caseInsensitive bool) (*ColumnBufferType, error) {
-	if common.IsNil(r) {
-		return nil, perr.Errorf(perr.ErrInvalidOption, "reader is nil")
+// checkColumnBufferInputs rejects the arguments no column buffer can read from.
+func checkColumnBufferInputs(r io.ReaderAt, size int64, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler) error {
+	switch {
+	case common.IsNil(r):
+		return perr.Errorf(perr.ErrInvalidOption, "reader is nil")
+	case size < 0:
+		return perr.Errorf(perr.ErrInvalidOption, "negative file size %d", size)
+	case footer == nil:
+		return fmt.Errorf("footer is nil")
+	case schemaHandler == nil:
+		return perr.Errorf(perr.ErrInvalidOption, "schema handler is nil")
 	}
-	if size < 0 {
-		return nil, perr.Errorf(perr.ErrInvalidOption, "negative file size %d", size)
-	}
-	if footer == nil {
-		return nil, fmt.Errorf("footer is nil")
-	}
-	if schemaHandler == nil {
-		return nil, perr.Errorf(perr.ErrInvalidOption, "schema handler is nil")
+	return nil
+}
+
+// newColumnBuffer opens the leaf at index of schemaHandler; a nil mapping marks a standalone buffer.
+func newColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, schemaHandler *schema.SchemaHandler, fileSchema func() *schema.SchemaHandler, mapping *columnSchemaMapping, index int32, opts *layout.PageReadOptions, caseInsensitive bool) (*ColumnBufferType, error) {
+	if err := checkColumnBufferInputs(r, size, footer, schemaHandler); err != nil {
+		return nil, err
 	}
 	if err := opts.Validate(); err != nil {
 		return nil, err
 	}
-	// Validate the type of a path in the schema map to catch bad schemas early; some
-	// callers locate columns by footer path only.
-	if schemaHandler.MapIndex != nil {
-		if index, exists := schemaHandler.MapIndex[pathStr]; exists {
-			if _, err := schemaHandler.GetType(index); err != nil {
-				return nil, fmt.Errorf("get type for %s: %w", columnDisplayName(schemaHandler, pathStr), err)
-			}
-		}
+	if !schema.IsLeaf(schemaHandler, index) {
+		return nil, fmt.Errorf("schema element %d is not a leaf column", index)
+	}
+	// Catch a bad schema before any page decodes against it.
+	if _, err := schemaHandler.GetType(index); err != nil {
+		return nil, fmt.Errorf("get type for %s: %w", columnDisplayName(schemaHandler, index), err)
 	}
 	var opt layout.PageReadOptions
 	if opts != nil {
@@ -103,7 +115,7 @@ func newColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, sch
 		fileSize:         size,
 		Footer:           footer,
 		SchemaHandler:    schemaHandler,
-		PathStr:          pathStr,
+		index:            index,
 		DataTableNumRows: -1,
 		PageReadOptions:  opt,
 		caseInsensitive:  caseInsensitive,
@@ -112,27 +124,27 @@ func newColumnBuffer(r io.ReaderAt, size int64, footer *format.FileMetaData, sch
 
 	standalone := mapping == nil
 	if standalone {
-		mapping = &columnSchemaMapping{internalFirst: true}
+		mapping = &columnSchemaMapping{positional: true}
 	}
-	res.leafOrdinal = mapping.leafOrdinal(schemaHandler, fileSchema, pathStr, caseInsensitive)
+	res.leafOrdinal = mapping.leafOrdinal(schemaHandler, fileSchema, index, caseInsensitive)
 	var schemaErr error
 	if standalone {
 		schemaErr = res.validateStandaloneColumn()
 	} else if len(footer.GetRowGroups()) > 0 {
 		// As in the standalone check, a file without row groups has no data to misread.
-		schemaErr = mapping.validate(schemaHandler, fileSchema, pathStr, caseInsensitive)
+		schemaErr = mapping.validate(schemaHandler, fileSchema, index, caseInsensitive)
 	}
 	if schemaErr != nil {
 		return nil, schemaErr
 	}
 	if err := res.context().Err(); err != nil {
-		return nil, fmt.Errorf("column %s: %w", columnDisplayName(schemaHandler, pathStr), err)
+		return nil, fmt.Errorf("column %s: %w", columnDisplayName(schemaHandler, index), err)
 	}
 	// A hidden column opens, as in Arrow and parquet-java, and fails when it is read.
 	var hidden *deferredChunkError
 	if err := res.advanceRowGroup(); err != nil && err != io.EOF && !errors.As(err, &hidden) {
 		closeColumnBuffer(res)
-		return nil, fmt.Errorf("column %s: advance to first row group: %w", columnDisplayName(schemaHandler, pathStr), err)
+		return nil, fmt.Errorf("column %s: advance to first row group: %w", columnDisplayName(schemaHandler, index), err)
 	}
 	return res, nil
 }
@@ -154,7 +166,7 @@ func (cbt *ColumnBufferType) chunkIndex(rowGroup int64) (int, error) {
 		file = cbt.fileSchema()
 	}
 	return locateChunk(cbt.Footer.RowGroups[rowGroup].GetColumns(), rowGroup, file, cbt.leafOrdinal, func(path []string) bool {
-		return columnPathToInPath(cbt.SchemaHandler, cbt.fileSchema, path, cbt.caseInsensitive) == cbt.PathStr
+		return columnPathToIndex(cbt.SchemaHandler, cbt.fileSchema, path, cbt.caseInsensitive) == cbt.index
 	})
 }
 
@@ -183,7 +195,6 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		return &deferredChunkError{err: cbt.Reader.hiddenChunkError(rowGroups[cbt.RowGroupIndex].GetColumns()[i])}
 	}
 	cbt.RowGroupIndex++
-	cbt.chunkReadMetaData = nil
 	if cbt.Reader != nil {
 		cbt.Reader.moveChunk(cbt, cbt.RowGroupIndex-2, cbt.RowGroupIndex-1)
 	}
@@ -192,12 +203,11 @@ func (cbt *ColumnBufferType) advanceRowGroup() error {
 		return fmt.Errorf("[NextRowGroup] %w", err)
 	}
 	if i < 0 {
-		return perr.Errorf(perr.ErrSchemaMismatch, "[NextRowGroup] Column not found: %v", columnDisplayName(cbt.SchemaHandler, cbt.PathStr))
+		return perr.Errorf(perr.ErrSchemaMismatch, "[NextRowGroup] Column not found: %v", columnDisplayName(cbt.SchemaHandler, cbt.index))
 	}
 
 	columnChunks := rowGroups[cbt.RowGroupIndex-1].GetColumns()
 	cbt.ChunkHeader = columnChunks[i]
-	cbt.chunkReadMetaData = columnMetaDataForRead(cbt.ChunkHeader.MetaData, cbt.PathStr)
 	cbt.ColumnOrdinal = int16(i)
 	if cbt.Reader != nil {
 		if err := cbt.Reader.configureOptionalPageDecryptor(cbt, rowGroups[cbt.RowGroupIndex-1], int16(i)); err != nil {
@@ -247,16 +257,15 @@ func (cbt *ColumnBufferType) context() context.Context {
 	return cbt.PageReadOptions.Context
 }
 
+// readMetaData returns the metadata of the chunk being read, or nil before the first.
 func (cbt *ColumnBufferType) readMetaData() *format.ColumnMetaData {
-	if cbt.chunkReadMetaData != nil {
-		return cbt.chunkReadMetaData
-	}
 	if cbt.ChunkHeader == nil {
 		return nil
 	}
-	return columnMetaDataForRead(cbt.ChunkHeader.MetaData, cbt.PathStr)
+	return cbt.ChunkHeader.MetaData
 }
 
-func columnDisplayName(sh *schema.SchemaHandler, path string) string {
-	return schema.DisplayPath(sh, path)
+// columnDisplayName formats the file path of the element at index of sh for a message.
+func columnDisplayName(sh *schema.SchemaHandler, index int32) string {
+	return schema.Display(sh, index)
 }

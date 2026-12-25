@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -618,7 +619,7 @@ func TestBloomFilterSize(t *testing.T) {
 	columnIndex := func(t *testing.T, rg *format.RowGroup, name string) int {
 		t.Helper()
 		for i, cc := range rg.Columns {
-			if common.PathToStr(cc.MetaData.GetPathInSchema()) == name {
+			if slices.Equal(cc.MetaData.GetPathInSchema(), []string{name}) {
 				return i
 			}
 		}

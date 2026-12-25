@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sync"
 
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 
 	"github.com/parquet-tools/parquet/internal/layout"
@@ -62,20 +63,24 @@ func (pr *ParquetReader) read(dstInterface any) error {
 	if num <= 0 {
 		return nil
 	}
-	if len(pr.SchemaHandler.ValueColumns) == 0 {
+	leaves := schema.Leaves(pr.SchemaHandler)
+	if len(leaves) == 0 {
 		pr.readNoColumnRows(dst)
 		return nil
 	}
-	tmap := make(map[string]*layout.Table)
-	if err := pr.fetchColumnData(num, tmap); err != nil {
+	tables := make([]*layout.Table, len(leaves))
+	if err := pr.fetchColumnData(num, tables); err != nil {
 		return fmt.Errorf("fetch column data: %w", err)
 	}
 	// Every column fetched the batch, so consuming it on an unmarshal error keeps them aligned, as in v3.13.2.
 	if pr.enforceUTF8 {
-		for path, table := range tmap {
+		for leaf, table := range tables {
+			if table == nil {
+				continue
+			}
 			// A projection can request text as unannotated bytes.
 			se := table.Schema
-			if ordinal := pr.ColumnBuffers[path].leafOrdinal; ordinal >= 0 {
+			if ordinal := pr.ColumnBuffers[leaf].leafOrdinal; ordinal >= 0 {
 				elements := pr.columnSchema.leafPaths[ordinal]
 				se = elements[len(elements)-1]
 			}
@@ -84,7 +89,7 @@ func (pr *ParquetReader) read(dstInterface any) error {
 			}
 		}
 	}
-	return pr.unmarshalToResult(num, tmap, dstInterface)
+	return pr.unmarshalToResult(num, tables, dstInterface)
 }
 
 // readNoColumnRows fills dst with empty rows, since a schema without columns
@@ -103,27 +108,28 @@ func (pr *ParquetReader) noColumnRowsLeft() int64 {
 	return max(pr.GetNumRows()-pr.noColumnRowsRead, 0)
 }
 
-func (pr *ParquetReader) fetchColumnData(num int, tmap map[string]*layout.Table) error {
-	var mu sync.Mutex
-	_, err := pr.visitColumns(func(path string) error {
-		table, _, err := pr.ColumnBuffers[path].ReadRows(int64(num))
+// fetchColumnData reads num rows of each open column into tables, by leaf ordinal, returning them all on failure.
+func (pr *ParquetReader) fetchColumnData(num int, tables []*layout.Table) error {
+	// Each column fills only its own slot, so the goroutines need no lock.
+	_, err := pr.visitColumns(func(leaf int) error {
+		table, _, err := pr.ColumnBuffers[leaf].ReadRows(int64(num))
 		if err != nil {
-			return fmt.Errorf("column %s: %w", columnDisplayName(pr.SchemaHandler, path), err)
+			return fmt.Errorf("column %s: %w", pr.leafName(leaf), err)
 		}
-		mu.Lock()
-		tmap[path] = table
-		mu.Unlock()
+		tables[leaf] = table
 		return nil
 	})
 	if err != nil && !pr.resetRequired {
-		for path, batch := range tmap {
-			pr.ColumnBuffers[path].unreadRows(batch)
+		for leaf, batch := range tables {
+			if batch != nil {
+				pr.ColumnBuffers[leaf].unreadRows(batch)
+			}
 		}
 	}
 	return err
 }
 
-func (pr *ParquetReader) unmarshalToResult(num int, tmap map[string]*layout.Table, dstInterface any) error {
+func (pr *ParquetReader) unmarshalToResult(num int, tables []*layout.Table, dstInterface any) error {
 	ot := reflect.TypeOf(dstInterface).Elem().Elem()
 	dstList := make([]any, pr.np)
 	delta := (int64(num) + pr.np - 1) / pr.np
@@ -141,7 +147,7 @@ func (pr *ParquetReader) unmarshalToResult(num int, tmap map[string]*layout.Tabl
 		go func(b, e, index int) {
 			defer wg.Done()
 			dstList[index] = reflect.New(reflect.SliceOf(ot)).Interface()
-			if err2 := marshal.Unmarshal(&tmap, b, e, dstList[index], pr.SchemaHandler); err2 != nil {
+			if err2 := marshal.Unmarshal(tables, b, e, dstList[index], pr.SchemaHandler); err2 != nil {
 				errMu.Lock()
 				if firstErr == nil {
 					firstErr = err2

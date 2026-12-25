@@ -3,10 +3,8 @@ package marshal
 import (
 	"fmt"
 	"reflect"
-	"strings"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
@@ -47,7 +45,8 @@ func valueIdentity(v reflect.Value) any {
 }
 
 type tableContext struct {
-	path             []string
+	index            int32    // the element the context leads to
+	path             []string // the Go names of the elements from the root down to index
 	repetitionLevels []int32
 	definitionLevels []int32
 	lists            []bool // the element at each depth is a three-level LIST, which a Go slice spans
@@ -61,87 +60,106 @@ func (tc *tableContext) repeated(i int) bool {
 	return i > 0 && tc.repetitionLevels[i] > tc.repetitionLevels[i-1]
 }
 
-func computeTableBounds(tableMap *map[string]*layout.Table, bgn, end int) (map[string]*layout.Table, map[string]int, map[string]int, bool) {
-	tableNeeds := make(map[string]*layout.Table)
-	tableBgn, tableEnd := make(map[string]int), make(map[string]int)
-	for name, table := range *tableMap {
-		tableNeeds[name] = table
+// leafBounds holds, by leaf ordinal, where each column's values start or stop; a missing leaf has none.
+type leafBounds map[int]int
+
+// computeTableBounds finds where rows bgn and end start in each table, reporting false when a table lacks row bgn.
+func computeTableBounds(tables []*layout.Table, bgn, end int) (leafBounds, leafBounds, bool) {
+	tableBgn, tableEnd := make(leafBounds, len(tables)), make(leafBounds, len(tables))
+	for leaf, table := range tables {
+		if table == nil {
+			continue
+		}
 		ln := len(table.Values)
 		num := -1
-		tableBgn[name], tableEnd[name] = -1, -1
+		tableBgn[leaf], tableEnd[leaf] = -1, -1
 		for i := range ln {
 			if table.RepetitionLevels[i] == 0 {
 				num++
 				if num == bgn {
-					tableBgn[name] = i
+					tableBgn[leaf] = i
 				}
 				if num == end {
-					tableEnd[name] = i
+					tableEnd[leaf] = i
 					break
 				}
 			}
 		}
-		if tableEnd[name] < 0 {
-			tableEnd[name] = ln
+		if tableEnd[leaf] < 0 {
+			tableEnd[leaf] = ln
 		}
-		if tableBgn[name] < 0 {
-			return nil, nil, nil, false
+		if tableBgn[leaf] < 0 {
+			return nil, nil, false
 		}
 	}
-	return tableNeeds, tableBgn, tableEnd, true
+	return tableBgn, tableEnd, true
 }
 
-func identifyVariants(schemaHandler *schema.SchemaHandler, tableNeeds map[string]*layout.Table, tableMap *map[string]*layout.Table) (map[string]*variantReconstructor, map[string]string, error) {
-	variantReconstructors := make(map[string]*variantReconstructor)
-	variantChildPaths := make(map[string]string)
-	for variantPath, info := range schemaHandler.VariantSchemas {
-		r, err := newVariantReconstructor(variantPath, info, tableMap, schemaHandler)
+// identifyVariants builds a reconstructor for each VARIANT group and marks the leaves beneath them.
+func identifyVariants(sh *schema.SchemaHandler, tables []*layout.Table) ([]*variantReconstructor, []bool, error) {
+	variants := schema.Variants(sh)
+	if len(variants) == 0 {
+		return nil, nil, nil
+	}
+	reconstructors := make([]*variantReconstructor, 0, len(variants))
+	variantLeaves := make([]bool, len(tables))
+	for _, index := range variants {
+		r, err := newVariantReconstructor(index, schema.VariantInfo(sh, index), tables, sh)
 		if err != nil {
 			return nil, nil, err
 		}
-		variantReconstructors[variantPath] = r
-		for childPath := range tableNeeds {
-			if strings.HasPrefix(childPath, variantPath+common.ParGoPathDelimiter) {
-				variantChildPaths[childPath] = variantPath
-			}
+		reconstructors = append(reconstructors, r)
+		first, end := schema.LeafRange(sh, index)
+		for leaf := first; leaf < end && leaf < len(variantLeaves); leaf++ {
+			variantLeaves[leaf] = true
 		}
 	}
-	return variantReconstructors, variantChildPaths, nil
+	return reconstructors, variantLeaves, nil
 }
 
-func buildTableContext(path []string, sh *schema.SchemaHandler) (tableContext, error) {
+// goNames returns the Go names of the elements in chain, which bind them to struct fields.
+func goNames(sh *schema.SchemaHandler, chain []int32) ([]string, error) {
+	names := make([]string, len(chain))
+	for i, index := range chain {
+		if int(index) >= len(sh.Infos) || sh.Infos[index] == nil {
+			return nil, fmt.Errorf("missing schema information at index %d", index)
+		}
+		names[i] = sh.Infos[index].InName
+	}
+	return names, nil
+}
+
+func buildTableContext(index int32, sh *schema.SchemaHandler) (tableContext, error) {
+	chain := schema.Ancestry(sh, index)
+	path, err := goNames(sh, chain)
+	if err != nil {
+		return tableContext{}, err
+	}
 	tc := tableContext{
+		index:            index,
 		path:             path,
-		repetitionLevels: make([]int32, len(path)),
-		definitionLevels: make([]int32, len(path)),
-		lists:            make([]bool, len(path)),
+		repetitionLevels: make([]int32, len(chain)),
+		definitionLevels: make([]int32, len(chain)),
+		lists:            make([]bool, len(chain)),
 	}
-	var idx int32
-	for i := range path {
-		curPathStr := common.PathToStr(path[:i+1])
-		idx = sh.MapIndex[curPathStr]
+	for i, idx := range chain {
 		tc.lists[i] = schema.ReadsAsList(sh, idx)
-		var err error
-		if tc.repetitionLevels[i], err = sh.MaxRepetitionLevel(path[:i+1]); err != nil {
-			return tc, fmt.Errorf("max repetition level for %s: %w", schema.DisplayPath(sh, curPathStr), err)
-		}
-		if tc.definitionLevels[i], err = sh.MaxDefinitionLevel(path[:i+1]); err != nil {
-			return tc, fmt.Errorf("max definition level for %s: %w", schema.DisplayPath(sh, curPathStr), err)
-		}
+		tc.definitionLevels[i], tc.repetitionLevels[i] = schema.MaxLevels(sh, idx)
 	}
-	if len(path) > 0 {
-		leaf := sh.SchemaElements[idx]
+	if len(chain) > 0 {
+		leaf := sh.SchemaElements[index]
 		tc.unsignedBits = storesUnsignedBits(leaf)
-		tc.binaryValue = schema.IsBinaryValue(sh, idx)
+		tc.binaryValue = schema.IsBinaryValue(sh, index)
 		tc.repeatedLeaf = leaf.GetRepetitionType() == format.FieldRepetitionType_REPEATED
 	}
 	return tc, nil
 }
 
-func (s *unmarshalState) processTable(root reflect.Value, table *layout.Table, bgn, end int) error {
-	tc, err := buildTableContext(table.Path, s.schemaHandler)
+// processTable fills root from the rows bgn to end of table, the column or VARIANT group at index.
+func (s *unmarshalState) processTable(root reflect.Value, index int32, table *layout.Table, bgn, end int) error {
+	tc, err := buildTableContext(index, s.schemaHandler)
 	if err != nil {
-		return fmt.Errorf("build table context for %s: %w", schema.DisplayPath(s.schemaHandler, common.PathToStr(table.Path)), err)
+		return fmt.Errorf("build table context for %s: %w", schema.Display(s.schemaHandler, index), err)
 	}
 
 	for _, rc := range s.sliceRecords {
@@ -160,26 +178,31 @@ func (s *unmarshalState) processTable(root reflect.Value, table *layout.Table, b
 	for i := bgn; i < end; i++ {
 		rl, dl := table.RepetitionLevels[i], table.DefinitionLevels[i]
 		if err := s.processValue(root, &tc, rl, dl, table.Values[i]); err != nil {
-			return fmt.Errorf("process row %d of %v: %w", i, schema.DisplayPath(s.schemaHandler, common.PathToStr(table.Path)), err)
+			return fmt.Errorf("process row %d of %v: %w", i, schema.Display(s.schemaHandler, index), err)
 		}
 	}
 	return nil
 }
 
-// Convert the table map to objects slice. dstInterface is a slice of pointers of objects
-func Unmarshal(tableMap *map[string]*layout.Table, bgn, end int, dstInterface any, schemaHandler *schema.SchemaHandler) error {
+// Unmarshal fills dstInterface, a pointer to a slice, with rows bgn to end of tables, one per leaf column of
+// schemaHandler in schema order; a nil table leaves its column unread.
+func Unmarshal(tables []*layout.Table, bgn, end int, dstInterface any, schemaHandler *schema.SchemaHandler) error {
 	rootValue := reflect.ValueOf(dstInterface)
 	if !rootValue.IsValid() || rootValue.Kind() != reflect.Pointer || rootValue.IsNil() {
 		return fmt.Errorf("dstInterface must be a non-nil pointer")
 	}
+	leaves := schema.Leaves(schemaHandler)
+	if len(tables) > len(leaves) {
+		return fmt.Errorf("%d tables for %d leaf columns", len(tables), len(leaves))
+	}
 
-	tableNeeds, tableBgn, tableEnd, ok := computeTableBounds(tableMap, bgn, end)
+	tableBgn, tableEnd, ok := computeTableBounds(tables, bgn, end)
 	if !ok {
 		return nil
 	}
 
 	root := rootValue.Elem()
-	variantReconstructors, variantChildPaths, err := identifyVariants(schemaHandler, tableNeeds, tableMap)
+	variantReconstructors, variantLeaves, err := identifyVariants(schemaHandler, tables)
 	if err != nil {
 		return err
 	}
@@ -190,39 +213,34 @@ func Unmarshal(tableMap *map[string]*layout.Table, bgn, end int, dstInterface an
 		sliceRecords:  make(map[any]*SliceRecord),
 	}
 
-	for name, table := range tableNeeds {
-		if _, isVariantChild := variantChildPaths[name]; isVariantChild {
+	for leaf, table := range tables {
+		if table == nil || (variantLeaves != nil && variantLeaves[leaf]) {
 			continue
 		}
-		if err := state.processTable(root, table, tableBgn[name], tableEnd[name]); err != nil {
-			return fmt.Errorf("process table %s: %w", schema.DisplayPath(schemaHandler, name), err)
+		if err := state.processTable(root, leaves[leaf], table, tableBgn[leaf], tableEnd[leaf]); err != nil {
+			return fmt.Errorf("process table %s: %w", schema.Display(schemaHandler, leaves[leaf]), err)
 		}
 	}
 
 	// Collection columns build the same row, slice, and map records as their siblings.
-	for path, r := range variantReconstructors {
-		if r.MetadataTable == nil {
-			continue
-		}
-		rl, err := schemaHandler.MaxRepetitionLevel(common.StrToPath(path))
-		if err != nil {
-			return err
-		}
-		if rl == 0 {
+	var rowVariants []*variantReconstructor
+	for _, r := range variantReconstructors {
+		_, rl := schema.MaxLevels(schemaHandler, r.index)
+		if r.MetadataTable == nil || rl == 0 {
+			rowVariants = append(rowVariants, r)
 			continue
 		}
 		r.elementLevel = rl
 		table, err := r.collectionTable(tableBgn, tableEnd)
 		if err != nil {
-			return fmt.Errorf("reconstruct %s: %w", schema.DisplayPath(schemaHandler, path), err)
+			return fmt.Errorf("reconstruct %s: %w", schema.Display(schemaHandler, r.index), err)
 		}
-		if err := state.processTable(root, table, 0, len(table.Values)); err != nil {
+		if err := state.processTable(root, r.index, table, 0, len(table.Values)); err != nil {
 			return err
 		}
-		delete(variantReconstructors, path)
 	}
 
-	if err := processVariantReconstruction(variantReconstructors, root, tableBgn, tableEnd, state.sliceRecords); err != nil {
+	if err := processVariantReconstruction(rowVariants, root, tableBgn, tableEnd, state.sliceRecords); err != nil {
 		return fmt.Errorf("reconstruct variants: %w", err)
 	}
 

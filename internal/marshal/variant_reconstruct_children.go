@@ -4,26 +4,40 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/parquet-tools/parquet/internal/common"
-	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-func (r *variantReconstructor) findChildTables(pathPrefix string) map[string][]*layout.Table {
-	if cached, ok := r.children[pathPrefix]; ok {
+// variantChild is a child element and the leaves with tables beneath it, by leaf ordinal.
+type variantChild struct {
+	index  int32
+	leaves []int
+}
+
+// variantChildren holds the children of a group that have columns, by Go name.
+type variantChildren map[string]variantChild
+
+func (r *variantReconstructor) findChildTables(node int32) variantChildren {
+	if cached, ok := r.children[node]; ok {
 		return cached
 	}
 	if r.children == nil {
-		r.children = make(map[string]map[string][]*layout.Table)
+		r.children = make(map[int32]variantChildren)
 	}
-	childTables := make(map[string][]*layout.Table)
-	for tableName, table := range *r.tableMap {
-		if relative, ok := strings.CutPrefix(tableName, pathPrefix+common.ParGoPathDelimiter); ok {
-			child, _, _ := strings.Cut(relative, common.ParGoPathDelimiter)
-			childTables[child] = append(childTables[child], table)
+	sh := r.SchemaHandler
+	childTables := make(variantChildren)
+	for _, child := range schema.Children(sh, node) {
+		first, end := schema.LeafRange(sh, child)
+		var leaves []int
+		for leaf := first; leaf < end; leaf++ {
+			if leafTable(r.tables, leaf) != nil {
+				leaves = append(leaves, leaf)
+			}
+		}
+		if len(leaves) > 0 {
+			childTables[sh.Infos[child].InName] = variantChild{index: child, leaves: leaves}
 		}
 	}
-	r.children[pathPrefix] = childTables
+	r.children[node] = childTables
 	return childTables
 }
 
@@ -31,7 +45,7 @@ type variantChildNames struct {
 	meta, value, typed string
 }
 
-func findVariantChildNames(childTables map[string][]*layout.Table) (variantChildNames, bool) {
+func findVariantChildNames(childTables variantChildren) (variantChildNames, bool) {
 	var names variantChildNames
 	for name := range childTables {
 		switch {
@@ -50,14 +64,14 @@ func isTypedValueName(name string) bool {
 	return strings.EqualFold(name, "Typed_value") || strings.EqualFold(name, "TypedValue")
 }
 
-func (r *variantReconstructor) reconstructChildValues(pathPrefix, childName string, rowIdx int, tableBgn, tableEnd map[string]int, metadata elementMetadata) ([]any, bool, error) {
+func (r *variantReconstructor) reconstructChildValues(childTables variantChildren, childName string, rowIdx int, tableBgn, tableEnd leafBounds, metadata elementMetadata) ([]any, bool, error) {
 	if childName == "" {
 		return nil, false, nil
 	}
-	childPath := pathPrefix + common.ParGoPathDelimiter + childName
-	val, err := r.reconstructValue(childPath, rowIdx, tableBgn, tableEnd, metadata)
+	child := childTables[childName].index
+	val, err := r.reconstructValue(child, rowIdx, tableBgn, tableEnd, metadata)
 	if err != nil {
-		return nil, false, fmt.Errorf("reconstruct child %s: %w", schema.DisplayPath(r.SchemaHandler, childPath), err)
+		return nil, false, fmt.Errorf("reconstruct child %s: %w", schema.Display(r.SchemaHandler, child), err)
 	}
 	if slice, ok := val.([]any); ok {
 		return slice, true, nil
@@ -68,28 +82,25 @@ func (r *variantReconstructor) reconstructChildValues(pathPrefix, childName stri
 	return nil, false, nil
 }
 
-func (r *variantReconstructor) isChildTablesRepeated(childTables map[string][]*layout.Table) (bool, error) {
-	for _, tables := range childTables {
-		for _, table := range tables {
-			maxRL, err := r.SchemaHandler.MaxRepetitionLevel(table.Path)
-			if err != nil {
-				return false, fmt.Errorf("max repetition level for %v: %w", schema.DisplayPath(r.SchemaHandler, common.PathToStr(table.Path)), err)
-			}
-			if maxRL > r.elementLevel {
-				return true, nil
+func (r *variantReconstructor) isChildTablesRepeated(childTables variantChildren) bool {
+	leaves := schema.Leaves(r.SchemaHandler)
+	for _, child := range childTables {
+		for _, leaf := range child.leaves {
+			if _, maxRL := schema.MaxLevels(r.SchemaHandler, leaves[leaf]); maxRL > r.elementLevel {
+				return true
 			}
 		}
 	}
-	return false, nil
+	return false
 }
 
 func (r *variantReconstructor) reconstructElementChildren(
-	pathPrefix string, rowIdx int, tableBgn, tableEnd map[string]int, metadata elementMetadata,
-	childTables map[string][]*layout.Table,
+	node int32, rowIdx int, tableBgn, tableEnd leafBounds, metadata elementMetadata,
+	childTables variantChildren,
 ) (any, error) {
-	tableValues, maxLen, err := r.collectChildValues(pathPrefix, rowIdx, tableBgn, tableEnd, metadata, childTables)
+	tableValues, maxLen, err := r.collectChildValues(rowIdx, tableBgn, tableEnd, metadata, childTables)
 	if err != nil {
-		return nil, fmt.Errorf("collect child values for %s: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
+		return nil, fmt.Errorf("collect child values for %s: %w", schema.Display(r.SchemaHandler, node), err)
 	}
 	if maxLen == 0 {
 		return nil, nil
@@ -109,16 +120,15 @@ func (r *variantReconstructor) reconstructElementChildren(
 }
 
 func (r *variantReconstructor) collectChildValues(
-	pathPrefix string, rowIdx int, tableBgn, tableEnd map[string]int, metadata elementMetadata,
-	childTables map[string][]*layout.Table,
+	rowIdx int, tableBgn, tableEnd leafBounds, metadata elementMetadata,
+	childTables variantChildren,
 ) (map[string][]any, int, error) {
 	tableValues := make(map[string][]any)
 	maxLen := 0
-	for childName := range childTables {
-		childPath := pathPrefix + common.ParGoPathDelimiter + childName
-		val, err := r.reconstructValue(childPath, rowIdx, tableBgn, tableEnd, metadata)
+	for childName, child := range childTables {
+		val, err := r.reconstructValue(child.index, rowIdx, tableBgn, tableEnd, metadata)
 		if err != nil {
-			return nil, 0, fmt.Errorf("reconstruct child %s: %w", schema.DisplayPath(r.SchemaHandler, childPath), err)
+			return nil, 0, fmt.Errorf("reconstruct child %s: %w", schema.Display(r.SchemaHandler, child.index), err)
 		}
 		if slice, ok := val.([]any); ok {
 			tableValues[childName] = slice
@@ -135,27 +145,18 @@ func (r *variantReconstructor) collectChildValues(
 	return tableValues, maxLen, nil
 }
 
-func (r *variantReconstructor) resolveExName(childName, pathPrefix string) string {
-	childPath := pathPrefix + common.ParGoPathDelimiter + childName
-	if idx, ok := r.SchemaHandler.MapIndex[childPath]; ok {
-		return r.SchemaHandler.Infos[idx].ExName
-	}
-	return childName
-}
-
 func (r *variantReconstructor) reconstructMapChildren(
-	pathPrefix string, rowIdx int, tableBgn, tableEnd map[string]int, metadata elementMetadata,
-	childTables map[string][]*layout.Table,
+	rowIdx int, tableBgn, tableEnd leafBounds, metadata elementMetadata,
+	childTables variantChildren,
 ) (any, error) {
 	tableValues := make(map[string][]any)
 	maxLen := -1
 	isRepeated := false
 
-	for childName := range childTables {
-		childPath := pathPrefix + common.ParGoPathDelimiter + childName
-		val, err := r.reconstructValue(childPath, rowIdx, tableBgn, tableEnd, metadata)
+	for childName, child := range childTables {
+		val, err := r.reconstructValue(child.index, rowIdx, tableBgn, tableEnd, metadata)
 		if err != nil {
-			return nil, fmt.Errorf("reconstruct map child %s: %w", schema.DisplayPath(r.SchemaHandler, childPath), err)
+			return nil, fmt.Errorf("reconstruct map child %s: %w", schema.Display(r.SchemaHandler, child.index), err)
 		}
 		if val == nil {
 			continue
@@ -184,7 +185,7 @@ func (r *variantReconstructor) reconstructMapChildren(
 			obj := make(map[string]any)
 			for childName, slice := range tableValues {
 				if i < len(slice) && slice[i] != nil {
-					obj[r.resolveExName(childName, pathPrefix)] = slice[i]
+					obj[r.SchemaHandler.Infos[childTables[childName].index].ExName] = slice[i]
 				}
 			}
 			results[i] = obj
@@ -194,7 +195,7 @@ func (r *variantReconstructor) reconstructMapChildren(
 
 	obj := make(map[string]any)
 	for childName, slice := range tableValues {
-		obj[r.resolveExName(childName, pathPrefix)] = slice[0]
+		obj[r.SchemaHandler.Infos[childTables[childName].index].ExName] = slice[0]
 	}
 	return obj, nil
 }

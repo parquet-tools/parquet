@@ -19,9 +19,7 @@ func TestSchemaHandler_GetColumnNum(t *testing.T) {
 		{
 			name: "empty_value_columns",
 			setupHandler: func() *SchemaHandler {
-				return &SchemaHandler{
-					ValueColumns: []string{},
-				}
+				return &SchemaHandler{}
 			},
 			expected: int64(0),
 		},
@@ -29,7 +27,7 @@ func TestSchemaHandler_GetColumnNum(t *testing.T) {
 			name: "multiple_value_columns",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					ValueColumns: []string{"col1", "col2", "col3"},
+					leaves: []int32{1, 2, 3},
 				}
 			},
 			expected: int64(3),
@@ -38,7 +36,7 @@ func TestSchemaHandler_GetColumnNum(t *testing.T) {
 			name: "single_value_column",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
-					ValueColumns: []string{"single_col"},
+					leaves: []int32{1},
 				}
 			},
 			expected: int64(1),
@@ -56,109 +54,22 @@ func TestSchemaHandler_GetColumnNum(t *testing.T) {
 	}
 }
 
-func TestSchemaHandler_GetRepetitionType(t *testing.T) {
-	tests := []struct {
-		name         string
-		setupHandler func() *SchemaHandler
-		path         []string
-		expected     format.FieldRepetitionType
-		expectError  bool
-	}{
-		{
-			name: "valid_path_required_field",
-			setupHandler: func() *SchemaHandler {
-				return &SchemaHandler{
-					SchemaElements: []*format.SchemaElement{
-						{
-							Name:           "test_field",
-							RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED),
-						},
-					},
-					MapIndex: map[string]int32{
-						"test_field": 0,
-					},
-				}
-			},
-			path:        []string{"test_field"},
-			expected:    format.FieldRepetitionType_REQUIRED,
-			expectError: false,
-		},
-		{
-			name: "valid_path_optional_field",
-			setupHandler: func() *SchemaHandler {
-				return &SchemaHandler{
-					SchemaElements: []*format.SchemaElement{
-						{
-							Name:           "test_field",
-							RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL),
-						},
-					},
-					MapIndex: map[string]int32{
-						"test_field": 0,
-					},
-				}
-			},
-			path:        []string{"test_field"},
-			expected:    format.FieldRepetitionType_OPTIONAL,
-			expectError: false,
-		},
-		{
-			name: "path_not_found",
-			setupHandler: func() *SchemaHandler {
-				return &SchemaHandler{
-					MapIndex: map[string]int32{},
-				}
-			},
-			path:        []string{"nonexistent_field"},
-			expectError: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			sh := tt.setupHandler()
-
-			result, err := sh.GetRepetitionType(tt.path)
-
-			if tt.expectError {
-				require.Error(t, err)
-				require.Contains(t, err.Error(), "name not in schema")
-			} else {
-				require.NoError(t, err)
-				require.Equal(t, tt.expected, result)
-			}
-		})
-	}
-}
-
 func TestSchemaHandler_GetType(t *testing.T) {
 	tests := []struct {
 		name          string
 		setupHandler  func() *SchemaHandler
-		path          string
+		index         int32
 		expectedError string
 		validateType  func(t *testing.T, resultType reflect.Type)
 	}{
 		{
-			name: "path_not_found",
+			name: "no_elements",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
 					SchemaElements: []*format.SchemaElement{},
-					MapIndex:       map[string]int32{},
 				}
 			},
-			path:          "nonexistent_field",
-			expectedError: "GetType: no schema element",
-		},
-		{
-			name: "empty_path",
-			setupHandler: func() *SchemaHandler {
-				return &SchemaHandler{
-					SchemaElements: []*format.SchemaElement{},
-					MapIndex:       map[string]int32{},
-				}
-			},
-			path:          "",
+			index:         -1,
 			expectedError: "GetType: no schema element",
 		},
 		{
@@ -182,29 +93,15 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "Root", ExName: "root"},
 						{InName: "Test_field", ExName: "test_field"},
 					},
-					MapIndex: map[string]int32{
-						"test_field": 1,
-					},
 				}
 			},
-			path: "test_field",
+			index: 1,
 			validateType: func(t *testing.T, resultType reflect.Type) {
 				require.Equal(t, reflect.Int32, resultType.Kind())
 			},
 		},
 		{
-			name: "path_conversion_error",
-			setupHandler: func() *SchemaHandler {
-				return &SchemaHandler{
-					SchemaElements: []*format.SchemaElement{},
-					MapIndex:       map[string]int32{},
-				}
-			},
-			path:          "invalid..path..format",
-			expectedError: "GetType: no schema element",
-		},
-		{
-			name: "path_not_found_in_map_index",
+			name: "index_past_elements",
 			setupHandler: func() *SchemaHandler {
 				return &SchemaHandler{
 					SchemaElements: []*format.SchemaElement{
@@ -217,12 +114,9 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					Infos: []*Tag{
 						{InName: "Root", ExName: "root"},
 					},
-					MapIndex: map[string]int32{
-						"existing_field": 0,
-					},
 				}
 			},
-			path:          "nonexistent_field",
+			index:         1,
 			expectedError: "GetType: no schema element",
 		},
 		{
@@ -259,12 +153,9 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "List", ExName: "list"},
 						{InName: "Element", ExName: "element"},
 					},
-					MapIndex: map[string]int32{
-						"list_field": 1,
-					},
 				}
 			},
-			path: "list_field",
+			index: 1,
 			validateType: func(t *testing.T, resultType reflect.Type) {
 				// Should be *[][]byte
 				require.Equal(t, reflect.Pointer, resultType.Kind())
@@ -285,7 +176,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 				}
 				return newSchemaHandlerFromSchemaList(schemas)
 			},
-			path:          "Root",
+			index:         0,
 			expectedError: "INT32 physical type",
 		},
 		{
@@ -301,7 +192,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 				}
 				return newSchemaHandlerFromSchemaList(schemas)
 			},
-			path:          "Root",
+			index:         0,
 			expectedError: "OPTIONAL repetition type",
 		},
 		{
@@ -317,7 +208,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 				}
 				return newSchemaHandlerFromSchemaList(schemas)
 			},
-			path: "Root",
+			index: 0,
 			validateType: func(t *testing.T, resultType reflect.Type) {
 				require.NotNil(t, resultType)
 			},
@@ -335,7 +226,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 				}
 				return newSchemaHandlerFromSchemaList(schemas)
 			},
-			path:          "Root",
+			index:         0,
 			expectedError: "OPTIONAL repetition type",
 		},
 		{
@@ -363,27 +254,12 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "Element", ExName: "element"},
 						{InName: "", ExName: ""},
 					},
-					MapIndex: map[string]int32{
-						"Root": 0,
-					},
 				}
 			},
-			path: "Root",
+			index: 0,
 			validateType: func(t *testing.T, resultType reflect.Type) {
 				require.NotNil(t, resultType)
 			},
-		},
-		{
-			name: "path_in_path_map_but_not_in_schema_index",
-			setupHandler: func() *SchemaHandler {
-				return &SchemaHandler{
-					SchemaElements: []*format.SchemaElement{},
-					Infos:          []*Tag{},
-					MapIndex:       map[string]int32{},
-				}
-			},
-			path:          "MyField",
-			expectedError: "GetType: no schema element",
 		},
 		{
 			name: "leaf_with_no_physical_type_is_unsupported",
@@ -405,10 +281,9 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "Root", ExName: "root"},
 						{InName: "Unknown_leaf", ExName: "unknown_leaf"},
 					},
-					MapIndex: map[string]int32{"Root": 0},
 				}
 			},
-			path:          "Root",
+			index:         0,
 			expectedError: "corrupt or unsupported schema",
 		},
 		{
@@ -432,10 +307,9 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "Root", ExName: "root"},
 						{InName: "Unknown_opt", ExName: "unknown_opt"},
 					},
-					MapIndex: map[string]int32{"Root": 0},
 				}
 			},
-			path:          "Root",
+			index:         0,
 			expectedError: "corrupt or unsupported schema",
 		},
 		{
@@ -459,10 +333,9 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "Root", ExName: "root"},
 						{InName: "Unknown_rep", ExName: "unknown_rep"},
 					},
-					MapIndex: map[string]int32{"Root": 0},
 				}
 			},
-			path:          "Root",
+			index:         0,
 			expectedError: "corrupt or unsupported schema",
 		},
 		{
@@ -490,12 +363,9 @@ func TestSchemaHandler_GetType(t *testing.T) {
 						{InName: "Root", ExName: "root"},
 						{InName: "", ExName: ""},
 					},
-					MapIndex: map[string]int32{
-						"Root": 0,
-					},
 				}
 			},
-			path:          "Root",
+			index:         0,
 			expectedError: "empty field name",
 		},
 		{
@@ -505,7 +375,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 					{Name: "schema"},
 				})
 			},
-			path: "Schema",
+			index: 0,
 			validateType: func(t *testing.T, resultType reflect.Type) {
 				require.Equal(t, reflect.Struct, resultType.Kind())
 				require.Zero(t, resultType.NumField())
@@ -516,12 +386,7 @@ func TestSchemaHandler_GetType(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sh := tt.setupHandler()
-			index, ok := sh.MapIndex[tt.path]
-			if !ok {
-				index = -1
-			}
-
-			resultType, err := sh.GetType(index)
+			resultType, err := sh.GetType(tt.index)
 
 			if tt.expectedError != "" {
 				require.Error(t, err)
@@ -1496,9 +1361,6 @@ func TestSchemaHandler_Caching(t *testing.T) {
 						{InName: "Root", ExName: "root"},
 						{InName: "Test_field", ExName: "test_field"},
 					},
-					MapIndex: map[string]int32{
-						"test_field": 1,
-					},
 				}
 			},
 			validateFunc: func(t *testing.T, sh *SchemaHandler) {
@@ -1508,7 +1370,7 @@ func TestSchemaHandler_Caching(t *testing.T) {
 				cachedMap := sh.childrenMap
 
 				// Call GetType - it should use the cached childrenMap
-				typ, err := sh.GetType(sh.MapIndex["test_field"])
+				typ, err := sh.GetType(1)
 				require.NoError(t, err)
 				require.NotNil(t, typ)
 				require.Equal(t, reflect.Int32, typ.Kind())
@@ -1619,11 +1481,6 @@ func TestSchemaHandler_Caching(t *testing.T) {
 						{InName: "Field2", ExName: "field2"},
 						{InName: "Field3", ExName: "field3"},
 					},
-					MapIndex: map[string]int32{
-						"field1": 1,
-						"field2": 2,
-						"field3": 3,
-					},
 				}
 			},
 			validateFunc: func(t *testing.T, sh *SchemaHandler) {
@@ -1633,18 +1490,18 @@ func TestSchemaHandler_Caching(t *testing.T) {
 				cachedMap := sh.childrenMap
 
 				// Multiple GetType calls
-				typ1, err := sh.GetType(sh.MapIndex["field1"])
+				typ1, err := sh.GetType(1)
 				require.NoError(t, err)
 				require.Equal(t, reflect.Int32, typ1.Kind())
 				require.Equal(t, cachedMap, sh.childrenMap)
 
-				typ2, err := sh.GetType(sh.MapIndex["field2"])
+				typ2, err := sh.GetType(2)
 				require.NoError(t, err)
 				require.Equal(t, reflect.Pointer, typ2.Kind())
 				require.Equal(t, reflect.Int64, typ2.Elem().Kind())
 				require.Equal(t, cachedMap, sh.childrenMap)
 
-				typ3, err := sh.GetType(sh.MapIndex["field3"])
+				typ3, err := sh.GetType(3)
 				require.NoError(t, err)
 				require.Equal(t, reflect.Slice, typ3.Kind())
 				require.Equal(t, cachedMap, sh.childrenMap)
@@ -1946,36 +1803,6 @@ func TestGetVariantSchemaInfo(t *testing.T) {
 		// Index 1 is Name, not a variant
 		info := sh.getVariantSchemaInfo(1, sh.childrenMap[1])
 		require.Nil(t, info, "Should return nil for non-variant")
-	})
-}
-
-func TestVariantSchemasMap(t *testing.T) {
-	t.Run("VariantSchemas map is populated", func(t *testing.T) {
-		sh, err := NewSchemaHandlerFromStruct(new(struct {
-			V any `parquet:"name=variant, type=VARIANT, logicaltype=VARIANT"`
-		}))
-		require.NoError(t, err)
-
-		require.NotNil(t, sh.VariantSchemas, "VariantSchemas map should be initialized")
-		require.Len(t, sh.VariantSchemas, 1, "Should have one variant")
-
-		// Get the first key in the map
-		var found bool
-		for path := range sh.VariantSchemas {
-			t.Logf("Found variant at path: %s", path)
-			found = true
-		}
-		require.True(t, found, "Variant should be in the map")
-	})
-
-	t.Run("multiple variants are all indexed", func(t *testing.T) {
-		sh, err := NewSchemaHandlerFromStruct(new(struct {
-			V1 any `parquet:"name=variant1, type=VARIANT, logicaltype=VARIANT"`
-			V2 any `parquet:"name=variant2, type=VARIANT, logicaltype=VARIANT"`
-		}))
-		require.NoError(t, err)
-
-		require.Len(t, sh.VariantSchemas, 2, "Should have two variants")
 	})
 }
 

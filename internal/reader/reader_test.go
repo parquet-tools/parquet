@@ -165,262 +165,6 @@ func TestParquetReader_SetSchemaHandlerFromJSON(t *testing.T) {
 	}
 }
 
-func TestParquetReader_IndexMapBoundsChecking(t *testing.T) {
-	tests := []struct {
-		name         string
-		setupReader  func() *ParquetReader
-		expectPanics bool
-		desc         string
-	}{
-		{
-			name: "missing_index_in_index_map",
-			setupReader: func() *ParquetReader {
-				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*format.SchemaElement{
-							{Name: "root", NumChildren: &[]int32{1}[0]},
-							{Name: "leaf", NumChildren: &[]int32{0}[0]}, // Index 1, but missing from IndexMap
-						},
-						IndexMap: map[int32]string{
-							0: "root",
-							// 1 is missing - should be handled gracefully
-						},
-					},
-					ColumnBuffers: make(map[string]*ColumnBufferType),
-				}
-			},
-			expectPanics: false,
-		},
-		{
-			name: "nil_schema_element_in_array",
-			setupReader: func() *ParquetReader {
-				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*format.SchemaElement{
-							{Name: "root", NumChildren: &[]int32{1}[0]},
-							nil, // Nil schema element should be skipped
-						},
-						IndexMap: map[int32]string{
-							0: "root",
-							1: "leaf", // Won't be used because SchemaElements[1] is nil
-						},
-					},
-					ColumnBuffers: make(map[string]*ColumnBufferType),
-				}
-			},
-			expectPanics: false,
-		},
-		{
-			name: "index_map_with_out_of_bounds_keys",
-			setupReader: func() *ParquetReader {
-				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*format.SchemaElement{
-							{Name: "leaf", NumChildren: &[]int32{0}[0]},
-						},
-						IndexMap: map[int32]string{
-							0:  "valid.path",
-							10: "invalid.path", // Index 10 > array length
-						},
-					},
-					ColumnBuffers: make(map[string]*ColumnBufferType),
-				}
-			},
-			expectPanics: false,
-		},
-		{
-			name: "negative_index_in_map",
-			setupReader: func() *ParquetReader {
-				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*format.SchemaElement{
-							{Name: "leaf", NumChildren: &[]int32{0}[0]},
-						},
-						IndexMap: map[int32]string{
-							0:  "valid.path",
-							-1: "negative.path", // Negative index
-						},
-					},
-					ColumnBuffers: make(map[string]*ColumnBufferType),
-				}
-			},
-			expectPanics: false,
-		},
-		{
-			name: "empty_schema_elements_with_non_empty_map",
-			setupReader: func() *ParquetReader {
-				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*format.SchemaElement{}, // Empty array
-						IndexMap: map[int32]string{
-							0: "orphaned.path", // Index exists but no corresponding element
-						},
-					},
-					ColumnBuffers: make(map[string]*ColumnBufferType),
-				}
-			},
-			expectPanics: false,
-		},
-		{
-			name: "nil_index_map",
-			setupReader: func() *ParquetReader {
-				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{
-						SchemaElements: []*format.SchemaElement{
-							{Name: "leaf", NumChildren: &[]int32{0}[0]},
-						},
-						IndexMap: nil, // Nil map
-					},
-					ColumnBuffers: make(map[string]*ColumnBufferType),
-				}
-			},
-			expectPanics: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			reader := tt.setupReader()
-
-			// Simulate the loop logic from NewParquetReader that caused issues
-			if reader.SchemaHandler != nil && reader.SchemaHandler.SchemaElements != nil {
-				for i := range len(reader.SchemaHandler.SchemaElements) {
-					schema := reader.SchemaHandler.SchemaElements[i]
-					if schema == nil {
-						continue
-					}
-					if schema.GetNumChildren() == 0 {
-						if pathStr, exists := reader.SchemaHandler.IndexMap[int32(i)]; exists {
-							// In real code, this would create a ColumnBuffer
-							// Here we just verify the path exists and is valid
-							require.NotEmpty(t, pathStr)
-						}
-					}
-				}
-			}
-		})
-	}
-}
-
-func TestColumnBufferType_MapIndexBoundsChecking(t *testing.T) {
-	tests := []struct {
-		name   string
-		buffer *ColumnBufferType
-	}{
-		{
-			name: "path_not_in_map_index",
-			buffer: &ColumnBufferType{
-				SchemaHandler: &schema.SchemaHandler{
-					MapIndex: map[string]int32{
-						"other.path": 0,
-						// PathStr is missing from map
-					},
-					SchemaElements: []*format.SchemaElement{
-						{Name: "element"},
-					},
-				},
-				PathStr: "missing.path",
-				Footer:  &format.FileMetaData{},
-			},
-		},
-		{
-			name: "map_index_points_to_out_of_bounds",
-			buffer: &ColumnBufferType{
-				SchemaHandler: &schema.SchemaHandler{
-					MapIndex: map[string]int32{
-						"test.path": 10, // Index 10 > array length
-					},
-					SchemaElements: []*format.SchemaElement{
-						{Name: "element"},
-					},
-				},
-				PathStr: "test.path",
-				Footer:  &format.FileMetaData{},
-			},
-		},
-		{
-			name: "negative_index_in_map_index",
-			buffer: &ColumnBufferType{
-				SchemaHandler: &schema.SchemaHandler{
-					MapIndex: map[string]int32{
-						"test.path": -1, // Negative index
-					},
-					SchemaElements: []*format.SchemaElement{
-						{Name: "element"},
-					},
-				},
-				PathStr: "test.path",
-				Footer:  &format.FileMetaData{},
-			},
-		},
-		{
-			name: "nil_schema_elements_array",
-			buffer: &ColumnBufferType{
-				SchemaHandler: &schema.SchemaHandler{
-					MapIndex: map[string]int32{
-						"test.path": 0,
-					},
-					SchemaElements: nil, // Nil array
-				},
-				PathStr: "test.path",
-				Footer:  &format.FileMetaData{},
-			},
-		},
-		{
-			name: "empty_schema_elements_array",
-			buffer: &ColumnBufferType{
-				SchemaHandler: &schema.SchemaHandler{
-					MapIndex: map[string]int32{
-						"test.path": 0,
-					},
-					SchemaElements: []*format.SchemaElement{}, // Empty array
-				},
-				PathStr: "test.path",
-				Footer:  &format.FileMetaData{},
-			},
-		},
-		{
-			name: "nil_map_index",
-			buffer: &ColumnBufferType{
-				SchemaHandler: &schema.SchemaHandler{
-					MapIndex:       nil, // Nil map
-					SchemaElements: []*format.SchemaElement{{Name: "element"}},
-				},
-				PathStr: "test.path",
-				Footer:  &format.FileMetaData{},
-			},
-		},
-		{
-			name: "valid_scenario",
-			buffer: &ColumnBufferType{
-				SchemaHandler: &schema.SchemaHandler{
-					MapIndex: map[string]int32{
-						"test.path": 0,
-					},
-					SchemaElements: []*format.SchemaElement{
-						{Name: "element"},
-					},
-				},
-				PathStr: "test.path",
-				Footer:  &format.FileMetaData{},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Simulate the logic from ReadPage
-			if tt.buffer.SchemaHandler != nil && tt.buffer.SchemaHandler.MapIndex != nil && tt.buffer.SchemaHandler.SchemaElements != nil {
-				if index, exists := tt.buffer.SchemaHandler.MapIndex[tt.buffer.PathStr]; exists && index >= 0 && int(index) < len(tt.buffer.SchemaHandler.SchemaElements) {
-					// In real code, this would access the schema element
-					// Here we just verify bounds checking works
-					_ = tt.buffer.SchemaHandler.SchemaElements[index]
-				}
-			}
-		})
-	}
-}
-
 func TestParquetReader_SkipRowsByIndex_NilChecks(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -444,9 +188,7 @@ func TestParquetReader_SkipRowsByIndex_NilChecks(t *testing.T) {
 			name: "nil_value_columns",
 			setup: func() *ParquetReader {
 				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{
-						ValueColumns: nil,
-					},
+					SchemaHandler: &schema.SchemaHandler{},
 				}
 			},
 			index:       0,
@@ -457,9 +199,7 @@ func TestParquetReader_SkipRowsByIndex_NilChecks(t *testing.T) {
 			name: "index_out_of_bounds",
 			setup: func() *ParquetReader {
 				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{
-						ValueColumns: []string{"col1", "col2"},
-					},
+					SchemaHandler: namedLeaves("col1", "col2"),
 				}
 			},
 			index:       5,
@@ -484,82 +224,21 @@ func TestParquetReader_SkipRowsByIndex_NilChecks(t *testing.T) {
 }
 
 func TestColumnBufferType_ReadPage_NilChecks(t *testing.T) {
-	tests := []struct {
-		name   string
-		setup  func() *ColumnBufferType
-		expect string
+	tests := map[string]struct {
+		sh    *schema.SchemaHandler
+		index int32
 	}{
-		{
-			name: "nil_schema_handler",
-			setup: func() *ColumnBufferType {
-				return &ColumnBufferType{
-					SchemaHandler: nil,
-					PathStr:       "test.path",
-					Footer:        &format.FileMetaData{},
-				}
-			},
-			expect: "should handle nil SchemaHandler gracefully",
-		},
-		{
-			name: "nil_map_index",
-			setup: func() *ColumnBufferType {
-				return &ColumnBufferType{
-					SchemaHandler: &schema.SchemaHandler{
-						MapIndex: nil,
-					},
-					PathStr: "test.path",
-					Footer:  &format.FileMetaData{},
-				}
-			},
-			expect: "should handle nil MapIndex gracefully",
-		},
-		{
-			name: "nil_schema_elements",
-			setup: func() *ColumnBufferType {
-				return &ColumnBufferType{
-					SchemaHandler: &schema.SchemaHandler{
-						MapIndex:       map[string]int32{"test.path": 0},
-						SchemaElements: nil,
-					},
-					PathStr: "test.path",
-					Footer:  &format.FileMetaData{},
-				}
-			},
-			expect: "should handle nil SchemaElements gracefully",
-		},
-		{
-			name: "index_out_of_bounds",
-			setup: func() *ColumnBufferType {
-				return &ColumnBufferType{
-					SchemaHandler: &schema.SchemaHandler{
-						MapIndex:       map[string]int32{"test.path": 10},
-						SchemaElements: []*format.SchemaElement{{}, {}},
-					},
-					PathStr: "test.path",
-					Footer:  &format.FileMetaData{},
-				}
-			},
-			expect: "should handle index out of bounds gracefully",
-		},
-		{
-			name: "path_not_in_map",
-			setup: func() *ColumnBufferType {
-				return &ColumnBufferType{
-					SchemaHandler: &schema.SchemaHandler{
-						MapIndex:       map[string]int32{"other.path": 0},
-						SchemaElements: []*format.SchemaElement{{}},
-					},
-					PathStr: "test.path",
-					Footer:  &format.FileMetaData{},
-				}
-			},
-			expect: "should handle path not in map gracefully",
-		},
+		"nil_schema_handler":    {index: 1},
+		"empty_schema_handler":  {sh: &schema.SchemaHandler{}},
+		"nil_schema_elements":   {sh: &schema.SchemaHandler{SchemaElements: nil}, index: 1},
+		"index_out_of_bounds":   {sh: newSchemaHandlerWithPath("leaf"), index: 10},
+		"negative_index":        {sh: newSchemaHandlerWithPath("leaf"), index: -1},
+		"index_names_the_group": {sh: newSchemaHandlerWithPath("leaf")},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cbt := tt.setup()
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cbt := &ColumnBufferType{SchemaHandler: tt.sh, index: tt.index, Footer: &format.FileMetaData{}}
 
 			// Defensive paths must not panic, whatever error they return.
 			_, _ = cbt.ReadPageForSkip()
@@ -627,8 +306,8 @@ func TestNewParquetReader_WithOptions(t *testing.T) {
 
 func TestParquetReader_ReadStop_NilReader(t *testing.T) {
 	pr := &ParquetReader{
-		ColumnBuffers: map[string]*ColumnBufferType{
-			"root\x01leaf": {r: nil},
+		ColumnBuffers: map[int]*ColumnBufferType{
+			0: {r: nil},
 		},
 	}
 	require.NotPanics(t, func() {
@@ -905,7 +584,7 @@ func TestReadEmptySchema(t *testing.T) {
 			cr, err := NewParquetColumnReader(context.Background(), bytes.NewReader(data), int64(len(data)), WithNP(1))
 			require.NoError(t, err)
 			defer func() { _ = cr.ReadStop(context.Background()) }()
-			require.Empty(t, cr.SchemaHandler.ValueColumns)
+			require.Empty(t, schema.Leaves(cr.SchemaHandler))
 			_, _, _, err = cr.ReadColumnByIndex(context.Background(), 0, 1)
 			require.ErrorContains(t, err, "out of range")
 			require.ErrorContains(t, cr.SkipRowsByIndex(context.Background(), 0, 1), "out of range")
@@ -984,7 +663,7 @@ func TestReadEmptySchemaRows(t *testing.T) {
 }
 
 func TestSetSchemaHandlerFromJSONEmptySchema(t *testing.T) {
-	pr := &ParquetReader{ColumnBuffers: map[string]*ColumnBufferType{}}
+	pr := &ParquetReader{ColumnBuffers: map[int]*ColumnBufferType{}}
 	require.NoError(t, pr.SetSchemaHandlerFromJSON(`{"Tag": "name=parquet_go_root", "Fields": []}`))
 	require.Empty(t, pr.ColumnBuffers)
 }
@@ -1207,7 +886,7 @@ func TestNewParquetReaderSchemaHandler(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 			require.NotSame(t, tt.sh, pr.SchemaHandler)
-			require.Equal(t, file.SchemaHandler.ValueColumns, pr.SchemaHandler.ValueColumns)
+			require.Equal(t, file.SchemaHandler.Columns(), pr.SchemaHandler.Columns())
 			rows, err := pr.ReadByNumber(ctx, 1)
 			require.NoError(t, err)
 			require.Len(t, rows, 1)
@@ -1483,12 +1162,12 @@ func TestSchemaReplacementClearsResetRequirement(t *testing.T) {
 	rows := make([]cancellationRow, 2)
 	require.ErrorIs(t, pr.Read(readCtx, &rows), ErrResetRequired)
 	oldSchema := pr.SchemaHandler
-	oldColumn := pr.ColumnBuffers[oldSchema.ValueColumns[0]]
+	oldColumn := pr.ColumnBuffers[0]
 	rejected := `{"Tag":"name=root","Fields":[{"Tag":"name=a, type=INT32"},{"Tag":"name=b, type=INT64"}]}`
 	require.ErrorContains(t, pr.SetSchemaHandlerFromJSON(rejected), "physical type INT64 in reader schema, INT32 in file")
 	require.Same(t, readCtx, pr.ctx)
 	require.Same(t, oldSchema, pr.SchemaHandler)
-	require.Same(t, oldColumn, pr.ColumnBuffers[oldSchema.ValueColumns[0]])
+	require.Same(t, oldColumn, pr.ColumnBuffers[0])
 	requireResetForCursorOperations(t, pr)
 	require.NoError(t, pr.SetSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=a, type=INT32"}]}`))
 	values, _, _, err := pr.ReadColumnByIndex(ctx, 0, 2)
@@ -1761,13 +1440,10 @@ func TestDuplicateLeafNames(t *testing.T) {
 		rows, err := pr.ReadByNumber(ctx, 1)
 		require.NoError(t, err)
 		row := reflect.ValueOf(rows[0])
-		footer, err := pr.InternalFooter()
-		require.NoError(t, err)
 		for i, name := range []string{"Foo_1", "Foo_2", "Bar"} {
 			require.Equal(t, int64(i+1), row.FieldByName(name).Int())
-			require.Equal(t, name, footer.Schema[i+1].Name)
-			require.Equal(t, []string{name}, footer.RowGroups[0].Columns[i].MetaData.PathInSchema)
-			require.Equal(t, i, pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[i]].leafOrdinal)
+			require.Equal(t, name, pr.SchemaHandler.Infos[schema.Leaves(pr.SchemaHandler)[i]].InName)
+			require.Equal(t, i, pr.ColumnBuffers[i].leafOrdinal)
 		}
 	})
 	t.Run("projection", func(t *testing.T) {
@@ -1775,6 +1451,87 @@ func TestDuplicateLeafNames(t *testing.T) {
 		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
 		require.ErrorContains(t, err, "matches several")
 	})
+}
+
+// Pages decode by their leaf's own schema element, so same-named leaves of different shapes stay apart.
+func TestDuplicateLeafNamesOfDifferentShapes(t *testing.T) {
+	type record struct {
+		Count int64   `parquet:"name=count, type=INT64"`
+		Name  *string `parquet:"name=name, type=BYTE_ARRAY, convertedtype=UTF8, repetitiontype=OPTIONAL, encoding=RLE_DICTIONARY"`
+		Tags  []int32 `parquet:"name=tags, type=INT32, repetitiontype=REPEATED"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(record), writer.WithNP(1), writer.WithPageSize(64))
+	require.NoError(t, err)
+	for i := range 60 {
+		row := record{Count: int64(i) << 40, Tags: make([]int32, i%3)}
+		if i%4 != 0 {
+			name := fmt.Sprintf("name-%d", i%5)
+			row.Name = &name
+		}
+		for j := range row.Tags {
+			row.Tags[j] = int32(i*10 + j)
+		}
+		require.NoError(t, pw.Write(ctx, row))
+	}
+	require.NoError(t, pw.WriteStop(ctx))
+	stripped := func(f *format.FileMetaData) {
+		require.NotNil(t, f.RowGroups[0].Columns[1].MetaData.DictionaryPageOffset)
+		for _, chunk := range f.RowGroups[0].Columns {
+			chunk.OffsetIndexOffset, chunk.OffsetIndexLength = nil, nil
+		}
+	}
+	original := rewriteFooter(t, buf.Bytes(), stripped)
+	renamed := rewriteFooter(t, original, func(f *format.FileMetaData) {
+		for i, chunk := range f.RowGroups[0].Columns {
+			f.Schema[i+1].Name, chunk.MetaData.PathInSchema = "Foo", []string{"Foo"}
+		}
+	})
+
+	t.Run("rows", func(t *testing.T) {
+		want, got := readAllRows(t, original), readAllRows(t, renamed)
+		require.Len(t, got, len(want))
+		for i := range want {
+			w, g := reflect.ValueOf(want[i]), reflect.ValueOf(got[i])
+			for j, name := range []string{"Foo_1", "Foo_2", "Foo_3"} {
+				require.Equal(t, w.Field(j).Interface(), g.FieldByName(name).Interface(), "row %d %s", i, name)
+			}
+		}
+	})
+	t.Run("skip then read", func(t *testing.T) {
+		for column := range int64(3) {
+			for _, skip := range []int64{0, 7, 31} {
+				wantValues, wantRLs, wantDLs := skipThenRead(t, original, column, skip)
+				values, rls, dls := skipThenRead(t, renamed, column, skip)
+				require.Equal(t, wantValues, values, "column %d after %d", column, skip)
+				require.Equal(t, wantRLs, rls, "column %d after %d", column, skip)
+				require.Equal(t, wantDLs, dls, "column %d after %d", column, skip)
+			}
+		}
+	})
+}
+
+func readAllRows(t *testing.T, data []byte) []any {
+	t.Helper()
+	pr, err := NewParquetReader(t.Context(), bytes.NewReader(data), int64(len(data)), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
+	rows, err := pr.ReadByNumber(t.Context(), int(pr.GetNumRows()))
+	require.NoError(t, err)
+	return rows
+}
+
+func skipThenRead(t *testing.T, data []byte, column, skip int64) ([]any, []int32, []int32) {
+	t.Helper()
+	cr, err := NewParquetColumnReader(t.Context(), bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, cr.ReadStop(context.Background())) })
+	require.NoError(t, cr.SkipRowsByIndex(t.Context(), column, skip))
+	values, rls, dls, err := cr.ReadColumnByIndex(t.Context(), column, 20)
+	require.NoError(t, err)
+	require.NotEmpty(t, values)
+	return values, rls, dls
 }
 
 // Groups that share a name leave the columns below them readable by path when the full paths differ.

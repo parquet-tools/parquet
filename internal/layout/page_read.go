@@ -71,7 +71,7 @@ func (page *Page) Decode(dictPage *Page) error {
 }
 
 // Read page RawData
-func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData, opts *PageReadOptions) (*Page, error) {
+func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.SchemaHandler, index int32, colMetaData *format.ColumnMetaData, opts *PageReadOptions) (*Page, error) {
 	if err := opts.Validate(); err != nil {
 		return nil, err
 	}
@@ -123,14 +123,11 @@ func ReadPageRawData(thriftReader *thrift.TBufferedTransport, schemaHandler *sch
 	page.compressor = opt.Compressor
 	page.maxDecodedBatchBytes = opt.MaxDecodedBatchBytes
 	page.chunkValues = colMetaData.GetNumValues()
-	page.Path = make([]string, 0)
-	page.Path = append(page.Path, schemaHandler.GetRootInName())
-	page.Path = append(page.Path, colMetaData.GetPathInSchema()...)
-	se, err := columnElement(schemaHandler, common.PathToStr(page.Path))
+	se, err := columnElement(schemaHandler, index)
 	if err != nil {
 		return nil, err
 	}
-	page.Schema = se
+	page.Schema, page.Path, page.index = se, schema.ColumnPath(schemaHandler, index), index
 	if opt.Decryptor != nil && (pageHeader.GetType() == format.PageType_DATA_PAGE || pageHeader.GetType() == format.PageType_DATA_PAGE_V2) {
 		opt.Decryptor.PageOrdinal++
 	}
@@ -208,8 +205,8 @@ func pageContext(opt PageReadOptions) context.Context {
 	return opt.Context
 }
 
-// Read page from parquet file
-func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData, opts *PageReadOptions) (*Page, int64, int64, error) {
+// ReadPage reads the next page of the column at schema element index.
+func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.SchemaHandler, index int32, colMetaData *format.ColumnMetaData, opts *PageReadOptions) (*Page, int64, int64, error) {
 	if err := opts.Validate(); err != nil {
 		return nil, 0, 0, err
 	}
@@ -229,12 +226,8 @@ func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.Sch
 		return nil, 0, 0, PageSizeError(int64(compressedPageSize), opt.MaxPageSize)
 	}
 
-	path := make([]string, 0)
-	path = append(path, schemaHandler.GetRootInName())
-	path = append(path, colMetaData.GetPathInSchema()...)
-	name := common.PathToStr(path)
 	// Check the column before reading and decompressing the page body for it.
-	_, maxRepetitionLevel, maxDefinitionLevel, err := columnLevels(schemaHandler, path)
+	_, maxRepetitionLevel, maxDefinitionLevel, err := columnLevels(schemaHandler, index)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -251,13 +244,13 @@ func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.Sch
 
 	switch pageHeader.GetType() {
 	case format.PageType_DICTIONARY_PAGE:
-		page, err := readDictionaryPageBody(pageHeader, buf, path, name, schemaHandler, colMetaData)
+		page, err := readDictionaryPageBody(pageHeader, buf, index, schemaHandler, colMetaData)
 		if err != nil {
 			return nil, 0, 0, fmt.Errorf("read dictionary page body: %w", err)
 		}
 		return page, 0, 0, nil
 	case format.PageType_DATA_PAGE, format.PageType_DATA_PAGE_V2:
-		page, numValues, numRows, err := readDataPageBody(pageHeader, buf, values, path, name, schemaHandler, colMetaData, opt.MaxDecodedBatchBytes)
+		page, numValues, numRows, err := readDataPageBody(pageHeader, buf, values, index, schemaHandler, colMetaData, opt.MaxDecodedBatchBytes)
 		if err == nil && opt.Decryptor != nil {
 			opt.Decryptor.PageOrdinal++
 		}
@@ -272,32 +265,24 @@ func ReadPage(thriftReader *thrift.TBufferedTransport, schemaHandler *schema.Sch
 	}
 }
 
-// columnElement returns the leaf schema element at an internal column path, which a missing path must not alias to the root.
-func columnElement(sh *schema.SchemaHandler, path string) (*format.SchemaElement, error) {
-	idx, ok := sh.MapIndex[path]
-	if !ok || idx < 0 || int(idx) >= len(sh.SchemaElements) || sh.SchemaElements[idx] == nil {
-		return nil, fmt.Errorf("column %s is not in the schema", schema.DisplayPath(sh, path))
+// columnElement returns the leaf schema element at index.
+func columnElement(sh *schema.SchemaHandler, index int32) (*format.SchemaElement, error) {
+	if sh == nil || index < 0 || int(index) >= len(sh.SchemaElements) || sh.SchemaElements[index] == nil {
+		return nil, fmt.Errorf("schema element %d is not in the schema", index)
 	}
 	// A group has no physical type, and GetType would read it as BOOLEAN.
-	if sh.SchemaElements[idx].Type == nil {
-		return nil, fmt.Errorf("column %s is not a leaf in the schema", schema.DisplayPath(sh, path))
+	if !schema.IsLeaf(sh, index) || sh.SchemaElements[index].Type == nil {
+		return nil, fmt.Errorf("column %s is not a leaf in the schema", schema.Display(sh, index))
 	}
-	return sh.SchemaElements[idx], nil
+	return sh.SchemaElements[index], nil
 }
 
-// columnLevels returns the leaf schema element at an internal column path and its maximum repetition and definition levels.
-func columnLevels(sh *schema.SchemaHandler, path []string) (*format.SchemaElement, int32, int32, error) {
-	se, err := columnElement(sh, common.PathToStr(path))
+// columnLevels returns the leaf schema element at index and its maximum repetition and definition levels.
+func columnLevels(sh *schema.SchemaHandler, index int32) (*format.SchemaElement, int32, int32, error) {
+	se, err := columnElement(sh, index)
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	maxRL, err := sh.MaxRepetitionLevel(path)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	maxDL, err := sh.MaxDefinitionLevel(path)
-	if err != nil {
-		return nil, 0, 0, err
-	}
+	maxDL, maxRL := schema.MaxLevels(sh, index)
 	return se, maxRL, maxDL, nil
 }

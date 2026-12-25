@@ -70,11 +70,6 @@ func (b *baseReader) FileCryptoMetaData() *format.FileCryptoMetaData {
 	return b.pr.FileCrypto
 }
 
-// InternalFooter returns a copy of FileMetaData with internal schema names populated.
-func (b *baseReader) InternalFooter() (*format.FileMetaData, error) {
-	return b.pr.InternalFooter()
-}
-
 // GetFooterSize returns the serialized footer size in bytes.
 func (b *baseReader) GetFooterSize(ctx context.Context) (uint32, error) {
 	return b.pr.GetFooterSize(ctx)

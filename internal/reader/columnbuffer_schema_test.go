@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
@@ -86,15 +85,14 @@ func TestReaderColumnSchemaMismatch(t *testing.T) {
 					require.NoError(t, err)
 					require.Empty(t, rows)
 					require.NoError(t, pr.ReadStop(ctx))
-					_, err = NewColumnBuffer(f, f.Size(), pr.Footer, sh, sh.ValueColumns[0], nil)
+					_, err = NewColumnBuffer(f, f.Size(), pr.Footer, sh, sh.Columns()[0], nil)
 					require.NoError(t, err)
 					return
 				}
 				require.ErrorContains(t, err, tc.column)
 				require.ErrorContains(t, err, tc.mismatch)
-				require.NotContains(t, err.Error(), common.ParGoPathDelimiter)
 				require.Nil(t, pr.SchemaHandler)
-				_, err = NewColumnBuffer(f, f.Size(), pr.Footer, sh, sh.ValueColumns[0], nil)
+				_, err = NewColumnBuffer(f, f.Size(), pr.Footer, sh, sh.Columns()[0], nil)
 				require.ErrorContains(t, err, tc.column)
 				require.ErrorContains(t, err, tc.mismatch)
 			})
@@ -115,18 +113,7 @@ func TestColumnSchemaMissingPaths(t *testing.T) {
 	require.NoError(t, err)
 	var mapping columnSchemaMapping
 	fileSchema := func() *schema.SchemaHandler { return file }
-	require.EqualError(t, mapping.validate(dest, fileSchema, dest.ValueColumns[0], false), "column not found in file schema: value")
-
-	// Direct column-buffer callers can supply a schema handler with a missing ancestor.
-	type nested struct {
-		Group requested `parquet:"name=group"`
-	}
-	file = footerSchemaHandler(t, writeFooterTestParquet(t, new(nested), nested{}))
-	dest, err = schema.NewSchemaHandlerFromStruct(new(nested))
-	require.NoError(t, err)
-	path := dest.ValueColumns[0]
-	delete(dest.MapIndex, common.PathToStr(common.StrToPath(path)[:2]))
-	require.ErrorContains(t, mapping.validate(dest, fileSchema, path, false), "column group.value: get repetition type")
+	require.EqualError(t, mapping.validate(dest, fileSchema, schema.Leaves(dest)[0], false), "column not found in file schema: value")
 }
 
 func TestColumnSchemaMappingConcurrentLookups(t *testing.T) {
@@ -138,7 +125,7 @@ func TestColumnSchemaMappingConcurrentLookups(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			require.Equal(t, 1, mapping.leafOrdinal(requested, func() *schema.SchemaHandler { return file }, requested.ValueColumns[1], false))
+			require.Equal(t, 1, mapping.leafOrdinal(requested, func() *schema.SchemaHandler { return file }, schema.Leaves(requested)[1], false))
 		})
 	}
 	wg.Wait()
@@ -151,13 +138,13 @@ func TestStandaloneColumnListAliases(t *testing.T) {
 	require.NoError(t, err)
 	requested, err := schema.NewSchemaHandlerFromStruct(new(listWrapperRecord))
 	require.NoError(t, err)
-	for _, path := range requested.ValueColumns {
+	for _, path := range requested.Columns() {
 		_, err := NewColumnBuffer(f, f.Size(), pr.Footer, requested, path, nil)
 		require.NoError(t, err)
 	}
 }
 
-func TestStandaloneColumnAfterRenameProjection(t *testing.T) {
+func TestStandaloneColumnOfProjectedReader(t *testing.T) {
 	type stored struct {
 		Code  []byte `parquet:"name=code, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 		Label string `parquet:"name=label, type=BYTE_ARRAY, convertedtype=UTF8"`
@@ -179,9 +166,7 @@ func TestStandaloneColumnAfterRenameProjection(t *testing.T) {
 			pr, err := NewParquetReader(ctx, f, f.Size(), new(projected))
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, pr.ReadStop(ctx)) })
-			internalFooter, err := pr.InternalFooter()
-			require.NoError(t, err)
-			cb, err := NewColumnBuffer(pr.r, pr.fileSize, internalFooter, pr.SchemaHandler, pr.SchemaHandler.ValueColumns[0], nil)
+			cb, err := NewColumnBuffer(pr.r, pr.fileSize, pr.Footer, pr.SchemaHandler, pr.SchemaHandler.Columns()[0], nil)
 			require.NoError(t, err)
 			table, count, err := cb.ReadRows(1)
 			require.NoError(t, err)
@@ -191,13 +176,13 @@ func TestStandaloneColumnAfterRenameProjection(t *testing.T) {
 			}
 			require.Equal(t, []any{"x"}, table.Values)
 
-			// A schema that matches the renamed first leaf must still fail on the second chunk.
+			// A schema whose only leaf is the second chunk's must still fail on that chunk's type.
 			type wrong struct {
 				Label []byte `parquet:"name=label, type=FIXED_LEN_BYTE_ARRAY, length=4"`
 			}
 			sh, err := schema.NewSchemaHandlerFromStruct(new(wrong))
 			require.NoError(t, err)
-			_, err = NewColumnBuffer(f, f.Size(), pr.Footer, sh, sh.ValueColumns[0], nil)
+			_, err = NewColumnBuffer(f, f.Size(), pr.Footer, sh, sh.Columns()[0], nil)
 			require.EqualError(t, err, "column label: physical type FIXED_LEN_BYTE_ARRAY in reader schema, BYTE_ARRAY in file")
 		})
 	}
@@ -362,7 +347,7 @@ func TestReaderReportsTiedListAliases(t *testing.T) {
 	require.EqualError(t, err, "column tags.list.element matches several file columns: tags.bag.array_element, Tags.bag.array_element")
 }
 
-func TestStandaloneColumnTriesGoNamesFirst(t *testing.T) {
+func TestStandaloneColumnMatchesFileNames(t *testing.T) {
 	type row struct {
 		A int32 `parquet:"name=x, type=INT32" json:"x"`
 	}
@@ -381,14 +366,14 @@ func TestStandaloneColumnTriesGoNamesFirst(t *testing.T) {
 	require.NoError(t, pr.Read(ctx, &rows))
 	require.Equal(t, int32(2), rows[0].A)
 
-	// A standalone buffer may get a footer that RenameSchema gave Go names, so the Go name wins there.
+	// A standalone buffer matches by file name too, never by the Go name A.
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	cb, err := NewColumnBuffer(pf, pf.Size(), pr.Footer, sh, sh.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(pf, pf.Size(), pr.Footer, sh, sh.Columns()[0], nil)
 	require.NoError(t, err)
 	table, _, err := cb.ReadRows(1)
 	require.NoError(t, err)
-	require.Equal(t, []any{int32(1)}, table.Values)
+	require.Equal(t, []any{int32(2)}, table.Values)
 }
 
 func TestReaderMatchesFileLeavesOnly(t *testing.T) {
@@ -438,7 +423,7 @@ func TestLocateChunk(t *testing.T) {
 	unreadable := &format.ColumnChunk{CryptoMetadata: columnKey}
 	bare := &format.ColumnChunk{}
 	isB := func(path []string) bool { return len(path) == 1 && path[0] == "b" }
-	twoLeaves := &schema.SchemaHandler{ValueColumns: []string{"a", "b"}}
+	twoLeaves := leafSchemaHandler(schema.Tag{}, schema.Tag{InName: "A", ExName: "a"}, schema.Tag{InName: "B", ExName: "b"})
 
 	tests := []struct {
 		name    string

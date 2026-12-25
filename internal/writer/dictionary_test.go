@@ -492,7 +492,7 @@ func TestDictionaryEmptyFixedLenByteArray(t *testing.T) {
 
 			require.NoError(t, pr.Reset(ctx))
 			require.NoError(t, pr.SkipRows(ctx, 2))
-			col := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
+			col := pr.ColumnBuffers[0]
 			require.NotNil(t, col)
 			// An offset-indexed skip to a page boundary defers dictionary decoding until Read.
 			require.Nil(t, col.DictPage)

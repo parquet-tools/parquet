@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
@@ -175,8 +175,8 @@ func TestReadRows(t *testing.T) {
 	}
 }
 
-// TestAppendNullChunk_FooterOnlyColumnErrors checks that an empty chunk of a column missing from
-// the schema map errors rather than appending through a nil DataTable.
+// TestAppendNullChunk_FooterOnlyColumnErrors checks that a column missing from the schema
+// gets no buffer, and that a buffer at a group errors rather than appending through a nil DataTable.
 func TestAppendNullChunk_FooterOnlyColumnErrors(t *testing.T) {
 	data := make([]byte, 64)
 	footer := &format.FileMetaData{
@@ -192,14 +192,13 @@ func TestAppendNullChunk_FooterOnlyColumnErrors(t *testing.T) {
 		},
 	}
 	// The schema handler only knows "leaf"; the absent path is footer-only.
-	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "absent"}), nil)
-	require.NoError(t, err)
+	sh := newSchemaHandlerWithPath("leaf")
+	_, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, sh, columnpath.Path{"absent"}, nil)
+	require.EqualError(t, err, "column absent not found")
 
+	cb := &ColumnBufferType{Footer: footer, SchemaHandler: sh, RowGroupIndex: 1}
 	require.NotPanics(t, func() {
-		n, serr := cb.SkipRows(1)
-		require.Error(t, serr)
-		require.Contains(t, serr.Error(), "no schema element")
-		require.Equal(t, int64(0), n)
+		require.ErrorContains(t, cb.appendNullChunk(), "schema element 0 is not a leaf column")
 	})
 }
 
@@ -257,7 +256,7 @@ func TestReadRows_EmptyChunkUsesRowGroupNumRows(t *testing.T) {
 			}}}},
 		},
 	}
-	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, nil)
 	require.NoError(t, err)
 
 	tbl, n, err := cb.ReadRows(10)
@@ -279,7 +278,7 @@ func TestReadRows_RepeatedReadAfterExhaustion(t *testing.T) {
 	require.NoError(t, pw.WriteStop(context.Background()))
 	pr, err := NewParquetReader(context.Background(), bytes.NewReader(fw.Bytes()), int64(len(fw.Bytes())), new(skipCountRecord))
 	require.NoError(t, err)
-	cb, err := pr.newColumnBuffer(pr.SchemaHandler.ValueColumns[0])
+	cb, err := pr.newColumnBuffer(0)
 	require.NoError(t, err)
 
 	tbl, n, err := cb.ReadRows(3)
@@ -309,7 +308,7 @@ func TestReadRows_LaterEmptyRowGroup(t *testing.T) {
 			{NumRows: 2, Columns: []*format.ColumnChunk{chunkFor(md, int64(len(pageBytes)), 2, 0)}},
 		},
 	}
-	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.Columns()[0], nil)
 	require.NoError(t, err)
 
 	tbl, n, err := cb.ReadRows(5)
@@ -329,7 +328,7 @@ func TestReadRows_EmptyChunkBeforeLaterBytes(t *testing.T) {
 			{NumRows: 3, Columns: []*format.ColumnChunk{chunkFor(md, 0, 3, int64(len(pageBytes)))}},
 		},
 	}
-	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.Columns()[0], nil)
 	require.NoError(t, err)
 
 	table, n, err := cb.ReadRows(5)
@@ -355,7 +354,7 @@ func TestReadRows_EmptyChunkRowsCanExceedFileBytes(t *testing.T) {
 			}}},
 		}},
 	}
-	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, nil)
 	require.NoError(t, err)
 
 	table, n, err := cb.ReadRows(numRows)
@@ -382,7 +381,7 @@ func TestReadRows_EmptyChunkHonorsSyntheticAllocationLimit(t *testing.T) {
 		}},
 	}
 	opts := &layout.PageReadOptions{MaxPageSize: 24}
-	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), opts)
+	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(data), int64(len(data)), footer, newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, opts)
 	require.NoError(t, err)
 
 	_, n, err := cb.ReadRows(numRows)
@@ -418,7 +417,7 @@ func TestReadPage_ChunkHeaderConditions(t *testing.T) {
 				return &ColumnBufferType{
 					Footer:           &format.FileMetaData{NumRows: 0},
 					SchemaHandler:    newSchemaHandlerWithPath("leaf"),
-					PathStr:          common.PathToStr([]string{"root", "leaf"}),
+					index:            1,
 					ChunkHeader:      nil,
 					DataTableNumRows: -1,
 				}
@@ -431,7 +430,7 @@ func TestReadPage_ChunkHeaderConditions(t *testing.T) {
 				return &ColumnBufferType{
 					Footer:        &format.FileMetaData{RowGroups: []*format.RowGroup{}},
 					SchemaHandler: newSchemaHandlerWithPath("leaf"),
-					PathStr:       common.PathToStr([]string{"root", "leaf"}),
+					index:         1,
 					ChunkHeader: &format.ColumnChunk{
 						MetaData: &format.ColumnMetaData{
 							PathInSchema:   []string{"leaf"},
@@ -482,7 +481,7 @@ func TestReadPage_EOF_FallbackCreatesEmptyTable(t *testing.T) {
 	}
 	sh := newSchemaHandlerWithPath("leaf")
 
-	cb, err := NewColumnBuffer(pFile, pFile.Size(), footer, sh, common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(pFile, pFile.Size(), footer, sh, columnpath.Path{"leaf"}, nil)
 	require.NoError(t, err)
 	require.NotNil(t, cb)
 
@@ -515,7 +514,7 @@ func TestReadPage_RecursiveCall(t *testing.T) {
 		r: mockFile, fileSize: mockFile.Size(),
 		Footer:        footer,
 		SchemaHandler: sh,
-		PathStr:       common.PathToStr([]string{"root", "leaf"}),
+		index:         1,
 		ChunkHeader: &format.ColumnChunk{
 			MetaData: &format.ColumnMetaData{
 				PathInSchema:   []string{"leaf"},
@@ -605,7 +604,7 @@ func TestReadRows_EmptyChunkKeepsSyntheticCapWithoutPageSizeLimit(t *testing.T) 
 		}},
 	}
 	opts := &layout.PageReadOptions{MaxPageSize: layout.NoSizeLimit}
-	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(make([]byte, 64)), 64, footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), opts)
+	cb, err := NewColumnBuffer(newMockColumnBufferFileReader(make([]byte, 64)), 64, footer, newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, opts)
 	require.NoError(t, err)
 
 	_, _, err = cb.ReadRows(1)
@@ -615,7 +614,7 @@ func TestReadRows_EmptyChunkKeepsSyntheticCapWithoutPageSizeLimit(t *testing.T) 
 func TestNewColumnBuffer_InvalidSizeLimits(t *testing.T) {
 	footer := &format.FileMetaData{RowGroups: []*format.RowGroup{}}
 	for _, opts := range []*layout.PageReadOptions{{MaxPageSize: -2}, {MaxDecodedBatchBytes: -2}} {
-		_, err := NewColumnBuffer(newMockColumnBufferFileReader(nil), 0, footer, newSchemaHandlerWithPath("leaf"), common.PathToStr([]string{"root", "leaf"}), opts)
+		_, err := NewColumnBuffer(newMockColumnBufferFileReader(nil), 0, footer, newSchemaHandlerWithPath("leaf"), columnpath.Path{"leaf"}, opts)
 		require.ErrorContains(t, err, "value must be positive, 0 or -1, got -2")
 	}
 }

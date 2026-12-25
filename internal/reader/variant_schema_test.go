@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -40,9 +41,7 @@ func TestWithFileVariants(t *testing.T) {
 		}
 		return elements
 	}
-	path := func(names ...string) string {
-		return common.PathToStr(append([]string{common.ParGoRootInName}, names...))
-	}
+	path := func(names ...string) columnpath.Path { return names }
 
 	type row struct {
 		ID      int32          `parquet:"name=id, type=INT32"`
@@ -64,11 +63,11 @@ func TestWithFileVariants(t *testing.T) {
 			obj             any
 			footer          []*format.SchemaElement
 			caseInsensitive bool
-			want            []string
+			want            []columnpath.Path
 		}{
 			"renamed_field": {
 				obj: new(row), footer: footer(id, shredded("var")),
-				want: []string{path("ID"), path("Payload", "Metadata"), path("Payload", "Value"), path("Payload", "Typed_value")},
+				want: []columnpath.Path{path("id"), path("var", "metadata"), path("var", "value"), path("var", "typed_value")},
 			},
 			"missing_value": {
 				obj: new(row), footer: footer(id, []*format.SchemaElement{
@@ -76,18 +75,18 @@ func TestWithFileVariants(t *testing.T) {
 					leaf("metadata", format.Type_BYTE_ARRAY, required),
 					leaf("typed_value", format.Type_INT64, optional),
 				}),
-				want: []string{path("ID"), path("Payload", "Metadata"), path("Payload", "Typed_value")},
+				want: []columnpath.Path{path("id"), path("var", "metadata"), path("var", "typed_value")},
 			},
 			"case_insensitive": {
 				obj: new(row), footer: footer(id, shredded("VAR")), caseInsensitive: true,
-				want: []string{path("ID"), path("Payload", "Metadata"), path("Payload", "Value"), path("Payload", "Typed_value")},
+				want: []columnpath.Path{path("id"), path("var", "metadata"), path("var", "value"), path("var", "typed_value")},
 			},
 			// Each splice shifts the indexes after it, so two must both land.
 			"list_element_and_field": {
 				obj: new(listRow), footer: footer(items, shredded("var")),
-				want: []string{
-					path("Items", "List", "Element", "Metadata"), path("Items", "List", "Element", "Value"), path("Items", "List", "Element", "Typed_value"),
-					path("Payload", "Metadata"), path("Payload", "Value"), path("Payload", "Typed_value"),
+				want: []columnpath.Path{
+					path("items", "list", "element", "metadata"), path("items", "list", "element", "value"), path("items", "list", "element", "typed_value"),
+					path("var", "metadata"), path("var", "value"), path("var", "typed_value"),
 				},
 			},
 		}
@@ -98,10 +97,12 @@ func TestWithFileVariants(t *testing.T) {
 				pr := &ParquetReader{Footer: &format.FileMetaData{Schema: tc.footer}, caseInsensitive: tc.caseInsensitive}
 				got, err := pr.withFileVariants(requested)
 				require.NoError(t, err)
-				require.Equal(t, tc.want, got.ValueColumns)
-				require.Equal(t, "var", schema.ColumnPath(got, got.MapIndex[path("Payload")])[0])
-				for _, info := range got.VariantSchemas {
-					require.True(t, info.IsShredded)
+				require.Equal(t, tc.want, got.Columns())
+				payload, ok := schema.GoChild(got, 0, "Payload")
+				require.True(t, ok)
+				require.Equal(t, "var", schema.ColumnPath(got, payload)[0])
+				for _, index := range schema.Variants(got) {
+					require.True(t, schema.VariantInfo(got, index).IsShredded)
 				}
 			})
 		}

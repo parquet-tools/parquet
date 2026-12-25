@@ -305,31 +305,6 @@ func TestUnmarshal_ShreddedVariant_NoDuplicateRows(t *testing.T) {
 	sh, err := schema.NewSchemaHandlerFromStruct(new(VariantRow))
 	require.NoError(t, err)
 
-	// Manually inject VariantSchemas info to simulate a shredded variant.
-	// NewSchemaHandlerFromStruct creates "Parquet_go_root", "ID", "Variant", "Variant.Metadata", "Variant.Value"
-	variantPath := common.ParGoRootInName + common.ParGoPathDelimiter + "Variant"
-
-	// We verify indices
-	var metadataIdx, valueIdx int32
-	if idx, ok := sh.MapIndex[variantPath+common.ParGoPathDelimiter+"Metadata"]; ok {
-		metadataIdx = idx
-	} else {
-		t.Fatal("Metadata index not found")
-	}
-	if idx, ok := sh.MapIndex[variantPath+common.ParGoPathDelimiter+"Value"]; ok {
-		valueIdx = idx
-	} else {
-		t.Fatal("Value index not found")
-	}
-
-	sh.VariantSchemas = map[string]*schema.VariantSchemaInfo{
-		variantPath: {
-			MetadataIdx: metadataIdx,
-			ValueIdx:    valueIdx,
-			IsShredded:  true, // Mark as shredded to trigger the reconstruction path
-		},
-	}
-
 	numRows := 10
 	idValues := make([]any, numRows)
 	// Metadata: version 1, empty dict -> 0x01 0x00 0x00
@@ -350,29 +325,14 @@ func TestUnmarshal_ShreddedVariant_NoDuplicateRows(t *testing.T) {
 		dLs[i] = 0
 	}
 
-	tableMap := map[string]*layout.Table{
-		common.ParGoRootInName + common.ParGoPathDelimiter + "ID": {
-			Path:             []string{common.ParGoRootInName, "ID"},
-			Values:           idValues,
-			RepetitionLevels: rLs,
-			DefinitionLevels: dLs,
-		},
-		common.ParGoRootInName + common.ParGoPathDelimiter + "Variant" + common.ParGoPathDelimiter + "Metadata": {
-			Path:             []string{common.ParGoRootInName, "Variant", "Metadata"},
-			Values:           metaValues,
-			RepetitionLevels: rLs,
-			DefinitionLevels: dLs,
-		},
-		common.ParGoRootInName + common.ParGoPathDelimiter + "Variant" + common.ParGoPathDelimiter + "Value": {
-			Path:             []string{common.ParGoRootInName, "Variant", "Value"},
-			Values:           valValues,
-			RepetitionLevels: rLs,
-			DefinitionLevels: dLs,
-		},
-	}
+	tables, _, _ := leafTables(t, sh, map[string]*layout.Table{
+		"id":               column(idValues, rLs, dLs),
+		"variant.metadata": column(metaValues, rLs, dLs),
+		"variant.value":    column(valValues, rLs, dLs),
+	})
 
 	dst := make([]VariantRow, 0)
-	err = Unmarshal(&tableMap, 0, numRows, &dst, sh)
+	err = Unmarshal(tables, 0, numRows, &dst, sh)
 	require.NoError(t, err)
 	require.Len(t, dst, numRows, "Row count should match input rows without duplication")
 
@@ -535,8 +495,8 @@ func TestVariantDefinitionLevels(t *testing.T) {
 		{"final batch", table, 3, 5, []int32{1, 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &variantReconstructor{MetadataTable: tc.table}
-			got := variantDefinitionLevels(r, map[string]int{"Metadata": tc.begin}, map[string]int{"Metadata": tc.end})
+			r := &variantReconstructor{MetadataTable: tc.table, metadataLeaf: 0}
+			got := variantDefinitionLevels(r, leafBounds{0: tc.begin}, leafBounds{0: tc.end})
 			require.Equal(t, tc.want, got)
 		})
 	}
@@ -717,7 +677,7 @@ func TestUnmarshalVariantCollectionAlignment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tables, err := encodeRows([]any{row{[]any{"a", "b"}}}, sh)
 			require.NoError(t, err)
-			table := (*tables)[sh.PathMap.Children["V"].Children["Value"].Path]
+			table := tableAt(t, sh, tables, "v", "value")
 			table.Values = make([]any, len(tc.levels))
 			table.DefinitionLevels = make([]int32, len(tc.levels))
 			table.RepetitionLevels = tc.levels
@@ -738,12 +698,17 @@ func TestUnmarshalVariantCollectionErrors(t *testing.T) {
 	var missingField []struct{}
 	require.ErrorContains(t, Unmarshal(tables, 0, 1, &missingField, sh), "field \"V\" not found")
 	var dst []row
-	pm := sh.PathMap.Children["V"]
-	(*tables)[pm.Children["Value"].Path].Values[0] = 42
+	tableAt(t, sh, tables, "v", "value").Values[0] = 42
 	require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh), "unexpected value type")
-	delete(sh.MapIndex, pm.Path)
-	require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh), "name not in schema")
-	delete(*tables, pm.Children["Metadata"].Path)
+	tables, err = encodeRows([]any{row{[]any{"a"}}}, sh)
+	require.NoError(t, err)
+	v := elementAt(t, sh, "v")
+	info := sh.Infos[v]
+	sh.Infos[v] = nil
+	require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh), fmt.Sprintf("missing schema information at index %d", v))
+	sh.Infos[v] = info
+	// Without its metadata column the VARIANT reads as absent.
+	tables[schema.LeafOrdinal(sh, elementAt(t, sh, "v.metadata"))] = nil
 	require.NoError(t, Unmarshal(tables, 0, 1, &dst, sh))
 }
 
@@ -790,17 +755,14 @@ func TestUnmarshalRefusedShreddedType(t *testing.T) {
 		V *shredded `parquet:"name=v, type=VARIANT, repetitiontype=OPTIONAL"`
 	}))
 	require.NoError(t, err)
-	require.Contains(t, sh.VariantSchemas, common.PathToStr([]string{common.ParGoRootInName, "V"}))
+	require.Equal(t, []int32{elementAt(t, sh, "v")}, schema.Variants(sh))
 
-	tables := map[string]*layout.Table{}
-	for _, leaf := range []string{"Metadata", "Typed_value"} {
-		path := []string{common.ParGoRootInName, "V", leaf}
-		tables[common.PathToStr(path)] = &layout.Table{
-			Path: path, Values: []any{nil, nil}, RepetitionLevels: []int32{0, 0}, DefinitionLevels: []int32{0, 0},
-		}
-	}
+	tables, _, _ := leafTables(t, sh, map[string]*layout.Table{
+		"v.metadata":    column([]any{nil, nil}, []int32{0, 0}, []int32{0, 0}),
+		"v.typed_value": column([]any{nil, nil}, []int32{0, 0}, []int32{0, 0}),
+	})
 	var rows []struct{ V *types.Variant }
-	err = Unmarshal(&tables, 0, 2, &rows, sh)
+	err = Unmarshal(tables, 0, 2, &rows, sh)
 	require.ErrorContains(t, err, "typed_value column v.typed_value: INT32 IntType({BitWidth:32 IsSigned:false}) is not a type")
 }
 
@@ -826,15 +788,15 @@ func TestUnmarshalShreddedDecimalAnnotation(t *testing.T) {
 				{Name: "typed_value", Type: &tc.physical, RepetitionType: common.ToPtr(format.FieldRepetitionType_OPTIONAL), LogicalType: &format.LogicalType{DECIMAL: tc.decimal}},
 			})
 			require.NoError(t, err)
-			tables := map[string]*layout.Table{}
-			for leaf, value := range map[string]any{"Metadata": string(types.EncodeVariantMetadata(nil)), "Typed_value": tc.value} {
-				path := []string{"Root", "V", leaf}
-				dl, err := sh.MaxDefinitionLevel(path)
+			columns := map[string]*layout.Table{}
+			for leaf, value := range map[string]any{"metadata": string(types.EncodeVariantMetadata(nil)), "typed_value": tc.value} {
+				dl, err := sh.MaxDefinitionLevel([]string{"v", leaf})
 				require.NoError(t, err)
-				tables[common.PathToStr(path)] = &layout.Table{Path: path, Values: []any{value}, RepetitionLevels: []int32{0}, DefinitionLevels: []int32{dl}}
+				columns["v."+leaf] = column([]any{value}, []int32{0}, []int32{dl})
 			}
+			tables, _, _ := leafTables(t, sh, columns)
 			var rows []struct{ V *types.Variant }
-			err = Unmarshal(&tables, 0, 1, &rows, sh)
+			err = Unmarshal(tables, 0, 1, &rows, sh)
 			if tc.message != "" {
 				require.ErrorContains(t, err, tc.message)
 				return

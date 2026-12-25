@@ -128,7 +128,7 @@ func TestInteropPlaintextFooter_NoKey_OpensWithSchema(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	require.Positive(t, pr.GetNumRows())
-	require.NotEmpty(t, pr.SchemaHandler.ValueColumns)
+	require.NotEmpty(t, pr.SchemaHandler.Columns())
 }
 
 func TestInteropPlaintextFooter_NoKey_PartialColumnRead(t *testing.T) {
@@ -602,7 +602,7 @@ func TestNextRowGroupDoesNotRequireUnreadEncryptedColumnKey(t *testing.T) {
 		r: bytes.NewReader(make([]byte, 64)), fileSize: int64(len(make([]byte, 64))),
 		Footer:        footer,
 		SchemaHandler: newSchemaHandlerWithPath("leaf"),
-		PathStr:       common.PathToStr([]string{"root", "leaf"}),
+		index:         1,
 		RowGroupIndex: 1,
 		Reader:        pr,
 	}
@@ -1083,7 +1083,7 @@ func TestNewColumnBufferConfiguresPageDecryptor(t *testing.T) {
 	applyReaderOptionsForTest(t, pr, WithColumnKey(columnpath.Path{"leaf"}, key))
 	resolveTestColumnKeys(t, pr, "leaf")
 
-	cb, err := pr.newColumnBuffer(common.PathToStr([]string{"Root", "Leaf"}))
+	cb, err := pr.newColumnBuffer(0)
 	require.NoError(t, err)
 	require.NotNil(t, cb.PageReadOptions.Decryptor)
 	require.Equal(t, key, cb.PageReadOptions.Decryptor.Key)
@@ -2050,13 +2050,13 @@ func encryptedTestColumnChunk(path string) *format.ColumnChunk {
 func valueColumnPathWithLeaf(t *testing.T, pr *ParquetReader, leaf string) columnpath.Path {
 	t.Helper()
 
-	for _, path := range pr.SchemaHandler.ValueColumns {
-		parts := common.StrToPath(path)
-		if len(parts) > 0 && strings.EqualFold(parts[len(parts)-1], leaf) {
-			return leafFilePath(pr.SchemaHandler, path)
+	columns := pr.SchemaHandler.Columns()
+	for _, path := range columns {
+		if len(path) > 0 && strings.EqualFold(path[len(path)-1], leaf) {
+			return path
 		}
 	}
-	t.Fatalf("value column with leaf %q not found in %v", leaf, pr.SchemaHandler.ValueColumns)
+	t.Fatalf("value column with leaf %q not found in %v", leaf, columns)
 	return nil
 }
 

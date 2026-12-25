@@ -21,45 +21,23 @@ func (m *mockColumnBufferFileReader) SetShouldFail(shouldFail bool) {
 	m.shouldFail = shouldFail
 }
 
-// Helper function to create a mock schema handler with basic setup
+// newMockSchemaHandler returns a handler whose root holds the INT64 leaves the buffer tests read.
 func newMockSchemaHandler() *schema.SchemaHandler {
-	return &schema.SchemaHandler{
-		SchemaElements: []*format.SchemaElement{
-			{
-				Name: "root",
-			},
-		},
-		Infos: []*schema.Tag{
-			{
-				InName: "root",
-				ExName: "root",
-			},
-		},
-		MapIndex: make(map[string]int32),
-		IndexMap: make(map[int32]string),
+	var leaves []schema.Tag
+	for _, name := range []string{"test_field", "field1", "field2", "target_field", "dict_field", "external_field"} {
+		leaves = append(leaves, schema.Tag{InName: schema.StringToVariableName(name), ExName: name})
 	}
+	return leafSchemaHandler(schema.Tag{InName: "Root", ExName: "root"}, leaves...)
 }
 
-// helper to build a minimal schema handler containing a root and one leaf at the given path
-func newSchemaHandlerWithPath(path string) *schema.SchemaHandler {
-	sh := &schema.SchemaHandler{
-		SchemaElements: []*format.SchemaElement{
-			{ // 0: root
-				Name: "root",
-			},
-			{ // 1: leaf
-				Name: path,
-				Type: common.ToPtr(format.Type_INT64),
-			},
-		},
-		Infos:    []*schema.Tag{{InName: "root", ExName: "root"}},
-		MapIndex: make(map[string]int32),
-		IndexMap: make(map[int32]string),
-	}
-	fq := common.PathToStr([]string{"root", path})
-	sh.MapIndex[fq] = 1
-	sh.IndexMap[1] = fq
-	return sh
+// newSchemaHandlerWithPath returns a handler whose root holds one INT64 leaf named name.
+func newSchemaHandlerWithPath(name string) *schema.SchemaHandler {
+	return leafSchemaHandler(schema.Tag{InName: "Root", ExName: "root"}, schema.Tag{InName: schema.StringToVariableName(name), ExName: name})
+}
+
+// bufferPath returns the file path of the column cb reads.
+func bufferPath(cb *ColumnBufferType) columnpath.Path {
+	return schema.ColumnPath(cb.SchemaHandler, cb.index)
 }
 
 func TestNewColumnBuffer(t *testing.T) {
@@ -68,7 +46,7 @@ func TestNewColumnBuffer(t *testing.T) {
 		setupFile      func() (io.ReaderAt, int64)
 		setupFooter    func() *format.FileMetaData
 		setupSchema    func() *schema.SchemaHandler
-		pathStr        string
+		path           columnpath.Path
 		expectError    bool
 		expectedError  string
 		validateResult func(t *testing.T, cb *ColumnBufferType)
@@ -84,7 +62,7 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:       "test.field",
+			path:          columnpath.Path{"test_field"},
 			expectError:   true,
 			expectedError: "reader is nil",
 		},
@@ -99,7 +77,7 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:       "test.field",
+			path:          columnpath.Path{"test_field"},
 			expectError:   true,
 			expectedError: "reader is nil",
 		},
@@ -114,7 +92,7 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:       "test.field",
+			path:          columnpath.Path{"test_field"},
 			expectError:   true,
 			expectedError: "negative file size",
 		},
@@ -129,7 +107,7 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:       "test.field",
+			path:          columnpath.Path{"test_field"},
 			expectError:   true,
 			expectedError: "footer is nil",
 		},
@@ -146,7 +124,7 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return nil
 			},
-			pathStr:       "test.field",
+			path:          columnpath.Path{"test_field"},
 			expectError:   true,
 			expectedError: "schema handler is nil",
 		},
@@ -163,13 +141,9 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:     "",
-			expectError: false, // Empty footer means NextRowGroup returns EOF which is handled
-			validateResult: func(t *testing.T, cb *ColumnBufferType) {
-				require.Empty(t, cb.PathStr)
-				require.Equal(t, int64(-1), cb.DataTableNumRows)
-				require.Equal(t, int64(0), cb.RowGroupIndex)
-			},
+			path:          columnpath.Path{},
+			expectError:   true,
+			expectedError: "is not a leaf column",
 		},
 		{
 			name: "empty_footer_success",
@@ -184,10 +158,10 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:     "test.field",
+			path:        columnpath.Path{"test_field"},
 			expectError: false, // Empty footer means NextRowGroup returns EOF which is handled
 			validateResult: func(t *testing.T, cb *ColumnBufferType) {
-				require.Equal(t, "test.field", cb.PathStr)
+				require.Equal(t, columnpath.Path{"test_field"}, bufferPath(cb))
 				require.Equal(t, int64(-1), cb.DataTableNumRows)
 				require.Equal(t, int64(0), cb.RowGroupIndex)
 			},
@@ -215,9 +189,9 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:       "test.field",
+			path:          columnpath.Path{"test_field"},
 			expectError:   true,
-			expectedError: `[NextRowGroup] Column not found: "test.field"`,
+			expectedError: `[NextRowGroup] Column not found: test_field`,
 		},
 		{
 			name: "single_row_group_column_found",
@@ -244,10 +218,10 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:     common.PathToStr([]string{"root", "test_field"}),
+			path:        columnpath.Path{"test_field"},
 			expectError: false,
 			validateResult: func(t *testing.T, cb *ColumnBufferType) {
-				require.Equal(t, common.PathToStr([]string{"root", "test_field"}), cb.PathStr)
+				require.Equal(t, columnpath.Path{"test_field"}, bufferPath(cb))
 				require.Equal(t, int64(1), cb.RowGroupIndex)
 				require.NotNil(t, cb.ChunkHeader)
 				require.Equal(t, int64(-1), cb.DataTableNumRows)
@@ -289,10 +263,10 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:     common.PathToStr([]string{"root", "target_field"}),
+			path:        columnpath.Path{"target_field"},
 			expectError: false,
 			validateResult: func(t *testing.T, cb *ColumnBufferType) {
-				require.Equal(t, common.PathToStr([]string{"root", "target_field"}), cb.PathStr)
+				require.Equal(t, columnpath.Path{"target_field"}, bufferPath(cb))
 				// Should find the third column (index 2)
 				require.NotNil(t, cb.ChunkHeader)
 				expectedPath := []string{"target_field"}
@@ -326,10 +300,10 @@ func TestNewColumnBuffer(t *testing.T) {
 			setupSchema: func() *schema.SchemaHandler {
 				return newMockSchemaHandler()
 			},
-			pathStr:     common.PathToStr([]string{"root", "dict_field"}),
+			path:        columnpath.Path{"dict_field"},
 			expectError: false,
 			validateResult: func(t *testing.T, cb *ColumnBufferType) {
-				require.Equal(t, common.PathToStr([]string{"root", "dict_field"}), cb.PathStr)
+				require.Equal(t, columnpath.Path{"dict_field"}, bufferPath(cb))
 				require.NotNil(t, cb.ChunkHeader)
 				// The function should use dictionary page offset when available
 				require.NotNil(t, cb.ChunkHeader.MetaData.DictionaryPageOffset)
@@ -343,7 +317,7 @@ func TestNewColumnBuffer(t *testing.T) {
 			footer := tt.setupFooter()
 			schemaHandler := tt.setupSchema()
 
-			result, err := NewColumnBuffer(pFile, size, footer, schemaHandler, tt.pathStr, nil)
+			result, err := NewColumnBuffer(pFile, size, footer, schemaHandler, tt.path, nil)
 
 			if tt.expectError {
 				require.Error(t, err)
@@ -356,7 +330,7 @@ func TestNewColumnBuffer(t *testing.T) {
 				// Validate basic fields are set correctly
 				require.Equal(t, footer, result.Footer)
 				require.Equal(t, schemaHandler, result.SchemaHandler)
-				require.Equal(t, tt.pathStr, result.PathStr)
+				require.Equal(t, tt.path, bufferPath(result))
 				require.NotNil(t, result.r)
 
 				if tt.validateResult != nil {
@@ -365,24 +339,6 @@ func TestNewColumnBuffer(t *testing.T) {
 			}
 		})
 	}
-}
-
-// A standalone buffer must not take the chunk of a file name holding the delimiter for the nested column it spells.
-func TestNewColumnBufferKeepsDelimiterNamesApart(t *testing.T) {
-	sh, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=A","Fields":[{"Tag":"name=B, type=INT64"}]}]}`)
-	require.NoError(t, err)
-	inPath := common.PathToStr([]string{"Root", "A", "B"})
-	require.Contains(t, sh.MapIndex, inPath)
-	footer := func(path ...string) *format.FileMetaData {
-		return &format.FileMetaData{NumRows: 1, RowGroups: []*format.RowGroup{{NumRows: 1, Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{
-			PathInSchema: path, DataPageOffset: 4, NumValues: 1, Type: format.Type_INT64, Codec: format.CompressionCodec_UNCOMPRESSED,
-		}}}}}}
-	}
-	file := newMockColumnBufferFileReader(make([]byte, 64))
-	_, err = NewColumnBuffer(file, file.Size(), footer("A", "B"), sh, inPath, nil)
-	require.NoError(t, err)
-	_, err = NewColumnBuffer(file, file.Size(), footer("A\x01B"), sh, inPath, nil)
-	require.ErrorContains(t, err, "Column not found")
 }
 
 func TestNewColumnBuffer_EdgeCases(t *testing.T) {
@@ -402,12 +358,14 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 				},
 			},
 		}
-		schemaHandler := newMockSchemaHandler()
+		schemaHandler, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=nested","Fields":[{"Tag":"name=deep","Fields":[{"Tag":"name=field, type=INT64"}]}]}]}`)
+		require.NoError(t, err)
 
-		result, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, schemaHandler, common.PathToStr([]string{"root", "nested", "deep", "field"}), nil)
+		path := columnpath.Path{"nested", "deep", "field"}
+		result, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, schemaHandler, path, nil)
 		require.NoError(t, err)
 		require.NotNil(t, result)
-		require.Equal(t, common.PathToStr([]string{"root", "nested", "deep", "field"}), result.PathStr)
+		require.Equal(t, path, bufferPath(result))
 	})
 
 	t.Run("file_path_specified", func(t *testing.T) {
@@ -430,7 +388,7 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 		}
 		schemaHandler := newMockSchemaHandler()
 
-		result, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, schemaHandler, common.PathToStr([]string{"root", "external_field"}), nil)
+		result, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, schemaHandler, columnpath.Path{"external_field"}, nil)
 		require.ErrorContains(t, err, `external column chunk "external_file.parquet" is not supported`)
 		require.Nil(t, result)
 	})
@@ -442,8 +400,8 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 				Columns: []*format.ColumnChunk{{MetaData: &format.ColumnMetaData{PathInSchema: []string{"leaf"}, DataPageOffset: 0, NumValues: 1, Type: format.Type_INT64, Codec: format.CompressionCodec_UNCOMPRESSED}}},
 			}},
 		}
-		sh := newSchemaHandlerWithPath("bogus") // MapIndex includes root.bogus
-		cb := &ColumnBufferType{Footer: footer, SchemaHandler: sh, PathStr: common.PathToStr([]string{"root", "bogus"}), DataTableNumRows: -1}
+		sh := newSchemaHandlerWithPath("bogus")
+		cb := &ColumnBufferType{Footer: footer, SchemaHandler: sh, index: 1, DataTableNumRows: -1}
 
 		_, _, err := cb.ReadRows(1)
 		require.Error(t, err)
@@ -458,7 +416,7 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 			}},
 		}
 		sh := newSchemaHandlerWithPath("bogus")
-		cb := &ColumnBufferType{Footer: footer, SchemaHandler: sh, PathStr: common.PathToStr([]string{"root", "bogus"}), DataTableNumRows: -1}
+		cb := &ColumnBufferType{Footer: footer, SchemaHandler: sh, index: 1, DataTableNumRows: -1}
 
 		_, err := cb.SkipRows(1)
 		require.Error(t, err)
@@ -468,12 +426,10 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 	t.Run("gettype_error_on_corrupted_schema", func(t *testing.T) {
 		mockFile := newMockColumnBufferFileReader([]byte{})
 		footer := &format.FileMetaData{RowGroups: []*format.RowGroup{}}
-		sh := &schema.SchemaHandler{
-			SchemaElements: []*format.SchemaElement{{Name: "root"}, {Name: "badfield"}}, // No Type set
-			MapIndex:       map[string]int32{common.PathToStr([]string{"root", "badfield"}): 1},
-		}
+		sh := newSchemaHandlerWithPath("badfield")
+		sh.SchemaElements[1].Type = nil
 
-		cb, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, sh, common.PathToStr([]string{"root", "badfield"}), nil)
+		cb, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, sh, columnpath.Path{"badfield"}, nil)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "corrupt or unsupported schema")
 		require.Nil(t, cb)
@@ -486,7 +442,7 @@ func TestNewColumnBuffer_EdgeCases(t *testing.T) {
 
 		cb := &ColumnBufferType{
 			r: mockFile, fileSize: mockFile.Size(), Footer: footer, SchemaHandler: sh,
-			PathStr: common.PathToStr([]string{"root", "leaf"}), DataTableNumRows: -1, RowGroupIndex: 0,
+			index: 1, DataTableNumRows: -1, RowGroupIndex: 0,
 		}
 
 		err := cb.NextRowGroup()
@@ -514,7 +470,7 @@ func TestNewColumnBuffer_ExternalFilePathRejected(t *testing.T) {
 	}
 	sh := newSchemaHandlerWithPath("leaf")
 
-	cb, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, sh, common.PathToStr([]string{"root", "leaf"}), nil)
+	cb, err := NewColumnBuffer(mockFile, mockFile.Size(), footer, sh, columnpath.Path{"leaf"}, nil)
 	require.ErrorContains(t, err, `external column chunk "external.parquet" is not supported`)
 	require.Nil(t, cb)
 }
@@ -566,7 +522,7 @@ func newDictionaryOnlyChunkBuffer(t *testing.T) *ColumnBufferType {
 			}}},
 		}},
 	}
-	cb, err := NewColumnBuffer(bytes.NewReader(dictionaryBytes), int64(len(dictionaryBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(bytes.NewReader(dictionaryBytes), int64(len(dictionaryBytes)), footer, src.SchemaHandler, src.SchemaHandler.Columns()[0], nil)
 	require.NoError(t, err)
 	return cb
 }
@@ -616,7 +572,7 @@ func newTruncatedChunkBuffer(t *testing.T) *ColumnBufferType {
 			{NumRows: 5, Columns: []*format.ColumnChunk{chunkFor(md, 0, 5, int64(len(pageBytes)))}},
 		},
 	}
-	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+	cb, err := NewColumnBuffer(bytes.NewReader(pageBytes), int64(len(pageBytes)), footer, src.SchemaHandler, src.SchemaHandler.Columns()[0], nil)
 	require.NoError(t, err)
 	return cb
 }
@@ -638,9 +594,8 @@ func TestNextRowGroup_NilColumnMetaData(t *testing.T) {
 	pf := bytes.NewReader([]byte("PAR1\x00\x00\x00\x00PAR1"))
 
 	require.NotPanics(t, func() {
-		// Unmatched path: the nil-metadata chunk is skipped, yielding a
-		// "column not found" error rather than a panic.
-		_, err := NewColumnBuffer(pf, pf.Size(), footer, sh, "Parquet_go_root\x01Missing", nil)
+		// The nil-metadata chunk is skipped, yielding a "column not found" error rather than a panic.
+		_, err := NewColumnBuffer(pf, pf.Size(), footer, sh, columnpath.Path{"col"}, nil)
 		require.Error(t, err)
 	})
 }
@@ -654,7 +609,7 @@ func TestNewColumnBufferFirstRowGroupErrorNamesColumn(t *testing.T) {
 	footer := &format.FileMetaData{RowGroups: []*format.RowGroup{{Columns: []*format.ColumnChunk{{
 		MetaData: &format.ColumnMetaData{PathInSchema: []string{"b"}, TotalCompressedSize: -1},
 	}}}}}
-	_, err = NewColumnBuffer(newMockColumnBufferFileReader(nil), 0, footer, sh, sh.ValueColumns[0], nil)
+	_, err = NewColumnBuffer(newMockColumnBufferFileReader(nil), 0, footer, sh, sh.Columns()[0], nil)
 	require.EqualError(t, err, "column b: advance to first row group: column chunk compressed size is negative: -1")
 }
 
@@ -748,7 +703,7 @@ func TestColumnChunksMatchByPosition(t *testing.T) {
 			t.Run("standalone", func(t *testing.T) {
 				pr := open(t, nil)
 				want := [][]any{{int64(1), int64(2), int64(3)}, {"a", "b", "c"}}
-				for i, path := range pr.SchemaHandler.ValueColumns {
+				for i, path := range pr.SchemaHandler.Columns() {
 					cb, err := NewColumnBuffer(pr.r, pr.fileSize, pr.Footer, pr.SchemaHandler, path, nil)
 					require.NoError(t, err)
 					table, _, err := cb.ReadRows(3)
@@ -885,7 +840,7 @@ func TestColumnChunksMatchByPositionErrors(t *testing.T) {
 				require.NoError(t, err)
 				defer func() { _ = pr.ReadStop(context.Background()) }()
 				tc.mutate(pr.Footer.RowGroups[rowGroup])
-				cb, err := NewColumnBuffer(pr.r, pr.fileSize, pr.Footer, pr.SchemaHandler, pr.SchemaHandler.ValueColumns[1], nil)
+				cb, err := NewColumnBuffer(pr.r, pr.fileSize, pr.Footer, pr.SchemaHandler, pr.SchemaHandler.Columns()[1], nil)
 				if err == nil {
 					_, _, err = cb.ReadRows(3)
 				}
@@ -938,7 +893,7 @@ func TestMissingColumnChunk(t *testing.T) {
 						{NumRows: 2, Columns: []*format.ColumnChunk{missing}},
 					},
 				}
-				cb, err := NewColumnBuffer(bytes.NewReader(page), size, footer, src.SchemaHandler, src.SchemaHandler.ValueColumns[0], nil)
+				cb, err := NewColumnBuffer(bytes.NewReader(page), size, footer, src.SchemaHandler, src.SchemaHandler.Columns()[0], nil)
 				require.NoError(t, err)
 				return cb
 			}
@@ -971,11 +926,17 @@ func TestStandaloneDuplicateLeaves(t *testing.T) {
 	pr, err := NewParquetColumnReader(t.Context(), bytes.NewReader(data), int64(len(data)))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
-	for i, path := range pr.SchemaHandler.ValueColumns {
-		cb, err := NewColumnBuffer(bytes.NewReader(data), int64(len(data)), pr.Footer, pr.SchemaHandler, path, nil)
+	// A path names a column, so the two named Foo open only by position.
+	for i := range int64(2) {
+		values, _, _, err := pr.ReadColumnByIndex(t.Context(), i, 1)
 		require.NoError(t, err)
-		table, _, err := cb.ReadRows(1)
-		require.NoError(t, err)
-		require.Equal(t, []any{int32(i + 1)}, table.Values)
+		require.Equal(t, []any{int32(i + 1)}, values)
 	}
+	_, err = NewColumnBuffer(bytes.NewReader(data), int64(len(data)), pr.Footer, pr.SchemaHandler, columnpath.Path{"Foo"}, nil)
+	require.ErrorContains(t, err, "column Foo matches several file columns")
+	cb, err := NewColumnBuffer(bytes.NewReader(data), int64(len(data)), pr.Footer, pr.SchemaHandler, columnpath.Path{"Bar"}, nil)
+	require.NoError(t, err)
+	table, _, err := cb.ReadRows(1)
+	require.NoError(t, err)
+	require.Equal(t, []any{int32(3)}, table.Values)
 }

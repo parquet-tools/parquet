@@ -26,12 +26,12 @@ func (pr *ParquetReader) Reset(ctx context.Context) error {
 	closeColumnBuffers(pr.ColumnBuffers)
 	pr.releaseAllPrefetchedChunks()
 	pr.noColumnRowsRead = 0
-	for pathStr := range pr.ColumnBuffers {
-		newCB, err := pr.newColumnBuffer(pathStr)
+	for leaf := range pr.ColumnBuffers {
+		newCB, err := pr.newColumnBuffer(leaf)
 		if err != nil {
-			return fmt.Errorf("%w: recreate column buffer for %s: %w", ErrResetRequired, columnDisplayName(pr.SchemaHandler, pathStr), err)
+			return fmt.Errorf("%w: recreate column buffer for %s: %w", ErrResetRequired, pr.leafName(leaf), err)
 		}
-		pr.ColumnBuffers[pathStr] = newCB
+		pr.ColumnBuffers[leaf] = newCB
 	}
 	pr.resetRequired, pr.rowResetRequired = false, false
 	return nil
@@ -58,7 +58,7 @@ func (pr *ParquetReader) ReadStop(ctx context.Context) error {
 	return errors.Join(ctx.Err(), closeErr)
 }
 
-func closeColumnBuffers(buffers map[string]*ColumnBufferType) {
+func closeColumnBuffers(buffers map[int]*ColumnBufferType) {
 	for _, cb := range buffers {
 		closeColumnBuffer(cb)
 	}

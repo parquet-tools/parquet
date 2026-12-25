@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
 )
 
@@ -19,6 +18,7 @@ func (sh *SchemaHandler) indexNames() {
 	}
 	sh.parents = make([]int32, len(sh.SchemaElements))
 	sh.childNames = make([]map[string]int32, len(sh.SchemaElements))
+	sh.childGoNames = make([]map[string]int32, len(sh.SchemaElements))
 	for i := range sh.parents {
 		sh.parents[i] = -1
 	}
@@ -27,11 +27,13 @@ func (sh *SchemaHandler) indexNames() {
 			continue
 		}
 		names := make(map[string]int32, len(children))
+		goNames := make(map[string]int32, len(children))
 		for _, child := range children {
 			sh.parents[child] = int32(parent)
 			if int(child) >= len(sh.Infos) || sh.Infos[child] == nil {
 				continue
 			}
+			goNames[sh.Infos[child].InName] = child
 			name := sh.Infos[child].ExName
 			if _, shared := names[name]; shared {
 				names[name] = sharedName
@@ -40,6 +42,7 @@ func (sh *SchemaHandler) indexNames() {
 			}
 		}
 		sh.childNames[parent] = names
+		sh.childGoNames[parent] = goNames
 	}
 	sh.indexLeaves()
 }
@@ -163,25 +166,36 @@ func Children(sh *SchemaHandler, index int32) []int32 {
 	return sh.childrenMap[index]
 }
 
+// Ancestry returns the indexes of the elements from the root down to index, or nil for no element.
+func Ancestry(sh *SchemaHandler, index int32) []int32 {
+	if sh == nil || index < 0 || int(index) >= len(sh.parents) {
+		return nil
+	}
+	depth := 0
+	for i := index; i >= 0; i = sh.parents[i] {
+		depth++
+	}
+	chain := make([]int32, depth)
+	for i := index; i >= 0; i = sh.parents[i] {
+		depth--
+		chain[depth] = i
+	}
+	return chain
+}
+
+// GoChild returns the child of the group at index whose Go name, the struct field it binds to, is name.
+func GoChild(sh *SchemaHandler, index int32, name string) (int32, bool) {
+	if sh == nil || index < 0 || int(index) >= len(sh.childGoNames) {
+		return -1, false
+	}
+	child, ok := sh.childGoNames[index][name]
+	return child, ok
+}
+
 // Parent returns the index of the parent of the element at index, or -1 for the root or no element.
 func Parent(sh *SchemaHandler, index int32) int32 {
 	if sh == nil || index < 0 || int(index) >= len(sh.parents) {
 		return -1
 	}
 	return sh.parents[index]
-}
-
-// DisplayPath formats the element at internal path inPath by its file names, or inPath itself if sh has no such element.
-func DisplayPath(sh *SchemaHandler, inPath string) string {
-	if sh != nil {
-		if index, ok := sh.MapIndex[inPath]; ok {
-			if index == 0 && len(sh.Infos) > 0 && sh.Infos[0] != nil {
-				return columnpath.Format([]string{sh.Infos[0].ExName})
-			}
-			if path := ColumnPath(sh, index); path != nil {
-				return path.String()
-			}
-		}
-	}
-	return columnpath.Format(common.StrToPath(inPath))
 }
