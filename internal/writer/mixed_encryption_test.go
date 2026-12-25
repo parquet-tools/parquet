@@ -15,6 +15,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/reader"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // mixedRecord has a column-key name with an encrypted bloom filter between two plaintext
@@ -782,9 +783,18 @@ func TestEncryptedWriterColumnOrdinalLimit(t *testing.T) {
 	const limit = 1 << 15
 	pw, _, err := createTestParquetWriter(new(encryptedWriterRecord), WithFooterKey([]byte("0123456789abcdef")))
 	require.NoError(t, err)
-	pw.SchemaHandler.ValueColumns = make([]string, limit+1)
+	wide := func(columns int) *schema.SchemaHandler {
+		elements := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(columns))}}
+		for i := range columns {
+			elements = append(elements, &format.SchemaElement{Name: fmt.Sprintf("c%d", i), Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(format.FieldRepetitionType_REQUIRED)})
+		}
+		sh, err := schema.NewSchemaHandlerFromSchemaList(elements)
+		require.NoError(t, err)
+		return sh
+	}
+	pw.SchemaHandler = wide(limit + 1)
 	require.ErrorContains(t, pw.validateEncryptionColumnKeys(), "column ordinal 32768")
-	pw.SchemaHandler.ValueColumns = pw.SchemaHandler.ValueColumns[:limit]
+	pw.SchemaHandler = wide(limit)
 	require.NoError(t, pw.validateEncryptionColumnKeys())
 }
 

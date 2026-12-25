@@ -1,7 +1,6 @@
 package marshal
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -276,60 +275,59 @@ func TestReconstructElementVariant(t *testing.T) {
 }
 
 func TestShreddedValue(t *testing.T) {
-	path := func(names ...string) string {
-		return strings.Join(append([]string{"Root", "Var"}, names...), common.ParGoPathDelimiter)
-	}
-	date, unsigned := format.Type_INT32, format.Type_INT32
-	sh := &schema.SchemaHandler{
-		MapIndex: map[string]int32{path("Typed_value"): 1, path("TypedValue"): 2, path("Value"): 3, path("Group", "typed_value"): 4},
-		SchemaElements: []*format.SchemaElement{
-			{Name: "Root"},
-			{Name: "typed_value", Type: &date, LogicalType: &format.LogicalType{DATE: format.NewDateType()}},
-			{Name: "typed_value", Type: &unsigned, LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32}}},
-			{Name: "value"},
-			{Name: "typed_value"},
-		},
-	}
+	int32Type, byteArray := format.Type_INT32, format.Type_BYTE_ARRAY
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{
+		{Name: "root", NumChildren: common.ToPtr(int32(1))},
+		{Name: "var", NumChildren: common.ToPtr(int32(4))},
+		{Name: "typed_value", Type: &int32Type, LogicalType: &format.LogicalType{DATE: format.NewDateType()}},
+		{Name: "TypedValue", Type: &int32Type, LogicalType: &format.LogicalType{INTEGER: &format.IntType{BitWidth: 32}}},
+		{Name: "value", Type: &byteArray},
+		{Name: "group", NumChildren: common.ToPtr(int32(1))},
+		{Name: "typed_value", Type: &int32Type},
+	})
+	require.NoError(t, err)
+	// Leaves: var.typed_value, var.TypedValue, var.value and var.group.typed_value, which loses its type.
+	sh.SchemaElements[6].Type = nil
+	const typedLeaf, unsignedLeaf, valueLeaf, untypedLeaf = 0, 1, 2, 3
 	encodedDate := types.Variant{Value: []byte{0x2c, 0x42, 0x4e, 0x00, 0x00}}
 	r := &variantReconstructor{SchemaHandler: sh}
-	require.NoError(t, r.indexShreddedPrimitive(path("Typed_value")))
-	require.NoError(t, r.indexShreddedPrimitive(path("Value")))
+	require.NoError(t, r.indexShreddedPrimitive(typedLeaf))
+	require.NoError(t, r.indexShreddedPrimitive(valueLeaf))
 	require.Len(t, r.primitives, 1)
 
 	tests := map[string]struct {
-		path string
+		leaf int
 		val  any
 		want any
 	}{
-		"date":           {path: path("Typed_value"), val: int32(20034), want: encodedDate},
-		"null_date":      {path: path("Typed_value")},
-		"repeated_dates": {path: path("Typed_value"), val: []any{int32(20034), nil}, want: []any{encodedDate, nil}},
-		"not_typed":      {path: path("Value"), val: int32(20034), want: int32(20034)},
+		"date":           {leaf: typedLeaf, val: int32(20034), want: encodedDate},
+		"null_date":      {leaf: typedLeaf},
+		"repeated_dates": {leaf: typedLeaf, val: []any{int32(20034), nil}, want: []any{encodedDate, nil}},
+		"not_typed":      {leaf: valueLeaf, val: int32(20034), want: int32(20034)},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := r.shreddedValue(tc.path, tc.val)
+			got, err := r.shreddedValue(tc.leaf, tc.val)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got)
 		})
 	}
 
 	refused := map[string]struct {
-		path    string
+		leaf    int
 		message string
 	}{
-		"unsigned":         {path("TypedValue"), "typed_value column Root.Var.TypedValue: INT32 IntType({BitWidth:32 IsSigned:false}) is not a type"},
-		"no_physical_type": {path("Group", "typed_value"), "without a physical type"},
-		"no_element":       {path("Missing", "typed_value"), "without a physical type"},
+		"unsigned":         {unsignedLeaf, "typed_value column var.TypedValue: INT32 IntType({BitWidth:32 IsSigned:false}) is not a type"},
+		"no_physical_type": {untypedLeaf, "without a physical type"},
 	}
 	for name, tc := range refused {
 		t.Run("refused_"+name, func(t *testing.T) {
-			require.ErrorContains(t, (&variantReconstructor{SchemaHandler: sh}).indexShreddedPrimitive(tc.path), tc.message)
+			require.ErrorContains(t, (&variantReconstructor{SchemaHandler: sh}).indexShreddedPrimitive(tc.leaf), tc.message)
 		})
 	}
 
 	t.Run("bad_value", func(t *testing.T) {
-		_, err := r.shreddedValue(path("Typed_value"), []any{int64(1)})
+		_, err := r.shreddedValue(typedLeaf, []any{int64(1)})
 		require.ErrorContains(t, err, "int64 is not a DATE")
 	})
 }

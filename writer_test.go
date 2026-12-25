@@ -640,13 +640,8 @@ func TestWriterOwnsSchema(t *testing.T) {
 				schema.SchemaElements[1].LogicalType = &format.LogicalType{STRING: format.NewStringType()}
 				footer.Schema[0].NumChildren = nil
 				schema.Infos[1].ExName = "changed"
-				clear(schema.MapIndex)
-				clear(schema.PathMap.Children)
-				schema.ValueColumns[0] = "changed"
 				require.Equal(t, format.Type_INT32, w.Footer().Schema[1].GetType())
-				require.NotEmpty(t, w.Schema().MapIndex)
-				require.NotEmpty(t, w.Schema().PathMap.Children)
-				require.NotEqual(t, "changed", w.Schema().ValueColumns[0])
+				require.Equal(t, []parquet.ColumnPath{{"x"}}, w.Schema().Columns())
 				if n == 2 {
 					require.NoError(t, w.Flush(ctx))
 				}

@@ -24,6 +24,30 @@ type footerRenamedColumnRecord struct {
 	ColL1 string `parquet:"name=col_l1, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
+// footerCaseSiblingsRecord has two columns whose names differ only in case.
+type footerCaseSiblingsRecord struct {
+	Lower int32 `parquet:"name=foo, type=INT32"`
+	Upper int32 `parquet:"name=Foo, type=INT32"`
+}
+
+type footerSelectedRecord struct {
+	Selected int32 `parquet:"name=Foo, type=INT32"`
+}
+
+// writeFooterTestParquet writes rows of obj's schema to an in-memory file.
+func writeFooterTestParquet(t *testing.T, obj any, rows ...any) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(context.Background(), &buf, obj, writer.WithNP(1))
+	require.NoError(t, err)
+	for _, row := range rows {
+		require.NoError(t, pw.Write(context.Background(), row))
+	}
+	require.NoError(t, pw.WriteStop(context.Background()))
+	return buf.Bytes()
+}
+
 func TestNewParquetReaderFooterPathInSchemaPreservesExternalNames(t *testing.T) {
 	data := writeFooterRenamedColumnParquet(t)
 

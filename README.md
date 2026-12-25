@@ -233,12 +233,9 @@ Encryption-related options are covered in [Encryption](#encryption).
 
 A reader schema may select a subset of columns; see [Reading a Subset of Columns](#reading-a-subset-of-columns).
 
-A row group's column chunks follow the file schema's leaves in order, as the format requires, so the reader takes each column's chunk from its leaf's position rather than from the chunk's stored `path_in_schema`, like `InternalFooter`. A row group whose chunk count differs from the file's leaf count fails the read. `ReadColumnIndex` also checks page bounds against the leaf at the chunk's position, for every column.
+A row group's column chunks follow the file schema's leaves in order, as the format requires, so the reader takes each column's chunk from its leaf's position rather than from the chunk's stored `path_in_schema`. A row group whose chunk count differs from the file's leaf count fails the read. `ReadColumnIndex` also checks page bounds against the leaf at the chunk's position, for every column.
 
-Reader footers expose schema and column paths as stored in the Parquet file. Use `InternalFooter()` on a `Reader` or `ColumnReader` when a tool needs a copy with internal Go schema names:
-
-- Columns outside a projected reader schema keep their file names.
-- It returns an error when the converted names would be ambiguous, such as two siblings sharing a name.
+Reader footers expose schema and column paths as stored in the Parquet file.
 
 The Parquet footer’s `created_by` field defaults to `github.com/parquet-tools/parquet`. To record your application’s name, version, and build hash, pass `parquet.WithCreatedBy` to the typed, CSV, or JSON writer constructor. The value must be a nonblank UTF-8 string.
 
@@ -365,6 +362,8 @@ Readers check footer tree completeness even when a struct, JSON schema, or schem
 - `PARGO_PREFIX_` is reserved and should not be used as a field prefix.
 - A column path is a `parquet.ColumnPath`: the Parquet field names below the schema root, one per component, such as `parquet.ColumnPath{"customer", "id"}`. A name may contain `.` or any other character and stays one component.
 - `ReadColumnByPath`, `SkipRowsByPath`, `BloomFilterCheck`, `BloomFilterSize`, `SetDistinctCount`, `WithColumnKey` and `WithColumnEncrypted` take a `ColumnPath`. They match Parquet names only, never Go field names, and the path leaves out the root.
+- A `SchemaHandler` also finds its elements by `ColumnPath`. `Columns()` lists each leaf column's path in schema order, the order `ReadColumnByIndex` counts.
+- `Lookup(path)` returns an element's index in `SchemaElements`, `Path(index)` its path, and `Children(index)` its children. `MaxDefinitionLevel(path)`, `MaxRepetitionLevel(path)` and `VariantSchema(path)` describe the column or group at a path.
 - Column errors use external Parquet names joined by dots, quoting empty names and names containing whitespace, dots, double quotes, or backslashes. Non-printable characters and invalid UTF-8 bytes appear as Go string escapes inside quotes. For example, `customer.id` identifies the field `id` inside `customer`, while `"customer.id"` identifies a single field with a literal dot in its name.
 - `UNKNOWN` columns represent always-null columns per the Parquet spec. The Go field must be `*int32` with `repetitiontype=OPTIONAL`. The writer rejects any non-nil value with an error. For a well-formed file every read returns `nil`; a malformed file that stores a non-null INT32 value in an UNKNOWN column will have that value returned as-is.
 
@@ -958,12 +957,12 @@ When a reader infers its schema or a writer takes `[]*format.SchemaElement`, eac
 
 If siblings have identical file names, an inferred reader keeps both fields:
 
-- If the repeated file name is also a Go field name, every occurrence gets a suffix. For example, two `Foo` columns become `Foo_1` and `Foo_2` when those names are available, and `InternalFooter` uses the same distinct Go names.
+- If the repeated file name is also a Go field name, every occurrence gets a suffix. For example, two `Foo` columns become `Foo_1` and `Foo_2` when those names are available.
 - A column path is ambiguous only when several columns share all of it. Under two groups named `g`, `ColumnPath{"g", "a"}` and `ColumnPath{"g", "b"}` still name one column each.
 - An ambiguous path returns `ErrSchemaMismatch` for column reads and skips, Bloom filter lookups, column keys, and typed projections that select it. A projection can still read other columns.
 - Read the columns an ambiguous path names by their zero-based leaf positions with `ReadColumnByIndex` and `SkipRowsByIndex`. Each position has its own cursor.
 
-Inferred structs keep the original file names as JSON tags. The generated Go names serve as field names for a schema-element writer and in `InternalFooter`. Column paths take file names only, so a generated name such as `Foo_1` reaches no column.
+Inferred structs keep the original file names as JSON tags. The generated Go names serve as field names for a schema-element writer. Column paths take file names only, so a generated name such as `Foo_1` reaches no column.
 
 For large files, read in chunks rather than loading all rows at once. `Reader.Rows` yields rows one at a time, fetching `WithBatchSize` rows (default 256) per batch; breaking out of the loop or cancelling its context stops it, and rows already fetched stay buffered for the next `Read`, `Rows`, or `SkipRows`. `Reader.Read` fills a slice the caller sizes:
 

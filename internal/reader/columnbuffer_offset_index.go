@@ -214,7 +214,7 @@ func (cbt *ColumnBufferType) readIndexedDictionary() (*layout.Page, error) {
 		decryptor.PageOrdinal, decryptor.PastDictionary = 0, false
 		options.Decryptor = &decryptor
 	}
-	page, err := layout.ReadPageRawData(transport, cbt.SchemaHandler, cbt.readMetaData(), &options)
+	page, err := layout.ReadPageRawData(transport, cbt.SchemaHandler, cbt.index, cbt.readMetaData(), &options)
 	if err != nil {
 		return nil, fmt.Errorf("read dictionary page: %w", pageError(err))
 	}

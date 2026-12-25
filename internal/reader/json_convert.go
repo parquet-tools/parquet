@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
@@ -16,7 +15,6 @@ import (
 type jsonConverter struct {
 	enforceUTF8      bool
 	valueMode        types.ValueMode
-	schemaCache      sync.Map                // map[string]*format.SchemaElement
 	fieldCache       sync.Map                // map[reflect.Type]map[string]fieldInfo
 	geospatialConfig *types.GeospatialConfig // nil means use default
 }
@@ -56,15 +54,20 @@ func ConvertToJSONFriendly(data any, schemaHandler *schema.SchemaHandler, opts .
 	if !converter.valueMode.IsValid() {
 		return nil, fmt.Errorf("%w %d", types.ErrUnsupportedValueMode, int(converter.valueMode))
 	}
-	var rootPath string
-	if schemaHandler != nil {
-		rootPath = schemaHandler.GetRootInName()
+	// Every node comes from the handler's indexes, so they must still match its elements.
+	if err := schema.CheckIndexes(schemaHandler); err != nil {
+		return nil, err
+	}
+	// The data sits at the root, or with no schema at no element, which passes values through.
+	root := int32(-1)
+	if schemaHandler != nil && len(schemaHandler.SchemaElements) > 0 {
+		root = 0
 	}
 	val := reflect.ValueOf(data)
 	if val.IsValid() && (val.Kind() == reflect.Slice || val.Kind() == reflect.Array) {
 		rows := make([]any, val.Len())
 		for i := range val.Len() {
-			converted, err := convertValueToJSONFriendlyWithContext(val.Index(i), schemaHandler, rootPath, converter)
+			converted, err := convertValueToJSONFriendlyWithContext(val.Index(i), schemaHandler, root, converter)
 			if err != nil {
 				return nil, fmt.Errorf("convert row %d: %w", i, err)
 			}
@@ -72,11 +75,11 @@ func ConvertToJSONFriendly(data any, schemaHandler *schema.SchemaHandler, opts .
 		}
 		return rows, nil
 	}
-	return convertValueToJSONFriendlyWithContext(val, schemaHandler, rootPath, converter)
+	return convertValueToJSONFriendlyWithContext(val, schemaHandler, root, converter)
 }
 
-// convertValueToJSONFriendlyWithContext recursively converts a value to JSON-friendly format with caching context
-func convertValueToJSONFriendlyWithContext(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (any, error) {
+// convertValueToJSONFriendlyWithContext recursively converts a value at the element at node, -1 for none, to JSON-friendly format
+func convertValueToJSONFriendlyWithContext(val reflect.Value, schemaHandler *schema.SchemaHandler, node int32, converter *jsonConverter) (any, error) {
 	if !val.IsValid() {
 		return nil, nil
 	}
@@ -86,43 +89,36 @@ func convertValueToJSONFriendlyWithContext(val reflect.Value, schemaHandler *sch
 		if val.IsNil() {
 			return nil, nil
 		}
-		return convertValueToJSONFriendlyWithContext(val.Elem(), schemaHandler, pathPrefix, converter)
+		return convertValueToJSONFriendlyWithContext(val.Elem(), schemaHandler, node, converter)
 
 	case reflect.Pointer:
 		if val.IsNil() {
 			return nil, nil
 		}
-		return convertValueToJSONFriendlyWithContext(val.Elem(), schemaHandler, pathPrefix, converter)
+		return convertValueToJSONFriendlyWithContext(val.Elem(), schemaHandler, node, converter)
 
 	case reflect.Slice:
-		primitive, err := isPrimitiveByteSlice(val, schemaHandler, pathPrefix, converter)
-		if err != nil {
-			return nil, err
+		if isPrimitiveByteSlice(val, schemaHandler, node) {
+			return convertPrimitiveToJSONFriendly(val, schemaHandler, node, converter)
 		}
-		if primitive {
-			return convertPrimitiveToJSONFriendly(val, schemaHandler, pathPrefix, converter)
-		}
-		return convertSliceToJSONFriendly(val, schemaHandler, pathPrefix, converter)
+		return convertSliceToJSONFriendly(val, schemaHandler, node, converter)
 
 	case reflect.Map:
-		return convertMapToJSONFriendly(val, schemaHandler, pathPrefix, converter)
+		return convertMapToJSONFriendly(val, schemaHandler, node, converter)
 
 	case reflect.Struct:
-		return convertStructToJSONFriendly(val, schemaHandler, pathPrefix, converter)
+		return convertStructToJSONFriendly(val, schemaHandler, node, converter)
 
 	default:
-		return convertPrimitiveToJSONFriendly(val, schemaHandler, pathPrefix, converter)
+		return convertPrimitiveToJSONFriendly(val, schemaHandler, node, converter)
 	}
 }
 
 // convertSliceToJSONFriendly optimized slice conversion
-func convertSliceToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (any, error) {
-	elementPath, listPath, err := listElementPath(schemaHandler, pathPrefix, converter)
-	if err != nil {
-		return nil, err
-	}
-	if listPath == "" {
-		return convertSliceElements(val, schemaHandler, elementPath, converter)
+func convertSliceToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHandler, node int32, converter *jsonConverter) (any, error) {
+	element, inner := listElementNodes(schemaHandler, node)
+	if inner < 0 {
+		return convertSliceElements(val, schemaHandler, element, converter)
 	}
 	// A REPEATED LIST has two slices at one node: this is its repetition, and each element is a LIST.
 	result := make([]any, val.Len())
@@ -132,10 +128,11 @@ func convertSliceToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaH
 			elem = elem.Elem()
 		}
 		var converted any
+		var err error
 		if elem.Kind() == reflect.Slice {
-			converted, err = convertSliceElements(elem, schemaHandler, listPath, converter)
+			converted, err = convertSliceElements(elem, schemaHandler, inner, converter)
 		} else {
-			converted, err = convertValueToJSONFriendlyWithContext(elem, schemaHandler, elementPath, converter)
+			converted, err = convertValueToJSONFriendlyWithContext(elem, schemaHandler, element, converter)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("convert list element %d: %w", i, err)
@@ -146,7 +143,7 @@ func convertSliceToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaH
 }
 
 // convertSliceElements converts each element of val at elementPath.
-func convertSliceElements(val reflect.Value, schemaHandler *schema.SchemaHandler, elementPath string, converter *jsonConverter) (any, error) {
+func convertSliceElements(val reflect.Value, schemaHandler *schema.SchemaHandler, elementPath int32, converter *jsonConverter) (any, error) {
 	result := make([]any, val.Len())
 	for i := range val.Len() {
 		converted, err := convertValueToJSONFriendlyWithContext(val.Index(i), schemaHandler, elementPath, converter)
@@ -173,27 +170,10 @@ func FormatJSONMapKey(key any) (string, error) {
 }
 
 // convertMapToJSONFriendly optimized map conversion
-func convertMapToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (any, error) {
+func convertMapToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHandler, node int32, converter *jsonConverter) (any, error) {
 	result := make(map[string]any)
-	var keyPath, valuePath string
-
-	if pathPrefix != "" {
-		var builder strings.Builder
-		builder.WriteString(pathPrefix)
-		builder.WriteString(common.ParGoPathDelimiter)
-		builder.WriteString("Key_value")
-		builder.WriteString(common.ParGoPathDelimiter)
-		builder.WriteString("Key")
-		keyPath = builder.String()
-
-		builder.Reset()
-		builder.WriteString(pathPrefix)
-		builder.WriteString(common.ParGoPathDelimiter)
-		builder.WriteString("Key_value")
-		builder.WriteString(common.ParGoPathDelimiter)
-		builder.WriteString("Value")
-		valuePath = builder.String()
-	}
+	keyValue := goChild(schemaHandler, node, "Key_value")
+	keyPath, valuePath := goChild(schemaHandler, keyValue, "Key"), goChild(schemaHandler, keyValue, "Value")
 
 	for _, key := range val.MapKeys() {
 		converted, err := convertValueToJSONFriendlyWithContext(key, schemaHandler, keyPath, converter)
@@ -215,7 +195,7 @@ func convertMapToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHan
 }
 
 // convertStructToJSONFriendly optimized struct conversion with field caching
-func convertStructToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (any, error) {
+func convertStructToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHandler, node int32, converter *jsonConverter) (any, error) {
 	valType := val.Type()
 
 	// Special handling for types.Variant: decode the variant binary data
@@ -229,7 +209,7 @@ func convertStructToJSONFriendly(val reflect.Value, schemaHandler *schema.Schema
 	}
 
 	// A MAP without a value renders as its keys, as PyArrow and Polars read it.
-	keys, ok, err := keyOnlyMapKeys(val, schemaHandler, pathPrefix, converter)
+	keys, ok, err := keyOnlyMapKeys(val, schemaHandler, node, converter)
 	if err != nil {
 		return nil, err
 	}
@@ -238,13 +218,8 @@ func convertStructToJSONFriendly(val reflect.Value, schemaHandler *schema.Schema
 	}
 
 	// A two-level list group renders as its values, not as an object wrapping them.
-	oldList, err := isOldListStruct(val, schemaHandler, pathPrefix, converter)
-	if err != nil {
-		return nil, err
-	}
-	if oldList {
-		fieldPath := pathPrefix + common.ParGoPathDelimiter + valType.Field(0).Name
-		return convertValueToJSONFriendlyWithContext(val.Field(0), schemaHandler, fieldPath, converter)
+	if element, ok := oldListElement(val, schemaHandler, node); ok {
+		return convertValueToJSONFriendlyWithContext(val.Field(0), schemaHandler, element, converter)
 	}
 
 	result := make(map[string]any)
@@ -279,12 +254,7 @@ func convertStructToJSONFriendly(val reflect.Value, schemaHandler *schema.Schema
 			continue
 		}
 
-		fieldPath := field.Name
-		if pathPrefix != "" {
-			fieldPath = pathPrefix + common.ParGoPathDelimiter + fieldPath
-		}
-
-		converted, err := convertValueToJSONFriendlyWithContext(fieldVal, schemaHandler, fieldPath, converter)
+		converted, err := convertValueToJSONFriendlyWithContext(fieldVal, schemaHandler, goChild(schemaHandler, node, field.Name), converter)
 		if err != nil {
 			return nil, fmt.Errorf("convert field %s: %w", field.Name, err)
 		}
@@ -294,15 +264,8 @@ func convertStructToJSONFriendly(val reflect.Value, schemaHandler *schema.Schema
 }
 
 // convertPrimitiveToJSONFriendly optimized primitive conversion with schema caching
-func convertPrimitiveToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (any, error) {
-	if pathPrefix == "" {
-		return val.Interface(), nil
-	}
-
-	schemaElement, err := lookupSchemaElement(schemaHandler, pathPrefix, converter)
-	if err != nil {
-		return nil, err
-	}
+func convertPrimitiveToJSONFriendly(val reflect.Value, schemaHandler *schema.SchemaHandler, node int32, converter *jsonConverter) (any, error) {
+	schemaElement := lookupSchemaElement(schemaHandler, node)
 	// A group has no physical type, and a value sits at one only when rooted there.
 	if schemaElement == nil || schemaElement.Type == nil {
 		return val.Interface(), nil

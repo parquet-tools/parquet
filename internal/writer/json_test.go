@@ -1395,8 +1395,8 @@ func TestJSONWriterNulls(t *testing.T) {
 
 			pr, err := reader.NewParquetReader(context.Background(), bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil, reader.WithNP(1))
 			require.NoError(t, err)
-			columns := make([]column, len(pr.SchemaHandler.ValueColumns))
-			for i := range pr.SchemaHandler.ValueColumns {
+			columns := make([]column, len(pr.SchemaHandler.Columns()))
+			for i := range columns {
 				values, _, dls, err := pr.ReadColumnByIndex(context.Background(), int64(i), 10)
 				require.NoError(t, err)
 				columns[i] = column{values, dls}

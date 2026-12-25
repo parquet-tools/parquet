@@ -90,16 +90,9 @@ func TestUnmarshal_PanicZeroValue(t *testing.T) {
 	schemaHandler, err := schema.NewSchemaHandlerFromStruct(new(TestStruct))
 	require.NoError(t, err)
 
-	tableMap := map[string]*layout.Table{
-		"name": {
-			Path:             []string{"name"}, // Start with valid field, but we'll simulate corruption
-			Values:           []interface{}{"test_value"},
-			RepetitionLevels: []int32{0},
-			DefinitionLevels: []int32{0},
-		},
-	}
+	tables := []*layout.Table{column([]any{"test_value"}, []int32{0}, []int32{0})}
 	dst := (*any)(nil)
-	err = Unmarshal(&tableMap, 0, 1, dst, schemaHandler)
+	err = Unmarshal(tables, 0, 1, dst, schemaHandler)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "dstInterface must be a non-nil pointer")
 }
@@ -274,17 +267,7 @@ func TestUnmarshal_TypeConversionAndNilHandling(t *testing.T) {
 	require.NoError(t, err)
 
 	// Force a type conversion path: replace the value with int32 to trigger reflect.Value.Convert
-	// Locate the table whose last path segment is the field name "A"
-	var keyForA string
-	for k, tbl := range *tmap {
-		if len(tbl.Path) > 0 && tbl.Path[len(tbl.Path)-1] == "A" {
-			keyForA = k
-			break
-		}
-	}
-	require.NotEmpty(t, keyForA)
-
-	tblA := (*tmap)[keyForA]
+	tblA := tableAt(t, sh, tmap, "a")
 	require.Len(t, tblA.Values, 1)
 	tblA.Values[0] = int32(123) // different type than destination (int64)
 
@@ -314,26 +297,12 @@ func TestUnmarshal_FieldNotFound(t *testing.T) {
 	tmap, err := encodeRows([]any{src}, sh)
 	require.NoError(t, err)
 
-	// Field not found: mutate a table path to a non-existent field name to hit the error branch
-	// Find table for A and set its last path segment to a non-existing field
-	var keyForA string
-	for k, tbl := range *tmap {
-		if len(tbl.Path) > 0 && tbl.Path[len(tbl.Path)-1] == "A" {
-			keyForA = k
-			break
-		}
-	}
-	require.NotEmpty(t, keyForA)
-
-	tblA := (*tmap)[keyForA]
-	if len(tblA.Path) > 0 {
-		tblA.Path[len(tblA.Path)-1] = "NotExist"
-	}
+	// Field not found: give column a a Go name that binds to no field of Pair.
+	sh.Infos[elementAt(t, sh, "a")].InName = "NotExist"
 
 	dst := make([]Pair, 0)
 	err = Unmarshal(tmap, 0, 1, &dst, sh)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "name not in schema")
+	require.ErrorContains(t, err, `field "NotExist" not found in struct type`)
 }
 
 func TestUnmarshal_MapAndList_MultipleEntries(t *testing.T) {
@@ -401,19 +370,11 @@ func TestUnmarshal_MapPathMissingKeyValueComponent(t *testing.T) {
 	schemaHandler, err := schema.NewSchemaHandlerFromStruct(new(MapStruct))
 	require.NoError(t, err)
 
-	// Create a table with a malformed path that ends at the map without key/value
-	// This simulates corrupted data where the path is truncated
-	tableMap := &map[string]*layout.Table{
-		common.ParGoRootInName + ".M.Key_value": {
-			Path:             []string{common.ParGoRootInName, "M", "Key_value"}, // Missing "Key" or "Value" after Key_value
-			Values:           []any{"test_key"},
-			RepetitionLevels: []int32{0},
-			DefinitionLevels: []int32{3},
-		},
-	}
-
-	dst := make([]MapStruct, 0)
-	err = Unmarshal(tableMap, 0, 1, &dst, schemaHandler)
+	// A table read at the key_value group, which no leaf column is, has no key or value below the MAP.
+	state := &unmarshalState{schemaHandler: schemaHandler, mapRecords: map[any]*MapRecord{}, sliceRecords: map[any]*SliceRecord{}}
+	dst := []MapStruct{{}}
+	table := column([]any{"test_key"}, []int32{0}, []int32{3})
+	err = state.processTable(reflect.ValueOf(&dst).Elem(), elementAt(t, schemaHandler, "m.key_value"), table, 0, 1)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing key/value component after map")
 }
@@ -447,8 +408,8 @@ func TestUnmarshal_NestedTwoLevelList(t *testing.T) {
 			tmap, err := encodeRows(src, sh)
 			require.NoError(t, err)
 			// Both groups become LISTs whose repeated field is the element, as the spec's legacy rules read them.
-			for _, path := range []string{"L", "L" + common.ParGoPathDelimiter + "Inner"} {
-				idx := sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+path]
+			for _, path := range []string{"l", "l.inner"} {
+				idx := elementAt(t, sh, path)
 				annotate(sh.SchemaElements[idx])
 				_, ok := schema.LegacyListElement(sh, idx)
 				require.True(t, ok, path)
@@ -507,11 +468,11 @@ func TestUnmarshal_RepeatedCollectionGroup(t *testing.T) {
 	require.NoError(t, err)
 	tmap, err := encodeRows(src, sh)
 	require.NoError(t, err)
-	root := common.ParGoRootInName + common.ParGoPathDelimiter + "G" + common.ParGoPathDelimiter
-	sh.SchemaElements[sh.MapIndex[root+"Inner"]].ConvertedType = common.ToPtr(format.ConvertedType_LIST)
-	sh.SchemaElements[sh.MapIndex[root+"M"]].ConvertedType = common.ToPtr(format.ConvertedType_MAP)
-	require.True(t, schema.ReadsAsList(sh, sh.MapIndex[root+"Inner"]))
-	require.True(t, schema.ReadsAsMap(sh, sh.MapIndex[root+"M"]))
+	inner, m := elementAt(t, sh, "g.inner"), elementAt(t, sh, "g.m")
+	sh.SchemaElements[inner].ConvertedType = common.ToPtr(format.ConvertedType_LIST)
+	sh.SchemaElements[m].ConvertedType = common.ToPtr(format.ConvertedType_MAP)
+	require.True(t, schema.ReadsAsList(sh, inner))
+	require.True(t, schema.ReadsAsMap(sh, m))
 
 	dst := []inferred{}
 	require.NoError(t, Unmarshal(tmap, 0, len(src), &dst, sh))
@@ -537,17 +498,9 @@ func TestUnmarshal_NilOptionalValue(t *testing.T) {
 	schemaHandler, err := schema.NewSchemaHandlerFromStruct(new(TestStruct))
 	require.NoError(t, err)
 
-	path := []string{common.ParGoRootInName, "Value"}
-	tableMap := &map[string]*layout.Table{
-		common.PathToStr(path): {
-			Path:             path,
-			Values:           []any{nil, int32(7), nil},
-			RepetitionLevels: []int32{0, 0, 0},
-			DefinitionLevels: []int32{0, 1, 0},
-		},
-	}
+	tables := []*layout.Table{column([]any{nil, int32(7), nil}, []int32{0, 0, 0}, []int32{0, 1, 0})}
 	result := make([]TestStruct, 0)
-	require.NoError(t, Unmarshal(tableMap, 0, 3, &result, schemaHandler))
+	require.NoError(t, Unmarshal(tables, 0, 3, &result, schemaHandler))
 	require.Equal(t, []TestStruct{{}, {Value: common.ToPtr(int32(7))}, {}}, result)
 }
 
@@ -567,23 +520,15 @@ func TestUnmarshal_ErrorHandling_TypeConversion(t *testing.T) {
 		Something string
 	}
 
-	tableMap := map[string]*layout.Table{
-		common.PathToStr([]string{common.ParGoRootInName, "Field"}): {
-			Path:             []string{common.ParGoRootInName, "Field"},
-			Values:           []interface{}{IncompatibleType{Something: "bad"}},
-			RepetitionLevels: []int32{0},
-			DefinitionLevels: []int32{1},
-		},
-	}
+	tables := []*layout.Table{column([]any{IncompatibleType{Something: "bad"}}, []int32{0}, []int32{1})}
 
 	dst := make([]DestStruct, 0)
-	err = Unmarshal(&tableMap, 0, 1, &dst, sh)
+	err = Unmarshal(tables, 0, 1, &dst, sh)
 
 	// We expect an error here, not a panic.
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "cannot convert value of type")
 	require.ErrorContains(t, err, "process table field: process row 0 of field:")
-	require.NotContains(t, err.Error(), common.ParGoPathDelimiter)
 }
 
 func TestUnmarshal_ByteSlice(t *testing.T) {
@@ -641,7 +586,7 @@ func TestUnmarshal_LogicalTypeOnlyList(t *testing.T) {
 
 	sh, err := schema.NewSchemaHandlerFromStruct(new(row))
 	require.NoError(t, err)
-	list := sh.SchemaElements[sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+"Values"]]
+	list := sh.SchemaElements[elementAt(t, sh, "values")]
 	list.ConvertedType = nil
 	list.LogicalType = &format.LogicalType{LIST: format.NewListType()}
 	tmap, err := encodeRows(src, sh)

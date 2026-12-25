@@ -14,6 +14,7 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/pio"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
 
@@ -178,10 +179,9 @@ func TestPrefetchScope(t *testing.T) {
 		pr, err := NewParquetColumnReader(ctx, gr, gr.Size(), WithTailPrefetchSize(-1))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
-		path := pr.SchemaHandler.ValueColumns[0]
-		cb, err := pr.newColumnBuffer(path)
+		cb, err := pr.newColumnBuffer(0)
 		require.NoError(t, err)
-		pr.ColumnBuffers[path] = cb
+		pr.ColumnBuffers[0] = cb
 
 		gr.armed.Store(true)
 		errc := make(chan error, 1)
@@ -331,7 +331,7 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 
-		cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
+		cb := pr.ColumnBuffers[0]
 		rg := cb.RowGroupIndex - 1
 
 		// Row groups out of range are not prefetched.
@@ -354,12 +354,13 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 
 		// While every column is read, a nil buffer and missing state are tolerated, and the prefetch holds every column's chunk.
 		pr.releaseAllPrefetchedChunks()
-		pr.ColumnBuffers["nil_guard"] = nil
+		nilGuard := len(schema.Leaves(pr.SchemaHandler))
+		pr.ColumnBuffers[nilGuard] = nil
 		pr.prefetchedChunks = nil
 		pr.readingAllColumns = true
 		require.NoError(t, pr.prefetchChunk(ctx, cb))
-		delete(pr.ColumnBuffers, "nil_guard")
-		require.Len(t, pr.prefetchedChunks, len(pr.SchemaHandler.ValueColumns))
+		delete(pr.ColumnBuffers, nilGuard)
+		require.Len(t, pr.prefetchedChunks, len(schema.Leaves(pr.SchemaHandler)))
 		for _, st := range pr.prefetchedChunks {
 			require.True(t, st.held)
 		}
@@ -369,7 +370,7 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 		delete(pr.prefetchedChunks, chunkKey{cb, rg})
 		require.NoError(t, pr.prefetchChunk(ctx, cb))
 		pr.readingAllColumns = false
-		require.Len(t, pr.prefetchedChunks, len(pr.SchemaHandler.ValueColumns))
+		require.Len(t, pr.prefetchedChunks, len(schema.Leaves(pr.SchemaHandler)))
 		require.NotSame(t, own, pr.prefetchedChunks[chunkKey{cb, rg}])
 		pr.releaseAllPrefetchedChunks()
 		require.Empty(t, pr.prefetchedChunks)
@@ -400,7 +401,7 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 		empty.releaseAllPrefetchedChunks()
 
 		// Zero-count skip/read and ColumnBufferType guard branches.
-		first := leafFilePath(pr.SchemaHandler, pr.SchemaHandler.ValueColumns[0])
+		first := pr.SchemaHandler.Columns()[0]
 		require.NoError(t, pr.SkipRowsByPath(ctx, first, 0))
 		vals, rls, dls, err := pr.ReadColumnByPath(ctx, first, 0)
 		require.NoError(t, err)
@@ -408,16 +409,16 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 		require.Empty(t, rls)
 		require.Empty(t, dls)
 
-		require.Equal(t, "a.b", columnDisplayName(nil, "a\x01b"))
+		require.Equal(t, "a", columnDisplayName(pr.SchemaHandler, schema.Leaves(pr.SchemaHandler)[0]))
 		require.Nil(t, (&ColumnBufferType{}).readMetaData())
 		require.ErrorIs(t, (&ColumnBufferType{}).advanceRowGroup(), io.EOF)
-		_, err = NewColumnBuffer(bytes.NewReader(data), int64(len(data)), pr.Footer, pr.SchemaHandler, pr.SchemaHandler.ValueColumns[0], &layout.PageReadOptions{Context: canceled})
+		_, err = NewColumnBuffer(bytes.NewReader(data), int64(len(data)), pr.Footer, pr.SchemaHandler, pr.SchemaHandler.Columns()[0], &layout.PageReadOptions{Context: canceled})
 		require.ErrorIs(t, err, context.Canceled)
 
 		// Negative chunk offset rejected in advanceRowGroup.
 		savedOff := pr.Footer.RowGroups[0].Columns[0].MetaData.DataPageOffset
 		pr.Footer.RowGroups[0].Columns[0].MetaData.DataPageOffset = -5
-		_, err = NewColumnBuffer(bytes.NewReader(data), int64(len(data)), pr.Footer, pr.SchemaHandler, pr.SchemaHandler.ValueColumns[0], nil)
+		_, err = NewColumnBuffer(bytes.NewReader(data), int64(len(data)), pr.Footer, pr.SchemaHandler, pr.SchemaHandler.Columns()[0], nil)
 		require.ErrorContains(t, err, "negative column chunk offset")
 		pr.Footer.RowGroups[0].Columns[0].MetaData.DataPageOffset = savedOff
 
@@ -519,10 +520,9 @@ func TestPrefetchWindowsRowGroupLargerThanLimit(t *testing.T) {
 		pr, err := NewParquetColumnReader(ctx, cr, cr.Size(), WithTailPrefetchSize(-1), WithReadMemoryLimit(groupSize/8))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
-		path := pr.SchemaHandler.ValueColumns[1]
-		cb, err := pr.newColumnBuffer(path)
+		cb, err := pr.newColumnBuffer(1)
 		require.NoError(t, err)
-		pr.ColumnBuffers[path] = cb
+		pr.ColumnBuffers[1] = cb
 		start := pr.Footer.RowGroups[0].Columns[1].MetaData.GetDataPageOffset()
 
 		// A reader without a cache has no window to move.

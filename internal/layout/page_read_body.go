@@ -149,15 +149,14 @@ func readPageV1Data(thriftReader *thrift.TBufferedTransport, pageHeader *format.
 }
 
 // readDictionaryPageBody reads and returns a dictionary page.
-func readDictionaryPageBody(pageHeader *format.PageHeader, buf []byte, path []string, name string, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData) (*Page, error) {
-	page := NewDictPage()
-	page.Header = pageHeader
-	table := new(Table)
-	table.Path = path
-	se, err := columnElement(schemaHandler, name)
+func readDictionaryPageBody(pageHeader *format.PageHeader, buf []byte, index int32, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData) (*Page, error) {
+	se, err := columnElement(schemaHandler, index)
 	if err != nil {
 		return nil, err
 	}
+	page := NewDictPage()
+	page.Header, page.index = pageHeader, index
+	table := &Table{Path: schema.ColumnPath(schemaHandler, index)}
 	bitWidth := 0
 	if colMetaData.GetType() == format.Type_FIXED_LEN_BYTE_ARRAY {
 		bitWidth = int(se.GetTypeLength())
@@ -182,9 +181,9 @@ func readDictionaryPageBody(pageHeader *format.PageHeader, buf []byte, path []st
 }
 
 // readDataPageBody reads levels, values, and builds the table for a data page.
-func readDataPageBody(pageHeader *format.PageHeader, buf, values []byte, path []string, name string, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData, maxDecodedBatchBytes int64) (*Page, int64, int64, error) {
+func readDataPageBody(pageHeader *format.PageHeader, buf, values []byte, index int32, schemaHandler *schema.SchemaHandler, colMetaData *format.ColumnMetaData, maxDecodedBatchBytes int64) (*Page, int64, int64, error) {
 	page := NewDataPage()
-	page.Header, page.Path, page.maxDecodedBatchBytes = pageHeader, path, maxDecodedBatchBytes
+	page.Header, page.Path, page.index, page.maxDecodedBatchBytes = pageHeader, schema.ColumnPath(schemaHandler, index), index, maxDecodedBatchBytes
 	if err := page.initDecoder(buf, values, schemaHandler, colMetaData.GetNumValues()); err != nil {
 		return nil, 0, 0, err
 	}

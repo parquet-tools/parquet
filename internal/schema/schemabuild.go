@@ -122,7 +122,7 @@ func (b builder) newSchemaHandlerFromStruct(ot reflect.Type) (*SchemaHandler, er
 	}
 
 	res := &SchemaHandler{SchemaElements: schemaElements, Infos: infos}
-	res.setPaths()
+	res.buildIndexes()
 	for _, idx := range binaryStrings {
 		if IsBinaryValue(res, idx) {
 			return nil, fmt.Errorf("field [%s]: %s does not accept string, use []byte", infos[idx].InName, schemaElements[idx].GetType())
@@ -226,7 +226,7 @@ func newSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHand
 	for _, siblings := range schemaHandler.childrenMap {
 		schemaHandler.disambiguateSiblingNames(siblings)
 	}
-	schemaHandler.setPaths()
+	schemaHandler.buildIndexes()
 	return schemaHandler
 }
 
@@ -246,41 +246,12 @@ func newSchemaHandlerFromTags(schemas []*format.SchemaElement, infos []*Tag) *Sc
 	for i, info := range infos {
 		schemas[i].Name = info.InName
 	}
-	sh.setPaths()
+	sh.buildIndexes()
 	return sh
 }
 
-// setPaths derives the path maps, value columns and groups from Infos.
-func (sh *SchemaHandler) setPaths() {
-	sh.MapIndex = make(map[string]int32)
-	sh.IndexMap = make(map[int32]string)
-	// use DFS get path of schema
-	ln := int32(len(sh.SchemaElements))
-	var pos int32 = 0
-	stack := make([][2]int32, 0) // stack item[0]: index of schemas; item[1]: numChildren
-	for pos < ln || len(stack) > 0 {
-		// pos < ln guards against malformed schemas whose declared child counts
-		// exceed the number of elements, which would otherwise index out of range.
-		if pos < ln && (len(stack) == 0 || stack[len(stack)-1][1] > 0) {
-			if len(stack) > 0 {
-				stack[len(stack)-1][1]--
-			}
-			item := [2]int32{pos, sh.SchemaElements[pos].GetNumChildren()}
-			stack = append(stack, item)
-			pos++
-		} else {
-			path := make([]string, 0)
-			for i := range len(stack) {
-				path = append(path, sh.Infos[stack[i][0]].InName)
-			}
-			topPos := stack[len(stack)-1][0]
-			sh.MapIndex[common.PathToStr(path)] = topPos
-			sh.IndexMap[topPos] = common.PathToStr(path)
-			stack = stack[:len(stack)-1]
-		}
-	}
-	sh.setPathMap()
-	sh.setValueColumns()
+// buildIndexes derives the group, name and leaf indexes from the elements and Infos.
+func (sh *SchemaHandler) buildIndexes() {
 	sh.indexGroups()
 	sh.indexNames()
 }
@@ -355,12 +326,18 @@ func (sh *SchemaHandler) parentOf(idx int32) (int32, [][]int32, bool) {
 	if idx <= 0 || int(idx) >= len(sh.SchemaElements) {
 		return 0, nil, false
 	}
-	path := common.StrToPath(sh.IndexMap[idx])
-	parentIdx, ok := sh.MapIndex[common.PathToStr(path[:len(path)-1])]
-	if !ok {
-		return 0, nil, false
+	children := sh.children()
+	if int(idx) < len(sh.parents) {
+		parentIdx := sh.parents[idx]
+		return parentIdx, children, parentIdx >= 0
 	}
-	return parentIdx, sh.children(), true
+	// A handler assembled by hand has no parent index, so search the children map.
+	for parentIdx, kids := range children {
+		if slices.Contains(kids, idx) {
+			return int32(parentIdx), children, true
+		}
+	}
+	return 0, nil, false
 }
 
 // children returns the cached children map, or builds one, which keeps concurrent readers safe when none is cached.

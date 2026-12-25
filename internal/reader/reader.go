@@ -33,7 +33,7 @@ type ParquetReader struct {
 	ownedCloser io.Closer
 	FileCrypto  *format.FileCryptoMetaData
 
-	ColumnBuffers map[string]*ColumnBufferType
+	ColumnBuffers map[int]*ColumnBufferType // by leaf ordinal in SchemaHandler
 
 	// ObjType is the row type used by ReadByNumber and is cleared when SetSchemaHandlerFromJSON installs a schema.
 	ObjType reflect.Type
@@ -159,7 +159,7 @@ func NewParquetReader(ctx context.Context, r io.ReaderAt, size int64, obj any, o
 	if err := res.ReadFooter(ctx); err != nil {
 		return nil, fmt.Errorf("read footer: %w", err)
 	}
-	res.ColumnBuffers = make(map[string]*ColumnBufferType)
+	res.ColumnBuffers = make(map[int]*ColumnBufferType)
 
 	if err := res.initSchema(obj); err != nil {
 		return res, err
@@ -257,21 +257,27 @@ func (pr *ParquetReader) useSchema(ctx context.Context, sh *schema.SchemaHandler
 }
 
 // openColumnBuffers opens a buffer for each leaf of the current schema, closing them all if one fails.
-func (pr *ParquetReader) openColumnBuffers() (map[string]*ColumnBufferType, error) {
-	buffers := make(map[string]*ColumnBufferType, len(pr.SchemaHandler.ValueColumns))
-	for _, pathStr := range pr.SchemaHandler.ValueColumns {
-		cb, err := pr.newColumnBuffer(pathStr)
+func (pr *ParquetReader) openColumnBuffers() (map[int]*ColumnBufferType, error) {
+	leaves := schema.Leaves(pr.SchemaHandler)
+	buffers := make(map[int]*ColumnBufferType, len(leaves))
+	for leaf := range leaves {
+		cb, err := pr.newColumnBuffer(leaf)
 		if err != nil {
 			closeColumnBuffers(buffers)
 			return nil, err
 		}
-		buffers[pathStr] = cb
+		buffers[leaf] = cb
 	}
 	return buffers, nil
 }
 
-func (pr *ParquetReader) newColumnBuffer(pathStr string) (*ColumnBufferType, error) {
-	cb, err := newColumnBuffer(pr.readerAt(), pr.fileSize, pr.Footer, pr.SchemaHandler, pr.fileSchemaHandler, &pr.columnSchema, pathStr, pr.pageReadOptions(pr.context(), nil), pr.caseInsensitive)
+// newColumnBuffer opens a buffer for the reader leaf at ordinal leaf.
+func (pr *ParquetReader) newColumnBuffer(leaf int) (*ColumnBufferType, error) {
+	leaves := schema.Leaves(pr.SchemaHandler)
+	if leaf < 0 || leaf >= len(leaves) {
+		return nil, fmt.Errorf("column %d out of range [0, %d)", leaf, len(leaves))
+	}
+	cb, err := newColumnBuffer(pr.readerAt(), pr.fileSize, pr.Footer, pr.SchemaHandler, pr.fileSchemaHandler, &pr.columnSchema, leaves[leaf], pr.pageReadOptions(pr.context(), nil), pr.caseInsensitive)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +285,7 @@ func (pr *ParquetReader) newColumnBuffer(pathStr string) (*ColumnBufferType, err
 	cb.prefetchRowGroup = cb.RowGroupIndex - 1
 	if err := pr.reconfigureOptionalDecryptorForBuffer(cb); err != nil {
 		closeColumnBuffer(cb)
-		return nil, fmt.Errorf("configure decryptor for %s: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
+		return nil, fmt.Errorf("configure decryptor for %s: %w", pr.leafName(leaf), err)
 	}
 	return cb, nil
 }

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -25,94 +24,73 @@ func getFieldNameFromTag(field reflect.StructField) string {
 	return field.Name
 }
 
-// isPrimitiveByteSlice reports whether a byte slice is one column value rather than a list.
-func isPrimitiveByteSlice(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (bool, error) {
-	if pathPrefix == "" || val.Type().Elem().Kind() != reflect.Uint8 {
-		return false, nil
+// goChild returns the child of the element at node with Go name name, or -1 when there is none.
+func goChild(schemaHandler *schema.SchemaHandler, node int32, name string) int32 {
+	if child, ok := schema.GoChild(schemaHandler, node, name); ok {
+		return child
 	}
-	element, err := lookupSchemaElement(schemaHandler, pathPrefix, converter)
-	if err != nil || element == nil || element.Type == nil || element.GetNumChildren() != 0 {
-		return false, err
+	return -1
+}
+
+// isPrimitiveByteSlice reports whether a byte slice is one column value rather than a list.
+func isPrimitiveByteSlice(val reflect.Value, schemaHandler *schema.SchemaHandler, node int32) bool {
+	if val.Type().Elem().Kind() != reflect.Uint8 {
+		return false
+	}
+	element := lookupSchemaElement(schemaHandler, node)
+	if element == nil || element.Type == nil || element.GetNumChildren() != 0 {
+		return false
 	}
 	// The column decides, not the Go type: a LIST carried in a []byte is still a list, and
 	// a repeated primitive names one path for the column ([][]byte) and for its values.
 	switch *element.Type {
 	case format.Type_BYTE_ARRAY, format.Type_FIXED_LEN_BYTE_ARRAY, format.Type_INT96:
-		return true, nil
+		return true
 	}
-	return false, nil
+	return false
 }
 
-// listElementPath returns the path of a slice's elements, "" for a rootless slice: a REPEATED
-// column's own path, or List/Element under a three-level LIST. A REPEATED three-level LIST also
-// returns listPath, the List/Element path of the LIST each element holds.
-func listElementPath(schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (elementPath, listPath string, err error) {
-	if pathPrefix == "" {
-		return "", "", nil
+// listElementNodes returns the element of the slice at node and, for a REPEATED LIST, the element each entry holds.
+func listElementNodes(schemaHandler *schema.SchemaHandler, node int32) (element, inner int32) {
+	if node < 0 {
+		return -1, -1
 	}
-	// checked before List/Element, so a repeated group whose own fields happen to be named
-	// List and Element is not mistaken for a three-level LIST
-	element, err := lookupSchemaElement(schemaHandler, pathPrefix, converter)
-	if err != nil {
-		return "", "", err
-	}
-	if element != nil && element.GetRepetitionType() == format.FieldRepetitionType_REPEATED {
-		if schema.ReadsAsList(schemaHandler, schemaHandler.MapIndex[pathPrefix]) {
-			listPath = pathPrefix + common.ParGoPathDelimiter + "List" + common.ParGoPathDelimiter + "Element"
+	// A REPEATED column is its own element, checked first so a repeated group with fields named List and
+	// Element is not taken for a three-level LIST, whose element is List/Element; -1 is none.
+	if se := lookupSchemaElement(schemaHandler, node); se != nil && se.GetRepetitionType() == format.FieldRepetitionType_REPEATED {
+		inner = -1
+		if schema.ReadsAsList(schemaHandler, node) {
+			inner = goChild(schemaHandler, goChild(schemaHandler, node, "List"), "Element")
 		}
-		return pathPrefix, listPath, nil
+		return node, inner
 	}
-	return pathPrefix + common.ParGoPathDelimiter + "List" + common.ParGoPathDelimiter + "Element", "", nil
+	return goChild(schemaHandler, goChild(schemaHandler, node, "List"), "Element"), -1
 }
 
-// lookupSchemaElement resolves a conversion path, named from the root the data sits at.
-func lookupSchemaElement(schemaHandler *schema.SchemaHandler, path string, converter *jsonConverter) (*format.SchemaElement, error) {
-	if schemaHandler == nil {
-		return nil, nil
+// lookupSchemaElement returns the element at node, or nil for none, which passes a value through untouched.
+func lookupSchemaElement(schemaHandler *schema.SchemaHandler, node int32) *format.SchemaElement {
+	if schemaHandler == nil || node < 0 || int(node) >= len(schemaHandler.SchemaElements) {
+		return nil
 	}
-	// A nil element is normal: a handler that does not describe the value passes it
-	// through untouched, where an error means the handler itself is inconsistent.
-	if cached, ok := converter.schemaCache.Load(path); ok {
-		element, _ := cached.(*format.SchemaElement)
-		return element, nil
-	}
-
-	var element *format.SchemaElement
-	if schemaIndex, exists := schemaHandler.MapIndex[path]; exists {
-		// every index is a position in SchemaElements by construction, so a stale one means
-		// the two have been mutated apart and no lookup on this handler can be trusted
-		if int(schemaIndex) < 0 || int(schemaIndex) >= len(schemaHandler.SchemaElements) {
-			return nil, fmt.Errorf("schema handler is inconsistent: path %q maps to element %d of %d",
-				schema.DisplayPath(schemaHandler, path), schemaIndex, len(schemaHandler.SchemaElements))
-		}
-		element = schemaHandler.SchemaElements[schemaIndex]
-	}
-	converter.schemaCache.Store(path, element)
-	return element, nil
+	return schemaHandler.SchemaElements[node]
 }
 
 // keyOnlyMapKeys converts the keys of a struct holding a MAP without a value, found by position in the schema.
-func keyOnlyMapKeys(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) ([]any, bool, error) {
-	if schemaHandler == nil {
+func keyOnlyMapKeys(val reflect.Value, schemaHandler *schema.SchemaHandler, node int32, converter *jsonConverter) ([]any, bool, error) {
+	if lookupSchemaElement(schemaHandler, node) == nil {
 		return nil, false, nil
 	}
-	idx, ok := schemaHandler.MapIndex[pathPrefix]
+	keyIdx, ok := schema.KeyOnlyMapKey(schemaHandler, node)
 	if !ok {
 		return nil, false, nil
 	}
-	keyIdx, ok := schema.KeyOnlyMapKey(schemaHandler, idx)
-	if !ok {
-		return nil, false, nil
+	group := schema.Parent(schemaHandler, keyIdx)
+	if group < 0 || schemaHandler.Infos[group] == nil || schemaHandler.Infos[keyIdx] == nil {
+		return nil, true, fmt.Errorf("schema handler is inconsistent: the key of MAP %s, element %d, has no path",
+			schema.Display(schemaHandler, node), keyIdx)
 	}
-	keyPath, ok := schemaHandler.IndexMap[keyIdx]
-	if !ok {
-		return nil, true, inconsistentKeyPath(schemaHandler, pathPrefix, keyIdx)
-	}
-	names := common.StrToPath(keyPath)
-	if len(names) < 2 {
-		return nil, true, inconsistentKeyPath(schemaHandler, pathPrefix, keyIdx)
-	}
-	entries := val.FieldByName(names[len(names)-2])
+	groupName, keyName := schemaHandler.Infos[group].InName, schemaHandler.Infos[keyIdx].InName
+	entries := val.FieldByName(groupName)
 	// A value that does not hold the schema's levels renders as the struct it is.
 	if !entries.IsValid() || entries.Kind() != reflect.Slice {
 		return nil, false, nil
@@ -124,7 +102,7 @@ func keyOnlyMapKeys(val reflect.Value, schemaHandler *schema.SchemaHandler, path
 	if entryType.Kind() != reflect.Struct {
 		return nil, false, nil
 	}
-	if _, ok := entryType.FieldByName(names[len(names)-1]); !ok {
+	if _, ok := entryType.FieldByName(keyName); !ok {
 		return nil, false, nil
 	}
 	keys := make([]any, entries.Len())
@@ -134,7 +112,7 @@ func keyOnlyMapKeys(val reflect.Value, schemaHandler *schema.SchemaHandler, path
 		if !entry.IsValid() {
 			continue
 		}
-		converted, err := convertValueToJSONFriendlyWithContext(entry.FieldByName(names[len(names)-1]), schemaHandler, keyPath, converter)
+		converted, err := convertValueToJSONFriendlyWithContext(entry.FieldByName(keyName), schemaHandler, keyIdx, converter)
 		if err != nil {
 			return nil, true, fmt.Errorf("convert map key %d: %w", i, err)
 		}
@@ -143,28 +121,22 @@ func keyOnlyMapKeys(val reflect.Value, schemaHandler *schema.SchemaHandler, path
 	return keys, true, nil
 }
 
-// inconsistentKeyPath reports a MAP key that the handler gives no usable path.
-func inconsistentKeyPath(schemaHandler *schema.SchemaHandler, pathPrefix string, keyIdx int32) error {
-	return fmt.Errorf("schema handler is inconsistent: the key of MAP %q, element %d, has no path",
-		schema.DisplayPath(schemaHandler, pathPrefix), keyIdx)
-}
-
-// isOldListStruct reports whether a struct is a LIST-annotated group whose repeated field is the element itself.
-func isOldListStruct(val reflect.Value, schemaHandler *schema.SchemaHandler, pathPrefix string, converter *jsonConverter) (bool, error) {
-	if pathPrefix == "" || val.NumField() != 1 || val.Type().Field(0).Type.Kind() != reflect.Slice {
-		return false, nil
+// oldListElement returns the repeated field of a LIST-annotated group at node that is the element itself.
+func oldListElement(val reflect.Value, schemaHandler *schema.SchemaHandler, node int32) (int32, bool) {
+	if node < 0 || val.NumField() != 1 || val.Type().Field(0).Type.Kind() != reflect.Slice {
+		return -1, false
 	}
 	// Without the annotation this is a plain nested repeated field, which must keep its key.
-	group, err := lookupSchemaElement(schemaHandler, pathPrefix, converter)
-	if err != nil || group == nil || !schema.IsListAnnotated(group) {
-		return false, err
+	group := lookupSchemaElement(schemaHandler, node)
+	if group == nil || !schema.IsListAnnotated(group) {
+		return -1, false
 	}
-	childPath := pathPrefix + common.ParGoPathDelimiter + val.Type().Field(0).Name
-	child, err := lookupSchemaElement(schemaHandler, childPath, converter)
-	if err != nil || child == nil || child.GetRepetitionType() != format.FieldRepetitionType_REPEATED {
-		return false, err
+	childIdx := goChild(schemaHandler, node, val.Type().Field(0).Name)
+	child := lookupSchemaElement(schemaHandler, childIdx)
+	if child == nil || child.GetRepetitionType() != format.FieldRepetitionType_REPEATED {
+		return -1, false
 	}
 	// A three-level wrapper holds the element one level down; under the spec's
 	// backward-compatibility rules any other repeated field is the element.
-	return !schemaHandler.IsListWrapper(schemaHandler.MapIndex[childPath]), nil
+	return childIdx, !schemaHandler.IsListWrapper(childIdx)
 }

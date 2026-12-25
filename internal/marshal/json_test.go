@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
@@ -25,7 +24,7 @@ func TestEncodeJSONGeospatialObject(t *testing.T) {
 	res, err := encodeJSONRows([]any{rec}, sch)
 	require.NoError(t, err)
 
-	table := (*res)[common.PathToStr([]string{"Parquet_go_root", "Geom"})]
+	table := tableAt(t, sch, res, "geom")
 	require.NotNil(t, table)
 	require.Len(t, table.Values, 1)
 	require.Equal(t,
@@ -49,7 +48,7 @@ func TestEncodeJSON(t *testing.T) {
 		records      []any
 		expectError  bool
 		expectedCols int
-		checkColumns func(t *testing.T, result *map[string]*layout.Table, sch *schema.SchemaHandler)
+		checkColumns func(t *testing.T, result []*layout.Table, sch *schema.SchemaHandler)
 	}{
 		{
 			name: "empty_records",
@@ -62,9 +61,9 @@ func TestEncodeJSON(t *testing.T) {
 			}`,
 			records:      []any{},
 			expectedCols: 2,
-			checkColumns: func(t *testing.T, result *map[string]*layout.Table, sch *schema.SchemaHandler) {
+			checkColumns: func(t *testing.T, result []*layout.Table, sch *schema.SchemaHandler) {
 				// Should have 2 empty tables for the 2 schema fields
-				require.Len(t, *result, 2)
+				require.Len(t, result, 2)
 			},
 		},
 		{
@@ -82,13 +81,13 @@ func TestEncodeJSON(t *testing.T) {
 				[]byte(`{"name": "Charlie", "age": 35}`), // Test []byte input as well
 			},
 			expectedCols: 2,
-			checkColumns: func(t *testing.T, result *map[string]*layout.Table, sch *schema.SchemaHandler) {
-				nameColumn := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Name"]
+			checkColumns: func(t *testing.T, result []*layout.Table, sch *schema.SchemaHandler) {
+				nameColumn := tableAt(t, sch, result, "name")
 				require.NotNil(t, nameColumn)
 				require.Len(t, nameColumn.Values, 3)
 				require.Equal(t, "Alice", nameColumn.Values[0])
 
-				ageColumn := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Age"]
+				ageColumn := tableAt(t, sch, result, "age")
 				require.NotNil(t, ageColumn)
 				require.Len(t, ageColumn.Values, 3)
 			},
@@ -126,7 +125,7 @@ func TestEncodeJSON(t *testing.T) {
 			require.NotNil(t, result)
 
 			if tt.expectedCols > 0 {
-				require.Len(t, *result, tt.expectedCols)
+				require.Len(t, result, tt.expectedCols)
 			}
 
 			if tt.checkColumns != nil {
@@ -158,7 +157,7 @@ func TestEncodeJSON_Comprehensive(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
-		require.Len(t, *result, 2)
+		require.Len(t, result, 2)
 	})
 
 	t.Run("nested_struct", func(t *testing.T) {
@@ -211,7 +210,7 @@ func TestEncodeJSON_Comprehensive(t *testing.T) {
 		require.NotNil(t, result)
 
 		// Check that optional field handling works
-		nicknameColumn := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Nickname"]
+		nicknameColumn := tableAt(t, sch, result, "nickname")
 		require.NotNil(t, nicknameColumn)
 		require.Len(t, nicknameColumn.Values, 2)
 	})
@@ -315,7 +314,7 @@ func TestEncodeJSON_Comprehensive(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NotNil(t, result)
-		require.Len(t, *result, 6)
+		require.Len(t, result, 6)
 	})
 
 	t.Run("missing_fields_in_json", func(t *testing.T) {
@@ -340,7 +339,7 @@ func TestEncodeJSON_Comprehensive(t *testing.T) {
 		require.NotNil(t, result)
 
 		// Check that missing fields get nil values
-		missingColumn := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Missing_field"]
+		missingColumn := tableAt(t, sch, result, "missing_field")
 		require.NotNil(t, missingColumn)
 		require.Len(t, missingColumn.Values, 1)
 		require.Nil(t, missingColumn.Values[0])
@@ -492,7 +491,7 @@ func TestEncodeJSON_EdgeCases(t *testing.T) {
 		require.NotNil(t, result)
 
 		// Should only have known_field column
-		require.Len(t, *result, 1)
+		require.Len(t, result, 1)
 	})
 
 	t.Run("byte_slice_input", func(t *testing.T) {
@@ -517,7 +516,7 @@ func TestEncodeJSON_EdgeCases(t *testing.T) {
 
 		require.NotNil(t, result)
 
-		dataColumn := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Data"]
+		dataColumn := tableAt(t, sch, result, "data")
 		require.NotNil(t, dataColumn)
 
 		require.Len(t, dataColumn.Values, 2)
@@ -550,7 +549,7 @@ func TestEncodeJSON_UseNumber(t *testing.T) {
 
 	require.NotNil(t, result)
 
-	numberColumn := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Large_number"]
+	numberColumn := tableAt(t, sch, result, "large_number")
 	require.NotNil(t, numberColumn)
 
 	require.Len(t, numberColumn.Values, 1)
@@ -678,7 +677,7 @@ func TestEncodeJSON_ComplexPath_IsChildPath(t *testing.T) {
 	require.NotNil(t, result)
 
 	// Should have created nil entries for missing nested fields
-	leafColumn := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Level1"+common.ParGoPathDelimiter+"Level2"+common.ParGoPathDelimiter+"Leaf"]
+	leafColumn := tableAt(t, sch, result, "level1", "level2", "leaf")
 	require.NotNil(t, leafColumn)
 	require.Len(t, leafColumn.Values, 1)
 	require.Nil(t, leafColumn.Values[0])
@@ -714,7 +713,7 @@ func TestEncodeJSON_StringToVariableName(t *testing.T) {
 	field1Found := false
 	field2Found := false
 
-	for _, table := range *result {
+	for _, table := range result {
 
 		// Check if this is the camel_case_field
 		if len(table.Values) == 1 && table.Values[0] == "value1" {
@@ -773,7 +772,7 @@ func TestEncodeJSON_MapInvalidKeyAccess(t *testing.T) {
 	require.NotNil(t, result)
 
 	// Should have nil value for missing_field due to invalid key access path
-	missingField := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Struct_field"+common.ParGoPathDelimiter+"Missing_field"]
+	missingField := tableAt(t, sch, result, "struct_field", "missing_field")
 	require.NotNil(t, missingField)
 	require.Len(t, missingField.Values, 1)
 	require.Nil(t, missingField.Values[0])
@@ -806,7 +805,7 @@ func TestEncodeJSON_InvalidMapIndexValue(t *testing.T) {
 	require.NotNil(t, result)
 
 	// Should handle the valid case correctly
-	field1 := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Field1"]
+	field1 := tableAt(t, sch, result, "field1")
 	require.NotNil(t, field1)
 	require.Len(t, field1.Values, 1)
 	require.Equal(t, "value1", field1.Values[0])
@@ -922,7 +921,7 @@ func TestEncodeJSON_NilMapIndexValues(t *testing.T) {
 	require.NotNil(t, result)
 
 	// Verify field2 got nil value due to missing key
-	field2Column := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Struct_field"+common.ParGoPathDelimiter+"Field2"]
+	field2Column := tableAt(t, sch, result, "struct_field", "field2")
 	require.NotNil(t, field2Column)
 	require.Len(t, field2Column.Values, 1)
 	require.Nil(t, field2Column.Values[0])
@@ -1037,8 +1036,8 @@ func TestEncodeJSON_NodePoolReset(t *testing.T) {
 	require.NotNil(t, result)
 
 	// Verify all records were processed
-	idColumn := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Id"]
-	nameColumn := (*result)[sch.GetRootInName()+common.ParGoPathDelimiter+"Name"]
+	idColumn := tableAt(t, sch, result, "id")
+	nameColumn := tableAt(t, sch, result, "name")
 
 	require.NotNil(t, idColumn)
 	require.Len(t, idColumn.Values, 3)
@@ -1174,7 +1173,7 @@ func TestEncodeJSONRepeatedTakesOneArray(t *testing.T) {
 	// A REPEATED field inside a REPEATED group repeats at both levels, and a VARIANT element can be an array.
 	tables, err := encodeJSONRows([]any{`{"r":[1],"g":[{"x":1,"n":[1,2]},{"x":2,"n":[3]}],"v":[[1],{"a":[2]}]}`}, sch)
 	require.NoError(t, err)
-	n := (*tables)[common.PathToStr([]string{sch.GetRootInName(), "G", "N"})]
+	n := tableAt(t, sch, tables, "g", "n")
 	require.Equal(t, []any{int32(1), int32(2), int32(3)}, n.Values)
 	require.Equal(t, []int32{2, 2, 2}, n.DefinitionLevels)
 	require.Equal(t, []int32{0, 2, 1}, n.RepetitionLevels)
@@ -1209,8 +1208,8 @@ func TestEncodeJSONSpelledOutCollections(t *testing.T) {
 		values []any
 		errMsg string
 	}{
-		"key_only_map":        {schema: keyOnly, row: `{"m":[3,4]}`, column: []string{"M", "Entries", "K"}, values: []any{int32(3), int32(4)}},
-		"key_only_map_empty":  {schema: keyOnly, row: `{"m":[]}`, column: []string{"M", "Entries", "K"}, values: []any{nil}},
+		"key_only_map":        {schema: keyOnly, row: `{"m":[3,4]}`, column: []string{"m", "entries", "k"}, values: []any{int32(3), int32(4)}},
+		"key_only_map_empty":  {schema: keyOnly, row: `{"m":[]}`, column: []string{"m", "entries", "k"}, values: []any{nil}},
 		"key_only_map_null":   {schema: keyOnly, row: `{"m":[3,null]}`, errMsg: "column m.entries.k is REQUIRED and cannot take a JSON null"},
 		"key_only_map_object": {schema: keyOnly, row: `{"m":{"entries":[{"k":3}]}}`, errMsg: "column m is a MAP without a value and takes a JSON array of its keys"},
 		"list_without_repeated_field": {
@@ -1229,7 +1228,7 @@ func TestEncodeJSONSpelledOutCollections(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			table := (*res)[common.PathToStr(append([]string{"Parquet_go_root"}, tt.column...))]
+			table := tableAt(t, sch, res, tt.column...)
 			require.NotNil(t, table)
 			require.Equal(t, tt.values, table.Values)
 		})
@@ -1271,7 +1270,7 @@ func TestEncodeJSON_ListAndMapLogicalSpelling(t *testing.T) {
 			require.NoError(t, err)
 
 			// Drop the converted type so only the logical one names the structure.
-			se := sch.SchemaElements[sch.MapIndex[sch.GetRootInName()+common.ParGoPathDelimiter+"Col"]]
+			se := sch.SchemaElements[elementAt(t, sch, "col")]
 			require.NotNil(t, se)
 			se.ConvertedType = nil
 			tt.set(se)
@@ -1303,7 +1302,7 @@ func TestEncodeJSONSchemaWithoutColumns(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Empty(t, *tables)
+			require.Empty(t, tables)
 		})
 	}
 }
@@ -1314,8 +1313,7 @@ func TestEncodeJSONMapKeySchema(t *testing.T) {
 	require.NoError(t, err)
 	res, err := encodeJSONRows([]any{`{"entries":{"9007199254740993":1}}`}, sch)
 	require.NoError(t, err)
-	keyPath := common.PathToStr([]string{"Root", "Entries", "Key_value", "Key"})
-	require.Equal(t, []any{int64(9007199254740993)}, (*res)[keyPath].Values)
+	require.Equal(t, []any{int64(9007199254740993)}, tableAt(t, sch, res, "entries", "key_value", "key").Values)
 	_, err = encodeJSONRows([]any{`{"entries":{"1":"2"}}`}, sch)
 	require.ErrorContains(t, err, "takes a JSON number")
 }
@@ -1351,8 +1349,7 @@ func TestEncodeJSONFieldCollision(t *testing.T) {
 		t.Run(row, func(t *testing.T) {
 			tables, err := encodeJSONRows([]any{row}, sch)
 			require.NoError(t, err)
-			path := common.PathToStr([]string{"Root", "P", "AB"})
-			require.Equal(t, []any{int64(1)}, (*tables)[path].Values)
+			require.Equal(t, []any{int64(1)}, tableAt(t, sch, tables, "p", "aB").Values)
 		})
 	}
 }
@@ -1377,10 +1374,10 @@ func TestEncodeJSONNulls(t *testing.T) {
 		{[]any{"a"}, []int32{2}},
 		{[]any{nil}, []int32{2}},
 	}
-	require.Len(t, sch.ValueColumns, len(want))
-	for i, path := range sch.ValueColumns {
-		require.Equal(t, want[i].values, (*tables)[path].Values, path)
-		require.Equal(t, want[i].dls, (*tables)[path].DefinitionLevels, path)
+	require.Len(t, tables, len(want))
+	for i, table := range tables {
+		require.Equal(t, want[i].values, table.Values, table.Path)
+		require.Equal(t, want[i].dls, table.DefinitionLevels, table.Path)
 	}
 
 	_, err = encodeJSONRows([]any{`null`}, sch)

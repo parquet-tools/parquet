@@ -2,12 +2,10 @@ package reader
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
@@ -91,7 +89,7 @@ func TestGetFieldNameFromTag(t *testing.T) {
 	}
 }
 
-func TestListElementPath(t *testing.T) {
+func TestListElementNodes(t *testing.T) {
 	type Nested struct {
 		Value float64 `parquet:"name=value, type=DOUBLE"`
 	}
@@ -111,73 +109,51 @@ func TestListElementPath(t *testing.T) {
 	sh, err := schema.NewSchemaHandlerFromStruct(new(PathStruct))
 	require.NoError(t, err)
 
-	converter := &jsonConverter{}
-	root := sh.GetRootInName()
-	listPath := func(parts ...string) string {
-		return strings.Join(parts, common.ParGoPathDelimiter)
+	node := func(path ...string) int32 {
+		index, err := schema.Lookup(sh, path)
+		require.NoError(t, err)
+		return index
 	}
-	// A conversion path names the value from the root down.
-	fromRoot := func(name string) string { return listPath(root, name) }
 
 	tests := []struct {
-		name       string
-		pathPrefix string
-		expected   string
-		list       string
+		name     string
+		node     int32
+		expected int32
+		list     int32
 	}{
+		{name: "no node", node: -1, expected: -1, list: -1},
+		{name: "three level list uses List/Element", node: node("ratios"), expected: node("ratios", "list", "element"), list: -1},
+		{name: "legacy repeated column is its own element", node: node("scores"), expected: node("scores"), list: -1},
 		{
-			name:       "empty prefix stays empty",
-			pathPrefix: "",
-			expected:   "",
+			name:     "repeated three level list is its own element and holds a LIST",
+			node:     node("repeated"),
+			expected: node("repeated"),
+			list:     node("repeated", "list", "element"),
 		},
-		{
-			name:       "three level list uses List/Element",
-			pathPrefix: fromRoot("Ratios"),
-			expected:   listPath(root, "Ratios", "List", "Element"),
-		},
-		{
-			name:       "legacy repeated column is its own element",
-			pathPrefix: fromRoot("Scores"),
-			expected:   fromRoot("Scores"),
-		},
-		{
-			name:       "repeated three level list is its own element and holds a LIST",
-			pathPrefix: fromRoot("Repeated"),
-			expected:   fromRoot("Repeated"),
-			list:       listPath(root, "Repeated", "List", "Element"),
-		},
-		{
-			name:       "non-repeated path falls back to List/Element",
-			pathPrefix: fromRoot("Nested"),
-			expected:   listPath(root, "Nested", "List", "Element"),
-		},
-		{
-			name:       "unknown path falls back to List/Element",
-			pathPrefix: fromRoot("Missing"),
-			expected:   listPath(root, "Missing", "List", "Element"),
-		},
+		{name: "group without List/Element has no element", node: node("nested"), expected: -1, list: -1},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			elementPath, list, err := listElementPath(sh, tt.pathPrefix, converter)
-			require.NoError(t, err)
-			require.Equal(t, tt.expected, elementPath)
-			require.Equal(t, tt.list, list)
+			element, inner := listElementNodes(sh, tt.node)
+			require.Equal(t, tt.expected, element)
+			require.Equal(t, tt.list, inner)
 		})
 	}
 }
 
-func TestLookupSchemaElement_NegativeIndex(t *testing.T) {
+func TestLookupSchemaElement(t *testing.T) {
 	type Row struct {
 		Day int32 `parquet:"name=day, type=INT32, convertedtype=DATE"`
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(Row))
 	require.NoError(t, err)
-	sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+"Day"] = -1
 
-	_, err = lookupSchemaElement(sh, common.ParGoRootInName+common.ParGoPathDelimiter+"Day", &jsonConverter{})
-	require.ErrorContains(t, err, "schema handler is inconsistent")
+	require.Same(t, sh.SchemaElements[1], lookupSchemaElement(sh, 1))
+	for _, node := range []int32{-1, 2} {
+		require.Nil(t, lookupSchemaElement(sh, node), node)
+	}
+	require.Nil(t, lookupSchemaElement(nil, 0))
 }
 
 func TestIsPrimitiveByteSlice(t *testing.T) {
@@ -191,32 +167,32 @@ func TestIsPrimitiveByteSlice(t *testing.T) {
 	}
 	sh, err := schema.NewSchemaHandlerFromStruct(new(Row))
 	require.NoError(t, err)
-	converter := &jsonConverter{}
-	path := func(name string) string { return common.PathToStr([]string{sh.GetRootInName(), name}) }
+	node := func(name string) int32 {
+		index, err := schema.Lookup(sh, []string{name})
+		require.NoError(t, err)
+		return index
+	}
 	bytesVal := reflect.ValueOf([]byte{1})
 
 	testCases := []struct {
 		name string
 		val  reflect.Value
-		path string
+		node int32
 		want bool
 	}{
-		{"BYTE_ARRAY", bytesVal, path("Bin"), true},
-		{"FIXED_LEN_BYTE_ARRAY", bytesVal, path("Fixed"), true},
-		{"INT96", bytesVal, path("Ts"), true},
-		{"repeated INT96 shares its values' path", bytesVal, path("Rep"), true},
-		{"LIST carried in a []byte", bytesVal, path("Ints"), false},
-		{"INT32 leaf", bytesVal, path("Num"), false},
-		{"group", bytesVal, sh.GetRootInName(), false},
-		{"unknown path", bytesVal, path("Missing"), false},
-		{"no path", bytesVal, "", false},
-		{"not a byte slice", reflect.ValueOf([]int32{1}), path("Ts"), false},
+		{"BYTE_ARRAY", bytesVal, node("bin"), true},
+		{"FIXED_LEN_BYTE_ARRAY", bytesVal, node("fixed"), true},
+		{"INT96", bytesVal, node("ts"), true},
+		{"repeated INT96 shares its values' path", bytesVal, node("rep"), true},
+		{"LIST carried in a []byte", bytesVal, node("ints"), false},
+		{"INT32 leaf", bytesVal, node("num"), false},
+		{"group", bytesVal, 0, false},
+		{"no node", bytesVal, -1, false},
+		{"not a byte slice", reflect.ValueOf([]int32{1}), node("ts"), false},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := isPrimitiveByteSlice(tc.val, sh, tc.path, converter)
-			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
+			require.Equal(t, tc.want, isPrimitiveByteSlice(tc.val, sh, tc.node))
 		})
 	}
 }

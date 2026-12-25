@@ -169,7 +169,7 @@ func TestReadEmptyV2Page(t *testing.T) {
 				{Name: "col", Type: common.ToPtr(format.Type_INT32), RepetitionType: common.ToPtr(repetition)},
 			})
 			require.NoError(t, err)
-			path, name := leafPathName(sh, "Col")
+			path := leafPath(sh, "Col")
 			maxRL, _ := sh.MaxRepetitionLevel(path)
 			maxDL, _ := sh.MaxDefinitionLevel(path)
 			header := &format.PageHeader{
@@ -181,12 +181,13 @@ func TestReadEmptyV2Page(t *testing.T) {
 			// Both the decoding read and the raw read a skip uses take a page with no values.
 			levels, values, err := readPageV2Data(thrift.NewTBufferedTransport(thrift.NewTMemoryBuffer(), 1024), header, colMetaData, nil, PageReadOptions{}, maxRL, maxDL)
 			require.NoError(t, err)
-			_, count, rows, err := readDataPageBody(header, levels, values, path, name, sh, colMetaData, 0)
+			_, count, rows, err := readDataPageBody(header, levels, values, leafAt(sh, path), sh, colMetaData, 0)
 			require.NoError(t, err)
 			require.Zero(t, count)
 			require.Zero(t, rows)
 
-			page := &Page{Header: header, Path: path, CompressType: format.CompressionCodec_UNCOMPRESSED}
+			page := &Page{Header: header, CompressType: format.CompressionCodec_UNCOMPRESSED}
+			page.readColumn(sh, path)
 			count, rows, err = page.GetRLDLFromRawData(sh)
 			require.NoError(t, err)
 			require.Zero(t, count)
@@ -342,19 +343,22 @@ func TestReadPageV1Data_ReadError(t *testing.T) {
 	require.Error(t, err)
 }
 
-// leafPathName builds a leaf column's InName path and joined name as the page reader does.
-func leafPathName(sh *schema.SchemaHandler, colInName string) ([]string, string) {
-	path := []string{sh.GetRootInName(), colInName}
-	return path, common.PathToStr(path)
+// oneColumnSchema returns a schema whose root holds the single column se.
+func oneColumnSchema(t *testing.T, se *format.SchemaElement) *schema.SchemaHandler {
+	t.Helper()
+	sh, err := schema.NewSchemaHandlerFromSchemaList([]*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(1))}, se})
+	require.NoError(t, err)
+	return sh
+}
+
+// leafPath returns the file path, as a chunk stores it, of the root's child with Go name colInName.
+func leafPath(sh *schema.SchemaHandler, colInName string) []string {
+	child, _ := schema.GoChild(sh, 0, colInName)
+	return schema.ColumnPath(sh, child)
 }
 
 func TestReadDictionaryPageBody(t *testing.T) {
-	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*format.SchemaElement{
-			{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)},
-		},
-		MapIndex: map[string]int32{"dict_col": 0},
-	}
+	schemaHandler := oneColumnSchema(t, &format.SchemaElement{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)})
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
 	pageHeader := &format.PageHeader{
@@ -367,7 +371,7 @@ func TestReadDictionaryPageBody(t *testing.T) {
 	// Two PLAIN INT32 values: 100, 200
 	buf := []byte{0x64, 0x00, 0x00, 0x00, 0xC8, 0x00, 0x00, 0x00}
 
-	page, err := readDictionaryPageBody(pageHeader, buf, []string{"dict_col"}, "dict_col", schemaHandler, colMetaData)
+	page, err := readDictionaryPageBody(pageHeader, buf, leafAt(schemaHandler, []string{"dict_col"}), schemaHandler, colMetaData)
 	require.NoError(t, err)
 	require.NotNil(t, page)
 	require.Equal(t, []any{int32(100), int32(200)}, page.DataTable.Values)
@@ -375,12 +379,7 @@ func TestReadDictionaryPageBody(t *testing.T) {
 }
 
 func TestReadDictionaryPageBody_FixedLenByteArray(t *testing.T) {
-	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*format.SchemaElement{
-			{Name: "flba_col", Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(2))},
-		},
-		MapIndex: map[string]int32{"flba_col": 0},
-	}
+	schemaHandler := oneColumnSchema(t, &format.SchemaElement{Name: "flba_col", Type: common.ToPtr(format.Type_FIXED_LEN_BYTE_ARRAY), TypeLength: common.ToPtr(int32(2))})
 	colMetaData := &format.ColumnMetaData{Type: format.Type_FIXED_LEN_BYTE_ARRAY}
 
 	pageHeader := &format.PageHeader{
@@ -393,18 +392,13 @@ func TestReadDictionaryPageBody_FixedLenByteArray(t *testing.T) {
 	// Two 2-byte fixed values: "ab", "cd"
 	buf := []byte{'a', 'b', 'c', 'd'}
 
-	page, err := readDictionaryPageBody(pageHeader, buf, []string{"flba_col"}, "flba_col", schemaHandler, colMetaData)
+	page, err := readDictionaryPageBody(pageHeader, buf, leafAt(schemaHandler, []string{"flba_col"}), schemaHandler, colMetaData)
 	require.NoError(t, err)
 	require.Equal(t, []any{"ab", "cd"}, page.DataTable.Values)
 }
 
 func TestReadDictionaryPageBody_InvalidData(t *testing.T) {
-	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*format.SchemaElement{
-			{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)},
-		},
-		MapIndex: map[string]int32{"dict_col": 0},
-	}
+	schemaHandler := oneColumnSchema(t, &format.SchemaElement{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)})
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32}
 
 	pageHeader := &format.PageHeader{
@@ -417,7 +411,7 @@ func TestReadDictionaryPageBody_InvalidData(t *testing.T) {
 	// Only one int32 worth of bytes, but two values requested.
 	buf := []byte{0x64, 0x00}
 
-	_, err := readDictionaryPageBody(pageHeader, buf, []string{"dict_col"}, "dict_col", schemaHandler, colMetaData)
+	_, err := readDictionaryPageBody(pageHeader, buf, leafAt(schemaHandler, []string{"dict_col"}), schemaHandler, colMetaData)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "decode dictionary values")
 }
@@ -448,9 +442,9 @@ func TestReadDataPageBody_Required(t *testing.T) {
 	}
 	// REQUIRED column has maxDef/maxRep == 0, so no level bytes; just two int32s: 42, 84.
 	buf := []byte{0x2A, 0x00, 0x00, 0x00, 0x54, 0x00, 0x00, 0x00}
-	path, name := leafPathName(schemaHandler, "Test_col")
+	path := leafPath(schemaHandler, "Test_col")
 
-	page, numValues, numRows, err := readDataPageBody(pageHeader, buf, nil, path, name, schemaHandler, colMetaData, 0)
+	page, numValues, numRows, err := readDataPageBody(pageHeader, buf, nil, leafAt(schemaHandler, path), schemaHandler, colMetaData, 0)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), numValues)
 	require.Equal(t, int64(2), numRows)
@@ -485,9 +479,9 @@ func TestReadDataPageBody_V2Header(t *testing.T) {
 		},
 	}
 	buf := []byte{0x07, 0x00, 0x00, 0x00} // int32(7)
-	path, name := leafPathName(schemaHandler, "V2_col")
+	path := leafPath(schemaHandler, "V2_col")
 
-	page, numValues, numRows, err := readDataPageBody(pageHeader, buf, nil, path, name, schemaHandler, colMetaData, 0)
+	page, numValues, numRows, err := readDataPageBody(pageHeader, buf, nil, leafAt(schemaHandler, path), schemaHandler, colMetaData, 0)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), numValues)
 	require.Equal(t, int64(1), numRows)
@@ -507,23 +501,20 @@ func TestReadDataPageBody_NumValuesExceedsChunk(t *testing.T) {
 		DataPageHeader: &format.DataPageHeader{NumValues: 1 << 30, Encoding: format.Encoding_PLAIN},
 	}
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32, NumValues: 2}
-	path, name := leafPathName(schemaHandler, "Test_col")
-	_, _, _, err := readDataPageBody(pageHeader, []byte{0x01, 0x00, 0x00, 0x00}, nil, path, name, schemaHandler, colMetaData, 0)
+	path := leafPath(schemaHandler, "Test_col")
+	_, _, _, err := readDataPageBody(pageHeader, []byte{0x01, 0x00, 0x00, 0x00}, nil, leafAt(schemaHandler, path), schemaHandler, colMetaData, 0)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "exceeds column chunk total")
 }
 
 func TestReadDictionaryPageBody_NumValuesExceedsChunk(t *testing.T) {
-	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*format.SchemaElement{{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)}},
-		MapIndex:       map[string]int32{"dict_col": 0},
-	}
+	schemaHandler := oneColumnSchema(t, &format.SchemaElement{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)})
 	pageHeader := &format.PageHeader{
 		Type:                 format.PageType_DICTIONARY_PAGE,
 		DictionaryPageHeader: &format.DictionaryPageHeader{NumValues: 1 << 30, Encoding: format.Encoding_PLAIN},
 	}
 	colMetaData := &format.ColumnMetaData{Type: format.Type_INT32, NumValues: 2}
-	_, err := readDictionaryPageBody(pageHeader, []byte{0x01, 0x00, 0x00, 0x00}, []string{"dict_col"}, "dict_col", schemaHandler, colMetaData)
+	_, err := readDictionaryPageBody(pageHeader, []byte{0x01, 0x00, 0x00, 0x00}, leafAt(schemaHandler, []string{"dict_col"}), schemaHandler, colMetaData)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "exceeds column chunk total")
 }
@@ -536,8 +527,8 @@ func TestReadDataPageBody_NilDataPageHeader(t *testing.T) {
 	require.NoError(t, schemaHandlerErr)
 	// Type says DATA_PAGE but DataPageHeader is absent (malformed page).
 	pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE}
-	path, name := leafPathName(schemaHandler, "Test_col")
-	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, path, name, schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32}, 0)
+	path := leafPath(schemaHandler, "Test_col")
+	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, leafAt(schemaHandler, path), schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32}, 0)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing DataPageHeader")
 }
@@ -549,32 +540,26 @@ func TestReadDataPageBody_NilDataPageHeaderV2(t *testing.T) {
 	})
 	require.NoError(t, schemaHandlerErr)
 	pageHeader := &format.PageHeader{Type: format.PageType_DATA_PAGE_V2}
-	path, name := leafPathName(schemaHandler, "Test_col")
-	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, path, name, schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32}, 0)
+	path := leafPath(schemaHandler, "Test_col")
+	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, leafAt(schemaHandler, path), schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32}, 0)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing DataPageHeaderV2")
 }
 
 func TestReadDictionaryPageBody_NilHeader(t *testing.T) {
-	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*format.SchemaElement{{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)}},
-		MapIndex:       map[string]int32{"dict_col": 0},
-	}
+	schemaHandler := oneColumnSchema(t, &format.SchemaElement{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)})
 	// Type says DICTIONARY_PAGE but DictionaryPageHeader is absent.
 	pageHeader := &format.PageHeader{Type: format.PageType_DICTIONARY_PAGE}
-	_, err := readDictionaryPageBody(pageHeader, []byte{}, []string{"dict_col"}, "dict_col", schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32})
+	_, err := readDictionaryPageBody(pageHeader, []byte{}, leafAt(schemaHandler, []string{"dict_col"}), schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "missing DictionaryPageHeader")
 }
 
 func TestReadDictionaryPageBody_MissingColumn(t *testing.T) {
-	schemaHandler := &schema.SchemaHandler{
-		SchemaElements: []*format.SchemaElement{{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)}},
-		MapIndex:       map[string]int32{"dict_col": 0},
-	}
+	schemaHandler := oneColumnSchema(t, &format.SchemaElement{Name: "dict_col", Type: common.ToPtr(format.Type_INT32)})
 	pageHeader := &format.PageHeader{Type: format.PageType_DICTIONARY_PAGE, DictionaryPageHeader: &format.DictionaryPageHeader{}}
-	_, err := readDictionaryPageBody(pageHeader, []byte{}, []string{"other_col"}, "other_col", schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32})
-	require.EqualError(t, err, "column other_col is not in the schema")
+	_, err := readDictionaryPageBody(pageHeader, []byte{}, 2, schemaHandler, &format.ColumnMetaData{Type: format.Type_INT32})
+	require.EqualError(t, err, "schema element 2 is not in the schema")
 }
 
 func TestReadPageV2Data_NilHeader(t *testing.T) {
@@ -736,9 +721,9 @@ func TestReadDataPageBody_WithNulls(t *testing.T) {
 	values, err := encoding.WritePlainINT32([]any{int32(11), int32(33)})
 	require.NoError(t, err)
 	buf := append(append([]byte(nil), defLevels...), values...)
-	path, name := leafPathName(schemaHandler, "Opt_col")
+	path := leafPath(schemaHandler, "Opt_col")
 
-	page, numValues, numRows, err := readDataPageBody(pageHeader, buf, nil, path, name, schemaHandler, colMetaData, 0)
+	page, numValues, numRows, err := readDataPageBody(pageHeader, buf, nil, leafAt(schemaHandler, path), schemaHandler, colMetaData, 0)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), numValues)
 	require.Equal(t, int64(3), numRows)
@@ -772,9 +757,9 @@ func TestReadDataPageBody_ConvertedType(t *testing.T) {
 		},
 	}
 	buf := []byte{0x10, 0x27, 0x00, 0x00, 0x20, 0x4E, 0x00, 0x00} // int32 10000, 20000
-	path, name := leafPathName(schemaHandler, "Ts_col")
+	path := leafPath(schemaHandler, "Ts_col")
 
-	page, numValues, _, err := readDataPageBody(pageHeader, buf, nil, path, name, schemaHandler, colMetaData, 0)
+	page, numValues, _, err := readDataPageBody(pageHeader, buf, nil, leafAt(schemaHandler, path), schemaHandler, colMetaData, 0)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), numValues)
 	require.Equal(t, []any{int32(10000), int32(20000)}, page.DataTable.Values)
@@ -807,8 +792,8 @@ func TestReadDataPageBody_DefinitionLevelError(t *testing.T) {
 		},
 	}
 	// OPTIONAL column needs RLE definition levels, but buffer is empty.
-	path, name := leafPathName(schemaHandler, "Opt_col")
-	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, path, name, schemaHandler, colMetaData, 0)
+	path := leafPath(schemaHandler, "Opt_col")
+	_, _, _, err := readDataPageBody(pageHeader, []byte{}, nil, leafAt(schemaHandler, path), schemaHandler, colMetaData, 0)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "definition levels")
 }
@@ -839,9 +824,29 @@ func TestReadDataPageBody_ValuesError(t *testing.T) {
 	}
 	// Two values requested but only one int32 worth of bytes.
 	buf := []byte{0x2A, 0x00, 0x00, 0x00}
-	path, name := leafPathName(schemaHandler, "Test_col")
+	path := leafPath(schemaHandler, "Test_col")
 
-	_, _, _, err := readDataPageBody(pageHeader, buf, nil, path, name, schemaHandler, colMetaData, 0)
+	_, _, _, err := readDataPageBody(pageHeader, buf, nil, leafAt(schemaHandler, path), schemaHandler, colMetaData, 0)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "read data page values")
+}
+
+// leafAt returns the schema element of the leaf at path, or -1.
+func leafAt(sh *schema.SchemaHandler, path []string) int32 {
+	index, err := schema.LookupLeaf(sh, path)
+	if err != nil {
+		return -1
+	}
+	return index
+}
+
+// metaLeaf returns the schema element of the leaf at meta's stored path, or -1.
+func metaLeaf(sh *schema.SchemaHandler, meta *format.ColumnMetaData) int32 {
+	return leafAt(sh, meta.GetPathInSchema())
+}
+
+// readColumn points p at the leaf at path of sh, as a page read from that column is.
+func (p *Page) readColumn(sh *schema.SchemaHandler, path []string) {
+	p.index = leafAt(sh, path)
+	p.Path = schema.ColumnPath(sh, p.index)
 }

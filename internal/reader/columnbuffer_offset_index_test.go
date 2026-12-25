@@ -158,7 +158,9 @@ func TestSkipRows_EncryptedOffsetIndex(t *testing.T) {
 			skip := index.PageLocations[2].FirstRowIndex
 			require.NoError(t, pr.SkipRows(context.Background(), skip))
 			// The skip ends at a page start, so no header has been read since the seek past the dictionary.
-			decryptor := pr.ColumnBuffers[common.PathToStr([]string{common.ParGoRootInName, "Name"})].PageReadOptions.Decryptor
+			leaf, err := pr.columnLeaf(columnpath.Path{"name"})
+			require.NoError(t, err)
+			decryptor := pr.ColumnBuffers[leaf].PageReadOptions.Decryptor
 			require.Equal(t, int16(2), decryptor.PageOrdinal)
 			require.True(t, decryptor.PastDictionary)
 			got := make([]record, 1)
@@ -335,7 +337,7 @@ func TestSkipRows_OffsetIndexSeekFailureSurfaces(t *testing.T) {
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(index.PageLocations), 2)
 
-	cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
+	cb := pr.ColumnBuffers[0]
 	require.NotNil(t, cb)
 
 	// Reading a dictionary page from bytes that do not decode into one is reported
@@ -344,7 +346,7 @@ func TestSkipRows_OffsetIndexSeekFailureSurfaces(t *testing.T) {
 		r:             bytes.NewReader(make([]byte, 256)),
 		fileSize:      256,
 		SchemaHandler: cb.SchemaHandler,
-		PathStr:       cb.PathStr,
+		index:         cb.index,
 		ChunkHeader: &format.ColumnChunk{MetaData: &format.ColumnMetaData{
 			DictionaryPageOffset: common.ToPtr(int64(0)),
 			DataPageOffset:       128,
@@ -385,7 +387,7 @@ func TestSkipRows_MalformedOffsetIndexFallsBack(t *testing.T) {
 	pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(record), WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
-	cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
+	cb := pr.ColumnBuffers[0]
 	require.NotNil(t, cb)
 
 	// The offset index is only an optimization hint. An invalid one must not fail the
@@ -410,7 +412,7 @@ func TestSkipRows_UnreadableOffsetIndexFallsBack(t *testing.T) {
 	pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(record), WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
-	cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
+	cb := pr.ColumnBuffers[0]
 	require.NotNil(t, cb)
 
 	// An offset index past the end of the file fails to read, so the skip must fall
@@ -435,7 +437,7 @@ func TestSkipRows_OffsetIndexCancellation(t *testing.T) {
 	pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(record), WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
-	cb := pr.ColumnBuffers[pr.SchemaHandler.ValueColumns[0]]
+	cb := pr.ColumnBuffers[0]
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	cb.PageReadOptions.Context = ctx

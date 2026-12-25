@@ -4,22 +4,22 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
-func processVariantReconstruction(variantReconstructors map[string]*variantReconstructor, root reflect.Value, tableBgn, tableEnd map[string]int, sliceRecords map[any]*SliceRecord) error {
-	for variantPath, reconstructor := range variantReconstructors {
+func processVariantReconstruction(variantReconstructors []*variantReconstructor, root reflect.Value, tableBgn, tableEnd leafBounds, sliceRecords map[any]*SliceRecord) error {
+	for _, reconstructor := range variantReconstructors {
 		rowLevels := variantDefinitionLevels(reconstructor, tableBgn, tableEnd)
 		if len(rowLevels) == 0 {
 			continue
 		}
-		path := common.StrToPath(variantPath)
-		ctx, err := buildTableContext(path, reconstructor.SchemaHandler)
+		ctx, err := buildTableContext(reconstructor.index, reconstructor.SchemaHandler)
 		if err != nil {
 			return err
 		}
+		path := ctx.path
+		name := schema.Display(reconstructor.SchemaHandler, reconstructor.index)
 		last := len(path) - 1
 		expandRootForVariants(root, len(rowLevels), sliceRecords)
 
@@ -27,7 +27,7 @@ func processVariantReconstruction(variantReconstructors map[string]*variantRecon
 			if dl < ctx.definitionLevels[last] {
 				handled, err := leaveVariantAbsent(root, path, ctx.definitionLevels, dl, rowIdx, sliceRecords)
 				if err != nil {
-					return fmt.Errorf("set variant at %s row %d: %w", schema.DisplayPath(reconstructor.SchemaHandler, variantPath), rowIdx, err)
+					return fmt.Errorf("set variant at %s row %d: %w", name, rowIdx, err)
 				}
 				if handled {
 					continue
@@ -35,10 +35,10 @@ func processVariantReconstruction(variantReconstructors map[string]*variantRecon
 			}
 			variant, err := reconstructor.Reconstruct(rowIdx, tableBgn, tableEnd)
 			if err != nil {
-				return fmt.Errorf("reconstruct variant at %s row %d: %w", schema.DisplayPath(reconstructor.SchemaHandler, variantPath), rowIdx, err)
+				return fmt.Errorf("reconstruct variant at %s row %d: %w", name, rowIdx, err)
 			}
 			if err := setVariantValue(root, path, variant, rowIdx, sliceRecords); err != nil {
-				return fmt.Errorf("set variant at %s row %d: %w", schema.DisplayPath(reconstructor.SchemaHandler, variantPath), rowIdx, err)
+				return fmt.Errorf("set variant at %s row %d: %w", name, rowIdx, err)
 			}
 		}
 	}
@@ -68,12 +68,11 @@ func leaveVariantAbsent(root reflect.Value, path []string, pathLevels []int32, d
 	return false, nil
 }
 
-func variantDefinitionLevels(reconstructor *variantReconstructor, tableBgn, tableEnd map[string]int) []int32 {
+func variantDefinitionLevels(reconstructor *variantReconstructor, tableBgn, tableEnd leafBounds) []int32 {
 	if reconstructor.MetadataTable == nil {
 		return nil
 	}
-	metaPath := common.PathToStr(reconstructor.MetadataTable.Path)
-	metaBgn, metaEnd := tableBgn[metaPath], tableEnd[metaPath]
+	metaBgn, metaEnd := tableBgn[reconstructor.metadataLeaf], tableEnd[reconstructor.metadataLeaf]
 	if metaBgn < 0 || metaEnd <= metaBgn {
 		return nil
 	}

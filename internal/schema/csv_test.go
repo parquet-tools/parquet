@@ -232,8 +232,7 @@ func TestNewSchemaHandlerFromMetadata(t *testing.T) {
 			metadata: []string{"name=foo, inname=bar, type=INT32"},
 			validateSchema: func(t *testing.T, schema *SchemaHandler) {
 				requirePathsMatchInfos(t, schema)
-				inPath := common.PathToStr([]string{common.ParGoRootInName, "Bar"})
-				require.Equal(t, common.PathToStr([]string{common.ParGoRootExName, "foo"}), inToEx(schema, inPath))
+				require.Equal(t, []string{common.ParGoRootExName, "foo"}, inToEx(schema, []string{common.ParGoRootInName, "Bar"}))
 			},
 		},
 		// Error Cases - Schema Element Errors

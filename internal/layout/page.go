@@ -82,8 +82,10 @@ type Page struct {
 	CompressType format.CompressionCodec
 	// Schema
 	Schema *format.SchemaElement
-	// Path names the column: by file names below the root when written, by the rooted internal path when read.
+	// Path names the column by file names below the root.
 	Path []string
+	// index is the schema element of the column a read page decodes.
+	index int32
 	// Maximum of the values
 	MaxVal any
 	// Minimum of the values

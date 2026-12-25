@@ -6,9 +6,9 @@ import (
 	"io"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 // ReadPageForSkip reads the next raw page during a skip; an empty chunk adds its nulls and returns no page.
@@ -58,7 +58,7 @@ func (cbt *ColumnBufferType) readRawPageForSkip() (*layout.Page, error) {
 	page := cbt.pendingPage
 	var err error
 	if page == nil {
-		page, err = layout.ReadPageRawData(cbt.ThriftReader, cbt.SchemaHandler, cbt.readMetaData(), &cbt.PageReadOptions)
+		page, err = layout.ReadPageRawData(cbt.ThriftReader, cbt.SchemaHandler, cbt.index, cbt.readMetaData(), &cbt.PageReadOptions)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read page raw data: %w", pageError(err))
@@ -91,12 +91,10 @@ func (cbt *ColumnBufferType) readRawPageForSkip() (*layout.Page, error) {
 }
 
 func (cbt *ColumnBufferType) resetDataTable() {
-	if cbt.SchemaHandler != nil && cbt.SchemaHandler.MapIndex != nil && cbt.SchemaHandler.SchemaElements != nil {
-		if index, exists := cbt.SchemaHandler.MapIndex[cbt.PathStr]; exists && index >= 0 && int(index) < len(cbt.SchemaHandler.SchemaElements) {
-			cbt.DataTable = layout.NewEmptyTable()
-			cbt.DataTable.Schema = cbt.SchemaHandler.SchemaElements[index]
-			cbt.DataTable.Path = common.StrToPath(cbt.PathStr)
-		}
+	if schema.IsLeaf(cbt.SchemaHandler, cbt.index) {
+		cbt.DataTable = layout.NewEmptyTable()
+		cbt.DataTable.Schema = cbt.SchemaHandler.SchemaElements[cbt.index]
+		cbt.DataTable.Path = schema.ColumnPath(cbt.SchemaHandler, cbt.index)
 	}
 	cbt.DataTableNumRows = -1
 }

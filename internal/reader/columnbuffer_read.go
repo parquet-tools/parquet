@@ -6,10 +6,10 @@ import (
 	"io"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 type columnBufferReader struct {
@@ -57,9 +57,9 @@ func (cbt *ColumnBufferType) appendNullChunk() error {
 	if cbt.SchemaHandler == nil {
 		return fmt.Errorf("read page: schema handler is nil")
 	}
-	index, exists := cbt.SchemaHandler.MapIndex[cbt.PathStr]
-	if !exists || index < 0 || int(index) >= len(cbt.SchemaHandler.SchemaElements) {
-		return fmt.Errorf("read page: no schema element for column %s", columnDisplayName(cbt.SchemaHandler, cbt.PathStr))
+	index := cbt.index
+	if !schema.IsLeaf(cbt.SchemaHandler, index) {
+		return fmt.Errorf("read page: schema element %d is not a leaf column", index)
 	}
 
 	// One null per row group row, as NumValues counts leaf values, which can exceed rows
@@ -83,7 +83,7 @@ func (cbt *ColumnBufferType) appendNullChunk() error {
 	if cbt.DataTable == nil {
 		cbt.DataTable = layout.NewEmptyTable()
 		cbt.DataTable.Schema = cbt.SchemaHandler.SchemaElements[index]
-		cbt.DataTable.Path = common.StrToPath(cbt.PathStr)
+		cbt.DataTable.Path = schema.ColumnPath(cbt.SchemaHandler, index)
 	}
 
 	for range numRows {
@@ -181,7 +181,7 @@ func (cbt *ColumnBufferType) ReadPage() error {
 	if page != nil {
 		numValues, numRows, err = page.ReadBatch(true)
 	} else {
-		page, numValues, numRows, err = layout.ReadPage(cbt.ThriftReader, cbt.SchemaHandler, cbt.readMetaData(), &cbt.PageReadOptions)
+		page, numValues, numRows, err = layout.ReadPage(cbt.ThriftReader, cbt.SchemaHandler, cbt.index, cbt.readMetaData(), &cbt.PageReadOptions)
 	}
 	if err != nil {
 		return fmt.Errorf("read page: %w", pageError(err))

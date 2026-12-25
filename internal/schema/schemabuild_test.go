@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 )
 
@@ -64,9 +65,8 @@ func TestNewSchemaHandlerFromSchemaList(t *testing.T) {
 	require.Equal(t, "BYTE_ARRAY", schema2.SchemaElements[2].Type.String())
 	require.Equal(t, "UTF8", schema2.SchemaElements[2].ConvertedType.String())
 
-	// Verify that maps were created properly
-	require.NotNil(t, schema2.MapIndex)
-	require.NotNil(t, schema2.PathMap)
+	// Verify that the name indexes were built
+	require.Equal(t, []columnpath.Path{{"Field1"}, {"Field2"}}, schema2.Columns())
 }
 
 func TestNewSchemaHandlerFromStruct(t *testing.T) {
@@ -758,8 +758,8 @@ func TestNewSchemaHandlerFromStruct_RepeatedElements(t *testing.T) {
 			}
 			require.NoError(t, err)
 			for path, rt := range tc.paths {
-				idx, ok := sh.MapIndex[common.PathToStr(append([]string{"Parquet_go_root"}, strings.Split(path, ".")...))]
-				require.True(t, ok, path)
+				idx := goLookup(sh, append([]string{"Parquet_go_root"}, strings.Split(path, ".")...))
+				require.GreaterOrEqual(t, idx, int32(0), path)
 				require.Equal(t, rt, sh.SchemaElements[idx].GetRepetitionType(), path)
 			}
 		})
@@ -794,9 +794,9 @@ func TestNewSchemaHandlerFromStruct_Int96ByteSlice(t *testing.T) {
 			sh, err := NewSchemaHandlerFromStruct(tt.obj)
 			require.NoError(t, err)
 
-			path := common.PathToStr(append([]string{"Parquet_go_root"}, tt.path...))
-			idx, ok := sh.MapIndex[path]
-			require.True(t, ok, "missing %s", path)
+			path := append([]string{"Parquet_go_root"}, tt.path...)
+			idx := goLookup(sh, path)
+			require.GreaterOrEqual(t, idx, int32(0), "missing %s", path)
 			elem := sh.SchemaElements[idx]
 			require.Equal(t, format.Type_INT96, elem.GetType())
 			require.Equal(t, int32(0), elem.GetNumChildren())
@@ -905,12 +905,11 @@ func TestNewSchemaHandlerFromSchemaListListWrapperNames(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			sh, err := NewSchemaHandlerFromSchemaList(tt.schema)
 			require.NoError(t, err)
-			inPath := common.PathToStr(tt.inPath)
-			require.Contains(t, sh.MapIndex, inPath)
-			require.Equal(t, inPath, exToIn(sh, tt.exPath))
+			require.GreaterOrEqual(t, goLookup(sh, tt.inPath), int32(0))
+			require.Equal(t, tt.inPath, exToIn(sh, tt.exPath))
 			require.Equal(t, tt.wantWrapper, sh.IsListWrapper(2))
 			if tt.wantType != nil {
-				got, err := sh.GetType(sh.MapIndex[common.PathToStr([]string{"Root", "V"})])
+				got, err := sh.GetType(goLookup(sh, []string{"Root", "V"}))
 				require.NoError(t, err)
 				require.Equal(t, tt.wantType, got)
 			}
@@ -941,7 +940,7 @@ func TestNewSchemaHandlerFromJSONListWrapperNames(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.wantWrapper, sh.IsListWrapper(2))
 			require.Equal(t, tt.wantWrapper, ReadsAsList(sh, 1))
-			require.Equal(t, common.PathToStr(tt.inPath), exToIn(sh, tt.exPath))
+			require.Equal(t, tt.inPath, exToIn(sh, tt.exPath))
 		})
 	}
 }
@@ -953,7 +952,7 @@ func TestIsListWrapper(t *testing.T) {
 		require.False(t, sh.IsListWrapper(idx))
 	}
 
-	// An element missing from IndexMap has no parent to check.
+	// A handler without a parent index has no parent to check.
 	unindexed := &SchemaHandler{SchemaElements: []*format.SchemaElement{{}, {}}}
 	require.False(t, unindexed.IsListWrapper(1))
 
@@ -961,7 +960,6 @@ func TestIsListWrapper(t *testing.T) {
 	one := int32(1)
 	listType := format.ConvertedType_LIST
 	repeated := format.FieldRepetitionType_REPEATED
-	paths := []string{"R", common.PathToStr([]string{"R", "V"}), common.PathToStr([]string{"R", "V", "L"}), common.PathToStr([]string{"R", "V", "L", "E"})}
 	manual := &SchemaHandler{
 		SchemaElements: []*format.SchemaElement{
 			{NumChildren: &one},
@@ -969,8 +967,6 @@ func TestIsListWrapper(t *testing.T) {
 			{RepetitionType: &repeated, NumChildren: &one},
 			{},
 		},
-		MapIndex: map[string]int32{paths[0]: 0, paths[1]: 1, paths[2]: 2, paths[3]: 3},
-		IndexMap: map[int32]string{0: paths[0], 1: paths[1], 2: paths[2], 3: paths[3]},
 	}
 	require.True(t, manual.IsListWrapper(2))
 	require.False(t, manual.IsListWrapper(3))
@@ -1072,10 +1068,10 @@ func TestInferredNestedSiblingPaths(t *testing.T) {
 		{"G", "foo", "G", "Foo_1"},
 		{"G", "Foo", "G", "Foo"},
 	} {
-		ex := common.PathToStr([]string{"root", tc.group, tc.field})
-		in := common.PathToStr([]string{"Root", tc.inGroup, tc.inField})
-		require.Equal(t, in, exToIn(sh, common.StrToPath(ex)))
+		ex := []string{"root", tc.group, tc.field}
+		in := []string{"Root", tc.inGroup, tc.inField}
+		require.Equal(t, in, exToIn(sh, ex))
 		require.Equal(t, ex, inToEx(sh, in))
-		require.Contains(t, sh.ValueColumns, in)
+		require.True(t, IsLeaf(sh, goLookup(sh, in)))
 	}
 }

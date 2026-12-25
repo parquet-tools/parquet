@@ -19,7 +19,6 @@ type testReader interface {
 	NumRows() int64
 	Footer() *format.FileMetaData
 	FileCryptoMetaData() *format.FileCryptoMetaData
-	InternalFooter() (*format.FileMetaData, error)
 	GetFooterSize(ctx context.Context) (uint32, error)
 	Schema() *parquet.SchemaHandler
 	RowGroupSortingColumns(rowGroupIndex int32) ([]*format.SortingColumn, error)
@@ -63,9 +62,6 @@ func TestBaseReader(t *testing.T) {
 			require.NotNil(t, r.Footer())
 			require.Nil(t, r.FileCryptoMetaData())
 			require.NotNil(t, r.Schema())
-			ifooter, err := r.InternalFooter()
-			require.NoError(t, err)
-			require.NotNil(t, ifooter)
 			fsize, err := r.GetFooterSize(ctx)
 			require.NoError(t, err)
 			require.Positive(t, fsize)

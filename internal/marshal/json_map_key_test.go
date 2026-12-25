@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
@@ -114,14 +113,14 @@ func TestEncodeJSONNestedMapKeysStayPaired(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=entries, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=m, type=MAP","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=t, type=LIST","Fields":[{"Tag":"name=element, type=INT64"}]}]},{"Tag":"name=value, type=INT64"}]}]},{"Tag":"name=value, type=INT32"}]}]}`)
 	require.NoError(t, err)
 	row := fmt.Sprintf(`{"entries":{%q:1}}`, `{"m":{"{\"t\":[2,2]}":22,"{\"t\":[1]}":1,"{\"t\":[]}":0,"{\"t\":[3,1,3]}":313}}`)
-	column := func(res map[string]*layout.Table, names ...string) *layout.Table {
-		return res[common.PathToStr(append([]string{"Root", "Entries", "Key_value", "Key", "M", "Key_value"}, names...))]
+	column := func(res []*layout.Table, names ...string) *layout.Table {
+		return tableAt(t, sch, res, append([]string{"entries", "key_value", "key", "m", "key_value"}, names...)...)
 	}
 	var first []int64
 	for range 20 {
 		res, err := encodeJSONRows([]any{row}, sch)
 		require.NoError(t, err)
-		elements, values := column(*res, "Key", "T", "List", "Element"), column(*res, "Value")
+		elements, values := column(res, "key", "t", "list", "element"), column(res, "value")
 		require.Equal(t, []int32{0, 2, 2, 2}, values.RepetitionLevels)
 		// Rebuild each entry's list: a level of 2 or less starts an entry, 3 repeats in its list.
 		var lists [][]int64
@@ -247,9 +246,9 @@ func TestEncodeJSONMapKeysStayPaired(t *testing.T) {
 	res, err := encodeJSONRows([]any{`{"entries":{"{\"x\":1,\"tags\":[]}":10,"{\"x\":2,\"tags\":[2]}":20,"{\"x\":3,\"tags\":[3,3]}":30}}`}, sch)
 	require.NoError(t, err)
 	column := func(names ...string) *layout.Table {
-		return (*res)[common.PathToStr(append([]string{"Root", "Entries", "Key_value"}, names...))]
+		return tableAt(t, sch, res, append([]string{"entries", "key_value"}, names...)...)
 	}
-	x, tags, value := column("Key", "X"), column("Key", "Tags", "List", "Element"), column("Value")
+	x, tags, value := column("key", "x"), column("key", "tags", "list", "element"), column("value")
 	require.Equal(t, []int32{0, 1, 1}, x.RepetitionLevels)
 	require.Equal(t, []int32{0, 1, 1}, value.RepetitionLevels)
 	elements := map[int64]int{}

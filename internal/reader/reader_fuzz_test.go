@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/internal/columnpath"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/writer"
 )
 
@@ -148,7 +149,7 @@ func FuzzParquetReaderPrefetch(f *testing.F) {
 
 		fr = bytes.NewReader(data)
 		if pr, err := NewParquetColumnReader(ctx, fr, fr.Size(), opts...); err == nil {
-			for i := range int64(len(pr.SchemaHandler.ValueColumns)) {
+			for i := range int64(len(schema.Leaves(pr.SchemaHandler))) {
 				_, _, _, _ = pr.ReadColumnByIndex(ctx, i, 30)
 				checkUsed(pr)
 			}

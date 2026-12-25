@@ -26,9 +26,8 @@ func TestPageDecoderHugeLevels(t *testing.T) {
 	} {
 		repetition, null := tt.repetition, tt.null
 		t.Run(fmt.Sprintf("%s/null=%t", repetition, null), func(t *testing.T) {
-			sh := testSchemaHandler(t)
+			sh := testSchemaHandlerWith(t, repetition)
 			sh.SchemaElements[1].Type = common.ToPtr(format.Type_BOOLEAN)
-			sh.SchemaElements[1].RepetitionType = common.ToPtr(repetition)
 			var data []byte
 			level := func(v byte) []byte {
 				run := append(encoding.WriteUnsignedVarInt(uint64(count)<<1), v)
@@ -48,7 +47,7 @@ func TestPageDecoderHugeLevels(t *testing.T) {
 				data = append(data, level(1)...)
 			}
 			p := NewDataPage()
-			p.Path = common.StrToPath(sh.IndexMap[1])
+			p.Path, p.index = schema.ColumnPath(sh, 1), 1
 			p.Header.Type = format.PageType_DATA_PAGE
 			p.Header.DataPageHeader.NumValues = count
 			p.Header.DataPageHeader.Encoding = format.Encoding_RLE
@@ -79,16 +78,15 @@ func TestPageDecoderHugeLevels(t *testing.T) {
 func TestPageDecoderErrors(t *testing.T) {
 	sh := testSchemaHandler(t)
 	p := NewDataPage()
-	p.Path = common.StrToPath(sh.IndexMap[1])
+	p.Path, p.index = schema.ColumnPath(sh, 1), 1
 	p.Header.Type = format.PageType_DATA_PAGE
 	p.Header.DataPageHeader.NumValues = -1
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "negative")
 	p.Header.DataPageHeader.NumValues = 2
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 1), "exceeds column chunk")
-	path := p.Path
-	p.Path = []string{sh.GetRootInName(), "Missing"}
-	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "is not in the schema")
-	p.Path = path
+	p.index = 0
+	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "is not a leaf in the schema")
+	p.index = 1
 	p.Header.DataPageHeader = nil
 	require.ErrorContains(t, p.initDecoder(nil, nil, sh, 0), "missing")
 	p.Header.Type = format.PageType_DATA_PAGE_V2
@@ -104,7 +102,7 @@ func TestPageDecoderSkipFlatRows(t *testing.T) {
 	sh := testSchemaHandler(t)
 	sh.SchemaElements[1].Type = common.ToPtr(format.Type_BOOLEAN)
 	p := NewDataPage()
-	p.Path = common.StrToPath(sh.IndexMap[1])
+	p.Path, p.index = schema.ColumnPath(sh, 1), 1
 	p.Header.Type = format.PageType_DATA_PAGE
 	p.Header.DataPageHeader.NumValues = 1<<31 - 1
 	p.Header.DataPageHeader.Encoding = format.Encoding_RLE
@@ -148,10 +146,9 @@ func TestPageDecoderMalformedLevelsAndValues(t *testing.T) {
 		{"missing value", format.FieldRepetitionType_REQUIRED, nil, format.Encoding_PLAIN, "read data page values"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			sh := testSchemaHandler(t)
-			sh.SchemaElements[1].RepetitionType = common.ToPtr(tt.repetition)
+			sh := testSchemaHandlerWith(t, tt.repetition)
 			p := NewDataPage()
-			p.Path = common.StrToPath(sh.IndexMap[1])
+			p.Path, p.index = schema.ColumnPath(sh, 1), 1
 			p.Header.Type = format.PageType_DATA_PAGE
 			p.Header.DataPageHeader.NumValues = 1
 			p.Header.DataPageHeader.Encoding = tt.method
@@ -180,7 +177,7 @@ func TestPageDecoderSkippedMalformedValues(t *testing.T) {
 	sh := testSchemaHandler(t)
 	sh.SchemaElements[1].Type = common.ToPtr(format.Type_BOOLEAN)
 	p := NewDataPage()
-	p.Path = common.StrToPath(sh.IndexMap[1])
+	p.Path, p.index = schema.ColumnPath(sh, 1), 1
 	p.Header.Type = format.PageType_DATA_PAGE
 	p.Header.DataPageHeader.NumValues = PageBatchSize + 1
 	p.Header.DataPageHeader.Encoding = format.Encoding_RLE
@@ -201,7 +198,7 @@ func TestPageDecoderImplicitLevelsAcrossBatches(t *testing.T) {
 	data, err := encoding.WritePlainINT32(values)
 	require.NoError(t, err)
 	p := NewDataPage()
-	p.Path = common.StrToPath(sh.IndexMap[1])
+	p.Path, p.index = schema.ColumnPath(sh, 1), 1
 	p.Header.Type = format.PageType_DATA_PAGE
 	p.Header.DataPageHeader.NumValues = int32(len(values))
 	p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
@@ -239,7 +236,7 @@ func TestPageDecoderByteBudgetPerBatch(t *testing.T) {
 	limit := int64(PageBatchSize * valueLen)
 	open := func(t *testing.T) *Page {
 		p := NewDataPage()
-		p.Path = common.StrToPath(sh.IndexMap[1])
+		p.Path, p.index = schema.ColumnPath(sh, 1), 1
 		p.Header.Type = format.PageType_DATA_PAGE
 		p.Header.DataPageHeader.NumValues = int32(len(values))
 		p.Header.DataPageHeader.Encoding = format.Encoding_DELTA_BYTE_ARRAY
@@ -315,7 +312,8 @@ func TestPageDecoderV1LevelEncodings(t *testing.T) {
 	}`)
 	require.NoError(t, err)
 
-	path := common.StrToPath(sh.ValueColumns[0])
+	leaf := schema.Leaves(sh)[0]
+	path := schema.ColumnPath(sh, leaf)
 	// maxRL=2 (width 2), maxDL=3 (width 2).
 	repLevels := []int32{0, 2, 1, 0, 2, 1, 0, 2, 0}
 	defLevels := []int32{3, 2, 3, 0, 3, 1, 3, 3, 2}
@@ -350,7 +348,7 @@ func TestPageDecoderV1LevelEncodings(t *testing.T) {
 			body = append(body, valueBytes...)
 
 			p := NewDataPage()
-			p.Path = path
+			p.Path, p.index = path, leaf
 			p.Header.Type = format.PageType_DATA_PAGE
 			p.Header.DataPageHeader.NumValues = int32(len(repLevels))
 			p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
@@ -369,8 +367,7 @@ func TestPageDecoderV1LevelEncodings(t *testing.T) {
 	}
 
 	t.Run("optional_flat_bit_packed_skip", func(t *testing.T) {
-		optSH := testSchemaHandler(t)
-		optSH.SchemaElements[1].RepetitionType = common.ToPtr(format.FieldRepetitionType_OPTIONAL)
+		optSH := testSchemaHandlerWith(t, format.FieldRepetitionType_OPTIONAL)
 		// Five values at width 1 -> 1 byte: 0b10110000 = 0xB0.
 		defs := []int32{1, 0, 1, 1, 0}
 		vals, err := encoding.WritePlainINT32([]any{int32(7), int32(8), int32(9)})
@@ -378,7 +375,7 @@ func TestPageDecoderV1LevelEncodings(t *testing.T) {
 		body := append([]byte{0xB0}, vals...)
 
 		p := NewDataPage()
-		p.Path = common.StrToPath(optSH.IndexMap[1])
+		p.Path, p.index = schema.ColumnPath(optSH, 1), 1
 		p.Header.Type = format.PageType_DATA_PAGE
 		p.Header.DataPageHeader.NumValues = int32(len(defs))
 		p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
@@ -410,7 +407,7 @@ func TestPageDecoderV1LevelEncodings(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				p := NewDataPage()
-				p.Path = path
+				p.Path, p.index = path, leaf
 				p.Header.Type = format.PageType_DATA_PAGE
 				p.Header.DataPageHeader.NumValues = tc.numValues
 				p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
@@ -424,7 +421,7 @@ func TestPageDecoderV1LevelEncodings(t *testing.T) {
 
 	t.Run("truncated_bit_packed_levels", func(t *testing.T) {
 		p := NewDataPage()
-		p.Path = path
+		p.Path, p.index = path, leaf
 		p.Header.Type = format.PageType_DATA_PAGE
 		p.Header.DataPageHeader.NumValues = 5
 		p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
@@ -439,8 +436,7 @@ func TestPageDecoderV1LevelEncodings(t *testing.T) {
 		const total = 2*PageBatchSize + 37
 
 		t.Run("optional_flat_read_skip_read", func(t *testing.T) {
-			optSH := testSchemaHandler(t)
-			optSH.SchemaElements[1].RepetitionType = common.ToPtr(format.FieldRepetitionType_OPTIONAL)
+			optSH := testSchemaHandlerWith(t, format.FieldRepetitionType_OPTIONAL)
 
 			defs := make([]int32, total)
 			want := make([]any, total)
@@ -458,7 +454,7 @@ func TestPageDecoderV1LevelEncodings(t *testing.T) {
 			body := append(packLevelsMSB(defs, 1), valBytes...)
 
 			p := NewDataPage()
-			p.Path = common.StrToPath(optSH.IndexMap[1])
+			p.Path, p.index = schema.ColumnPath(optSH, 1), 1
 			p.Header.Type = format.PageType_DATA_PAGE
 			p.Header.DataPageHeader.NumValues = total
 			p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN
@@ -514,7 +510,7 @@ func TestPageDecoderV1LevelEncodings(t *testing.T) {
 			body = append(body, valBytes...)
 
 			p := NewDataPage()
-			p.Path = path
+			p.Path, p.index = path, leaf
 			p.Header.Type = format.PageType_DATA_PAGE
 			p.Header.DataPageHeader.NumValues = total
 			p.Header.DataPageHeader.Encoding = format.Encoding_PLAIN

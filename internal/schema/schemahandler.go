@@ -5,58 +5,19 @@ import (
 	"reflect"
 
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/common"
 )
 
-/*
-PathMap Example
-            root(a dummy root)  (Path: "root", Children: A)
-             |
-             A  (Path:"root/A", Childend: B,C)
-        /           \
-B(Path:"root/A/B")   C(Path:"root/A/C")
-*/
-
-// PathMapType records the path and its children; This is used in Marshal for improve performance.
-type PathMapType struct {
-	Path     string
-	Children map[string]*PathMapType
-}
-
-func NewPathMap(path string) *PathMapType {
-	pathMap := new(PathMapType)
-	pathMap.Path = path
-	pathMap.Children = make(map[string]*PathMapType)
-	return pathMap
-}
-
-func (pmt *PathMapType) Add(path []string) {
-	ln := len(path)
-	if ln <= 1 {
-		return
-	}
-	c := path[1]
-	if _, ok := pmt.Children[c]; !ok {
-		pmt.Children[c] = NewPathMap(pmt.Path + common.ParGoPathDelimiter + c)
-	}
-	pmt.Children[c].Add(path[1:])
-}
-
-// SchemaHandler stores the schema data
+// SchemaHandler holds a Parquet schema tree: its elements, their tags, and indexes over them.
 type SchemaHandler struct {
 	SchemaElements []*format.SchemaElement
-	MapIndex       map[string]int32
-	IndexMap       map[int32]string
-	PathMap        *PathMapType
 	Infos          []*Tag
-
-	ValueColumns []string
 
 	// Cached data for performance
 	mapKeyFields []bool
 	childrenMap  [][]int32          // childrenMap[i] contains child indices of element i
 	parents      []int32            // parents[i] is the parent of element i, -1 for the root
 	childNames   []map[string]int32 // childNames[i] finds a child of group i by file name
+	childGoNames []map[string]int32 // childGoNames[i] finds a child of group i by Go name
 	elementTypes []reflect.Type     // cached types from GetTypes()
 
 	leaves           []int32 // leaf column indexes in schema order
@@ -66,25 +27,7 @@ type SchemaHandler struct {
 	definitionLevels []int32 // maximum definition level of each element
 	repetitionLevels []int32 // maximum repetition level of each element
 	variantInfos     map[int32]*VariantSchemaInfo
-
-	// VariantSchemas maps variant group paths to their schema info.
-	// Populated during schema initialization for efficient lookup during unmarshaling.
-	VariantSchemas map[string]*VariantSchemaInfo
-}
-
-// setValueColumns collects leaf nodes' full path in SchemaHandler.ValueColumns
-func (sh *SchemaHandler) setValueColumns() {
-	for i := range len(sh.SchemaElements) {
-		schema := sh.SchemaElements[i]
-		if schema == nil {
-			continue
-		}
-		if sh.isLeaf(int32(i)) {
-			if pathStr, exists := sh.IndexMap[int32(i)]; exists {
-				sh.ValueColumns = append(sh.ValueColumns, pathStr)
-			}
-		}
-	}
+	variants         []int32 // VARIANT group indexes in schema order
 }
 
 // isLeaf reports whether element i is a column; the root is a group even when it has no children.
@@ -92,8 +35,9 @@ func (sh *SchemaHandler) isLeaf(i int32) bool {
 	return i > 0 && sh.SchemaElements[i].GetNumChildren() == 0
 }
 
+// GetColumnNum returns the number of leaf columns.
 func (sh *SchemaHandler) GetColumnNum() int64 {
-	return int64(len(sh.ValueColumns))
+	return int64(len(sh.leaves))
 }
 
 // ValidateEncodingsForDataPageVersion checks that all field encodings are compatible
@@ -114,21 +58,10 @@ func (sh *SchemaHandler) ValidateEncodingsForDataPageVersion(version int32) erro
 	return nil
 }
 
-// setPathMap builds the PathMap from leaf SchemaElement
-func (sh *SchemaHandler) setPathMap() {
-	sh.PathMap = NewPathMap(sh.GetRootInName())
-	for i := range len(sh.SchemaElements) {
-		if sh.isLeaf(int32(i)) {
-			pathStr := sh.IndexMap[int32(i)]
-			sh.PathMap.Add(common.StrToPath(pathStr))
-		}
-	}
-}
-
 // indexGroups records MAP key subtrees and VARIANT groups.
 func (sh *SchemaHandler) indexGroups() {
-	sh.VariantSchemas = make(map[string]*VariantSchemaInfo)
 	sh.variantInfos = make(map[int32]*VariantSchemaInfo)
+	sh.variants = nil
 
 	// Build children map if not already done
 	if sh.childrenMap == nil {
@@ -149,12 +82,24 @@ func (sh *SchemaHandler) indexGroups() {
 		if elem.LogicalType != nil && elem.LogicalType.VARIANT != nil {
 			children := sh.childrenMap[i]
 			if info := sh.getVariantSchemaInfo(int32(i), children); info != nil {
-				path := sh.IndexMap[int32(i)]
-				sh.VariantSchemas[path] = info
 				sh.variantInfos[int32(i)] = info
+				sh.variants = append(sh.variants, int32(i))
 			}
 		}
 	}
+}
+
+// CheckIndexes rejects a handler whose elements or tags changed length after its indexes were built.
+func CheckIndexes(sh *SchemaHandler) error {
+	// A handler that was never indexed resolves no names, so nothing can reach past its elements.
+	if sh == nil || sh.parents == nil {
+		return nil
+	}
+	if n := len(sh.parents); len(sh.SchemaElements) != n || len(sh.Infos) != n {
+		return fmt.Errorf("schema handler is inconsistent: %d elements and %d tags, indexed for %d",
+			len(sh.SchemaElements), len(sh.Infos), n)
+	}
+	return nil
 }
 
 // VariantInfo returns the VARIANT group at index, or nil if it is not one.
@@ -165,76 +110,12 @@ func VariantInfo(sh *SchemaHandler, index int32) *VariantSchemaInfo {
 	return sh.variantInfos[index]
 }
 
-// GetVariantSchemaInfo returns the VariantSchemaInfo for a given path, or nil if not a variant.
-func (sh *SchemaHandler) GetVariantSchemaInfo(path string) *VariantSchemaInfo {
-	if sh.VariantSchemas == nil {
+// Variants returns the VARIANT group indexes in schema order.
+func Variants(sh *SchemaHandler) []int32 {
+	if sh == nil {
 		return nil
 	}
-	return sh.VariantSchemas[path]
-}
-
-// GetRepetitionType returns the repetition type of a column by it's schema path
-func (sh *SchemaHandler) GetRepetitionType(path []string) (format.FieldRepetitionType, error) {
-	pathStr := common.PathToStr(path)
-	if index, ok := sh.MapIndex[pathStr]; ok {
-		if index < 0 || int(index) >= len(sh.SchemaElements) || sh.SchemaElements[index] == nil {
-			return 0, fmt.Errorf("no schema element at index %d", index)
-		}
-		return sh.SchemaElements[index].GetRepetitionType(), nil
-	}
-	return 0, fmt.Errorf("name not in schema")
-}
-
-// MaxDefinitionLevel returns the max definition level type of a column by it's schema path
-func (sh *SchemaHandler) MaxDefinitionLevel(path []string) (int32, error) {
-	var res int32 = 0
-	ln := len(path)
-	for i := 2; i <= ln; i++ {
-		rt, err := sh.GetRepetitionType(path[:i])
-		if err != nil {
-			return 0, fmt.Errorf("get repetition type for %v: %w", DisplayPath(sh, common.PathToStr(path[:i])), err)
-		}
-		if rt != format.FieldRepetitionType_REQUIRED {
-			res++
-		}
-	}
-	return res, nil
-}
-
-// MaxRepetitionLevel returns the max repetition level type of a column by it's schema path
-func (sh *SchemaHandler) GetRepetitionLevelIndex(path []string, rl int32) (int32, error) {
-	var res int32 = 0
-	ln := len(path)
-	for i := 2; i <= ln; i++ {
-		rt, err := sh.GetRepetitionType(path[:i])
-		if err != nil {
-			return 0, fmt.Errorf("get repetition type for %v: %w", DisplayPath(sh, common.PathToStr(path[:i])), err)
-		}
-		if rt == format.FieldRepetitionType_REPEATED {
-			res++
-		}
-
-		if res == rl {
-			return int32(i - 1), nil
-		}
-	}
-	return res, fmt.Errorf("rl = %d not found in path = %v", rl, DisplayPath(sh, common.PathToStr(path)))
-}
-
-// MaxRepetitionLevel returns the max repetition level type of a column by it's schema path
-func (sh *SchemaHandler) MaxRepetitionLevel(path []string) (int32, error) {
-	var res int32 = 0
-	ln := len(path)
-	for i := 2; i <= ln; i++ {
-		rt, err := sh.GetRepetitionType(path[:i])
-		if err != nil {
-			return 0, fmt.Errorf("get repetition type for %v: %w", DisplayPath(sh, common.PathToStr(path[:i])), err)
-		}
-		if rt == format.FieldRepetitionType_REPEATED {
-			res++
-		}
-	}
-	return res, nil
+	return sh.variants
 }
 
 func (sh *SchemaHandler) fieldInfo(index int32) (*Tag, error) {

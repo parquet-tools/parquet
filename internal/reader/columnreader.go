@@ -38,7 +38,7 @@ func NewParquetColumnReader(ctx context.Context, r io.ReaderAt, size int64, opts
 	if err := res.ReadFooter(ctx); err != nil {
 		return nil, fmt.Errorf("read footer: %w", err)
 	}
-	res.ColumnBuffers = make(map[string]*ColumnBufferType)
+	res.ColumnBuffers = make(map[int]*ColumnBufferType)
 	res.SchemaHandler = res.fileSchemaHandler()
 
 	return res, nil
@@ -52,24 +52,25 @@ func (pr *ParquetReader) SkipRows(ctx context.Context, num int64) error {
 	if num <= 0 {
 		return nil
 	}
-	if len(pr.SchemaHandler.ValueColumns) == 0 {
+	leaves := schema.Leaves(pr.SchemaHandler)
+	if len(leaves) == 0 {
 		pr.noColumnRowsRead += min(num, pr.noColumnRowsLeft())
 		return nil
 	}
 
-	for _, pathStr := range pr.SchemaHandler.ValueColumns {
-		if _, ok := pr.ColumnBuffers[pathStr]; !ok {
-			cb, err := pr.newColumnBuffer(pathStr)
+	for leaf := range leaves {
+		if _, ok := pr.ColumnBuffers[leaf]; !ok {
+			cb, err := pr.newColumnBuffer(leaf)
 			if err != nil {
-				return fmt.Errorf("create column buffer for %s: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
+				return fmt.Errorf("create column buffer for %s: %w", pr.leafName(leaf), err)
 			}
-			pr.ColumnBuffers[pathStr] = cb
+			pr.ColumnBuffers[leaf] = cb
 		}
 	}
 
-	started, err := pr.visitColumns(func(path string) error {
-		if _, err := pr.ColumnBuffers[path].SkipRows(num); err != nil {
-			return fmt.Errorf("skip rows for column %s: %w", columnDisplayName(pr.SchemaHandler, path), err)
+	started, err := pr.visitColumns(func(leaf int) error {
+		if _, err := pr.ColumnBuffers[leaf].SkipRows(num); err != nil {
+			return fmt.Errorf("skip rows for column %s: %w", pr.leafName(leaf), err)
 		}
 		return nil
 	})
@@ -80,14 +81,14 @@ func (pr *ParquetReader) SkipRows(ctx context.Context, num int64) error {
 }
 
 // visitColumns reports whether any column operation started and invalidates the cursor if one failed.
-func (pr *ParquetReader) visitColumns(visit func(string) error) (bool, error) {
+func (pr *ParquetReader) visitColumns(visit func(leaf int) error) (bool, error) {
 	pr.readingAllColumns = true
 	defer func() { pr.readingAllColumns = false }()
 	g, ctx := errgroup.WithContext(pr.context())
 	slots := make(chan struct{}, max(1, pr.np))
 	started := false
 	var dispatchErr error
-	for path := range pr.ColumnBuffers {
+	for leaf := range pr.ColumnBuffers {
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
@@ -98,7 +99,7 @@ func (pr *ParquetReader) visitColumns(visit func(string) error) (bool, error) {
 		started = true
 		g.Go(func() error {
 			defer func() { <-slots }()
-			return visit(path)
+			return visit(leaf)
 		})
 	}
 	if err := g.Wait(); err != nil {
@@ -117,50 +118,60 @@ func (pr *ParquetReader) SkipRowsByPath(ctx context.Context, path columnpath.Pat
 		return fmt.Errorf("SchemaHandler is nil")
 	}
 
-	pathStr, err := pr.leafInPath(path)
+	leaf, err := pr.columnLeaf(path)
 	if err != nil {
 		return err
 	}
 
-	return pr.skipColumn(pathStr, num)
+	return pr.skipColumn(leaf, num)
 }
 
-// leafInPath returns the internal path of the leaf column at path in the reader schema.
-func (pr *ParquetReader) leafInPath(path columnpath.Path) (string, error) {
+// columnLeaf returns the leaf ordinal of the leaf column at path in the reader schema.
+func (pr *ParquetReader) columnLeaf(path columnpath.Path) (int, error) {
 	index, err := schema.LookupLeaf(pr.SchemaHandler, path)
 	if err != nil {
-		return "", err
+		return -1, err
 	}
-	return pr.SchemaHandler.IndexMap[index], nil
+	return schema.LeafOrdinal(pr.SchemaHandler, index), nil
 }
 
-func (pr *ParquetReader) skipColumn(pathStr string, num int64) error {
-	if num <= 0 || pathStr == "" {
+// leafName formats the file path of the reader leaf at ordinal leaf for a message.
+func (pr *ParquetReader) leafName(leaf int) string {
+	if leaves := schema.Leaves(pr.SchemaHandler); leaf >= 0 && leaf < len(leaves) {
+		return columnDisplayName(pr.SchemaHandler, leaves[leaf])
+	}
+	return fmt.Sprintf("#%d", leaf)
+}
+
+// columnBuffer returns the buffer of the reader leaf at ordinal leaf, opening it on first use.
+func (pr *ParquetReader) columnBuffer(leaf int) (*ColumnBufferType, error) {
+	if pr.ColumnBuffers == nil {
+		return nil, fmt.Errorf("ColumnBuffers is nil")
+	}
+	if cb, ok := pr.ColumnBuffers[leaf]; ok {
+		return cb, nil
+	}
+	cb, err := pr.newColumnBuffer(leaf)
+	if err != nil {
+		return nil, fmt.Errorf("init column buffer for %s: %w", pr.leafName(leaf), err)
+	}
+	pr.ColumnBuffers[leaf] = cb
+	return cb, nil
+}
+
+func (pr *ParquetReader) skipColumn(leaf int, num int64) error {
+	if num <= 0 {
 		return nil
 	}
-	if _, ok := pr.SchemaHandler.MapIndex[pathStr]; !ok {
-		return fmt.Errorf("path %s not found", columnDisplayName(pr.SchemaHandler, pathStr))
+	cb, err := pr.columnBuffer(leaf)
+	if err != nil {
+		return err
 	}
-
-	if pr.ColumnBuffers == nil {
-		return fmt.Errorf("ColumnBuffers is nil")
-	}
-
-	cb, ok := pr.ColumnBuffers[pathStr]
-	if !ok {
-		var err error
-		cb, err = pr.newColumnBuffer(pathStr)
-		if err != nil {
-			return fmt.Errorf("init column buffer for %v: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
-		}
-		pr.ColumnBuffers[pathStr] = cb
-	}
-
 	if cb.cursorInvalid {
 		return ErrResetRequired
 	}
 	if _, err := cb.SkipRows(int64(num)); err != nil {
-		return pr.invalidateColumn(cb, fmt.Errorf("skip rows by path %v: %w", columnDisplayName(pr.SchemaHandler, pathStr), err))
+		return pr.invalidateColumn(cb, fmt.Errorf("skip rows by path %v: %w", pr.leafName(leaf), err))
 	}
 
 	return nil
@@ -174,12 +185,11 @@ func (pr *ParquetReader) SkipRowsByIndex(ctx context.Context, index, num int64) 
 	if pr.SchemaHandler == nil {
 		return fmt.Errorf("SchemaHandler is nil")
 	}
-	if index < 0 || index >= int64(len(pr.SchemaHandler.ValueColumns)) {
-		return fmt.Errorf("index %d out of range [0, %d)", index, len(pr.SchemaHandler.ValueColumns))
+	if columns := len(schema.Leaves(pr.SchemaHandler)); index < 0 || index >= int64(columns) {
+		return fmt.Errorf("index %d out of range [0, %d)", index, columns)
 	}
-	pathStr := pr.SchemaHandler.ValueColumns[index]
-	if err := pr.skipColumn(pathStr, num); err != nil {
-		return fmt.Errorf("skip rows by path %s: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
+	if err := pr.skipColumn(int(index), num); err != nil {
+		return fmt.Errorf("skip rows by path %s: %w", pr.leafName(int(index)), err)
 	}
 	return nil
 }
@@ -190,30 +200,21 @@ func (pr *ParquetReader) ReadColumnByPath(ctx context.Context, path columnpath.P
 		return nil, nil, nil, err
 	}
 
-	pathStr, err := pr.leafInPath(path)
+	leaf, err := pr.columnLeaf(path)
 	if err != nil {
 		return []any{}, []int32{}, []int32{}, err
 	}
 
-	return pr.readColumn(pathStr, num)
+	return pr.readColumn(leaf, num)
 }
 
-func (pr *ParquetReader) readColumn(pathStr string, num int64) (values []any, rls, dls []int32, err error) {
-	if num <= 0 || pathStr == "" {
+func (pr *ParquetReader) readColumn(leaf int, num int64) (values []any, rls, dls []int32, err error) {
+	if num <= 0 {
 		return []any{}, []int32{}, []int32{}, nil
 	}
-	idx, ok := pr.SchemaHandler.MapIndex[pathStr]
-	if !ok {
-		return []any{}, []int32{}, []int32{}, fmt.Errorf("path %s not found", columnDisplayName(pr.SchemaHandler, pathStr))
-	}
-
-	cb, ok := pr.ColumnBuffers[pathStr]
-	if !ok {
-		cb, err = pr.newColumnBuffer(pathStr)
-		if err != nil {
-			return []any{}, []int32{}, []int32{}, fmt.Errorf("init column buffer for %s: %w", columnDisplayName(pr.SchemaHandler, pathStr), err)
-		}
-		pr.ColumnBuffers[pathStr] = cb
+	cb, err := pr.columnBuffer(leaf)
+	if err != nil {
+		return []any{}, []int32{}, []int32{}, err
 	}
 
 	if cb.cursorInvalid {
@@ -221,9 +222,9 @@ func (pr *ParquetReader) readColumn(pathStr string, num int64) (values []any, rl
 	}
 	table, _, rerr := cb.ReadRows(int64(num))
 	if rerr != nil {
-		return []any{}, []int32{}, []int32{}, pr.invalidateColumn(cb, fmt.Errorf("read rows %v: %w", columnDisplayName(pr.SchemaHandler, pathStr), rerr))
+		return []any{}, []int32{}, []int32{}, pr.invalidateColumn(cb, fmt.Errorf("read rows %v: %w", pr.leafName(leaf), rerr))
 	}
-	values, err = pr.inspectionValues(table.Values, pr.SchemaHandler.SchemaElements[idx])
+	values, err = pr.inspectionValues(table.Values, pr.SchemaHandler.SchemaElements[cb.index])
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -235,11 +236,10 @@ func (pr *ParquetReader) ReadColumnByIndex(ctx context.Context, index, num int64
 	if err := pr.setCursorContext(ctx); err != nil {
 		return nil, nil, nil, err
 	}
-	if index < 0 || index >= int64(len(pr.SchemaHandler.ValueColumns)) {
-		return nil, nil, nil, fmt.Errorf("index %v out of range [0, %v)", index, len(pr.SchemaHandler.ValueColumns))
+	if columns := len(schema.Leaves(pr.SchemaHandler)); index < 0 || index >= int64(columns) {
+		return nil, nil, nil, fmt.Errorf("index %v out of range [0, %v)", index, columns)
 	}
-	pathStr := pr.SchemaHandler.ValueColumns[index]
-	values, rls, dls, err := pr.readColumn(pathStr, num)
+	values, rls, dls, err := pr.readColumn(int(index), num)
 	if err != nil {
 		return values, rls, dls, fmt.Errorf("read column by index %v: %w", index, err)
 	}

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
@@ -13,65 +12,65 @@ import (
 // variantReconstructor rebuilds shredded VARIANT columns row by row from their metadata, value and
 // typed_value tables.
 type variantReconstructor struct {
-	children         map[string]map[string][]*layout.Table
-	primitives       map[string]types.ShreddedPrimitive // the converter of each typed_value leaf
-	elementLevel     int32                              // repetition level separating occurrences of the enclosing VARIANT
-	Path             string                             // Path of the variant group
-	Info             *schema.VariantSchemaInfo          // Schema info for this variant
-	MetadataTable    *layout.Table                      // metadata column (always present)
-	ValueTable       *layout.Table                      // value column (may be nil if fully shredded)
-	TypedValueTables []*layout.Table                    // typed_value columns (legacy, kept for tests)
-	tableMap         *map[string]*layout.Table          // leaf columns beneath this VARIANT
-	SchemaHandler    *schema.SchemaHandler              // Schema handler for path resolution
+	children         map[int32]variantChildren
+	primitives       map[int]types.ShreddedPrimitive // the converter of each typed_value leaf, by leaf ordinal
+	elementLevel     int32                           // repetition level separating occurrences of the enclosing VARIANT
+	index            int32                           // the VARIANT group
+	Info             *schema.VariantSchemaInfo       // Schema info for this variant
+	MetadataTable    *layout.Table                   // metadata column (always present)
+	metadataLeaf     int                             // the metadata column's leaf ordinal, or -1
+	ValueTable       *layout.Table                   // value column (may be nil if fully shredded)
+	TypedValueTables []*layout.Table                 // typed_value columns (legacy, kept for tests)
+	tables           []*layout.Table                 // leaf columns by ordinal, of which this VARIANT reads its own
+	SchemaHandler    *schema.SchemaHandler
 }
 
-// newVariantReconstructor creates a reconstructor for a shredded variant column.
+// leafTable returns the table of the leaf at ordinal leaf, or nil if there is none.
+func leafTable(tables []*layout.Table, leaf int) *layout.Table {
+	if leaf < 0 || leaf >= len(tables) {
+		return nil
+	}
+	return tables[leaf]
+}
+
+// newVariantReconstructor creates a reconstructor for the shredded VARIANT group at index.
 func newVariantReconstructor(
-	path string,
+	index int32,
 	info *schema.VariantSchemaInfo,
-	tableMap *map[string]*layout.Table,
+	tables []*layout.Table,
 	sh *schema.SchemaHandler,
 ) (*variantReconstructor, error) {
-	leaves := make(map[string]*layout.Table)
 	r := &variantReconstructor{
-		Path:          path,
+		index:         index,
 		Info:          info,
 		SchemaHandler: sh,
-		tableMap:      &leaves,
+		tables:        tables,
+		metadataLeaf:  schema.LeafOrdinal(sh, info.MetadataIdx),
 	}
-
-	// Find metadata table
-	metadataPath := sh.IndexMap[info.MetadataIdx]
-	if table, ok := (*tableMap)[metadataPath]; ok {
-		r.MetadataTable = table
-	}
-
-	// Find value table (may not exist in fully shredded variant)
-	var valuePath string
+	r.MetadataTable = leafTable(tables, r.metadataLeaf)
+	valueLeaf := -1
 	if info.ValueIdx >= 0 {
-		valuePath = sh.IndexMap[info.ValueIdx]
-		if table, ok := (*tableMap)[valuePath]; ok {
-			r.ValueTable = table
-		}
+		valueLeaf = schema.LeafOrdinal(sh, info.ValueIdx)
+		r.ValueTable = leafTable(tables, valueLeaf)
 	}
 
-	// Index only this VARIANT's leaves for recursive child lookups.
-	for tableName, table := range *tableMap {
-		relPath, ok := strings.CutPrefix(tableName, path+common.ParGoPathDelimiter)
-		if !ok {
+	first, end := schema.LeafRange(sh, index)
+	leaves := schema.Leaves(sh)
+	for leaf := first; leaf < end; leaf++ {
+		table := leafTable(tables, leaf)
+		if table == nil {
 			continue
 		}
-		leaves[tableName] = table
-		if err := r.indexShreddedPrimitive(tableName); err != nil {
+		if err := r.indexShreddedPrimitive(leaf); err != nil {
 			return nil, err
 		}
-		if tableName == metadataPath || tableName == valuePath {
+		if leaf == r.metadataLeaf || leaf == valueLeaf {
 			continue
 		}
-		if strings.EqualFold(relPath, "Metadata") || strings.EqualFold(relPath, "Value") {
+		if child := leaves[leaf]; schema.Parent(sh, child) == index &&
+			(strings.EqualFold(sh.Infos[child].InName, "Metadata") || strings.EqualFold(sh.Infos[child].InName, "Value")) {
 			continue
 		}
-
 		r.TypedValueTables = append(r.TypedValueTables, table)
 	}
 
@@ -79,17 +78,16 @@ func newVariantReconstructor(
 }
 
 // collectionTable reconstructs a logical column with one value per metadata occurrence.
-func (r *variantReconstructor) collectionTable(begins, ends map[string]int) (*layout.Table, error) {
+func (r *variantReconstructor) collectionTable(begins, ends leafBounds) (*layout.Table, error) {
 	meta := r.MetadataTable
-	name := common.PathToStr(meta.Path)
-	first, last := begins[name], ends[name]
+	first, last := begins[r.metadataLeaf], ends[r.metadataLeaf]
 	table := &layout.Table{
-		Path:             common.StrToPath(r.Path),
+		Path:             schema.ColumnPath(r.SchemaHandler, r.index),
 		DefinitionLevels: meta.DefinitionLevels[first:last],
 		RepetitionLevels: meta.RepetitionLevels[first:last],
 		Values:           make([]any, last-first),
 	}
-	window := r.newElementWindow(r.Path, begins)
+	window := r.newElementWindow(r.index, begins)
 	for i, rl := range table.RepetitionLevels {
 		if err := window.advance(rl, r.elementLevel, ends); err != nil {
 			return nil, err
@@ -106,19 +104,20 @@ func (r *variantReconstructor) collectionTable(begins, ends map[string]int) (*la
 	return table, nil
 }
 
-// getValueAtRow reads a row or a single enclosing VARIANT, collecting values repeated within it.
-func (r *variantReconstructor) getValueAtRow(table *layout.Table, rowIdx int, tableBgn, tableEnd map[string]int) (any, error) {
+// getValueAtRow reads a row or a single enclosing VARIANT of the leaf at ordinal leaf, collecting values repeated within it.
+func (r *variantReconstructor) getValueAtRow(leaf, rowIdx int, tableBgn, tableEnd leafBounds) (any, error) {
+	table := leafTable(r.tables, leaf)
 	if table == nil {
 		return nil, nil
 	}
 
-	tableName := common.PathToStr(table.Path)
-	bgn, ok1 := tableBgn[tableName]
-	end, ok2 := tableEnd[tableName]
+	bgn, ok1 := tableBgn[leaf]
+	end, ok2 := tableEnd[leaf]
 	if !ok1 || !ok2 || bgn < 0 {
 		return nil, nil
 	}
 
+	maxDL, maxRL := schema.MaxLevels(r.SchemaHandler, schema.Leaves(r.SchemaHandler)[leaf])
 	// Find the values for this row by scanning repetition levels
 	currentRow := -1
 	var values []any
@@ -133,10 +132,6 @@ func (r *variantReconstructor) getValueAtRow(table *layout.Table, rowIdx int, ta
 			break
 		}
 		// Check definition level to see if value is present
-		maxDL, err := r.SchemaHandler.MaxDefinitionLevel(table.Path)
-		if err != nil {
-			return nil, fmt.Errorf("max definition level for %v: %w", schema.DisplayPath(r.SchemaHandler, common.PathToStr(table.Path)), err)
-		}
 		if table.DefinitionLevels[i] >= maxDL {
 			values = append(values, table.Values[i])
 		} else {
@@ -149,10 +144,6 @@ func (r *variantReconstructor) getValueAtRow(table *layout.Table, rowIdx int, ta
 	}
 
 	// Check if the field is repeated in the schema
-	maxRL, err := r.SchemaHandler.MaxRepetitionLevel(table.Path)
-	if err != nil {
-		return nil, fmt.Errorf("max repetition level for %v: %w", schema.DisplayPath(r.SchemaHandler, common.PathToStr(table.Path)), err)
-	}
 	if maxRL > r.elementLevel {
 		return values, nil
 	}
@@ -160,25 +151,25 @@ func (r *variantReconstructor) getValueAtRow(table *layout.Table, rowIdx int, ta
 }
 
 func (r *variantReconstructor) reconstructVariantGroup(
-	pathPrefix string, rowIdx int, tableBgn, tableEnd map[string]int, metadata elementMetadata,
-	childTables map[string][]*layout.Table, names variantChildNames,
+	node int32, rowIdx int, tableBgn, tableEnd leafBounds, metadata elementMetadata,
+	childTables variantChildren, names variantChildNames,
 ) (any, error) {
-	metadataValues, metadataSet, err := r.reconstructChildValues(pathPrefix, names.meta, rowIdx, tableBgn, tableEnd, nil)
+	metadataValues, metadataSet, err := r.reconstructChildValues(childTables, names.meta, rowIdx, tableBgn, tableEnd, nil)
 	if err != nil {
-		return nil, fmt.Errorf("variant %s metadata: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
+		return nil, fmt.Errorf("variant %s metadata: %w", schema.Display(r.SchemaHandler, node), err)
 	}
-	valueValues, valueSet, err := r.reconstructChildValues(pathPrefix, names.value, rowIdx, tableBgn, tableEnd, nil)
+	valueValues, valueSet, err := r.reconstructChildValues(childTables, names.value, rowIdx, tableBgn, tableEnd, nil)
 	if err != nil {
-		return nil, fmt.Errorf("variant %s value: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
+		return nil, fmt.Errorf("variant %s value: %w", schema.Display(r.SchemaHandler, node), err)
 	}
 
 	typedMeta, err := metadataForElements(metadataValues, metadata)
 	if err != nil {
-		return nil, fmt.Errorf("variant %s: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
+		return nil, fmt.Errorf("variant %s: %w", schema.Display(r.SchemaHandler, node), err)
 	}
-	typedValueValues, typedValueSet, err := r.reconstructChildValues(pathPrefix, names.typed, rowIdx, tableBgn, tableEnd, typedMeta)
+	typedValueValues, typedValueSet, err := r.reconstructChildValues(childTables, names.typed, rowIdx, tableBgn, tableEnd, typedMeta)
 	if err != nil {
-		return nil, fmt.Errorf("variant %s typed value: %w", schema.DisplayPath(r.SchemaHandler, pathPrefix), err)
+		return nil, fmt.Errorf("variant %s typed value: %w", schema.Display(r.SchemaHandler, node), err)
 	}
 
 	if !metadataSet && !valueSet && !typedValueSet {
@@ -192,10 +183,7 @@ func (r *variantReconstructor) reconstructVariantGroup(
 
 	isRepeated := (metadataSet && len(metadataValues) > 1) || (valueSet && len(valueValues) > 1) || (typedValueSet && len(typedValueValues) > 1)
 	if !isRepeated && r.elementLevel == 0 {
-		isRepeated, err = r.isChildTablesRepeated(childTables)
-		if err != nil {
-			return nil, fmt.Errorf("check child repeatedness: %w", err)
-		}
+		isRepeated = r.isChildTablesRepeated(childTables)
 	}
 
 	results, err := buildVariantResults(maxLen, valueValues, typedValueValues, typedMeta)
@@ -205,57 +193,64 @@ func (r *variantReconstructor) reconstructVariantGroup(
 	return variantResultsToAny(results, isRepeated)
 }
 
-// reconstructValue recursively builds a Go value from shredded columns.
-func (r *variantReconstructor) reconstructValue(pathPrefix string, rowIdx int, tableBgn, tableEnd map[string]int, metadata elementMetadata) (any, error) {
-	if table, ok := (*r.tableMap)[pathPrefix]; ok {
-		val, err := r.getValueAtRow(table, rowIdx, tableBgn, tableEnd)
+// reconstructValue recursively builds a Go value from the shredded columns under the element at node.
+func (r *variantReconstructor) reconstructValue(node int32, rowIdx int, tableBgn, tableEnd leafBounds, metadata elementMetadata) (any, error) {
+	if leaf := schema.LeafOrdinal(r.SchemaHandler, node); leaf >= 0 && leafTable(r.tables, leaf) != nil {
+		val, err := r.getValueAtRow(leaf, rowIdx, tableBgn, tableEnd)
 		if err != nil {
 			return nil, err
 		}
-		return r.shreddedValue(pathPrefix, val)
+		return r.shreddedValue(leaf, val)
 	}
 
-	childTables := r.findChildTables(pathPrefix)
+	childTables := r.findChildTables(node)
 	if len(childTables) == 0 {
 		return nil, nil
 	}
 
 	if names, isVariant := findVariantChildNames(childTables); isVariant {
-		return r.reconstructVariantGroup(pathPrefix, rowIdx, tableBgn, tableEnd, metadata, childTables, names)
+		return r.reconstructVariantGroup(node, rowIdx, tableBgn, tableEnd, metadata, childTables, names)
 	}
 
 	if len(childTables) == 1 {
-		for name := range childTables {
+		for name, child := range childTables {
 			if name == "Value" || name == "Typed_value" {
-				return r.reconstructValue(pathPrefix+common.ParGoPathDelimiter+name, rowIdx, tableBgn, tableEnd, metadata)
+				return r.reconstructValue(child.index, rowIdx, tableBgn, tableEnd, metadata)
 			}
 		}
 	}
 
-	idx, ok := r.SchemaHandler.MapIndex[pathPrefix]
-	if ok && schema.IsListAnnotated(r.SchemaHandler.SchemaElements[idx]) {
+	if schema.IsListAnnotated(r.SchemaHandler.SchemaElements[node]) {
 		if r.elementLevel > 0 {
-			return r.reconstructArray(pathPrefix, tableBgn, tableEnd, metadata)
+			return r.reconstructArray(node, tableBgn, tableEnd, metadata)
 		}
-		return r.reconstructValue(pathPrefix+common.ParGoPathDelimiter+"List", rowIdx, tableBgn, tableEnd, metadata)
+		return r.reconstructNamedChild(childTables, "List", rowIdx, tableBgn, tableEnd, metadata)
 	}
 
-	if strings.HasSuffix(pathPrefix, common.ParGoPathDelimiter+"List") {
-		return r.reconstructValue(pathPrefix+common.ParGoPathDelimiter+"Element", rowIdx, tableBgn, tableEnd, metadata)
+	switch r.SchemaHandler.Infos[node].InName {
+	case "List":
+		return r.reconstructNamedChild(childTables, "Element", rowIdx, tableBgn, tableEnd, metadata)
+	case "Element":
+		return r.reconstructElementChildren(node, rowIdx, tableBgn, tableEnd, metadata, childTables)
 	}
 
-	if strings.HasSuffix(pathPrefix, common.ParGoPathDelimiter+"Element") {
-		return r.reconstructElementChildren(pathPrefix, rowIdx, tableBgn, tableEnd, metadata, childTables)
-	}
+	return r.reconstructMapChildren(rowIdx, tableBgn, tableEnd, metadata, childTables)
+}
 
-	return r.reconstructMapChildren(pathPrefix, rowIdx, tableBgn, tableEnd, metadata, childTables)
+// reconstructNamedChild reconstructs the child with Go name name, or nil if node has none with columns.
+func (r *variantReconstructor) reconstructNamedChild(childTables variantChildren, name string, rowIdx int, tableBgn, tableEnd leafBounds, metadata elementMetadata) (any, error) {
+	child, ok := childTables[name]
+	if !ok {
+		return nil, nil
+	}
+	return r.reconstructValue(child.index, rowIdx, tableBgn, tableEnd, metadata)
 }
 
 // Reconstruct reconstructs a Variant value for the given row index.
-func (r *variantReconstructor) Reconstruct(rowIdx int, tableBgn, tableEnd map[string]int) (types.Variant, error) {
-	val, err := r.reconstructValue(r.Path, rowIdx, tableBgn, tableEnd, nil)
+func (r *variantReconstructor) Reconstruct(rowIdx int, tableBgn, tableEnd leafBounds) (types.Variant, error) {
+	val, err := r.reconstructValue(r.index, rowIdx, tableBgn, tableEnd, nil)
 	if err != nil {
-		return types.Variant{}, fmt.Errorf("reconstruct variant at %s row %d: %w", schema.DisplayPath(r.SchemaHandler, r.Path), rowIdx, err)
+		return types.Variant{}, fmt.Errorf("reconstruct variant at %s row %d: %w", schema.Display(r.SchemaHandler, r.index), rowIdx, err)
 	}
 	if val == nil {
 		// Return a NULL variant
@@ -269,7 +264,7 @@ func (r *variantReconstructor) Reconstruct(rowIdx int, tableBgn, tableEnd map[st
 	}
 	v, err := types.AnyToVariant(val)
 	if err != nil {
-		return types.Variant{}, fmt.Errorf("failed to encode reconstructed value at %s: %w", schema.DisplayPath(r.SchemaHandler, r.Path), err)
+		return types.Variant{}, fmt.Errorf("failed to encode reconstructed value at %s: %w", schema.Display(r.SchemaHandler, r.index), err)
 	}
 	return v, nil
 }

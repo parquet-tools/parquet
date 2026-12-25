@@ -99,14 +99,14 @@ func checkShreddedArrays(t *testing.T, physical any, rows []any, want []shredded
 	}
 }
 
-func shreddedArrayTables(t *testing.T, physical any, rows []any) (*schema.SchemaHandler, *map[string]*layout.Table) {
+func shreddedArrayTables(t *testing.T, physical any, rows []any) (*schema.SchemaHandler, []*layout.Table) {
 	t.Helper()
 	sh, err := schema.NewSchemaHandlerFromStruct(physical)
 	require.NoError(t, err)
 	tables, err := encodeRows(rows, sh)
 	require.NoError(t, err)
 	// Write the physical columns first, then read them with the file's VARIANT annotation.
-	sh.SchemaElements[sh.MapIndex[sh.PathMap.Children["V"].Path]].LogicalType = &format.LogicalType{VARIANT: format.NewVariantType()}
+	sh.SchemaElements[elementAt(t, sh, "v")].LogicalType = &format.LogicalType{VARIANT: format.NewVariantType()}
 	sh, err = schema.NewSchemaHandlerFromSchemaHandler(sh)
 	require.NoError(t, err)
 	return sh, tables
@@ -141,8 +141,7 @@ func TestRepeatedVariantMalformedArrayElement(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sh, tables := shreddedArrayTables(t, new(stored), []any{row})
-			key := common.PathToStr([]string{common.ParGoRootInName, "V", "Typed_value", "List", "Element", "Value"})
-			tc.damage((*tables)[key])
+			tc.damage(tableAt(t, sh, tables, "v", "typed_value", "list", "element", "value"))
 			var dst []shreddedArrayRow
 			require.ErrorContains(t, Unmarshal(tables, 0, 1, &dst, sh), tc.want)
 		})

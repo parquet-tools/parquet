@@ -112,7 +112,7 @@ func TestParquetReader_ReadStop(t *testing.T) {
 	// Test ReadStop with empty column buffers
 	pr3, err := parquetReader()
 	require.NoError(t, err)
-	pr3.ColumnBuffers = make(map[string]*ColumnBufferType)
+	pr3.ColumnBuffers = make(map[int]*ColumnBufferType)
 	err = pr3.ReadStop(context.Background())
 	require.NoError(t, err) // Should not error with empty buffers
 }
@@ -1167,7 +1167,7 @@ func readShreddedVariants(ctx context.Context, path string, structSchema bool) (
 	}
 	if structSchema {
 		file := pr.fileSchemaHandler()
-		index, ok := file.MapIndex[common.PathToStr([]string{file.GetRootInName(), "Var"})]
+		index, ok := schema.GoChild(file, 0, "Var")
 		if err := pr.ReadStop(ctx); err != nil {
 			return nil, err
 		}
@@ -1761,7 +1761,7 @@ func TestRoundTrip_NamedTypesMatchBuiltins(t *testing.T) {
 			if field.Name == "OptDec" {
 				break
 			}
-			index, ok := sh.MapIndex[common.ParGoRootInName+common.ParGoPathDelimiter+field.Name]
+			index, ok := schema.GoChild(sh, 0, field.Name)
 			require.True(t, ok, field.Name)
 			for _, mode := range []types.ValueMode{types.ValueModeInterpreted, types.ValueModeRaw} {
 				opt := types.WithValueMode(mode)

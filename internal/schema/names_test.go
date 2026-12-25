@@ -13,22 +13,47 @@ import (
 	"github.com/parquet-tools/parquet/internal/perr"
 )
 
-// exToIn returns the internal path of the element at a rooted file path, or "" if there is none.
-func exToIn(sh *SchemaHandler, exPath []string) string {
-	index, err := Lookup(sh, exPath[1:])
-	if err != nil {
-		return ""
+// goPath returns the Go names of the elements from the root down to index.
+func goPath(sh *SchemaHandler, index int32) []string {
+	var names []string
+	for _, i := range Ancestry(sh, index) {
+		names = append(names, sh.Infos[i].InName)
 	}
-	return sh.IndexMap[index]
+	return names
 }
 
-// inToEx returns the rooted file path, joined like an internal path, of the element at inPath, or "".
-func inToEx(sh *SchemaHandler, inPath string) string {
-	index, ok := sh.MapIndex[inPath]
-	if !ok {
-		return ""
+// goLookup returns the index of the element whose Go names from the root are inPath, or -1.
+func goLookup(sh *SchemaHandler, inPath []string) int32 {
+	if len(inPath) == 0 || len(sh.Infos) == 0 || sh.Infos[0].InName != inPath[0] {
+		return -1
 	}
-	return common.PathToStr(append([]string{sh.GetRootExName()}, ColumnPath(sh, index)...))
+	index := int32(0)
+	for _, name := range inPath[1:] {
+		child, ok := GoChild(sh, index, name)
+		if !ok {
+			return -1
+		}
+		index = child
+	}
+	return index
+}
+
+// exToIn returns the Go names from the root down to the element at a rooted file path, or nil if there is none.
+func exToIn(sh *SchemaHandler, exPath []string) []string {
+	index, err := Lookup(sh, exPath[1:])
+	if err != nil {
+		return nil
+	}
+	return goPath(sh, index)
+}
+
+// inToEx returns the rooted file path of the element whose Go names from the root are inPath, or nil.
+func inToEx(sh *SchemaHandler, inPath []string) []string {
+	index := goLookup(sh, inPath)
+	if index < 0 {
+		return nil
+	}
+	return append([]string{sh.GetRootExName()}, ColumnPath(sh, index)...)
 }
 
 func namesSchema(t *testing.T) *SchemaHandler {
@@ -108,7 +133,7 @@ func TestLookup_SharedName(t *testing.T) {
 	// Each shared column keeps its own path and internal name.
 	require.Equal(t, columnpath.Path{"x"}, ColumnPath(sh, 1))
 	require.Equal(t, columnpath.Path{"x"}, ColumnPath(sh, 2))
-	require.NotEqual(t, sh.IndexMap[1], sh.IndexMap[2])
+	require.NotEqual(t, sh.Infos[1].InName, sh.Infos[2].InName)
 }
 
 // Siblings that share a name make a path ambiguous only if it still names several elements at its end.
@@ -228,6 +253,40 @@ func TestChildrenAndParent(t *testing.T) {
 	require.Equal(t, int32(-1), Parent(nil, 1))
 }
 
+func TestAncestry(t *testing.T) {
+	sh := namesSchema(t)
+	group, err := Lookup(sh, columnpath.Path{"a"})
+	require.NoError(t, err)
+	leaf, err := Lookup(sh, columnpath.Path{"a", "b"})
+	require.NoError(t, err)
+	require.Equal(t, []int32{0, group, leaf}, Ancestry(sh, leaf))
+	require.Equal(t, []int32{0}, Ancestry(sh, 0))
+	for _, index := range []int32{-1, int32(len(sh.SchemaElements))} {
+		require.Nil(t, Ancestry(sh, index), "element %d", index)
+	}
+	require.Nil(t, Ancestry(nil, 0))
+}
+
+func TestGoChild(t *testing.T) {
+	sh := namesSchema(t)
+	group, err := Lookup(sh, columnpath.Path{"s"})
+	require.NoError(t, err)
+	leaf, err := Lookup(sh, columnpath.Path{"s", "x\x01y"})
+	require.NoError(t, err)
+	child, ok := GoChild(sh, group, sh.Infos[leaf].InName)
+	require.True(t, ok)
+	require.Equal(t, leaf, child)
+	// A file name finds no child unless it is also the Go name.
+	_, ok = GoChild(sh, group, "x\x01y")
+	require.False(t, ok)
+	_, ok = GoChild(sh, leaf, "X")
+	require.False(t, ok)
+	_, ok = GoChild(nil, 0, "S")
+	require.False(t, ok)
+	_, ok = GoChild(sh, -1, "S")
+	require.False(t, ok)
+}
+
 func TestDisplay(t *testing.T) {
 	sh := namesSchema(t)
 	for index, want := range map[int32]string{0: "root", 1: `"a\x01b"`, 2: "a", 3: "a.b", 4: `"c.d"`, 6: `s."x\x01y"`, 7: ""} {
@@ -235,24 +294,6 @@ func TestDisplay(t *testing.T) {
 	}
 	require.Empty(t, Display(nil, 0))
 	require.Empty(t, Display(&SchemaHandler{Infos: []*Tag{nil}, parents: []int32{-1}}, 0))
-}
-
-func TestDisplayPath(t *testing.T) {
-	sh := namesSchema(t)
-	for _, tc := range []struct {
-		inPath string
-		want   string
-	}{
-		{sh.IndexMap[0], "root"},
-		{sh.IndexMap[1], `"a\x01b"`},
-		{sh.IndexMap[3], "a.b"},
-		{sh.IndexMap[4], `"c.d"`},
-		{sh.IndexMap[6], `s."x\x01y"`},
-		{common.PathToStr([]string{"Unknown", "Leaf"}), "Unknown.Leaf"},
-	} {
-		require.Equal(t, tc.want, DisplayPath(sh, tc.inPath))
-	}
-	require.Equal(t, "a.b", DisplayPath(nil, common.PathToStr([]string{"a", "b"})))
 }
 
 func TestIndexNames_RenamedFields(t *testing.T) {
