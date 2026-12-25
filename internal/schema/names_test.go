@@ -314,3 +314,35 @@ func TestIndexNames_RenamedFields(t *testing.T) {
 	_, err = Lookup(sh, columnpath.Path{"l", "bag", "array_element"})
 	require.Error(t, err)
 }
+
+func TestJSONKeys(t *testing.T) {
+	tests := []struct {
+		name  string
+		names []string
+		want  []string
+	}{
+		{"distinct", []string{"a", "b"}, []string{"a", "b"}},
+		{"later repeats get a suffix", []string{"Foo", "Foo", "Bar", "Foo"}, []string{"Foo", "Foo_1", "Bar", "Foo_2"}},
+		{"a real column keeps its name", []string{"Foo", "Foo", "Foo_1"}, []string{"Foo", "Foo_2", "Foo_1"}},
+		{"a real column first", []string{"Foo_1", "Foo", "Foo"}, []string{"Foo_1", "Foo", "Foo_2"}},
+		{"case is a different name", []string{"foo", "Foo"}, []string{"foo", "Foo"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			int32Type := format.Type_INT32
+			elements := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(len(tt.names)))}}
+			for _, name := range tt.names {
+				elements = append(elements, &format.SchemaElement{Name: name, Type: &int32Type})
+			}
+			sh, err := NewSchemaHandlerFromSchemaList(elements)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, sh.jsonKeys(Children(sh, 0)))
+
+			// The row type a reader infers carries the keys in its json tags.
+			rowType := sh.GetTypes()[0]
+			for i, want := range tt.want {
+				require.Equal(t, want, rowType.Field(i).Tag.Get("json"))
+			}
+		})
+	}
+}

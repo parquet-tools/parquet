@@ -263,7 +263,8 @@ func (sh *SchemaHandler) isMapSchema(idx int32, elements [][]int32) bool {
 
 func (sh *SchemaHandler) resolveStructType(idx int32, elements [][]int32, elementTypes []reflect.Type, rT *format.FieldRepetitionType) reflect.Type {
 	fields := make([]reflect.StructField, 0, len(elements[idx]))
-	for _, ci := range elements[idx] {
+	keys := sh.jsonKeys(elements[idx])
+	for i, ci := range elements[idx] {
 		if sh.Infos[ci].InName == "" {
 			// reflect.StructOf panics on empty field names; signal corrupt schema
 			// via nil so GetType can surface a proper error.
@@ -272,7 +273,7 @@ func (sh *SchemaHandler) resolveStructType(idx int32, elements [][]int32, elemen
 		fields = append(fields, reflect.StructField{
 			Name: sh.Infos[ci].InName,
 			Type: typeOrAny(elementTypes[ci]),
-			Tag:  reflect.StructTag(`json:"` + sh.Infos[ci].ExName + `"`),
+			Tag:  reflect.StructTag(`json:"` + keys[i] + `"`),
 		})
 	}
 	return applyRepetition(reflect.StructOf(fields), rT)
