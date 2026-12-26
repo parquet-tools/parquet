@@ -98,32 +98,14 @@ func (d *jsonRowDecoder) decodeMapKey(name string, keySchema *format.SchemaEleme
 	return reflect.ValueOf(scalar), nil
 }
 
-func (d *jsonRowDecoder) marshalJSONStruct(node *jsonNode, res []*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *nodePool, stack []*jsonNode) ([]*jsonNode, error) {
-	keys := node.Val.MapKeys()
-	children := schema.Children(schemaHandler, node.Index)
-	found := d.found[:0]
-	for range children {
-		found = append(found, -1)
-	}
-	d.found = found
-	for j, key := range keys {
-		name := key.String()
-		pos, ok := d.fields.find(schemaHandler, node.Index, schema.StringToVariableName(name))
-		if !ok {
-			// JSON documents often carry properties the schema leaves out, so one is ignored.
-			continue
-		}
-		if previous := found[pos]; previous >= 0 {
-			other := keys[previous].String()
-			path := schema.Display(schemaHandler, children[pos])
-			return nil, fmt.Errorf("JSON properties %q and %q both map to field %s", min(name, other), max(name, other), path)
-		}
-		found[pos] = j
-	}
+func marshalJSONStruct(node *jsonNode, res []*layout.Table, schemaHandler *schema.SchemaHandler, nodeBuf *nodePool, stack []*jsonNode) ([]*jsonNode, error) {
+	// Both decoders give a JSON object as a map[string]any.
+	object, _ := node.Val.Interface().(map[string]any)
 	base := len(stack)
-	for pos, childIdx := range children {
-		ki := found[pos]
-		if ki < 0 {
+	// Each field takes the property of its file name, so properties the schema leaves out are ignored.
+	for _, childIdx := range schema.Children(schemaHandler, node.Index) {
+		value, ok := object[schemaHandler.Infos[childIdx].ExName]
+		if !ok {
 			// A missing REQUIRED field fails rather than becoming an empty LIST, MAP or group.
 			if schemaHandler.SchemaElements[childIdx].GetRepetitionType() == format.FieldRepetitionType_REQUIRED {
 				return nil, fmt.Errorf("column %s is REQUIRED and missing from the JSON object", schema.Display(schemaHandler, childIdx))
@@ -133,7 +115,7 @@ func (d *jsonRowDecoder) marshalJSONStruct(node *jsonNode, res []*layout.Table, 
 		}
 		newNode := nodeBuf.get()
 		newNode.Index = childIdx
-		newNode.Val = node.Val.MapIndex(keys[ki]).Elem()
+		newNode.Val = reflect.ValueOf(value)
 		newNode.RL = node.RL
 		newNode.DL = node.DL
 		newSchema := schemaHandler.SchemaElements[childIdx]
@@ -273,7 +255,7 @@ func (d *jsonRowDecoder) processJSONNode(node *jsonNode, res []*layout.Table, sc
 		case isKeyOnlyMap(schemaHandler, schemaIndex):
 			return nil, fmt.Errorf("column %s is a MAP without a value and takes a JSON array of its keys", schema.Display(schemaHandler, node.Index))
 		case isGroup(schemaHandler, schemaIndex):
-			return d.marshalJSONStruct(node, res, schemaHandler, nodeBuf, stack)
+			return marshalJSONStruct(node, res, schemaHandler, nodeBuf, stack)
 		case se.LogicalType != nil && (se.LogicalType.IsSetGEOMETRY() || se.LogicalType.IsSetGEOGRAPHY()):
 			// The one primitive column whose value is an object: every geospatial
 			// rendering is one, so the converter takes it whole.

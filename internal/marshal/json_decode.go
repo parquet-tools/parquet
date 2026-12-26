@@ -16,8 +16,6 @@ type jsonRowDecoder struct {
 	data        bytes.Reader
 	keyTrackers map[int32]*mapKeyTracker
 	keyDepth    int
-	fields      *fieldIndex
-	found       []int // the property each field of a group takes, -1 for none
 }
 
 // decode reads one row and leaves previously returned values unchanged.
