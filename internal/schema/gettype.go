@@ -3,7 +3,6 @@ package schema
 import (
 	"fmt"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"github.com/parquet-tools/parquet/format"
@@ -274,8 +273,7 @@ func (sh *SchemaHandler) resolveStructType(idx int32, elements [][]int32, elemen
 		fields = append(fields, reflect.StructField{
 			Name: sh.Infos[ci].InName,
 			Type: typeOrAny(elementTypes[ci]),
-			// Quoting keeps a quote or backslash in the key; a comma or "-" still reads specially to encoding/json.
-			Tag: reflect.StructTag("json:" + strconv.Quote(keys[i])),
+			Tag:  jsonKeyTags(keys[i]),
 		})
 	}
 	return applyRepetition(reflect.StructOf(fields), rT)

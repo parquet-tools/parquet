@@ -15,25 +15,17 @@ func structFields(valType reflect.Type, schemaHandler *schema.SchemaHandler, nod
 	if cached, ok := converter.fieldCache.Load(cacheKey); ok {
 		return cached.([]fieldInfo)
 	}
-	children, keys := schema.Children(schemaHandler, node), schema.JSONKeys(schemaHandler, node)
-	childKeys := make(map[int32]string, len(keys))
-	for i, key := range keys {
-		childKeys[children[i]] = key
-	}
 	fields := make([]fieldInfo, 0, valType.NumField())
 	for i := range valType.NumField() {
 		field := valType.Field(i)
 		if !field.IsExported() {
 			continue
 		}
-		info := fieldInfo{field: i, name: getFieldNameFromTag(field), child: goChild(schemaHandler, node, field.Name)}
-		// An inferred row's tag is its whole key, which json tag rules would cut at a comma or treat as "skip".
-		if key, ok := childKeys[info.child]; ok {
-			if tag, tagged := field.Tag.Lookup("json"); tagged && tag == key {
-				info.name = key
-			}
+		name, exact := field.Tag.Lookup(schema.JSONKeyTag)
+		if !exact {
+			name = getFieldNameFromTag(field)
 		}
-		fields = append(fields, info)
+		fields = append(fields, fieldInfo{field: i, name: name, child: goChild(schemaHandler, node, field.Name)})
 	}
 	converter.fieldCache.Store(cacheKey, fields)
 	return fields

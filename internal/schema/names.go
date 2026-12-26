@@ -2,8 +2,10 @@ package schema
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/perr"
@@ -159,18 +161,17 @@ func Display(sh *SchemaHandler, index int32) string {
 	return ColumnPath(sh, index).String()
 }
 
-// JSONKeys returns the JSON key of each child of the element at index, in Children order, or nil if a child has no tag.
-func JSONKeys(sh *SchemaHandler, index int32) []string {
-	children := Children(sh, index)
-	if len(children) == 0 {
-		return nil
+// JSONKeyTag is the struct tag that gives an inferred field its exact JSON key, which a json tag cannot always spell.
+const JSONKeyTag = "jsonkey"
+
+// jsonKeyTags returns the tags of an inferred field with this key, adding a JSONKeyTag only where its json tag misreads it.
+func jsonKeyTags(key string) reflect.StructTag {
+	tags := "json:" + strconv.Quote(key)
+	// A json tag reads the name before a comma, and an empty name or "-" as the Go field name or "skip".
+	if key == "" || key == "-" || strings.Contains(key, ",") {
+		tags += " " + JSONKeyTag + ":" + strconv.Quote(key)
 	}
-	for _, child := range children {
-		if int(child) >= len(sh.Infos) || sh.Infos[child] == nil {
-			return nil
-		}
-	}
-	return sh.jsonKeys(children)
+	return reflect.StructTag(tags)
 }
 
 // jsonKeys returns each sibling's file name, suffixing a later repeat with the first number no sibling's name uses.

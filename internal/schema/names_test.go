@@ -2,6 +2,7 @@ package schema
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -337,9 +338,9 @@ func TestJSONKeys(t *testing.T) {
 			}
 			sh, err := NewSchemaHandlerFromSchemaList(elements)
 			require.NoError(t, err)
-			require.Equal(t, tt.want, JSONKeys(sh, 0))
+			require.Equal(t, tt.want, sh.jsonKeys(Children(sh, 0)))
 
-			// The row type a reader infers carries each key, quoted, as the whole of its json tag.
+			// The row type a reader infers carries each key, quoted, as its json tag.
 			rowType := sh.GetTypes()[0]
 			for i, want := range tt.want {
 				require.Equal(t, want, rowType.Field(i).Tag.Get("json"))
@@ -348,12 +349,23 @@ func TestJSONKeys(t *testing.T) {
 	}
 }
 
-func TestJSONKeysWithoutKeys(t *testing.T) {
-	sh, err := NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=a, type=INT32"}]}`)
-	require.NoError(t, err)
-	require.Nil(t, JSONKeys(nil, 0))
-	require.Nil(t, JSONKeys(sh, 1), "a leaf has no children")
-	require.Nil(t, JSONKeys(sh, 5), "no element")
-	sh.Infos[1] = nil
-	require.Nil(t, JSONKeys(sh, 0), "a child without a tag has no file name")
+func TestJSONKeyTags(t *testing.T) {
+	tests := []struct {
+		key  string
+		want reflect.StructTag
+	}{
+		{"plain", `json:"plain"`},
+		{`q"x`, `json:"q\"x"`},
+		{`back\slash`, `json:"back\\slash"`},
+		{"a,b", `json:"a,b" jsonkey:"a,b"`},
+		{"-", `json:"-" jsonkey:"-"`},
+		{"", `json:"" jsonkey:""`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			got := jsonKeyTags(tt.key)
+			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.key, got.Get("json"), "the quoted json tag holds the whole key")
+		})
+	}
 }

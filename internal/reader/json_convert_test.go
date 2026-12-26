@@ -1996,33 +1996,65 @@ func TestConvertToJSONFriendly_NestedDuplicateNames(t *testing.T) {
 
 // An inferred row renders every file name as its key, even one a json tag would read as options or "skip".
 func TestConvertToJSONFriendly_KeysFromFileNames(t *testing.T) {
-	int32Type := format.Type_INT32
+	type record struct {
+		C0 int32 `parquet:"name=c0, type=INT32"`
+		C1 int32 `parquet:"name=c1, type=INT32"`
+		C2 int32 `parquet:"name=c2, type=INT32"`
+		C3 int32 `parquet:"name=c3, type=INT32"`
+		C4 int32 `parquet:"name=c4, type=INT32"`
+		C5 int32 `parquet:"name=c5, type=INT32"`
+		C6 int32 `parquet:"name=c6, type=INT32"`
+	}
+	ctx := t.Context()
+	var buf bytes.Buffer
+	pw, err := writer.NewParquetWriter(ctx, &buf, new(record))
+	require.NoError(t, err)
+	require.NoError(t, pw.Write(ctx, record{1, 2, 3, 4, 5, 6, 7}))
+	require.NoError(t, pw.WriteStop(ctx))
 	names := []string{"a,b", "a", `q"x`, `back\slash`, "-", "a,b", "plain"}
-	elements := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(len(names)))}}
-	for _, name := range names {
-		elements = append(elements, &format.SchemaElement{Name: name, Type: &int32Type})
-	}
-	sh, err := schema.NewSchemaHandlerFromSchemaList(elements)
+	data := rewriteFooter(t, buf.Bytes(), func(f *format.FileMetaData) {
+		for i, chunk := range f.RowGroups[0].Columns {
+			f.Schema[i+1].Name, chunk.MetaData.PathInSchema = names[i], []string{names[i]}
+		}
+	})
+	pr, err := NewParquetReader(ctx, bytes.NewReader(data), int64(len(data)), nil)
 	require.NoError(t, err)
-	row := reflect.New(sh.GetTypes()[0]).Elem()
-	for i := range names {
-		row.Field(i).SetInt(int64(i + 1))
-	}
-	got, err := ConvertToJSONFriendly(row.Interface(), sh)
+	t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
+	rows, err := pr.ReadByNumber(ctx, 1)
 	require.NoError(t, err)
-	require.Equal(t, map[string]any{
-		"a,b": int32(1), "a": int32(2), `q"x`: int32(3), `back\slash`: int32(4), "-": int32(5), "a,b_1": int32(6), "plain": int32(7),
-	}, got)
 
-	// A caller's own struct keeps the usual json tag reading: the name before the first comma.
+	friendly, err := ConvertToJSONFriendly(rows, pr.SchemaHandler)
+	require.NoError(t, err)
+	got, err := json.Marshal(friendly)
+	require.NoError(t, err)
+	require.JSONEq(t, `[{"a,b":1,"a":2,"q\"x":3,"back\\slash":4,"-":5,"a,b_1":6,"plain":7}]`, string(got))
+
+	// A caller's own struct keeps the usual json tag reading, even where a tag spells its column's name.
 	type own struct {
 		ID       int32 `parquet:"name=id, type=INT32" json:"id,omitempty"`
 		Renamed  int32 `parquet:"name=amount, type=INT32" json:"total"`
 		Untagged int32 `parquet:"name=untagged, type=INT32"`
+		Hidden   int32 `parquet:"name=-, type=INT32" json:"-"`
 	}
 	ownSchema, err := schema.NewSchemaHandlerFromStruct(new(own))
 	require.NoError(t, err)
-	got, err = ConvertToJSONFriendly(own{1, 2, 3}, ownSchema)
+	converted, err := ConvertToJSONFriendly(own{1, 2, 3, 4}, ownSchema)
 	require.NoError(t, err)
-	require.Equal(t, map[string]any{"id": int32(1), "total": int32(2), "Untagged": int32(3)}, got)
+	require.Equal(t, map[string]any{"id": int32(1), "total": int32(2), "Untagged": int32(3), "Hidden": int32(4)}, converted)
+}
+
+// Two groups can share one inferred Go type, so each field's column, and its rendering, is cached per group.
+func TestConvertToJSONFriendly_SameTypeInTwoGroups(t *testing.T) {
+	sh, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
+		{"Tag":"name=g1","Fields":[{"Tag":"name=d, type=INT32, convertedtype=DATE"}]},
+		{"Tag":"name=g2","Fields":[{"Tag":"name=d, type=INT32"}]}]}`)
+	require.NoError(t, err)
+	rowType := sh.GetTypes()[0]
+	require.Equal(t, rowType.Field(0).Type, rowType.Field(1).Type, "both groups infer the same Go type")
+	row := reflect.New(rowType).Elem()
+	row.Field(0).Field(0).SetInt(1)
+	row.Field(1).Field(0).SetInt(1)
+	got, err := ConvertToJSONFriendly(row.Interface(), sh)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"g1": map[string]any{"d": "1970-01-02"}, "g2": map[string]any{"d": int32(1)}}, got)
 }
