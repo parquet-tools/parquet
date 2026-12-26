@@ -159,6 +159,20 @@ func Display(sh *SchemaHandler, index int32) string {
 	return ColumnPath(sh, index).String()
 }
 
+// JSONKeys returns the JSON key of each child of the element at index, in Children order, or nil if a child has no tag.
+func JSONKeys(sh *SchemaHandler, index int32) []string {
+	children := Children(sh, index)
+	if len(children) == 0 {
+		return nil
+	}
+	for _, child := range children {
+		if int(child) >= len(sh.Infos) || sh.Infos[child] == nil {
+			return nil
+		}
+	}
+	return sh.jsonKeys(children)
+}
+
 // jsonKeys returns each sibling's file name, suffixing a later repeat with the first number no sibling's name uses.
 func (sh *SchemaHandler) jsonKeys(siblings []int32) []string {
 	keys := make([]string, len(siblings))

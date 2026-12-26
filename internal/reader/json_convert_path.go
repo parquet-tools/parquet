@@ -9,7 +9,37 @@ import (
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// getFieldNameFromTag extracts the name from JSON tag since the struct from parquet reading uses JSON tags
+// structFields returns how each exported field of valType, a struct at node, renders, computing it once per call.
+func structFields(valType reflect.Type, schemaHandler *schema.SchemaHandler, node int32, converter *jsonConverter) []fieldInfo {
+	cacheKey := fieldCacheKey{valType, node}
+	if cached, ok := converter.fieldCache.Load(cacheKey); ok {
+		return cached.([]fieldInfo)
+	}
+	children, keys := schema.Children(schemaHandler, node), schema.JSONKeys(schemaHandler, node)
+	childKeys := make(map[int32]string, len(keys))
+	for i, key := range keys {
+		childKeys[children[i]] = key
+	}
+	fields := make([]fieldInfo, 0, valType.NumField())
+	for i := range valType.NumField() {
+		field := valType.Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		info := fieldInfo{field: i, name: getFieldNameFromTag(field), child: goChild(schemaHandler, node, field.Name)}
+		// An inferred row's tag is its whole key, which json tag rules would cut at a comma or treat as "skip".
+		if key, ok := childKeys[info.child]; ok {
+			if tag, tagged := field.Tag.Lookup("json"); tagged && tag == key {
+				info.name = key
+			}
+		}
+		fields = append(fields, info)
+	}
+	converter.fieldCache.Store(cacheKey, fields)
+	return fields
+}
+
+// getFieldNameFromTag returns the name a json tag gives a caller's own struct field, or the field name.
 func getFieldNameFromTag(field reflect.StructField) string {
 	jsonTag := field.Tag.Get("json")
 	if jsonTag != "" {

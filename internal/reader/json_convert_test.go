@@ -1993,3 +1993,36 @@ func TestConvertToJSONFriendly_NestedDuplicateNames(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, want, string(got))
 }
+
+// An inferred row renders every file name as its key, even one a json tag would read as options or "skip".
+func TestConvertToJSONFriendly_KeysFromFileNames(t *testing.T) {
+	int32Type := format.Type_INT32
+	names := []string{"a,b", "a", `q"x`, `back\slash`, "-", "a,b", "plain"}
+	elements := []*format.SchemaElement{{Name: "root", NumChildren: common.ToPtr(int32(len(names)))}}
+	for _, name := range names {
+		elements = append(elements, &format.SchemaElement{Name: name, Type: &int32Type})
+	}
+	sh, err := schema.NewSchemaHandlerFromSchemaList(elements)
+	require.NoError(t, err)
+	row := reflect.New(sh.GetTypes()[0]).Elem()
+	for i := range names {
+		row.Field(i).SetInt(int64(i + 1))
+	}
+	got, err := ConvertToJSONFriendly(row.Interface(), sh)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{
+		"a,b": int32(1), "a": int32(2), `q"x`: int32(3), `back\slash`: int32(4), "-": int32(5), "a,b_1": int32(6), "plain": int32(7),
+	}, got)
+
+	// A caller's own struct keeps the usual json tag reading: the name before the first comma.
+	type own struct {
+		ID       int32 `parquet:"name=id, type=INT32" json:"id,omitempty"`
+		Renamed  int32 `parquet:"name=amount, type=INT32" json:"total"`
+		Untagged int32 `parquet:"name=untagged, type=INT32"`
+	}
+	ownSchema, err := schema.NewSchemaHandlerFromStruct(new(own))
+	require.NoError(t, err)
+	got, err = ConvertToJSONFriendly(own{1, 2, 3}, ownSchema)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"id": int32(1), "total": int32(2), "Untagged": int32(3)}, got)
+}
