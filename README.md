@@ -966,8 +966,9 @@ Inferred structs keep the file names as JSON tags, and `parquet.ConvertToJSONFri
 
 - When siblings share a file name, the first keeps it. Each later one gets the first numeric suffix from `_1` that no sibling's file name uses. For example, `Foo`, `Foo` and `Foo_1` get the keys `Foo`, `Foo_2` and `Foo_1`.
 - Suffixes are counted within each group, so a group's keys do not depend on names in other groups.
-- The keys travel in `json` struct tags, which read a comma as the start of options and a lone `-` as "skip", and the reader does not escape quotes or backslashes in them. So a name with a comma, a quote or a backslash, or a name that is just `-`, can get a wrong key even after a suffix. For example, `a,b` renders as `a`, which collides with a column named `a`.
-- `encoding/json` on raw rows is stricter still and cuts keys at characters such as `"`, `\` and `'`.
+- `parquet.ConvertToJSONFriendly` renders each key as it is, including a name with a comma, a quote or a backslash, and a name that is just `-`.
+- `encoding/json` on raw rows reads those tags by its own rules, so such names come out wrong there. It reads `a,b` as `a`, skips a field named `-`, and cuts keys at characters such as `"`, `\` and `'`.
+- A struct you define keeps the usual reading of its `json` tags in `parquet.ConvertToJSONFriendly`: the name before the first comma, or the Go field name when there is no tag.
 - The generated Go names serve as field names for a schema-element writer.
 - Column paths take file names only, so neither a generated Go name nor a suffixed key reaches a column.
 

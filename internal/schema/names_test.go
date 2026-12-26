@@ -326,6 +326,7 @@ func TestJSONKeys(t *testing.T) {
 		{"a real column keeps its name", []string{"Foo", "Foo", "Foo_1"}, []string{"Foo", "Foo_2", "Foo_1"}},
 		{"a real column first", []string{"Foo_1", "Foo", "Foo"}, []string{"Foo_1", "Foo", "Foo_2"}},
 		{"case is a different name", []string{"foo", "Foo"}, []string{"foo", "Foo"}},
+		{"names a json tag reads specially", []string{"a,b", "a,b", `q"x`, `back\slash`, "-"}, []string{"a,b", "a,b_1", `q"x`, `back\slash`, "-"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -336,13 +337,23 @@ func TestJSONKeys(t *testing.T) {
 			}
 			sh, err := NewSchemaHandlerFromSchemaList(elements)
 			require.NoError(t, err)
-			require.Equal(t, tt.want, sh.jsonKeys(Children(sh, 0)))
+			require.Equal(t, tt.want, JSONKeys(sh, 0))
 
-			// The row type a reader infers carries the keys in its json tags.
+			// The row type a reader infers carries each key, quoted, as the whole of its json tag.
 			rowType := sh.GetTypes()[0]
 			for i, want := range tt.want {
 				require.Equal(t, want, rowType.Field(i).Tag.Get("json"))
 			}
 		})
 	}
+}
+
+func TestJSONKeysWithoutKeys(t *testing.T) {
+	sh, err := NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=a, type=INT32"}]}`)
+	require.NoError(t, err)
+	require.Nil(t, JSONKeys(nil, 0))
+	require.Nil(t, JSONKeys(sh, 1), "a leaf has no children")
+	require.Nil(t, JSONKeys(sh, 5), "no element")
+	sh.Infos[1] = nil
+	require.Nil(t, JSONKeys(sh, 0), "a child without a tag has no file name")
 }

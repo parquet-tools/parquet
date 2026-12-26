@@ -15,7 +15,7 @@ import (
 type jsonConverter struct {
 	enforceUTF8      bool
 	valueMode        types.ValueMode
-	fieldCache       sync.Map                // map[reflect.Type]map[string]fieldInfo
+	fieldCache       sync.Map                // map[fieldCacheKey][]fieldInfo
 	geospatialConfig *types.GeospatialConfig // nil means use default
 }
 
@@ -38,9 +38,17 @@ func WithValueMode(mode types.ValueMode) JSONConvertOption {
 	return func(converter *jsonConverter) { converter.valueMode = mode }
 }
 
+// fieldInfo renders one exported struct field: its JSON key and the schema element it holds, -1 for none.
 type fieldInfo struct {
+	field int
 	name  string
-	index []int
+	child int32
+}
+
+// fieldCacheKey is a struct type at a schema element, which decides how its fields render.
+type fieldCacheKey struct {
+	typ  reflect.Type
+	node int32
 }
 
 // ConvertToJSONFriendly converts parquet data to JSON-friendly format by applying logical type conversions.
@@ -222,43 +230,14 @@ func convertStructToJSONFriendly(val reflect.Value, schemaHandler *schema.Schema
 		return convertValueToJSONFriendlyWithContext(val.Field(0), schemaHandler, element, converter)
 	}
 
-	result := make(map[string]any)
-	var fieldMap map[string]fieldInfo
-
-	fieldMapInterface, exists := converter.fieldCache.Load(valType)
-	if !exists {
-		fieldMap = make(map[string]fieldInfo)
-		for i := range val.NumField() {
-			if field := valType.Field(i); field.IsExported() {
-				fieldMap[field.Name] = fieldInfo{
-					name:  getFieldNameFromTag(field),
-					index: field.Index,
-				}
-			}
-		}
-		converter.fieldCache.Store(valType, fieldMap)
-	} else {
-		fieldMap = fieldMapInterface.(map[string]fieldInfo)
-	}
-
-	for i := range val.NumField() {
-		field := valType.Field(i)
-		fieldVal := val.Field(i)
-
-		if !fieldVal.CanInterface() {
-			continue
-		}
-
-		fInfo, exists := fieldMap[field.Name]
-		if !exists {
-			continue
-		}
-
-		converted, err := convertValueToJSONFriendlyWithContext(fieldVal, schemaHandler, goChild(schemaHandler, node, field.Name), converter)
+	fields := structFields(valType, schemaHandler, node, converter)
+	result := make(map[string]any, len(fields))
+	for _, f := range fields {
+		converted, err := convertValueToJSONFriendlyWithContext(val.Field(f.field), schemaHandler, f.child, converter)
 		if err != nil {
-			return nil, fmt.Errorf("convert field %s: %w", field.Name, err)
+			return nil, fmt.Errorf("convert field %s: %w", valType.Field(f.field).Name, err)
 		}
-		result[fInfo.name] = converted
+		result[f.name] = converted
 	}
 	return result, nil
 }
