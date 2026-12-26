@@ -351,6 +351,7 @@ func TestReserveSpansSplitsWithinBudget(t *testing.T) {
 		size        int64
 		cached      []ByteRange
 		planned     []ByteRange
+		requested   []ByteRange // planned when nil
 		maxSpan     int64
 		memoryLimit int64
 		want        []ByteRange
@@ -424,6 +425,65 @@ func TestReserveSpansSplitsWithinBudget(t *testing.T) {
 			memoryLimit: 512<<10 + 1,
 			want:        []ByteRange{{Offset: 512 << 10, Length: 1}},
 		},
+		// Uncached bytes between two cached ranges hold no requested byte, so they are not fetched.
+		"gap-between-cached-ranges-skipped": {
+			size:        1000,
+			cached:      []ByteRange{{Offset: 0, Length: 100}, {Offset: 200, Length: 100}},
+			planned:     []ByteRange{{Offset: 0, Length: 300}},
+			requested:   []ByteRange{{Offset: 0, Length: 100}, {Offset: 200, Length: 100}},
+			maxSpan:     1000,
+			memoryLimit: 1000,
+			want:        []ByteRange{},
+		},
+		// Planned bytes past the last requested one are not fetched either.
+		"bytes-past-requested-skipped": {
+			size:        1000,
+			cached:      []ByteRange{{Offset: 0, Length: 100}},
+			planned:     []ByteRange{{Offset: 0, Length: 300}},
+			requested:   []ByteRange{{Offset: 0, Length: 100}},
+			maxSpan:     1000,
+			memoryLimit: 1000,
+			want:        []ByteRange{},
+		},
+		// A gap is still fetched on the way to the requested bytes after it.
+		"gap-before-range-kept": {
+			size:        1000,
+			cached:      []ByteRange{{Offset: 0, Length: 100}},
+			planned:     []ByteRange{{Offset: 0, Length: 300}},
+			requested:   []ByteRange{{Offset: 0, Length: 100}, {Offset: 200, Length: 100}},
+			maxSpan:     1000,
+			memoryLimit: 1000,
+			want:        []ByteRange{{Offset: 100, Length: 200}},
+		},
+		// A budget that ends inside the gap goes to the front of the next range instead.
+		"budget-short-of-range-skips-gap": {
+			size:        1000,
+			cached:      []ByteRange{{Offset: 0, Length: 100}},
+			planned:     []ByteRange{{Offset: 0, Length: 300}},
+			requested:   []ByteRange{{Offset: 0, Length: 100}, {Offset: 200, Length: 100}},
+			maxSpan:     1000,
+			memoryLimit: 200,
+			want:        []ByteRange{{Offset: 200, Length: 100}},
+		},
+		"budget-past-gap-keeps-it": {
+			size:        1000,
+			cached:      []ByteRange{{Offset: 0, Length: 100}},
+			planned:     []ByteRange{{Offset: 0, Length: 300}},
+			requested:   []ByteRange{{Offset: 0, Length: 100}, {Offset: 200, Length: 100}},
+			maxSpan:     1000,
+			memoryLimit: 250,
+			want:        []ByteRange{{Offset: 100, Length: 150}},
+		},
+		// Skipping the gap leaves budget over, which the next span still gets.
+		"skipped-gap-leaves-budget-for-later-spans": {
+			size:        1000,
+			cached:      []ByteRange{{Offset: 0, Length: 100}},
+			planned:     []ByteRange{{Offset: 0, Length: 250}, {Offset: 500, Length: 100}},
+			requested:   []ByteRange{{Offset: 0, Length: 100}, {Offset: 200, Length: 50}, {Offset: 500, Length: 100}},
+			maxSpan:     1000,
+			memoryLimit: 180,
+			want:        []ByteRange{{Offset: 200, Length: 50}, {Offset: 500, Length: 30}},
+		},
 		"near-max-int64": {
 			size:        math.MaxInt64,
 			planned:     []ByteRange{{Offset: math.MaxInt64 - 10, Length: 10}},
@@ -447,11 +507,64 @@ func TestReserveSpansSplitsWithinBudget(t *testing.T) {
 				used += r.Length
 			}
 			cr.usedBytes = used
-			require.Equal(t, tc.want, cr.reserveSpans(tc.planned))
+			requested := tc.requested
+			if requested == nil {
+				requested = tc.planned
+			}
+			require.Equal(t, tc.want, cr.reserveSpans(tc.planned, requested))
 			for _, r := range tc.want {
 				used += r.Length
 			}
 			require.Equal(t, used, cr.UsedBytes())
+		})
+	}
+}
+
+func TestCoalescedReaderPrefetchCachedNeighbours(t *testing.T) {
+	a, b := ByteRange{Offset: 0, Length: 100}, ByteRange{Offset: 200, Length: 100}
+	testCases := map[string]struct {
+		limit      int64
+		cached     []ByteRange // prefetched one at a time before a and b together
+		wantCalls  int64
+		wantBytes  int64
+		wantCached []ByteRange // runs of contiguous cached bytes
+	}{
+		// The plan joins a and b across the gap, but neither needs a fetch.
+		"both-cached":  {limit: 1000, cached: []ByteRange{a, b}, wantCalls: 2, wantBytes: 200, wantCached: []ByteRange{a, b}},
+		"first-cached": {limit: 1000, cached: []ByteRange{a}, wantCalls: 2, wantBytes: 300, wantCached: []ByteRange{{Offset: 0, Length: 300}}},
+		// The 50 bytes left would end in the gap, so they cache b's front.
+		"budget-short-of-second": {limit: 150, cached: []ByteRange{a}, wantCalls: 2, wantBytes: 150, wantCached: []ByteRange{a, {Offset: 200, Length: 50}}},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			base := newCountingReaderAt(makePattern(1000))
+			cr, err := NewCoalescedReader(base, 1000, CoalesceOptions{TailPrefetchSize: -1, MemoryLimit: tc.limit})
+			require.NoError(t, err)
+			for _, r := range tc.cached {
+				require.NoError(t, cr.Prefetch(ctx, []ByteRange{r}))
+			}
+			require.NoError(t, cr.Prefetch(ctx, []ByteRange{a, b}))
+			require.Equal(t, tc.wantCalls, base.calls.Load())
+			require.Equal(t, tc.wantBytes, base.bytes.Load())
+			require.Equal(t, tc.wantBytes, cr.UsedBytes())
+			var runs []ByteRange
+			for off := int64(0); off < 1000; off++ {
+				if end, ok := cr.CachedEnd(off, 1000); ok {
+					runs = append(runs, ByteRange{Offset: off, Length: end - off})
+					off = end - 1
+				}
+			}
+			require.Equal(t, tc.wantCached, runs)
+
+			// a is still held once, and every fetched span serves a held range, so nothing is dropped.
+			cr.Release(a)
+			require.Equal(t, tc.wantBytes, cr.UsedBytes())
+			for _, r := range append(tc.cached, b) {
+				cr.Release(r)
+			}
+			require.Zero(t, cr.UsedBytes())
 		})
 	}
 }

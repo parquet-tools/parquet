@@ -160,7 +160,10 @@ func (c *CoalescedReader) Prefetch(ctx context.Context, ranges []ByteRange) erro
 		return err
 	}
 	planned := PlanSpans(ranges, c.size, c.opts.CoalesceGap, c.opts.MaxReadSpan)
-	toFetch := c.reserveSpans(planned)
+	var toFetch []ByteRange
+	if len(planned) > 0 {
+		toFetch = c.reserveSpans(planned, PlanSpans(ranges, c.size, 0, math.MaxInt64))
+	}
 	fetched, err := c.fetchSpans(ctx, toFetch)
 	if err != nil {
 		c.releaseReserved(toFetch)
@@ -197,8 +200,8 @@ func (c *CoalescedReader) Prefetch(ctx context.Context, ranges []ByteRange) erro
 	return nil
 }
 
-// reserveSpans reserves budget for the uncached parts of planned in pieces of at most MaxReadSpan, in offset order, until the budget is full.
-func (c *CoalescedReader) reserveSpans(planned []ByteRange) []ByteRange {
+// reserveSpans reserves budget for the uncached parts of planned that hold requested bytes, in pieces of at most MaxReadSpan, in offset order, until the budget is full.
+func (c *CoalescedReader) reserveSpans(planned, requested []ByteRange) []ByteRange {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -214,12 +217,23 @@ func (c *CoalescedReader) reserveSpans(planned []ByteRange) []ByteRange {
 				continue
 			}
 			n := min(c.opts.MaxReadSpan, end-off, next-off)
+			// Gap bytes are fetched only on the way to requested ones, which a gap between cached ranges never reaches.
+			first := firstRequested(requested, off)
+			if first >= off+n {
+				off += n
+				continue
+			}
 			// Cut the piece that crosses the budget so a span larger than the budget still caches its front, which is read first.
 			if c.opts.MemoryLimit > 0 {
-				n = min(n, c.opts.MemoryLimit-c.usedBytes)
-				if n <= 0 {
+				left := c.opts.MemoryLimit - c.usedBytes
+				if left <= 0 {
 					return toFetch
 				}
+				// A budget that would end in the gap before the requested bytes goes to their front instead.
+				if left <= first-off {
+					n, off = n-(first-off), first
+				}
+				n = min(n, left)
 			}
 			c.usedBytes += n
 			toFetch = append(toFetch, ByteRange{Offset: off, Length: n})
@@ -227,6 +241,15 @@ func (c *CoalescedReader) reserveSpans(planned []ByteRange) []ByteRange {
 		}
 	}
 	return toFetch
+}
+
+// firstRequested returns the first byte at or after off that the sorted, disjoint ranges hold, or math.MaxInt64 if none does.
+func firstRequested(ranges []ByteRange, off int64) int64 {
+	i := sort.Search(len(ranges), func(i int) bool { return ranges[i].Offset+ranges[i].Length > off })
+	if i == len(ranges) {
+		return math.MaxInt64
+	}
+	return max(off, ranges[i].Offset)
 }
 
 func (c *CoalescedReader) releaseReserved(spans []ByteRange) {
