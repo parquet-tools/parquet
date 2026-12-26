@@ -232,8 +232,8 @@ func newSchemaHandlerFromSchemaList(schemas []*format.SchemaElement) *SchemaHand
 
 // newSchemaHandlerFromTags builds a handler whose paths all follow the given tags.
 func newSchemaHandlerFromTags(schemas []*format.SchemaElement, infos []*Tag) *SchemaHandler {
-	// JSON rows match keys, and GetTypes names exported struct fields, in StringToVariableName
-	// form, so an explicit inname in a JSON or CSV schema takes that form too.
+	// GetTypes names exported struct fields after InName, so an explicit inname in a JSON or CSV
+	// schema takes StringToVariableName form too.
 	for _, info := range infos {
 		info.InName = StringToVariableName(info.InName)
 	}

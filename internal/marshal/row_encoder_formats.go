@@ -112,7 +112,7 @@ func (re *RowEncoder) AppendJSON(src any, opts ...types.ValueOption) error {
 	defer re.jsonNodeBuf.reset()
 	re.jsonStack = re.jsonStack[:0]
 
-	decoder := jsonRowDecoder{enforceUTF8: types.NewValueConfig(opts...).EnforceUTF8, fields: &re.jsonFields}
+	decoder := jsonRowDecoder{enforceUTF8: types.NewValueConfig(opts...).EnforceUTF8}
 	ui, err := decoder.decode(src)
 	if err != nil {
 		re.rollback(prevBytes)

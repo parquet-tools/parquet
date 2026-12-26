@@ -14,27 +14,6 @@ type jsonNode struct {
 	DL    int32
 }
 
-// fieldIndex finds a group's fields by the Go names JSON property names are matched with.
-type fieldIndex map[int32]map[string]int
-
-// find returns the position among the children of group of the field named name.
-func (f *fieldIndex) find(sh *schema.SchemaHandler, group int32, name string) (int, bool) {
-	fields, ok := (*f)[group]
-	if !ok {
-		if *f == nil {
-			*f = fieldIndex{}
-		}
-		children := schema.Children(sh, group)
-		fields = make(map[string]int, len(children))
-		for pos, child := range children {
-			fields[sh.Infos[child].InName] = pos
-		}
-		(*f)[group] = fields
-	}
-	pos, ok := fields[name]
-	return pos, ok
-}
-
 // nodePool hands out reusable nodes, and reset takes them all back for the next row.
 type nodePool struct {
 	nodes []*jsonNode

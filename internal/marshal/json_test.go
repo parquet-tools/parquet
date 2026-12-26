@@ -1,6 +1,8 @@
 package marshal
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -8,6 +10,7 @@ import (
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
+	"github.com/parquet-tools/parquet/internal/types"
 )
 
 // TestEncodeJSONGeospatialObject covers the one primitive column that takes a JSON object, as
@@ -571,7 +574,7 @@ func TestEncodeJSON_RealMapType(t *testing.T) {
 
 	// Test with non-empty map to trigger MAP handling code
 	jsonRecords := []any{
-		`{"MapField": {"key1": 100, "key2": 200, "key3": 300}}`,
+		`{"map": {"key1": 100, "key2": 200, "key3": 300}}`,
 	}
 
 	result, err := encodeJSONRows(jsonRecords, sch)
@@ -581,7 +584,7 @@ func TestEncodeJSON_RealMapType(t *testing.T) {
 
 	// Test with empty map to trigger lines 71-78 (empty map handling)
 	jsonRecords2 := []any{
-		`{"MapField": {}}`,
+		`{"map": {}}`,
 	}
 
 	result2, err := encodeJSONRows(jsonRecords2, sch)
@@ -602,7 +605,7 @@ func TestEncodeJSON_RealListType(t *testing.T) {
 
 	// Test with non-empty list to trigger LIST handling code
 	jsonRecords := []any{
-		`{"ListField": ["item1", "item2", "item3"]}`,
+		`{"list": ["item1", "item2", "item3"]}`,
 	}
 
 	result, err := encodeJSONRows(jsonRecords, sch)
@@ -612,7 +615,7 @@ func TestEncodeJSON_RealListType(t *testing.T) {
 
 	// Test with empty list to trigger lines 157-165 (empty list handling)
 	jsonRecords2 := []any{
-		`{"ListField": []}`,
+		`{"list": []}`,
 	}
 
 	result2, err := encodeJSONRows(jsonRecords2, sch)
@@ -681,53 +684,6 @@ func TestEncodeJSON_ComplexPath_IsChildPath(t *testing.T) {
 	require.NotNil(t, leafColumn)
 	require.Len(t, leafColumn.Values, 1)
 	require.Nil(t, leafColumn.Values[0])
-}
-
-func TestEncodeJSON_StringToVariableName(t *testing.T) {
-	// Test the StringToVariableName conversion used in struct handling
-	schemaString := `{
-		"Tag": "name=parquet_go_root",
-		"Fields": [
-			{"Tag": "name=camel_case_field, type=BYTE_ARRAY, convertedtype=UTF8", "Type": "string"},
-			{"Tag": "name=simple_field, type=BYTE_ARRAY, convertedtype=UTF8", "Type": "string"}
-		]
-	}`
-
-	sch, err := schema.NewSchemaHandlerFromJSON(schemaString)
-	require.NoError(t, err)
-
-	// Test with JSON keys that match schema - focus on the struct key mapping logic
-	jsonRecords := []any{
-		`{
-			"camel_case_field": "value1",
-			"simple_field": "value2"
-		}`,
-	}
-
-	result, err := encodeJSONRows(jsonRecords, sch)
-	require.NoError(t, err)
-
-	require.NotNil(t, result)
-
-	// Check that field names work correctly - verify they exist and have correct values
-	field1Found := false
-	field2Found := false
-
-	for _, table := range result {
-
-		// Check if this is the camel_case_field
-		if len(table.Values) == 1 && table.Values[0] == "value1" {
-			field1Found = true
-		}
-		// Check if this is the simple_field
-		if len(table.Values) == 1 && table.Values[0] == "value2" {
-			field2Found = true
-		}
-	}
-
-	require.True(t, field1Found)
-
-	require.True(t, field2Found)
 }
 
 // Test types.JSONTypeToParquetType error handling (covers lines 218-222)
@@ -863,7 +819,7 @@ func TestEncodeJSONUnknown(t *testing.T) {
 	})
 }
 
-// Test struct field mapping with StringToVariableName conversion
+// A nested field takes its property by file name, and one the object leaves out reads null.
 func TestEncodeJSON_StructFieldMapping(t *testing.T) {
 	schemaString := `{
 		"Tag": "name=parquet_go_root",
@@ -881,15 +837,10 @@ func TestEncodeJSON_StructFieldMapping(t *testing.T) {
 	sch, err := schema.NewSchemaHandlerFromJSON(schemaString)
 	require.NoError(t, err)
 
-	// Test struct with fields that require StringToVariableName conversion
-	jsonRecords := []any{
-		`{"nested_struct": {"snake_case_field": "test_value"}}`, // Missing another_field to trigger nil handling
-	}
-
-	result, err := encodeJSONRows(jsonRecords, sch)
+	result, err := encodeJSONRows([]any{`{"nested_struct": {"snake_case_field": "test_value"}}`}, sch)
 	require.NoError(t, err)
-
-	require.NotNil(t, result)
+	require.Equal(t, []any{"test_value"}, tableAt(t, sch, result, "nested_struct", "snake_case_field").Values)
+	require.Equal(t, []any{nil}, tableAt(t, sch, result, "nested_struct", "another_field").Values)
 }
 
 // Test nil map index values (covers line 125 IsValid() check)
@@ -940,7 +891,7 @@ func TestEncodeJSON_AdditionalEdgeCases(t *testing.T) {
 
 		// Test map with optional values - some keys missing
 		jsonRecords := []any{
-			`{"MapField": {"key1": 100, "key3": 300}}`, // key2 missing to test optional handling
+			`{"map": {"key1": 100, "key3": 300}}`, // key2 missing to test optional handling
 		}
 
 		result, err := encodeJSONRows(jsonRecords, sch)
@@ -960,7 +911,7 @@ func TestEncodeJSON_AdditionalEdgeCases(t *testing.T) {
 
 		// Test list with string elements
 		jsonRecords := []any{
-			`{"ListField": ["item1", "item2", "item3"]}`,
+			`{"list": ["item1", "item2", "item3"]}`,
 		}
 
 		result, err := encodeJSONRows(jsonRecords, sch)
@@ -980,7 +931,7 @@ func TestEncodeJSON_AdditionalEdgeCases(t *testing.T) {
 
 		// Test map with multiple entries to trigger repetition level logic
 		jsonRecords := []any{
-			`{"MapField": {"first": 1, "second": 2, "third": 3, "fourth": 4}}`,
+			`{"map": {"first": 1, "second": 2, "third": 3, "fourth": 4}}`,
 		}
 
 		result, err := encodeJSONRows(jsonRecords, sch)
@@ -1000,7 +951,7 @@ func TestEncodeJSON_AdditionalEdgeCases(t *testing.T) {
 
 		// Test list with multiple entries to trigger repetition level logic
 		jsonRecords := []any{
-			`{"ListField": ["first", "second", "third", "fourth", "fifth"]}`,
+			`{"list": ["first", "second", "third", "fourth", "fifth"]}`,
 		}
 
 		result, err := encodeJSONRows(jsonRecords, sch)
@@ -1325,32 +1276,39 @@ func TestEncodeJSONInvalidStructMapKey(t *testing.T) {
 	require.ErrorContains(t, err, "at entries.key_value.key: decode struct MAP key")
 }
 
-func TestEncodeJSONFieldCollision(t *testing.T) {
+// JSON properties match fields by their exact file names; any other spelling is an unknown property, which is ignored.
+func TestEncodeJSONFieldNames(t *testing.T) {
+	// Without their innames, q's siblings would share a Go name, yet each is a column of its own.
 	sch, err := schema.NewSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[
-		{"Tag":"name=p, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=aB, type=INT64"},{"Tag":"name=a-b, type=INT64, repetitiontype=OPTIONAL"}]},
-		{"Tag":"name=entries, type=MAP, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64"}]},{"Tag":"name=value, type=INT64"}]}
+		{"Tag":"name=p, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=aB, type=INT64, repetitiontype=OPTIONAL"},{"Tag":"name=a-b, type=INT64, repetitiontype=OPTIONAL"},{"Tag":"name=c, inname=Renamed, type=INT64, repetitiontype=OPTIONAL"}]},
+		{"Tag":"name=q, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=foo, inname=Lower, type=INT64, repetitiontype=OPTIONAL"},{"Tag":"name=Foo, inname=Upper, type=INT64, repetitiontype=OPTIONAL"},{"Tag":"name=a-b, inname=Dash, type=INT64, repetitiontype=OPTIONAL"},{"Tag":"name=a45b, inname=Digits, type=INT64, repetitiontype=OPTIONAL"}]},
+		{"Tag":"name=entries, type=MAP, repetitiontype=OPTIONAL","Fields":[{"Tag":"name=key","Fields":[{"Tag":"name=x, type=INT64, repetitiontype=OPTIONAL"}]},{"Tag":"name=value, type=INT64"}]}
 	]}`)
 	require.NoError(t, err)
-	for _, tc := range []struct{ name, row, want string }{
-		{"case", `{"p":{"aB":1,"AB":2}}`, `properties "AB" and "aB" both map to field p.aB`},
-		{"punctuation and null", `{"p":{"a-b":null,"a45b":1}}`, `properties "a-b" and "a45b" both map to field p.a-b`},
-		{"struct map key", `{"entries":{"{\"x\":1,\"X\":2}":3}}`, `properties "X" and "x"`},
+	columns := [][]string{{"p", "aB"}, {"p", "a-b"}, {"p", "c"}, {"q", "foo"}, {"q", "Foo"}, {"q", "a-b"}, {"q", "a45b"}, {"entries", "key_value", "key", "x"}}
+	for _, tc := range []struct {
+		name, row string
+		want      map[string]any // by dotted column path; a column left out reads null
+	}{
+		{"exact names", `{"p":{"aB":1,"a-b":2,"c":3}}`, map[string]any{"p.aB": int64(1), "p.a-b": int64(2), "p.c": int64(3)}},
+		{"case differs", `{"p":{"ab":1,"A-B":2,"C":3}}`, nil},
+		{"Go names", `{"p":{"AB":1,"A45b":2,"Renamed":3}}`, nil},
+		{"both spellings", `{"p":{"aB":1,"AB":2,"a-b":3,"A45b":4}}`, map[string]any{"p.aB": int64(1), "p.a-b": int64(3)}},
+		{"names that share a Go name", `{"q":{"foo":1,"Foo":2,"a-b":3,"a45b":4}}`, map[string]any{"q.foo": int64(1), "q.Foo": int64(2), "q.a-b": int64(3), "q.a45b": int64(4)}},
+		{"repeated property keeps the last", `{"p":{"aB":1,"aB":2}}`, map[string]any{"p.aB": int64(2)}},
+		{"escaped repeat keeps the last", `{"p":{"aB":1,"a\u0042":2}}`, map[string]any{"p.aB": int64(2)}},
+		{"struct map key", `{"entries":{"{\"x\":1,\"X\":2}":3}}`, map[string]any{"entries.key_value.key.x": int64(1)}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := encodeJSONRows([]any{tc.row}, sch)
-			require.ErrorContains(t, err, tc.want)
-		})
-	}
-	for _, row := range []string{
-		`{"p":{"aB":1,"z":2,"Z":3}}`,
-		`{"p":{"AB":1}}`,
-		`{"p":{"aB":1,"ab":2}}`,
-	} {
-		t.Run(row, func(t *testing.T) {
-			tables, err := encodeJSONRows([]any{row}, sch)
-			require.NoError(t, err)
-			require.Equal(t, []any{int64(1)}, tableAt(t, sch, tables, "p", "aB").Values)
-		})
+		for _, enforceUTF8 := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/enforceUTF8=%v", tc.name, enforceUTF8), func(t *testing.T) {
+				tables, err := encodeJSONRows([]any{tc.row}, sch, types.WithEnforceUTF8(enforceUTF8))
+				require.NoError(t, err)
+				for _, column := range columns {
+					key := strings.Join(column, ".")
+					require.Equal(t, []any{tc.want[key]}, tableAt(t, sch, tables, column...).Values, key)
+				}
+			})
+		}
 	}
 }
 

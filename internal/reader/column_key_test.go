@@ -415,7 +415,7 @@ func writeJSONColumnKeyTestFile(t *testing.T, root string, footerKey, nameKey []
 		writer.WithColumnEncrypted(columnpath.Path{"name"}, writer.ColumnKey(nameKey)),
 	)
 	require.NoError(t, err)
-	require.NoError(t, pw.Write(ctx, `{"ID":1,"Name":"alpha"}`))
+	require.NoError(t, pw.Write(ctx, `{"id":1,"name":"alpha"}`))
 	require.NoError(t, pw.WriteStop(ctx))
 	return buf.Bytes()
 }

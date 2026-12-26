@@ -23,7 +23,6 @@ type RowEncoder struct {
 	sh            *schema.SchemaHandler
 	root          *compiledNode
 	tables        []*layout.Table
-	jsonFields    fieldIndex
 	leafNodes     []*compiledNode
 	marks         []int
 	structPlans   map[structPlanKey]*structPlan
