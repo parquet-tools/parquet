@@ -54,6 +54,9 @@ jobs:
             --output build/coverage.csv \
           || true
 
+      - name: Test data
+        uses: ./.github/actions/testdata
+
       - name: Generate coverage pages
         run: make pages-coverage
 

@@ -1565,13 +1565,15 @@ go build -tags example ./all_types
 
 Run `make work` to generate a local, gitignored `go.work` that connects the root module, storage adapters, and examples. Targets such as `make all` and `make test` do this automatically. Run `make example` to build examples against the current checkout, including unreleased API changes. Run `make standalone-test` to test the library and storage adapters with `GOWORK=off` against the versions in their respective `go.mod` files.
 
+Tests read their data files from `build/testdata`. `make test` and `make all` download them first. On a fresh checkout, run `make testdata` once before running `go test` directly.
+
 The direct large-string size regression is opt-in because it allocates a 2 GiB string. On a 64-bit system with at least 3 GiB of available memory, run `PARQUET_GO_TEST_LARGE_ALLOC=1 go test ./internal/common -run '^TestStringFuncTable_MinMaxSizeLargeValue$' -count=1`. The test skips during ordinary runs and when `-short` is set.
 
 ### Generating GitHub Pages
 
 `make pages` generates the project's GitHub Pages content locally to `build/pages/`; it currently runs the single `make pages-coverage` target.
 
-`make pages-coverage` collects coverage data and generates the chart. It checks out each day's latest commit, runs `go test`, and appends results to `build/coverage.csv` (sorted chronologically). Days with no commits carry forward the previous day's coverage, and days before the first commit with non-zero coverage are skipped. It also writes the per-package HTML coverage report to `build/pages/coverage.html` and the README coverage badge to `build/pages/coverage.svg`.
+`make pages-coverage` collects coverage data and generates the chart. It checks out each day's latest commit, runs that commit's `make testdata` and `go test`, and appends results to `build/coverage.csv` (sorted chronologically). Days with no commits carry forward the previous day's coverage, and days before the first commit with non-zero coverage are skipped. It also writes the per-package HTML coverage report to `build/pages/coverage.html` and the README coverage badge to `build/pages/coverage.svg`.
 
 ```bash
 make pages-coverage                                                     # last 7 completed UTC days (default)

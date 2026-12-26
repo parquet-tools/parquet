@@ -1,0 +1,32 @@
+name: Test data
+description: Restore build/testdata from the cache keyed by its download manifest, download what is missing, and save a new cache at once.
+
+runs:
+  using: composite
+  steps:
+    # The assignment fails the step when make does; a substitution inside echo would hash empty input.
+    - name: Compute test data key
+      id: key
+      shell: bash
+      run: |
+        hash=$(make -s testdata-manifest | sha256sum | cut -d' ' -f1)
+        echo "key=testdata-$hash" >> "$GITHUB_OUTPUT"
+
+    - name: Restore test data
+      id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: build/testdata
+        key: ${{ steps.key.outputs.key }}
+
+    - name: Download test data
+      shell: bash
+      run: make testdata
+
+    # Saved before the tests run, so a failing test does not throw the download away.
+    - name: Save test data
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: build/testdata
+        key: ${{ steps.key.outputs.key }}

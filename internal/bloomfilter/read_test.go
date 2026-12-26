@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net/http"
+	"os"
 	"testing"
 
 	"github.com/apache/thrift/lib/go/thrift"
@@ -387,14 +387,7 @@ func encryptBloomModule(t *testing.T, key, aad, plaintext []byte) []byte {
 // TestReadBloomFilterInterop reads parquet-testing's bloom_filter.xxhash.bin, which parquet-mr built
 // from "hello", "parquet", "bloom" and "filter", and probes it with HashValue.
 func TestReadBloomFilterInterop(t *testing.T) {
-	bloomBinURL := "https://github.com/apache/parquet-testing/raw/refs/heads/master/data/bloom_filter.xxhash.bin"
-
-	resp, err := http.Get(bloomBinURL) //nolint:gosec // test URL is a constant
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-
-	data, err := io.ReadAll(resp.Body)
+	data, err := os.ReadFile("../../build/testdata/bloom_filter.xxhash.bin")
 	require.NoError(t, err)
 
 	r := bytes.NewReader(data)

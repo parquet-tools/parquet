@@ -13,20 +13,31 @@ PAGES_DIR    = $(BUILD_DIR)/pages
 COVERAGE_CSV ?= $(BUILD_DIR)/coverage.csv
 COLLECT_ARGS ?=
 
-TESTDATA_DIR     = $(BUILD_DIR)/testdata
-PARQUET_TESTING  = https://raw.githubusercontent.com/apache/parquet-testing/master/data
-TESTDATA_FILES   = $(TESTDATA_DIR)/datapage_v1-uncompressed-checksum.parquet \
-                   $(TESTDATA_DIR)/data_index_bloom_encoding_stats.parquet \
-                   $(TESTDATA_DIR)/data_index_bloom_encoding_with_length.parquet \
-                   $(TESTDATA_DIR)/old_list_structure.parquet \
-                   $(TESTDATA_DIR)/datapage_v1-corrupt-checksum.parquet \
-                   $(TESTDATA_DIR)/encrypt_columns_and_footer.parquet.encrypted \
-                   $(TESTDATA_DIR)/encrypt_columns_and_footer_ctr.parquet.encrypted \
-                   $(TESTDATA_DIR)/encrypt_columns_and_footer_disable_aad_storage.parquet.encrypted \
-                   $(TESTDATA_DIR)/encrypt_columns_plaintext_footer.parquet.encrypted \
-                   $(TESTDATA_DIR)/uniform_encryption.parquet.encrypted
-# The shredded_variant cases come whole from a pinned commit, so a new upstream case cannot break the build.
-SHREDDED_VARIANT_COMMIT = dd09f3582a7aa86ad6cc6d8445972c845b7b9698
+# Test files come from pinned commits, so an upstream change cannot alter them unseen.
+# TESTDATA_MANIFEST keys both the local copies and the CI cache.
+TESTDATA_DIR           = $(BUILD_DIR)/testdata
+PARQUET_TESTING_COMMIT = dd09f3582a7aa86ad6cc6d8445972c845b7b9698
+PARQUET_TOOLS_COMMIT   = 0ec3f8e0e9a52996b363c4ce064b6f6871cc2618
+PARQUET_TESTING_DATA   = https://raw.githubusercontent.com/apache/parquet-testing/$(PARQUET_TESTING_COMMIT)/data
+PARQUET_TOOLS_DATA     = https://raw.githubusercontent.com/hangxie/parquet-tools/$(PARQUET_TOOLS_COMMIT)/testdata
+TESTDATA_URLS          = $(PARQUET_TESTING_DATA)/bloom_filter.xxhash.bin \
+                         $(PARQUET_TESTING_DATA)/datapage_v1-uncompressed-checksum.parquet \
+                         $(PARQUET_TESTING_DATA)/data_index_bloom_encoding_stats.parquet \
+                         $(PARQUET_TESTING_DATA)/data_index_bloom_encoding_with_length.parquet \
+                         $(PARQUET_TESTING_DATA)/old_list_structure.parquet \
+                         $(PARQUET_TESTING_DATA)/datapage_v1-corrupt-checksum.parquet \
+                         $(PARQUET_TESTING_DATA)/encrypt_columns_and_footer.parquet.encrypted \
+                         $(PARQUET_TESTING_DATA)/encrypt_columns_and_footer_ctr.parquet.encrypted \
+                         $(PARQUET_TESTING_DATA)/encrypt_columns_and_footer_disable_aad_storage.parquet.encrypted \
+                         $(PARQUET_TESTING_DATA)/encrypt_columns_plaintext_footer.parquet.encrypted \
+                         $(PARQUET_TESTING_DATA)/uniform_encryption.parquet.encrypted \
+                         $(PARQUET_TOOLS_DATA)/dict-page.parquet
+# The shredded_variant cases come whole, from a tarball of the same parquet-testing commit.
+SHREDDED_VARIANT_URL   = https://codeload.github.com/apache/parquet-testing/tar.gz/$(PARQUET_TESTING_COMMIT)
+TESTDATA_MANIFEST      = $(TESTDATA_URLS) $(SHREDDED_VARIANT_URL)
+# GitHub's CDN answers some cache misses with a 503, and a download can fail outright; retries back off from 1 s.
+# A stalled attempt times out and is retried, and retries stop after five minutes per file.
+CURL                   = curl -sSfL --connect-timeout 10 --max-time 120 --retry 10 --retry-all-errors --retry-max-time 300
 
 # go option
 CGO_ENABLED := 0
@@ -105,24 +116,37 @@ clean:  ## Clean up the build dirs
 	@find . -name *.parquet | xargs -r rm
 
 .PHONY: testdata
-testdata:  ## Download test data from apache/parquet-testing
-	@mkdir -p $(TESTDATA_DIR)
+testdata:  ## Download test data from pinned commits of apache/parquet-testing and the parquet-tools CLI
 	@set -euo pipefail; \
-	for f in $(TESTDATA_FILES); do \
+	if [ "$$(cat $(TESTDATA_DIR)/MANIFEST 2>/dev/null)" != "$(TESTDATA_MANIFEST)" ]; then \
+		rm -rf $(TESTDATA_DIR); \
+		mkdir -p $(TESTDATA_DIR); \
+		echo "$(TESTDATA_MANIFEST)" > $(TESTDATA_DIR)/MANIFEST; \
+	fi; \
+	cd $(TESTDATA_DIR); \
+	for u in $(TESTDATA_URLS); do \
+		f="$$(basename $$u)"; \
 		if [ ! -f "$$f" ]; then \
-			echo "    ==> Downloading $$(basename $$f)"; \
-			curl -sSfL -o "$$f.part" "$(PARQUET_TESTING)/$$(basename $$f)" || { rm -f "$$f.part"; exit 1; }; \
+			echo "    ==> Downloading $$f"; \
+			$(CURL) -o "$$f.part" "$$u" || { rm -f "$$f.part"; exit 1; }; \
 			mv "$$f.part" "$$f"; \
 		fi; \
-	done
-	@set -euo pipefail; \
-	if [ "$$(cat $(TESTDATA_DIR)/shredded_variant/COMMIT 2>/dev/null)" != "$(SHREDDED_VARIANT_COMMIT)" ]; then \
+	done; \
+	if [ ! -d shredded_variant ]; then \
 		echo "    ==> Downloading shredded_variant"; \
-		rm -rf "$(TESTDATA_DIR)/shredded_variant"; \
-		curl -sSfL "https://codeload.github.com/apache/parquet-testing/tar.gz/$(SHREDDED_VARIANT_COMMIT)" | \
-			tar -xzf - -C $(TESTDATA_DIR) --strip-components=1 "parquet-testing-$(SHREDDED_VARIANT_COMMIT)/shredded_variant"; \
-		echo "$(SHREDDED_VARIANT_COMMIT)" > $(TESTDATA_DIR)/shredded_variant/COMMIT; \
+		$(CURL) -o shredded_variant.tar.gz.part "$(SHREDDED_VARIANT_URL)" || { rm -f shredded_variant.tar.gz.part; exit 1; }; \
+		rm -rf shredded_variant.part; \
+		mkdir shredded_variant.part; \
+		tar -xzf shredded_variant.tar.gz.part -C shredded_variant.part --strip-components=2 \
+			"parquet-testing-$(PARQUET_TESTING_COMMIT)/shredded_variant"; \
+		rm -f shredded_variant.tar.gz.part; \
+		mv shredded_variant.part shredded_variant; \
 	fi
+
+# CI-only: prints what make testdata downloads, for the cache key.
+.PHONY: testdata-manifest
+testdata-manifest:
+	@echo "$(TESTDATA_MANIFEST)"
 
 # CI-only: the Go version matrix pays for the tests alone, skipping the coverage
 # reports that only matter locally; the published badge and charts are built by

@@ -10,8 +10,7 @@ import (
 )
 
 func TestGetAllPageHeaders(t *testing.T) {
-	testFile := getTestParquetFile(t)
-	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -63,8 +62,7 @@ func TestGetAllPageHeaders(t *testing.T) {
 }
 
 func TestReadDictionaryPageValues(t *testing.T) {
-	testFile := getTestParquetFile(t)
-	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
@@ -83,8 +81,7 @@ func TestReadDictionaryPageValues(t *testing.T) {
 }
 
 func TestGetAllPageHeaders_AllPageTypes(t *testing.T) {
-	testFile := getTestParquetFile(t)
-	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -106,8 +103,7 @@ func TestGetAllPageHeaders_AllPageTypes(t *testing.T) {
 }
 
 func TestGetFirstDataPageHeader(t *testing.T) {
-	testFile := getTestParquetFile(t)
-	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -258,8 +254,7 @@ func TestGetFirstDataPageHeader(t *testing.T) {
 
 func TestReadAllPageHeaders_ViaGetAllPageHeaders(t *testing.T) {
 	// Test using the non-deprecated GetAllPageHeaders API
-	testFile := getTestParquetFile(t)
-	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())

@@ -585,26 +585,26 @@ func TestNewHttpReaderWithClient_ExtraHeaders(t *testing.T) {
 	require.Equal(t, "Bearer test-token", receivedHeaders.Get("Authorization"))
 }
 
-// Integration test with real-world HTTP endpoints
-func TestHttp_reader_no_range_support(t *testing.T) {
-	testCases := []struct {
-		URL           string
-		expectedError error
-	}{
-		{"https://no-such-host.tld/", errors.New("no such host")},
-		{"https://www.google.com/", errors.New("does not support range")},
-		{"https://github.com/hangxie/parquet-tools/raw/refs/heads/main/testdata/good.parquet", nil},
-	}
+// A file server with net/http's own range handling reads, and a page that ignores Range is rejected.
+func TestHttpReader_StandardServers(t *testing.T) {
+	fileServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "file.parquet", time.Time{}, bytes.NewReader(testData))
+	}))
+	defer fileServer.Close()
+	reader, err := NewReader(context.Background(), fileServer.URL)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, reader.Close()) }()
+	buf := make([]byte, 4)
+	_, err = reader.ReadAt(buf, 7)
+	require.NoError(t, err)
+	require.Equal(t, testData[7:11], buf)
 
-	for _, tc := range testCases {
-		_, err := NewReader(context.Background(), tc.URL, WithHeaders(map[string]string{}))
-		if tc.expectedError == nil {
-			require.NoError(t, err, "expected nil error but got [%v]", err)
-		} else {
-			require.Error(t, err, "expected error like [%v] but got nil", tc.expectedError)
-			require.Contains(t, err.Error(), tc.expectedError.Error(), "expected error like [%v] but got [%v]", tc.expectedError, err)
-		}
-	}
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<html>a page that ignores Range</html>"))
+	}))
+	defer page.Close()
+	_, err = NewReader(context.Background(), page.URL)
+	require.ErrorContains(t, err, "does not support range")
 }
 
 func TestHttpReader_ReadWithExtraHeaders(t *testing.T) {
