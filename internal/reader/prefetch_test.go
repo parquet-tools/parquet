@@ -105,7 +105,7 @@ func TestPrefetchScope(t *testing.T) {
 
 	t.Run("one_column_fetches_only_its_chunks", func(t *testing.T) {
 		pr, cr, ranges := open(t)
-		values, _, _, err := pr.ReadColumnByIndex(context.Background(), 1, numRows)
+		values, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 1), numRows)
 		require.NoError(t, err)
 		require.Len(t, values, numRows)
 
@@ -120,13 +120,13 @@ func TestPrefetchScope(t *testing.T) {
 	t.Run("other_column_after_reset_fetches_only_its_chunks", func(t *testing.T) {
 		ctx := context.Background()
 		pr, cr, ranges := open(t)
-		_, _, _, err := pr.ReadColumnByIndex(ctx, 0, numRows)
+		_, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 0), numRows)
 		require.NoError(t, err)
 		require.NoError(t, pr.Reset(ctx))
 		cr.calls.Store(0)
 		cr.bytes.Store(0)
 
-		values, _, _, err := pr.ReadColumnByIndex(ctx, 1, numRows)
+		values, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 1), numRows)
 		require.NoError(t, err)
 		require.Len(t, values, numRows)
 		var want int64
@@ -141,13 +141,13 @@ func TestPrefetchScope(t *testing.T) {
 	t.Run("limit_below_min_window_reads_as_without_prefetch", func(t *testing.T) {
 		ctx := context.Background()
 		plain, plainReads, _ := open(t, WithReadCoalesceGap(-1))
-		_, _, _, err := plain.ReadColumnByIndex(ctx, 1, numRows)
+		_, _, _, err := plain.ReadColumn(ctx, leafAt(plain.SchemaHandler, 1), numRows)
 		require.NoError(t, err)
 
 		for name, limit := range map[string]int64{"one_byte": 1, "64_bytes": 64} {
 			t.Run(name, func(t *testing.T) {
 				pr, cr, _ := open(t, WithReadMemoryLimit(limit))
-				values, _, _, err := pr.ReadColumnByIndex(ctx, 1, numRows)
+				values, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 1), numRows)
 				require.NoError(t, err)
 				require.Len(t, values, numRows)
 				// Each chunk's prefetch caches what fits the limit, and the rest is read as without prefetch.
@@ -207,7 +207,7 @@ func TestPrefetchScope(t *testing.T) {
 
 		var want int64
 		for leaf := range ranges[0] {
-			values, _, _, err := pr.ReadColumnByIndex(context.Background(), int64(leaf), numRows)
+			values, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, int64(leaf)), numRows)
 			require.NoError(t, err)
 			require.Len(t, values, numRows)
 			require.Zero(t, pr.coalesced.UsedBytes(), "leaf %d", leaf)
@@ -402,8 +402,8 @@ func TestReaderPrefetchCoalescingAndOptions(t *testing.T) {
 
 		// Zero-count skip/read and ColumnBufferType guard branches.
 		first := pr.SchemaHandler.Columns()[0]
-		require.NoError(t, pr.SkipRowsByPath(ctx, first, 0))
-		vals, rls, dls, err := pr.ReadColumnByPath(ctx, first, 0)
+		require.NoError(t, pr.SkipColumnRows(ctx, leafIndex(t, pr.SchemaHandler, first), 0))
+		vals, rls, dls, err := pr.ReadColumn(ctx, leafIndex(t, pr.SchemaHandler, first), 0)
 		require.NoError(t, err)
 		require.Empty(t, vals)
 		require.Empty(t, rls)
@@ -479,7 +479,7 @@ func TestPrefetchWindowsRowGroupLargerThanLimit(t *testing.T) {
 		require.NoError(t, err)
 		var sum int64
 		for leaf := range int64(numColumns) {
-			values, _, _, err := pr.ReadColumnByIndex(ctx, leaf, numRows)
+			values, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, leaf), numRows)
 			require.NoError(t, err)
 			require.Len(t, values, numRows)
 			if leaf == 0 {
@@ -539,11 +539,11 @@ func TestPrefetchWindowsRowGroupLargerThanLimit(t *testing.T) {
 		pr.releaseAllPrefetchedChunks()
 
 		// A failed window fetch fails the read that needed it.
-		values, _, _, err := pr.ReadColumnByIndex(ctx, 0, 1000)
+		values, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 0), 1000)
 		require.NoError(t, err)
 		require.Len(t, values, 1000)
 		cr.errAt = 0
-		_, _, _, err = pr.ReadColumnByIndex(ctx, 0, numRows-1000)
+		_, _, _, err = pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 0), numRows-1000)
 		require.ErrorContains(t, err, "injected prefetch failure")
 	})
 }
@@ -581,7 +581,7 @@ func TestPrefetchWindowsPagesLargerThanWindow(t *testing.T) {
 		pr, err := NewParquetColumnReader(ctx, r, int64(len(data)), opts...)
 		require.NoError(t, err)
 		for leaf := range int64(numColumns) {
-			values, _, _, err := pr.ReadColumnByIndex(ctx, leaf, numRows)
+			values, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, leaf), numRows)
 			require.NoError(t, err)
 			require.Len(t, values, numRows)
 		}

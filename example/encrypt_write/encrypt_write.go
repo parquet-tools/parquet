@@ -274,7 +274,11 @@ func readBack(path string, example encryptedFile) error {
 	}
 
 	if example.checkBloom {
-		found, err := pr.BloomFilterCheck(context.Background(), parquet.ColumnPath{"name"}, 0, example.wantRows[0].Name)
+		name, err := pr.Schema().Lookup(parquet.ColumnPath{"name"})
+		if err != nil {
+			return fmt.Errorf("look up name: %w", err)
+		}
+		found, err := pr.BloomFilterCheck(context.Background(), 0, name, example.wantRows[0].Name)
 		if err != nil {
 			return fmt.Errorf("check encrypted bloom filter: %w", err)
 		}

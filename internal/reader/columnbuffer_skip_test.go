@@ -159,7 +159,7 @@ func testIndexedSkipReadRanges(t *testing.T, pr *ParquetReader, pf *recordingRea
 	pf.state.reset()
 
 	require.NoError(t, pr.SkipRows(context.Background(), skip))
-	values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1)
+	values, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), 1)
 	require.NoError(t, err)
 	require.Equal(t, []any{skip}, values)
 	// Pages entirely before the landing page are jumped over via the offset index and

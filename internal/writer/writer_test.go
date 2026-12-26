@@ -1304,7 +1304,7 @@ func TestRenameSchemaKeepsDelimiterNames(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(ctx)) }()
 			for i, path := range columns {
-				values, _, _, err := pr.ReadColumnByPath(ctx, path, 1)
+				values, _, _, err := pr.ReadColumn(ctx, leafIndex(t, pr.SchemaHandler, path), 1)
 				require.NoError(t, err, path)
 				require.Equal(t, []any{int32(i + 1)}, values, path)
 				require.Equal(t, []string(path), pr.Footer.RowGroups[0].Columns[i].MetaData.PathInSchema)

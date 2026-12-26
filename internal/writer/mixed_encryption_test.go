@@ -235,7 +235,7 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	//nolint:staticcheck
-	idValues, _, _, err := pr.ReadColumnByPath(context.Background(), columnpath.Path{"id"}, 3)
+	idValues, _, _, err := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, columnpath.Path{"id"}), 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{int64(1), int64(2), int64(3)}, idValues)
 
@@ -243,7 +243,7 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 	require.NoError(t, pr.Reset(context.Background()))
 
 	//nolint:staticcheck
-	scoreValues, _, _, err := pr.ReadColumnByPath(context.Background(), columnpath.Path{"score"}, 3)
+	scoreValues, _, _, err := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, columnpath.Path{"score"}), 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{1.1, 2.2, 3.3}, scoreValues)
 
@@ -251,7 +251,7 @@ func TestMixedEncryptedFooterPartialRead(t *testing.T) {
 	require.NoError(t, pr.Reset(context.Background()))
 
 	//nolint:staticcheck
-	_, _, _, err = pr.ReadColumnByPath(context.Background(), columnpath.Path{"name"}, 3)
+	_, _, _, err = pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, columnpath.Path{"name"}), 3)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "decryption key required for column")
 }
@@ -527,7 +527,7 @@ func TestMixedPlaintextPageRawVerification(t *testing.T) {
 	//nolint:staticcheck
 	defer func() { _ = prNoColumnKey.ReadStop(context.Background()) }()
 	//nolint:staticcheck
-	values, _, _, err := prNoColumnKey.ReadColumnByPath(context.Background(), columnpath.Path{"category"}, 6)
+	values, _, _, err := prNoColumnKey.ReadColumn(context.Background(), leafIndex(t, prNoColumnKey.SchemaHandler, columnpath.Path{"category"}), 6)
 	require.NoError(t, err)
 	require.Equal(t, []any{"red", "blue", "red", "green", "blue", "red"}, values)
 }
@@ -650,25 +650,25 @@ func TestThreeWayBloomFilterAccess(t *testing.T) {
 	// Plaintext column bloom filter - accessible with no special key,
 	// but the reader still needs the footer key to open the file.
 	//nolint:staticcheck
-	found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"plain_score"}, 0, 1.1)
+	found, err := pr.BloomFilterCheck(context.Background(), 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{"plain_score"}), 1.1)
 	require.NoError(t, err)
 	require.True(t, found)
 
 	// Footer-key column bloom filter - decrypts with the footer key.
 	//nolint:staticcheck
-	found, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"footer_tag"}, 0, "red")
+	found, err = pr.BloomFilterCheck(context.Background(), 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{"footer_tag"}), "red")
 	require.NoError(t, err)
 	require.True(t, found)
 
 	// Column-key column bloom filter - decrypts with the column key.
 	//nolint:staticcheck
-	found, err = pr.BloomFilterCheck(context.Background(), columnpath.Path{"secret_name"}, 0, "alpha")
+	found, err = pr.BloomFilterCheck(context.Background(), 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{"secret_name"}), "alpha")
 	require.NoError(t, err)
 	require.True(t, found)
 
 	// Sizes read the bloom filter header alone, decrypting it per classification.
 	for _, column := range []string{"plain_score", "footer_tag", "secret_name"} {
-		size, err := pr.BloomFilterSize(context.Background(), columnpath.Path{column}, 0)
+		size, err := pr.BloomFilterSize(context.Background(), 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{column}))
 		require.NoError(t, err, column)
 		require.Equal(t, int32(1024), size, column)
 	}
@@ -740,7 +740,7 @@ func TestMixedPlaintextFooterNoKeyOpens(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	//nolint:staticcheck
-	idValues, _, _, err := pr.ReadColumnByPath(context.Background(), columnpath.Path{"id"}, 3)
+	idValues, _, _, err := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, columnpath.Path{"id"}), 3)
 	require.NoError(t, err)
 	require.Equal(t, []any{int64(1), int64(2), int64(3)}, idValues)
 }
@@ -822,9 +822,9 @@ func TestColumnStateFollowsReplacedSchema(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, pw.SetSchemaHandlerFromJSON(first))
 	// A count set for the first schema's leaf 0 is dropped, so it cannot land on the next schema's leaf 0.
-	require.NoError(t, pw.SetDistinctCount(columnpath.Path{"id"}, 0))
+	require.NoError(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"id"}), 0))
 	require.NoError(t, pw.SetSchemaHandlerFromJSON(second))
-	require.NoError(t, pw.SetDistinctCount(columnpath.Path{"id"}, 2))
+	require.NoError(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"id"}), 2))
 	// A compressor sets only the level, so check it here: reading back would not notice a wrong one.
 	require.Len(t, pw.columnCompressors, 1)
 	nameCompressor := pw.columnCompressors[0]
@@ -865,7 +865,7 @@ func TestColumnStateFollowsReplacedSchema(t *testing.T) {
 	require.False(t, name.MetaData.IsSetBloomFilterOffset())
 	require.True(t, id.MetaData.IsSetBloomFilterOffset())
 	for value, want := range map[int64]bool{2: true, 99: false} {
-		found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"id"}, 0, value)
+		found, err := pr.BloomFilterCheck(ctx, 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{"id"}), value)
 		require.NoError(t, err)
 		require.Equal(t, want, found, value)
 	}
@@ -976,10 +976,10 @@ func TestEncryptionResolvesFileNamesAfterRename(t *testing.T) {
 					require.NoError(t, err, name)
 					require.NotNil(t, offsetIndex, name)
 					require.True(t, chunk.MetaData.IsSetBloomFilterOffset(), name)
-					found, err := pr.BloomFilterCheck(ctx, columnpath.Path{name}, 0, probes[name][0])
+					found, err := pr.BloomFilterCheck(ctx, 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{name}), probes[name][0])
 					require.NoError(t, err, name)
 					require.True(t, found, name)
-					found, err = pr.BloomFilterCheck(ctx, columnpath.Path{name}, 0, probes[name][1])
+					found, err = pr.BloomFilterCheck(ctx, 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{name}), probes[name][1])
 					require.NoError(t, err, name)
 					require.False(t, found, name)
 				}

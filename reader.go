@@ -262,7 +262,7 @@ func (r *Reader[T]) Reset(ctx context.Context) error {
 	return nil
 }
 
-// SetSchemaFromJSON installs a new JSON schema on the reader and restarts at row zero.
+// SetSchemaFromJSON installs a new JSON schema and restarts at row zero; indexes from the old Schema() must be looked up again.
 func (r *Reader[T]) SetSchemaFromJSON(jsonSchema string) error {
 	if r.closed {
 		return errReaderClosed

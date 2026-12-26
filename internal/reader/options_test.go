@@ -359,7 +359,7 @@ func TestDefaultBinaryValues(t *testing.T) {
 	require.Equal(t, []byte("abc"), reflect.ValueOf(rows[1]).FieldByName("Raw").Bytes())
 
 	r = open()
-	got, _, _, err := r.ReadColumnByIndex(ctx, 1, 2)
+	got, _, _, err := r.ReadColumn(ctx, leafAt(r.SchemaHandler, 1), 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{[]byte("abc"), []byte("abc")}, got)
 	got[0].([]byte)[0] = 0
@@ -381,7 +381,7 @@ func TestDefaultBinaryValues(t *testing.T) {
 		require.Equal(t, tc.want, reflect.ValueOf(rows[0]).FieldByName("Text").Interface())
 		require.Equal(t, map[string][]byte{"key": []byte("xy")}, reflect.ValueOf(rows[0]).FieldByName("Items").Interface())
 		r = open(WithByteSlices(tc.enabled))
-		got, _, _, err = r.ReadColumnByIndex(ctx, 0, 1)
+		got, _, _, err = r.ReadColumn(ctx, leafAt(r.SchemaHandler, 0), 1)
 		require.NoError(t, err)
 		require.Equal(t, []any{tc.want}, got)
 		got, err = r.ReadDictionaryPageValues(ctx, 0, 0)

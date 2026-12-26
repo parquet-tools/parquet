@@ -121,7 +121,7 @@ func TestOpenFileAndOwnership(t *testing.T) {
 
 		cr, err := OpenColumnFile(context.Background(), path, WithNP(1))
 		require.NoError(t, err)
-		vals, _, _, err := cr.ReadColumnByIndex(context.Background(), 0, 1)
+		vals, _, _, err := cr.ReadColumn(context.Background(), leafAt(cr.SchemaHandler, 0), 1)
 		require.NoError(t, err)
 		require.Equal(t, []any{int64(99)}, vals)
 		require.NoError(t, cr.ReadStop(context.Background()))

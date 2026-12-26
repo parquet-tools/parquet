@@ -1,6 +1,10 @@
 package schema
 
-import "github.com/parquet-tools/parquet/format"
+import (
+	"fmt"
+
+	"github.com/parquet-tools/parquet/format"
+)
 
 // indexLeaves records the leaf columns in schema order and each element's maximum levels; it needs parents.
 func (sh *SchemaHandler) indexLeaves() {
@@ -48,12 +52,40 @@ func (sh *SchemaHandler) indexLeaves() {
 	}
 }
 
-// Leaves returns the indexes of the leaf columns in schema order, the order column chunks follow.
+// Leaves returns the indexes of the leaf columns in schema order.
 func Leaves(sh *SchemaHandler) []int32 {
 	if sh == nil {
 		return nil
 	}
 	return sh.leaves
+}
+
+// CheckLeaf reports an error unless the element at index is a leaf column.
+func CheckLeaf(sh *SchemaHandler, index int32) error {
+	if err := checkElement(sh, index); err != nil {
+		return err
+	}
+	// A group, a leaf outside the root's subtree, or an unindexed handler has no leaf ordinal.
+	if LeafOrdinal(sh, index) >= 0 {
+		return nil
+	}
+	return fmt.Errorf("%s is not a leaf column", describe(sh, index))
+}
+
+// describe names the element at index for a message, by its index when it has no path.
+func describe(sh *SchemaHandler, index int32) string {
+	if name := Display(sh, index); name != "" {
+		return "column " + name
+	}
+	return fmt.Sprintf("schema element %d", index)
+}
+
+// checkElement reports an error unless sh has an element at index.
+func checkElement(sh *SchemaHandler, index int32) error {
+	if sh == nil || index < 0 || int(index) >= len(sh.SchemaElements) || sh.SchemaElements[index] == nil {
+		return fmt.Errorf("no schema element at index %d", index)
+	}
+	return nil
 }
 
 // LeafOrdinal returns the position among Leaves of the leaf at index, or -1 if it is not a leaf column.

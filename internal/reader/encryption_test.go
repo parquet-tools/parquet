@@ -95,12 +95,12 @@ func TestInteropEncryptedFooter_FooterKeyOnly_PartialColumnRead(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
-	values, _, _, err := pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "boolean_field"), 1)
+	values, _, _, err := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, valueColumnPathWithLeaf(t, pr, "boolean_field")), 1)
 	require.NoError(t, err)
 	require.NotEmpty(t, values)
 
 	require.NoError(t, pr.Reset(context.Background()))
-	_, _, _, err = pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "double_field"), 1)
+	_, _, _, err = pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, valueColumnPathWithLeaf(t, pr, "double_field")), 1)
 	require.ErrorContains(t, err, "decryption key required for column double_field")
 }
 
@@ -138,14 +138,14 @@ func TestInteropPlaintextFooter_NoKey_PartialColumnRead(t *testing.T) {
 	defer func() { _ = pr.ReadStop(context.Background()) }()
 
 	plaintextPath := valueColumnPathWithLeaf(t, pr, "boolean_field")
-	values, _, _, err := pr.ReadColumnByPath(context.Background(), plaintextPath, 1)
+	values, _, _, err := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, plaintextPath), 1)
 	require.NoError(t, err)
 	require.NotEmpty(t, values)
 
 	require.NoError(t, pr.Reset(context.Background()))
 
 	encryptedPath := valueColumnPathWithLeaf(t, pr, "double_field")
-	_, _, _, err = pr.ReadColumnByPath(context.Background(), encryptedPath, 1)
+	_, _, _, err = pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, encryptedPath), 1)
 	require.ErrorContains(t, err, "decryption key required for column double_field")
 }
 
@@ -487,7 +487,7 @@ func TestPlaintextFooterMixedColumnsDefersAADUntilEncryptedColumnRead(t *testing
 		new(encryptedReaderRecord),
 	)
 	require.NoError(t, err)
-	idValues, _, _, err := prPlainOnly.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, prPlainOnly, "id"), 2)
+	idValues, _, _, err := prPlainOnly.ReadColumn(context.Background(), leafIndex(t, prPlainOnly.SchemaHandler, valueColumnPathWithLeaf(t, prPlainOnly, "id")), 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{int32(1), int32(2)}, idValues)
 	require.NoError(t, prPlainOnly.ReadStop(context.Background()))
@@ -516,7 +516,7 @@ func TestPlaintextFooterMixedColumnsDefersAADUntilEncryptedColumnRead(t *testing
 		WithAADPrefix(aadPrefix),
 	)
 	require.NoError(t, err)
-	nameValues, _, _, err := prWithPrefix.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, prWithPrefix, "name"), 2)
+	nameValues, _, _, err := prWithPrefix.ReadColumn(context.Background(), leafIndex(t, prWithPrefix.SchemaHandler, valueColumnPathWithLeaf(t, prWithPrefix, "name")), 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{"alpha", "beta"}, nameValues)
 	require.NoError(t, prWithPrefix.ReadStop(context.Background()))
@@ -554,11 +554,11 @@ func TestPlaintextFooterDefersUnreadEncryptedColumnRetrieverError(t *testing.T) 
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
-			values, _, _, err := pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "id"), 2)
+			values, _, _, err := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, valueColumnPathWithLeaf(t, pr, "id")), 2)
 			require.NoError(t, err)
 			require.Equal(t, []any{int32(1), int32(2)}, values)
 
-			_, _, _, err = pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "name"), 1)
+			_, _, _, err = pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, valueColumnPathWithLeaf(t, pr, "name")), 1)
 			require.ErrorIs(t, err, tc.err)
 			require.ErrorContains(t, err, "retrieve column key for name")
 			require.Equal(t, int32(1), calls.Load())
@@ -582,7 +582,7 @@ func TestResetDoesNotRequireUnreadEncryptedColumnKey(t *testing.T) {
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 
 	require.NoError(t, pr.Reset(context.Background()))
-	values, _, _, err := pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "id"), 2)
+	values, _, _, err := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, valueColumnPathWithLeaf(t, pr, "id")), 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{int32(1), int32(2)}, values)
 }
@@ -941,12 +941,12 @@ func TestEncryptedFooterColumnKeyRoundTrip(t *testing.T) {
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 		require.Nil(t, pr.Footer.RowGroups[0].Columns[1].MetaData)
 
-		values, _, _, err := pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "id"), 2)
+		values, _, _, err := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, valueColumnPathWithLeaf(t, pr, "id")), 2)
 		require.NoError(t, err)
 		require.Equal(t, []any{int32(1), int32(2)}, values)
 
 		require.NoError(t, pr.Reset(context.Background()))
-		_, _, _, err = pr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, pr, "name"), 2)
+		_, _, _, err = pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, valueColumnPathWithLeaf(t, pr, "name")), 2)
 		require.ErrorContains(t, err, "decryption key required for column name")
 	})
 
@@ -967,22 +967,24 @@ func TestEncryptedFooterColumnKeyRoundTrip(t *testing.T) {
 		}
 		uses := map[string]func(t *testing.T, pr *ParquetReader) error{
 			"read after a reset": func(t *testing.T, pr *ParquetReader) error {
-				_, _, _, first := pr.ReadColumnByIndex(ctx, 1, 1)
+				_, _, _, first := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 1), 1)
 				require.Error(t, first)
 				require.NoError(t, pr.Reset(ctx))
-				_, _, _, err := pr.ReadColumnByIndex(ctx, 1, 1)
+				_, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 1), 1)
 				require.EqualError(t, err, first.Error())
 				return err
 			},
-			"skip":         func(_ *testing.T, pr *ParquetReader) error { return pr.SkipRowsByIndex(ctx, 1, 1) },
+			"skip": func(_ *testing.T, pr *ParquetReader) error {
+				return pr.SkipColumnRows(ctx, leafAt(pr.SchemaHandler, 1), 1)
+			},
 			"column index": func(_ *testing.T, pr *ParquetReader) error { _, err := pr.ReadColumnIndex(ctx, 0, 1); return err },
 			"offset index": func(_ *testing.T, pr *ParquetReader) error { _, err := pr.ReadOffsetIndex(ctx, 0, 1); return err },
 			"bloom check": func(_ *testing.T, pr *ParquetReader) error {
-				_, err := pr.BloomFilterCheck(ctx, columnpath.Path{"name"}, 0, "alpha")
+				_, err := pr.BloomFilterCheck(ctx, 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{"name"}), "alpha")
 				return err
 			},
 			"bloom size": func(_ *testing.T, pr *ParquetReader) error {
-				_, err := pr.BloomFilterSize(ctx, columnpath.Path{"name"}, 0)
+				_, err := pr.BloomFilterSize(ctx, 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{"name"}))
 				return err
 			},
 			"page headers": func(_ *testing.T, pr *ParquetReader) error { _, err := pr.GetAllPageHeaders(ctx, 0, 1); return err },

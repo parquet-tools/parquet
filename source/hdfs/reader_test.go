@@ -322,12 +322,19 @@ func TestReaderParquetRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, r.Close()) }()
 
-	cr, err := parquet.NewColumnReader(ctx, r, r.Size(), parquet.WithNP(4))
+	// WithNP reads the three columns at once, each through its own stream.
+	type wide struct {
+		A int64 `parquet:"name=a, type=INT64"`
+		B int64 `parquet:"name=b, type=INT64"`
+		C int64 `parquet:"name=c, type=INT64"`
+	}
+	pr, err := parquet.NewReader[wide](ctx, r, r.Size(), parquet.WithNP(4))
 	require.NoError(t, err)
-	defer func() { require.NoError(t, cr.Close()) }()
+	defer func() { require.NoError(t, pr.Close()) }()
 
-	values, _, _, err := cr.ReadColumnByIndex(ctx, 2, 50)
+	rows := make([]wide, 50)
+	n, err := pr.Read(ctx, rows)
 	require.NoError(t, err)
-	require.Len(t, values, 50)
-	require.Equal(t, int64(49*3), values[49])
+	require.EqualValues(t, 50, n)
+	require.Equal(t, wide{49, 49 * 2, 49 * 3}, rows[49])
 }

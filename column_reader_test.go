@@ -42,70 +42,43 @@ func TestNewColumnReader(t *testing.T) {
 
 func TestColumnReaderReadAndSkip(t *testing.T) {
 	data := writeSampleStudents(t, 25)
-	idPath := parquet.ColumnPath{"id"}
-	testCases := map[string]struct {
-		skip func(ctx context.Context, cr *parquet.ColumnReader, num int64) error
-		read func(ctx context.Context, cr *parquet.ColumnReader, num int64) ([]any, []int32, []int32, error)
-	}{
-		"by-path": {
-			skip: func(ctx context.Context, cr *parquet.ColumnReader, num int64) error {
-				return cr.SkipRowsByPath(ctx, idPath, num)
-			},
-			read: func(ctx context.Context, cr *parquet.ColumnReader, num int64) ([]any, []int32, []int32, error) {
-				return cr.ReadColumnByPath(ctx, idPath, num)
-			},
-		},
-		"by-index": {
-			skip: func(ctx context.Context, cr *parquet.ColumnReader, num int64) error {
-				return cr.SkipRowsByIndex(ctx, 0, num)
-			},
-			read: func(ctx context.Context, cr *parquet.ColumnReader, num int64) ([]any, []int32, []int32, error) {
-				return cr.ReadColumnByIndex(ctx, 0, num)
-			},
-		},
-	}
+	idIndex := func(cr *parquet.ColumnReader) int32 { return leafIndex(t, cr.Schema(), parquet.ColumnPath{"id"}) }
 
-	for name, tc := range testCases {
-		t.Run(name, func(t *testing.T) {
-			ctx := context.Background()
-			cr, err := parquet.NewColumnReader(ctx, bytes.NewReader(data), int64(len(data)), parquet.WithNP(2))
-			require.NoError(t, err)
-			defer func() { require.NoError(t, cr.Close()) }()
+	t.Run("read-skip-reset", func(t *testing.T) {
+		ctx := context.Background()
+		cr, err := parquet.NewColumnReader(ctx, bytes.NewReader(data), int64(len(data)), parquet.WithNP(2))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, cr.Close()) }()
+		id := idIndex(cr)
 
-			require.NoError(t, tc.skip(ctx, cr, 3))
-			vals, rls, dls, err := tc.read(ctx, cr, 4)
-			require.NoError(t, err)
-			require.Equal(t, []any{int64(3), int64(4), int64(5), int64(6)}, vals)
-			require.Equal(t, []int32{0, 0, 0, 0}, rls)
-			require.Equal(t, []int32{0, 0, 0, 0}, dls)
+		require.NoError(t, cr.SkipColumnRows(ctx, id, 3))
+		vals, rls, dls, err := cr.ReadColumn(ctx, id, 4)
+		require.NoError(t, err)
+		require.Equal(t, []any{int64(3), int64(4), int64(5), int64(6)}, vals)
+		require.Equal(t, []int32{0, 0, 0, 0}, rls)
+		require.Equal(t, []int32{0, 0, 0, 0}, dls)
 
-			require.NoError(t, tc.skip(ctx, cr, 2))
-			vals, _, _, err = tc.read(ctx, cr, 2)
-			require.NoError(t, err)
-			require.Equal(t, []any{int64(9), int64(10)}, vals)
+		require.NoError(t, cr.SkipColumnRows(ctx, id, 2))
+		vals, _, _, err = cr.ReadColumn(ctx, id, 2)
+		require.NoError(t, err)
+		require.Equal(t, []any{int64(9), int64(10)}, vals)
 
-			// Reset restarts the column at row zero.
-			require.NoError(t, cr.Reset(ctx))
-			vals, _, _, err = tc.read(ctx, cr, 1)
-			require.NoError(t, err)
-			require.Equal(t, []any{int64(0)}, vals)
-		})
-	}
+		// Reset restarts the column at row zero.
+		require.NoError(t, cr.Reset(ctx))
+		vals, _, _, err = cr.ReadColumn(ctx, id, 1)
+		require.NoError(t, err)
+		require.Equal(t, []any{int64(0)}, vals)
+	})
 
 	t.Run("after-close", func(t *testing.T) {
 		ctx := context.Background()
 		ops := map[string]func(cr *parquet.ColumnReader) error{
-			"read-by-path": func(cr *parquet.ColumnReader) error {
-				_, _, _, err := cr.ReadColumnByPath(ctx, idPath, 1)
+			"read": func(cr *parquet.ColumnReader) error {
+				_, _, _, err := cr.ReadColumn(ctx, idIndex(cr), 1)
 				return err
 			},
-			"read-by-index": func(cr *parquet.ColumnReader) error {
-				_, _, _, err := cr.ReadColumnByIndex(ctx, 0, 1)
-				return err
-			},
-			"skip-by-path":  func(cr *parquet.ColumnReader) error { return cr.SkipRowsByPath(ctx, idPath, 1) },
-			"skip-by-index": func(cr *parquet.ColumnReader) error { return cr.SkipRowsByIndex(ctx, 0, 1) },
-			"reset":         func(cr *parquet.ColumnReader) error { return cr.Reset(ctx) },
+			"skip":  func(cr *parquet.ColumnReader) error { return cr.SkipColumnRows(ctx, idIndex(cr), 1) },
+			"reset": func(cr *parquet.ColumnReader) error { return cr.Reset(ctx) },
 		}
 		for name, op := range ops {
 			t.Run(name, func(t *testing.T) {
@@ -124,13 +97,12 @@ func TestColumnReaderReadAndSkip(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { require.NoError(t, cr.Close()) }()
 
-		missing := parquet.ColumnPath{"missing"}
-		_, _, _, err = cr.ReadColumnByPath(ctx, missing, 1)
-		require.Error(t, err)
-		require.Error(t, cr.SkipRowsByPath(ctx, missing, 1))
-		_, _, _, err = cr.ReadColumnByIndex(ctx, 99, 1)
-		require.Error(t, err)
-		require.Error(t, cr.SkipRowsByIndex(ctx, 99, 1))
+		_, _, _, err = cr.ReadColumn(ctx, 99, 1)
+		require.EqualError(t, err, "no schema element at index 99")
+		require.EqualError(t, cr.SkipColumnRows(ctx, 99, 1), "no schema element at index 99")
+		_, _, _, err = cr.ReadColumn(ctx, 0, 1)
+		require.ErrorContains(t, err, "is not a leaf column")
+		require.ErrorContains(t, cr.SkipColumnRows(ctx, 0, 1), "is not a leaf column")
 	})
 }
 
@@ -158,10 +130,26 @@ func TestOpenColumnFile(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			values, _, _, err := cr.ReadColumnByPath(ctx, idPath, 3)
+			values, _, _, err := cr.ReadColumn(ctx, leafIndex(t, cr.Schema(), idPath), 3)
 			require.NoError(t, err)
 			require.Equal(t, []any{int64(0), int64(1), int64(2)}, values)
 			require.NoError(t, cr.Close())
 		})
 	}
+}
+
+// leafIndex returns the element index of the leaf column at path in sh, failing the test if there is none.
+func leafIndex(t testing.TB, sh *parquet.SchemaHandler, path parquet.ColumnPath) int32 {
+	t.Helper()
+	index, err := sh.Lookup(path)
+	require.NoError(t, err)
+	return index
+}
+
+// leafAt returns the element index of the leaf at ordinal i in sh, or -1 if there is none.
+func leafAt(sh *parquet.SchemaHandler, i int64) int32 {
+	if leaves := sh.Leaves(); i >= 0 && i < int64(len(leaves)) {
+		return leaves[i]
+	}
+	return -1
 }

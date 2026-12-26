@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/parquet-tools/parquet/format"
+	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -790,7 +791,9 @@ func TestUnmarshalShreddedDecimalAnnotation(t *testing.T) {
 			require.NoError(t, err)
 			columns := map[string]*layout.Table{}
 			for leaf, value := range map[string]any{"metadata": string(types.EncodeVariantMetadata(nil)), "typed_value": tc.value} {
-				dl, err := sh.MaxDefinitionLevel([]string{"v", leaf})
+				index, err := sh.Lookup(columnpath.Path{"v", leaf})
+				require.NoError(t, err)
+				dl, err := sh.MaxDefinitionLevel(index)
 				require.NoError(t, err)
 				columns["v."+leaf] = column([]any{value}, []int32{0}, []int32{dl})
 			}

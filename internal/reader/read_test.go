@@ -1369,7 +1369,7 @@ func TestRead_FixedLenByteArrayDeltaByteArrayWidthMismatch(t *testing.T) {
 
 			pr, err = NewParquetReader(ctx, bytes.NewReader(patched), int64(len(patched)), nil)
 			require.NoError(t, err)
-			_, _, _, err = pr.ReadColumnByPath(ctx, columnpath.Path{"f"}, pr.GetNumRows())
+			_, _, _, err = pr.ReadColumn(ctx, leafIndex(t, pr.SchemaHandler, columnpath.Path{"f"}), pr.GetNumRows())
 			require.ErrorContains(t, err, "read rows f:")
 			require.NotContains(t, err.Error(), "column [f]")
 			require.ErrorContains(t, err, "byte array of length 4 does not match column length 3")
@@ -2262,7 +2262,7 @@ func TestReadInvalidUTF8Batch(t *testing.T) {
 	require.NoError(t, inferred.ReadStop(ctx))
 	c, err := NewParquetColumnReader(ctx, bytes.NewReader(buf.Bytes()), size, WithReadUTF8(true))
 	require.NoError(t, err)
-	_, _, _, err = c.ReadColumnByIndex(ctx, 0, 1)
+	_, _, _, err = c.ReadColumn(ctx, leafAt(c.SchemaHandler, 0), 1)
 	require.ErrorIs(t, err, types.ErrUnrenderable)
 	_, _, err = c.DecodeStatisticsMinMax(c.Footer.Schema[1], &format.Statistics{MaxValue: []byte{0xff}})
 	require.ErrorIs(t, err, types.ErrUnrenderable)

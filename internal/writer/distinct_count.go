@@ -2,22 +2,20 @@ package writer
 
 import (
 	"github.com/parquet-tools/parquet/format"
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// SetDistinctCount sets the distinct count of the leaf column at path for the open row group.
-func (pw *ParquetWriter) SetDistinctCount(path columnpath.Path, count int64) error {
+// SetDistinctCount sets the distinct count of the leaf column at index in the writer schema for the open row group.
+func (pw *ParquetWriter) SetDistinctCount(index int32, count int64) error {
 	if err := pw.checkWritable(); err != nil {
 		return err
 	}
 	if count < 0 {
 		return perr.Errorf(perr.ErrInvalidOption, "SetDistinctCount: count must be non-negative, got %d", count)
 	}
-	index, err := schema.LookupLeaf(pw.SchemaHandler, path)
-	if err != nil {
+	if err := schema.CheckLeaf(pw.SchemaHandler, index); err != nil {
 		return perr.Errorf(perr.ErrSchemaMismatch, "SetDistinctCount: %w", err)
 	}
 	if pw.distinctCounts == nil {

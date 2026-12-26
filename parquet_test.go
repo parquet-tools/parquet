@@ -112,7 +112,7 @@ func TestRootReaderAndWriterWrappers(t *testing.T) {
 	cr, err := parquet.NewColumnReader(ctx, bytes.NewReader(bf.Bytes()), int64(len(bf.Bytes())), parquet.WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, cr.CloseContext(ctx)) }()
-	vals, _, _, err := cr.ReadColumnByIndex(ctx, 0, 1)
+	vals, _, _, err := cr.ReadColumn(ctx, leafAt(cr.Schema(), 0), 1)
 	require.NoError(t, err)
 	require.Equal(t, []any{int64(1)}, vals)
 
@@ -299,7 +299,7 @@ func TestTextAnnotations(t *testing.T) {
 			defer func() { require.NoError(t, columns.Close()) }()
 			for i, value := range tc.values {
 				require.Equal(t, value, reflect.ValueOf(data[0]).Field(i).Interface())
-				values, _, _, err := columns.ReadColumnByIndex(ctx, int64(i), 1)
+				values, _, _, err := columns.ReadColumn(ctx, leafAt(columns.Schema(), int64(i)), 1)
 				require.NoError(t, err)
 				require.Equal(t, []any{value}, values)
 				dict, err := columns.ReadDictionaryPageValues(ctx, 0, int32(i))
@@ -542,7 +542,7 @@ func TestEnforceUTF8Read(t *testing.T) {
 	require.NoError(t, r.Close())
 	c, err := parquet.NewColumnReader(ctx, bytes.NewReader(buf.Bytes()), size, opts...)
 	require.NoError(t, err)
-	_, _, _, err = c.ReadColumnByIndex(ctx, 0, 1)
+	_, _, _, err = c.ReadColumn(ctx, leafAt(c.Schema(), 0), 1)
 	require.ErrorIs(t, err, parquet.ErrUnrenderable)
 	_, err = c.ReadDictionaryPageValues(ctx, 0, 0)
 	require.ErrorIs(t, err, parquet.ErrUnrenderable)

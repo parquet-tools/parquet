@@ -26,7 +26,7 @@ type testWriter interface {
 	io.Closer
 	CloseContext(ctx context.Context) error
 	Flush(ctx context.Context) error
-	SetDistinctCount(column parquet.ColumnPath, count int64) error
+	SetDistinctCount(index int32, count int64) error
 	SetKeyValueMetadata([]*format.KeyValue) error
 	SetColumnKeyValueMetadata(int32, int32, []*format.KeyValue) error
 	Footer() *parquet.WriterFooter
@@ -411,7 +411,7 @@ func TestBaseWriter(t *testing.T) {
 			var out bytes.Buffer
 			w, writeRow, err := open(ctx, &out, parquet.WithNP(1), parquet.WithFlushThreshold(1))
 			require.NoError(t, err)
-			require.NoError(t, w.SetDistinctCount(parquet.ColumnPath{"id"}, 2))
+			require.NoError(t, w.SetDistinctCount(leafIndex(t, w.Schema(), parquet.ColumnPath{"id"}), 2))
 
 			err = writeRow(7)
 			require.ErrorIs(t, err, parquet.ErrInvalidOption)
@@ -420,7 +420,7 @@ func TestBaseWriter(t *testing.T) {
 			require.False(t, errors.As(err, &rejected))
 			require.NotErrorIs(t, err, parquet.ErrIncompleteFile)
 
-			require.NoError(t, w.SetDistinctCount(parquet.ColumnPath{"id"}, 1))
+			require.NoError(t, w.SetDistinctCount(leafIndex(t, w.Schema(), parquet.ColumnPath{"id"}), 1))
 			require.NoError(t, w.Flush(ctx))
 			require.NoError(t, w.Close())
 			require.Equal(t, []testRow{{ID: 7, Name: "n"}}, readTestRows(t, out.Bytes()))
@@ -447,7 +447,7 @@ func TestBaseWriter(t *testing.T) {
 
 			// Flush cuts a row group at each call.
 			require.NoError(t, writeRow(1))
-			require.NoError(t, w.SetDistinctCount(parquet.ColumnPath{"id"}, 1))
+			require.NoError(t, w.SetDistinctCount(leafIndex(t, w.Schema(), parquet.ColumnPath{"id"}), 1))
 			var nilCtx context.Context
 			require.ErrorContains(t, w.Flush(nilCtx), "context is nil")
 			require.NoError(t, w.Flush(ctx))

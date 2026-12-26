@@ -529,7 +529,7 @@ func TestReadFooterRequireEncryption(t *testing.T) {
 			require.NoError(t, pr.ReadStop(context.Background()))
 
 			require.NoError(t, crErr)
-			values, _, _, err := cr.ReadColumnByPath(context.Background(), valueColumnPathWithLeaf(t, cr, "col_l1"), 1)
+			values, _, _, err := cr.ReadColumn(context.Background(), leafIndex(t, cr.SchemaHandler, valueColumnPathWithLeaf(t, cr, "col_l1")), 1)
 			require.NoError(t, err)
 			require.Equal(t, []any{"value"}, values)
 			require.NoError(t, cr.ReadStop(context.Background()))
