@@ -69,6 +69,8 @@ jobs:
         with:
           go-version: ${{ matrix.go-version }}
           cache-dependency-path: '**/go.sum'
+      - name: Test data
+        uses: ./.github/actions/testdata
       - name: Installing Dependencies
         run: make deps
       - name: Running tests
@@ -96,6 +98,8 @@ jobs:
         with:
           go-version: "1.27"
           cache-dependency-path: '**/go.sum'
+      - name: Test data
+        uses: ./.github/actions/testdata
       - name: Installing Dependencies
         run: make deps
       - name: Running 32-bit tests
@@ -113,6 +117,8 @@ jobs:
         with:
           go-version: "1.27"
           cache-dependency-path: '**/go.sum'
+      - name: Test data
+        uses: ./.github/actions/testdata
       - name: Running standalone module checks
         run: make standalone-test
 

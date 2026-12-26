@@ -1,0 +1,25 @@
+name: Test data cache
+
+# A pull request restores only its own caches and main's, and the build runs only on pull requests,
+# so main saves the cache when the download list may change and restores it daily to keep it from eviction.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Makefile
+      - .github/actions/testdata/**
+      - .github/workflows/testdata.yml
+  schedule:
+    - cron: '30 6 * * *'  # daily; a cache unused for seven days is evicted
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testdata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test data
+        uses: ./.github/actions/testdata

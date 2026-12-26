@@ -4,12 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"fmt"
 	"io"
 	"math"
-	"net/http"
-	"os"
-	"sync"
 	"testing"
 
 	"github.com/apache/thrift/lib/go/thrift"
@@ -23,6 +19,8 @@ import (
 const (
 	validCRCFile   = "../../build/testdata/datapage_v1-uncompressed-checksum.parquet"
 	corruptCRCFile = "../../build/testdata/datapage_v1-corrupt-checksum.parquet"
+	// dictPageFile is the parquet-tools CLI's dict-page.parquet, with dictionary-encoded pages.
+	dictPageFile = "../../build/testdata/dict-page.parquet"
 )
 
 type TestPageRecord struct {
@@ -30,58 +28,8 @@ type TestPageRecord struct {
 	ShoeName  string `parquet:"name=shoe_name, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
-var (
-	testParquetURL       = "https://github.com/hangxie/parquet-tools/raw/refs/heads/main/testdata/dict-page.parquet"
-	testParquetLocalPath string
-	downloadOnce         sync.Once
-	downloadErr          error
-)
-
-// getTestParquetFile downloads the test parquet file once and returns the local path.
-// Subsequent calls return the cached local path without re-downloading.
-func getTestParquetFile(t *testing.T) string {
-	downloadOnce.Do(func() {
-		// Create temp file
-		tmpFile, err := os.CreateTemp("", "dict-page-*.parquet")
-		if err != nil {
-			downloadErr = fmt.Errorf("create temp file: %w", err)
-			return
-		}
-		defer func() { _ = tmpFile.Close() }()
-
-		testParquetLocalPath = tmpFile.Name()
-
-		// Download file
-		resp, err := http.Get(testParquetURL)
-		if err != nil {
-			downloadErr = fmt.Errorf("download test parquet file: %w", err)
-			return
-		}
-		defer func() { _ = resp.Body.Close() }()
-
-		if resp.StatusCode != http.StatusOK {
-			downloadErr = fmt.Errorf("download test parquet file: status %d", resp.StatusCode)
-			return
-		}
-
-		// Copy to temp file
-		_, err = io.Copy(tmpFile, resp.Body)
-		if err != nil {
-			downloadErr = fmt.Errorf("write test parquet file: %w", err)
-			return
-		}
-	})
-
-	if downloadErr != nil {
-		t.Fatalf("Failed to get test parquet file: %v", downloadErr)
-	}
-
-	return testParquetLocalPath
-}
-
 func TestReadAllPageHeaders(t *testing.T) {
-	testFile := getTestParquetFile(t)
-	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())
@@ -345,8 +293,7 @@ func TestExtractPageHeaderInfo(t *testing.T) {
 
 func TestReadAllPageHeaders_NegativeCases(t *testing.T) {
 	t.Run("invalid row group index", func(t *testing.T) {
-		testFile := getTestParquetFile(t)
-		pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
+		pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
 			_ = pr.ReadStop(context.Background())
@@ -362,8 +309,7 @@ func TestReadAllPageHeaders_NegativeCases(t *testing.T) {
 	})
 
 	t.Run("invalid column index", func(t *testing.T) {
-		testFile := getTestParquetFile(t)
-		pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
+		pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(4))
 		require.NoError(t, err)
 		defer func() {
 			_ = pr.ReadStop(context.Background())
@@ -380,8 +326,7 @@ func TestReadAllPageHeaders_NegativeCases(t *testing.T) {
 }
 
 func TestReadFirstDataPageHeader_NegativeCases(t *testing.T) {
-	testFile := getTestParquetFile(t)
-	pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(4))
+	pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(4))
 	require.NoError(t, err)
 	defer func() {
 		_ = pr.ReadStop(context.Background())

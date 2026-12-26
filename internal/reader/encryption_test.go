@@ -1222,8 +1222,7 @@ func TestReadDictionaryPageValuesErrors(t *testing.T) {
 
 	t.Run("offset does not point to dictionary page", func(t *testing.T) {
 		t.Parallel()
-		testFile := getTestParquetFile(t)
-		pr, err := OpenFile(context.Background(), testFile, new(TestPageRecord), WithNP(1))
+		pr, err := OpenFile(context.Background(), dictPageFile, new(TestPageRecord), WithNP(1))
 		require.NoError(t, err)
 		defer func() { _ = pr.ReadStop(context.Background()) }()
 

@@ -10,8 +10,12 @@ For each day in the target range:
   - If no commit exists, carry the previous day's coverage forward. When the
     latest earlier commit is newer than the carried value (no entry yet, or a
     gap in coverage.csv), that commit is measured once first.
-  - A commit where any package fails to build is skipped, since the missing
-    packages would inflate the total.
+  - Each commit's tests read the test data its own Makefile pins, in a copy
+    of build/testdata; the current files are put back afterwards and brought
+    up to date with the current Makefile.
+  - A commit where any package fails to build, or whose test data cannot be
+    downloaded, is skipped, since the missing packages or files would skew
+    the total.
   - Days before the first commit with meaningful coverage (> 0%) are skipped.
 
 New entries are written only after git HEAD is restored, so mid-loop
@@ -33,9 +37,11 @@ weekly run measures every day once it is over.
 
 import argparse
 import bisect
+import contextlib
 import csv
 import math
 import os
+import shutil
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -246,10 +252,48 @@ def write_entries(csv_path, all_entries):
             f.write(f"{ts},{all_entries[date_str]:.1f}\n")
 
 
+def refresh_testdata(root):
+    """Run make testdata when the checked-out Makefile has that target."""
+    makefile = root / "Makefile"
+    text = makefile.read_text() if makefile.exists() else ""
+    if not any(line.startswith("testdata:") for line in text.splitlines()):
+        return
+    # A Makefile that does not keep MANIFEST may change the files under it, so a later one must not trust it.
+    if "MANIFEST" not in text:
+        (root / "build" / "testdata" / "MANIFEST").unlink(missing_ok=True)
+    result = subprocess.run(["make", "-s", "testdata"], cwd=root, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"make testdata failed: {result.stderr.strip()}")
+
+
+@contextlib.contextmanager
+def preserved_testdata(root):
+    """Keep build/testdata as it was while older commits change it, even when the run fails."""
+    testdata = root / "build" / "testdata"
+    saved = root / "build" / "testdata.saved"
+    partial = root / "build" / "testdata.saved.part"
+    # A saved copy is only ever complete, so one that a run left behind is the original.
+    if saved.exists():
+        shutil.rmtree(testdata, ignore_errors=True)
+        saved.rename(testdata)
+    shutil.rmtree(partial, ignore_errors=True)
+    had = testdata.exists()
+    if had:
+        shutil.copytree(testdata, partial)
+        partial.rename(saved)
+    try:
+        yield
+    finally:
+        shutil.rmtree(testdata, ignore_errors=True)
+        if had:
+            saved.rename(testdata)
+
+
 def measure(root, build_dir, commit):
     """Check out commit and return its coverage, or None if it cannot be measured."""
     git_checkout(commit)
     try:
+        refresh_testdata(root)
         cov = run_coverage(root, build_dir)
     except Exception as e:
         print(f"failed ({e}), skipping")
@@ -278,58 +322,62 @@ def collect(csv_path, start, end):
         if d_str < start.isoformat():
             prev_cov, prev_day = existing[d_str], d_str
 
-    stashed = git_stash()
-    try:
-        cur = start
-        while cur <= end:
-            d_str = cur.isoformat()
+    # Older commits may pin other files, so they change a copy of build/testdata that is put back afterwards.
+    with preserved_testdata(root):
+        stashed = git_stash()
+        try:
+            cur = start
+            while cur <= end:
+                d_str = cur.isoformat()
 
-            if d_str in existing and d_str < today:
-                print(f"  {d_str}: already recorded, skipping")
-                prev_cov, prev_day = existing[d_str], d_str
-                cur += timedelta(days=1)
-                continue
+                if d_str in existing and d_str < today:
+                    print(f"  {d_str}: already recorded, skipping")
+                    prev_cov, prev_day = existing[d_str], d_str
+                    cur += timedelta(days=1)
+                    continue
 
-            commit = commits_by_day.get(d_str, "")
+                commit = commits_by_day.get(d_str, "")
 
-            if commit:
-                print(f"  {d_str}: {commit[:8]}", end=" ... ", flush=True)
-                attempted.add(commit)
-                cov = measure(root, build_dir, commit)
-                if cov:
-                    prev_cov, prev_day = cov, d_str
-                    new_entries[d_str] = cov
-                elif cov == 0:
-                    print(f"  {d_str}: skipping 0% (no tests yet)")
-                cur += timedelta(days=1)
-                continue
-
-            # The carried value must reflect the latest commit before this day;
-            # it predates that commit when nothing is recorded yet or
-            # coverage.csv has a gap, so measure that commit once first.
-            i = bisect.bisect_left(commit_days, d_str)
-            if i:
-                last_day = commit_days[i - 1]
-                last_commit = commits_by_day[last_day]
-                if (prev_day is None or last_day > prev_day) and last_commit not in attempted:
-                    attempted.add(last_commit)
-                    print(f"  refreshing from {last_day}: {last_commit[:8]}", end=" ... ", flush=True)
-                    cov = measure(root, build_dir, last_commit)
+                if commit:
+                    print(f"  {d_str}: {commit[:8]}", end=" ... ", flush=True)
+                    attempted.add(commit)
+                    cov = measure(root, build_dir, commit)
                     if cov:
-                        prev_cov, prev_day = cov, last_day
+                        prev_cov, prev_day = cov, d_str
+                        new_entries[d_str] = cov
+                    elif cov == 0:
+                        print(f"  {d_str}: skipping 0% (no tests yet)")
+                    cur += timedelta(days=1)
+                    continue
 
-            if prev_cov is not None:
-                print(f"  {d_str}: no commit, carrying forward {prev_cov:.1f}%")
-                new_entries[d_str] = prev_cov
-            else:
-                print(f"  {d_str}: no commit and no prior data, skipping")
+                # The carried value must reflect the latest commit before this day;
+                # it predates that commit when nothing is recorded yet or
+                # coverage.csv has a gap, so measure that commit once first.
+                i = bisect.bisect_left(commit_days, d_str)
+                if i:
+                    last_day = commit_days[i - 1]
+                    last_commit = commits_by_day[last_day]
+                    if (prev_day is None or last_day > prev_day) and last_commit not in attempted:
+                        attempted.add(last_commit)
+                        print(f"  refreshing from {last_day}: {last_commit[:8]}", end=" ... ", flush=True)
+                        cov = measure(root, build_dir, last_commit)
+                        if cov:
+                            prev_cov, prev_day = cov, last_day
 
-            cur += timedelta(days=1)
+                if prev_cov is not None:
+                    print(f"  {d_str}: no commit, carrying forward {prev_cov:.1f}%")
+                    new_entries[d_str] = prev_cov
+                else:
+                    print(f"  {d_str}: no commit and no prior data, skipping")
 
-    finally:
-        git_checkout(ref)
-        if stashed:
-            git_stash_pop(stashed)
+                cur += timedelta(days=1)
+
+        finally:
+            git_checkout(ref)
+            if stashed:
+                git_stash_pop(stashed)
+    # A backup recovered from a killed run may predate the Makefile, and make testdata puts that right.
+    refresh_testdata(root)
 
     if new_entries:
         merged = {**existing, **new_entries}
