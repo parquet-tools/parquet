@@ -1,0 +1,7 @@
+go test fuzz v1
+uint16(391)
+int8(-19)
+byte('\x00')
+byte('¿')
+int16(-84)
+[]byte("2000A20000")

@@ -63,6 +63,10 @@ func FuzzCoalescedReader(f *testing.F) {
 				}
 				require.NoError(t, cr.Prefetch(ctx, ranges))
 				held = append(held, ranges...)
+				// A span no held range overlaps would be fetched for nothing and dropped by the next Release.
+				for _, s := range cr.spans {
+					require.Positive(t, s.refs, "span [%d,%d)", s.offset, s.end())
+				}
 			case 2:
 				if len(held) > 0 {
 					j := int(ops[i+1]) % len(held)
