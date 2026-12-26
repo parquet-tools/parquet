@@ -63,7 +63,11 @@ func readPlaintextColumnsNoKeys() error {
 	numRows := pr.NumRows()
 	log.Printf("opened %d-row file without any encryption key", numRows)
 	for _, path := range plaintextColumns {
-		values, _, _, err := pr.ReadColumnByPath(context.Background(), path, numRows)
+		index, err := pr.Schema().Lookup(path)
+		if err != nil {
+			return err
+		}
+		values, _, _, err := pr.ReadColumn(context.Background(), index, numRows)
 		if err != nil {
 			return err
 		}
@@ -89,7 +93,11 @@ func confirmEncryptedColumnReadFails() error {
 	}
 	defer func() { _ = pr.CloseContext(context.Background()) }()
 
-	if _, _, _, err := pr.ReadColumnByPath(context.Background(), encryptedColumn, pr.NumRows()); err != nil {
+	index, err := pr.Schema().Lookup(encryptedColumn)
+	if err != nil {
+		return err
+	}
+	if _, _, _, err := pr.ReadColumn(context.Background(), index, pr.NumRows()); err != nil {
 		log.Printf("expected failure reading encrypted column without key: %v", err)
 		return nil
 	}

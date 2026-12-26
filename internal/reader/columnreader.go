@@ -7,7 +7,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/common"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/schema"
@@ -108,28 +107,24 @@ func (pr *ParquetReader) visitColumns(visit func(leaf int) error) (bool, error) 
 	return started, dispatchErr
 }
 
-// SkipRowsByPath skips rows in the leaf column at path using ctx. See [ErrResetRequired] for cursor recovery.
-func (pr *ParquetReader) SkipRowsByPath(ctx context.Context, path columnpath.Path, num int64) error {
+// SkipColumnRows skips num rows in the leaf column at index in the reader schema, using ctx. See [ErrResetRequired] for cursor recovery.
+func (pr *ParquetReader) SkipColumnRows(ctx context.Context, index int32, num int64) error {
 	if err := pr.setCursorContext(ctx); err != nil {
 		return err
 	}
-
-	if pr.SchemaHandler == nil {
-		return fmt.Errorf("SchemaHandler is nil")
-	}
-
-	leaf, err := pr.columnLeaf(path)
+	leaf, err := pr.columnLeaf(index)
 	if err != nil {
 		return err
 	}
-
 	return pr.skipColumn(leaf, num)
 }
 
-// columnLeaf returns the leaf ordinal of the leaf column at path in the reader schema.
-func (pr *ParquetReader) columnLeaf(path columnpath.Path) (int, error) {
-	index, err := schema.LookupLeaf(pr.SchemaHandler, path)
-	if err != nil {
+// columnLeaf returns the leaf ordinal of the leaf column at index in the reader schema.
+func (pr *ParquetReader) columnLeaf(index int32) (int, error) {
+	if pr.SchemaHandler == nil {
+		return -1, fmt.Errorf("SchemaHandler is nil")
+	}
+	if err := schema.CheckLeaf(pr.SchemaHandler, index); err != nil {
 		return -1, err
 	}
 	return schema.LeafOrdinal(pr.SchemaHandler, index), nil
@@ -171,40 +166,21 @@ func (pr *ParquetReader) skipColumn(leaf int, num int64) error {
 		return ErrResetRequired
 	}
 	if _, err := cb.SkipRows(int64(num)); err != nil {
-		return pr.invalidateColumn(cb, fmt.Errorf("skip rows by path %v: %w", pr.leafName(leaf), err))
+		return pr.invalidateColumn(cb, fmt.Errorf("skip rows %v: %w", pr.leafName(leaf), err))
 	}
 
 	return nil
 }
 
-// SkipRowsByIndex skips rows by column index using ctx. See [ErrResetRequired] for cursor recovery.
-func (pr *ParquetReader) SkipRowsByIndex(ctx context.Context, index, num int64) error {
-	if err := pr.setCursorContext(ctx); err != nil {
-		return err
-	}
-	if pr.SchemaHandler == nil {
-		return fmt.Errorf("SchemaHandler is nil")
-	}
-	if columns := len(schema.Leaves(pr.SchemaHandler)); index < 0 || index >= int64(columns) {
-		return fmt.Errorf("index %d out of range [0, %d)", index, columns)
-	}
-	if err := pr.skipColumn(int(index), num); err != nil {
-		return fmt.Errorf("skip rows by path %s: %w", pr.leafName(int(index)), err)
-	}
-	return nil
-}
-
-// ReadColumnByPath reads the leaf column at path using ctx. See [ErrResetRequired] for cursor recovery.
-func (pr *ParquetReader) ReadColumnByPath(ctx context.Context, path columnpath.Path, num int64) (values []any, rls, dls []int32, err error) {
+// ReadColumn reads up to num rows of the leaf column at index in the reader schema, using ctx. See [ErrResetRequired] for cursor recovery.
+func (pr *ParquetReader) ReadColumn(ctx context.Context, index int32, num int64) (values []any, rls, dls []int32, err error) {
 	if err := pr.setCursorContext(ctx); err != nil {
 		return nil, nil, nil, err
 	}
-
-	leaf, err := pr.columnLeaf(path)
+	leaf, err := pr.columnLeaf(index)
 	if err != nil {
-		return []any{}, []int32{}, []int32{}, err
+		return nil, nil, nil, err
 	}
-
 	return pr.readColumn(leaf, num)
 }
 
@@ -229,19 +205,4 @@ func (pr *ParquetReader) readColumn(leaf int, num int64) (values []any, rls, dls
 		return nil, nil, nil, err
 	}
 	return values, table.RepetitionLevels, table.DefinitionLevels, nil
-}
-
-// ReadColumnByIndex reads a column by index using ctx. See [ErrResetRequired] for cursor recovery.
-func (pr *ParquetReader) ReadColumnByIndex(ctx context.Context, index, num int64) ([]any, []int32, []int32, error) {
-	if err := pr.setCursorContext(ctx); err != nil {
-		return nil, nil, nil, err
-	}
-	if columns := len(schema.Leaves(pr.SchemaHandler)); index < 0 || index >= int64(columns) {
-		return nil, nil, nil, fmt.Errorf("index %v out of range [0, %v)", index, columns)
-	}
-	values, rls, dls, err := pr.readColumn(int(index), num)
-	if err != nil {
-		return values, rls, dls, fmt.Errorf("read column by index %v: %w", index, err)
-	}
-	return values, rls, dls, nil
 }

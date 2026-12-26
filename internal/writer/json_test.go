@@ -14,6 +14,7 @@ import (
 
 	"github.com/parquet-tools/parquet/internal/columnpath"
 	"github.com/parquet-tools/parquet/internal/reader"
+	"github.com/parquet-tools/parquet/internal/schema"
 	"github.com/parquet-tools/parquet/internal/types"
 )
 
@@ -483,7 +484,7 @@ func TestJSONWriterInterval(t *testing.T) {
 			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 			require.NoError(t, err)
 
-			values, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"span"}, 1)
+			values, _, _, err := pr.ReadColumn(t.Context(), leafIndex(t, pr.SchemaHandler, columnpath.Path{"span"}), 1)
 			require.NoError(t, err)
 			require.Len(t, values, 1)
 			require.Equal(t, tc.expected, values[0])
@@ -568,11 +569,11 @@ func TestJSONWriterTimeRejectsOutOfRange(t *testing.T) {
 		pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 		require.NoError(t, err)
 
-		millis, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"millis"}, 1)
+		millis, _, _, err := pr.ReadColumn(t.Context(), leafIndex(t, pr.SchemaHandler, columnpath.Path{"millis"}), 1)
 		require.NoError(t, err)
 		require.Equal(t, int32(86399999), millis[0])
 
-		micros, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"micros"}, 1)
+		micros, _, _, err := pr.ReadColumn(t.Context(), leafIndex(t, pr.SchemaHandler, columnpath.Path{"micros"}), 1)
 		require.NoError(t, err)
 		require.Equal(t, int64(86399999999), micros[0])
 
@@ -634,7 +635,7 @@ func TestJSONWriterDecimalPrecision(t *testing.T) {
 			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 			require.NoError(t, err)
 
-			values, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"v"}, 1)
+			values, _, _, err := pr.ReadColumn(t.Context(), leafIndex(t, pr.SchemaHandler, columnpath.Path{"v"}), 1)
 			require.NoError(t, err)
 			require.Len(t, values, 1)
 			if tc.length == 0 {
@@ -737,7 +738,7 @@ func TestJSONWriterTextConvertedTypes(t *testing.T) {
 			pr, err := reader.NewParquetReader(context.Background(), pf, pf.Size(), nil, reader.WithNP(1))
 			require.NoError(t, err)
 
-			values, _, _, err := pr.ReadColumnByPath(t.Context(), columnpath.Path{"v"}, 1)
+			values, _, _, err := pr.ReadColumn(t.Context(), leafIndex(t, pr.SchemaHandler, columnpath.Path{"v"}), 1)
 			require.NoError(t, err)
 			require.Len(t, values, 1)
 			require.Equal(t, tc.value, values[0])
@@ -1397,7 +1398,7 @@ func TestJSONWriterNulls(t *testing.T) {
 			require.NoError(t, err)
 			columns := make([]column, len(pr.SchemaHandler.Columns()))
 			for i := range columns {
-				values, _, dls, err := pr.ReadColumnByIndex(context.Background(), int64(i), 10)
+				values, _, dls, err := pr.ReadColumn(context.Background(), schema.Leaves(pr.SchemaHandler)[i], 10)
 				require.NoError(t, err)
 				columns[i] = column{values, dls}
 			}

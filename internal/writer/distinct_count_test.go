@@ -11,6 +11,7 @@ import (
 	"github.com/parquet-tools/parquet/internal/layout"
 	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/reader"
+	"github.com/parquet-tools/parquet/internal/schema"
 )
 
 func TestSetDistinctCount(t *testing.T) {
@@ -36,12 +37,12 @@ func TestSetDistinctCount(t *testing.T) {
 		require.NoError(t, pw.Write(ctx, record{ID: 2, DictCol: "a", OmitCol: "y", OptCol: nil, Sub: nested{Tag: "t2"}}))
 		require.NoError(t, pw.Write(ctx, record{ID: 3, DictCol: "b", OmitCol: "z", OptCol: nil, Sub: nested{Tag: "t1"}}))
 
-		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"id"}, 3))
+		require.NoError(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"id"}), 3))
 		// The dictionary has two entries.
-		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"dict_col"}, 1))
-		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"omit_col"}, 3))
-		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"opt_col"}, 1))
-		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"sub", "tag"}, 2))
+		require.NoError(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"dict_col"}), 1))
+		require.NoError(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"omit_col"}), 3))
+		require.NoError(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"opt_col"}), 1))
+		require.NoError(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"sub", "tag"}), 2))
 		require.NoError(t, pw.Flush(ctx, true))
 
 		// Leave the second group’s counts unset.
@@ -79,35 +80,46 @@ func TestSetDistinctCount(t *testing.T) {
 		pw, err := NewParquetWriter(ctx, &buf, new(record), WithNP(1))
 		require.NoError(t, err)
 
-		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{"id"}, -1), perr.ErrInvalidOption)
-		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{"no_such_col"}, 1), perr.ErrSchemaMismatch)
-		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{"sub"}, 1), perr.ErrSchemaMismatch)
-		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{}, 1), perr.ErrSchemaMismatch)
-		// Paths take file names below the root, so Go names, joined and rooted forms reach no column.
-		for _, path := range []columnpath.Path{{"ID"}, {"sub.tag"}, {"Sub", "Tag"}, {"parquet_go_root", "id"}} {
-			err := pw.SetDistinctCount(path, 1)
-			require.ErrorIs(t, err, perr.ErrSchemaMismatch, path)
-			require.EqualError(t, err, "SetDistinctCount: column "+path.String()+" not found")
+		require.ErrorIs(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"id"}), -1), perr.ErrInvalidOption)
+		// An index must name a leaf of the writer's own schema.
+		sub, err := pw.SchemaHandler.Lookup(columnpath.Path{"sub"})
+		require.NoError(t, err)
+		for index, want := range map[int32]string{
+			-1:  "SetDistinctCount: no schema element at index -1",
+			99:  "SetDistinctCount: no schema element at index 99",
+			0:   "SetDistinctCount: column parquet_go_root is not a leaf column",
+			sub: "SetDistinctCount: column sub is not a leaf column",
+		} {
+			err := pw.SetDistinctCount(index, 1)
+			require.ErrorIs(t, err, perr.ErrSchemaMismatch, index)
+			require.EqualError(t, err, want)
 		}
-		require.EqualError(t, pw.SetDistinctCount(columnpath.Path{"sub"}, 1), "SetDistinctCount: column sub is not a leaf column")
 
 		require.NoError(t, pw.Write(ctx, record{ID: 1, DictCol: "a", OptCol: nil, Sub: nested{Tag: "t"}}))
-		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"opt_col"}, 1))
+		require.NoError(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"opt_col"}), 1))
 		err = pw.Flush(ctx, true)
 		require.ErrorIs(t, err, perr.ErrInvalidOption)
 		require.ErrorContains(t, err, "exceeds non-null value count 0")
 
-		require.NoError(t, pw.SetDistinctCount(columnpath.Path{"opt_col"}, 0))
+		require.NoError(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"opt_col"}), 0))
 		require.NoError(t, pw.WriteStop(ctx))
 
-		require.ErrorIs(t, pw.SetDistinctCount(columnpath.Path{"id"}, 0), perr.ErrWriterClosed)
+		require.ErrorIs(t, pw.SetDistinctCount(leafIndex(t, pw.SchemaHandler, columnpath.Path{"id"}), 0), perr.ErrWriterClosed)
 
 		pw3, err := NewParquetWriter(ctx, &buf, new(record), WithNP(1))
 		require.NoError(t, err)
-		require.NoError(t, pw3.SetDistinctCount(columnpath.Path{"id"}, 1))
+		require.NoError(t, pw3.SetDistinctCount(leafIndex(t, pw3.SchemaHandler, columnpath.Path{"id"}), 1))
 		ch := &layout.Chunk{ChunkHeader: &format.ColumnChunk{MetaData: &format.ColumnMetaData{NumValues: 2}}}
 		require.NoError(t, pw3.applyDistinctCount(0, ch))
 		require.NotNil(t, ch.ChunkHeader.MetaData.Statistics)
 		require.Equal(t, int64(1), *ch.ChunkHeader.MetaData.Statistics.DistinctCount)
 	})
+}
+
+// leafIndex returns the element index of the leaf column at path in sh, failing the test if there is none.
+func leafIndex(t testing.TB, sh *schema.SchemaHandler, path columnpath.Path) int32 {
+	t.Helper()
+	index, err := schema.LookupLeaf(sh, path)
+	require.NoError(t, err)
+	return index
 }

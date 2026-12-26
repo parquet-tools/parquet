@@ -518,7 +518,7 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 		pr, err := NewParquetReader(context.Background(), bytes.NewReader(data), int64(len(data)), new(dotAmbiguityRecord), WithNP(1))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
-		_, _, _, e := pr.ReadColumnByPath(context.Background(), path, pr.GetNumRows())
+		_, _, _, e := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, path), pr.GetNumRows())
 		return e
 	}
 
@@ -533,7 +533,7 @@ func TestColumnEncryptionDistinguishesDottedNameFromNestedPath(t *testing.T) {
 		)
 		require.NoError(t, err)
 		defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
-		values, _, _, e := pr.ReadColumnByPath(context.Background(), path, pr.GetNumRows())
+		values, _, _, e := pr.ReadColumn(context.Background(), leafIndex(t, pr.SchemaHandler, path), pr.GetNumRows())
 		require.NoError(t, e)
 		return values
 	}
@@ -612,10 +612,10 @@ func TestDuplicateKeyWithRootNamedGroup(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
 			for i := range int64(2) {
-				_, _, _, err := cr.ReadColumnByIndex(ctx, i, 1)
+				_, _, _, err := cr.ReadColumn(ctx, leafAt(cr.SchemaHandler, i), 1)
 				require.ErrorIs(t, err, ErrColumnKeyRequired)
 			}
-			values, _, _, err := cr.ReadColumnByIndex(ctx, 2, 1)
+			values, _, _, err := cr.ReadColumn(ctx, leafAt(cr.SchemaHandler, 2), 1)
 			require.NoError(t, err)
 			require.Equal(t, []any{int32(3)}, values)
 		})

@@ -471,7 +471,9 @@ func TestReconstructRepeatedShreddedVariantDictionaries(t *testing.T) {
 	require.NoError(t, err)
 	columns := map[string]*layout.Table{}
 	add := func(path string, values []any) {
-		dl, err := sh.MaxDefinitionLevel(strings.Split(path, "."))
+		index, err := sh.Lookup(strings.Split(path, "."))
+		require.NoError(t, err)
+		dl, err := sh.MaxDefinitionLevel(index)
 		require.NoError(t, err)
 		columns[path] = column(values, []int32{0, 1}, []int32{dl, dl})
 	}

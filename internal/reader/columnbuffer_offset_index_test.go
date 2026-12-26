@@ -158,7 +158,7 @@ func TestSkipRows_EncryptedOffsetIndex(t *testing.T) {
 			skip := index.PageLocations[2].FirstRowIndex
 			require.NoError(t, pr.SkipRows(context.Background(), skip))
 			// The skip ends at a page start, so no header has been read since the seek past the dictionary.
-			leaf, err := pr.columnLeaf(columnpath.Path{"name"})
+			leaf, err := pr.columnLeaf(leafIndex(t, pr.SchemaHandler, columnpath.Path{"name"}))
 			require.NoError(t, err)
 			decryptor := pr.ColumnBuffers[leaf].PageReadOptions.Decryptor
 			require.Equal(t, int16(2), decryptor.PageOrdinal)
@@ -538,7 +538,7 @@ func runSkipRowsBenchmark(b *testing.B, data []byte, indexed bool, skip int64) {
 		if err := pr.SkipRows(context.Background(), skip); err != nil {
 			b.Fatal(err)
 		}
-		if _, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1); err != nil {
+		if _, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), 1); err != nil {
 			b.Fatal(err)
 		}
 		totalBytes += pf.state.bytesRead(pf.name)

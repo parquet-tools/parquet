@@ -58,7 +58,7 @@ func TestColumnBufferHugeRunResumesAndSkips(t *testing.T) {
 				defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
 				readOne := func() {
 					if column {
-						values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1)
+						values, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), 1)
 						require.NoError(t, err)
 						require.Equal(t, []any{true}, values)
 					} else {
@@ -71,7 +71,7 @@ func TestColumnBufferHugeRunResumesAndSkips(t *testing.T) {
 				require.NoError(t, pr.SkipRows(context.Background(), int64(count)-3))
 				readOne()
 				readOne()
-				values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1)
+				values, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), 1)
 				require.NoError(t, err)
 				require.Empty(t, values)
 				for _, cb := range pr.ColumnBuffers {
@@ -141,11 +141,11 @@ func TestColumnBufferSkipDropsRepeatedRowContinuation(t *testing.T) {
 	pr, err := NewParquetColumnReader(context.Background(), bytes.NewReader(data.Bytes()), int64(len(data.Bytes())), WithNP(1))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
-	values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1)
+	values, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), 1)
 	require.NoError(t, err)
 	require.Len(t, values, 1301)
-	require.NoError(t, pr.SkipRowsByIndex(context.Background(), 0, 1))
-	values, _, _, err = pr.ReadColumnByIndex(context.Background(), 0, 1)
+	require.NoError(t, pr.SkipColumnRows(context.Background(), leafAt(pr.SchemaHandler, 0), 1))
+	values, _, _, err = pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), 1)
 	require.NoError(t, err)
 	require.Len(t, values, 1301)
 	for _, v := range values {
@@ -159,7 +159,7 @@ func TestColumnBufferCancellationBetweenBatches(t *testing.T) {
 			pr, err := NewParquetColumnReader(context.Background(), bytes.NewReader(tinyRunParquet(t, 4096)), int64(len(tinyRunParquet(t, 4096))), WithNP(1))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, pr.ReadStop(context.Background())) }()
-			_, _, _, err = pr.ReadColumnByIndex(context.Background(), 0, 1)
+			_, _, _, err = pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), 1)
 			require.NoError(t, err)
 			for _, cb := range pr.ColumnBuffers {
 				require.NotNil(t, cb.pendingPage)
@@ -175,7 +175,7 @@ func TestColumnBufferCancellationBetweenBatches(t *testing.T) {
 				require.ErrorIs(t, err, context.Canceled)
 				require.Equal(t, before, cb.ChunkReadValues)
 			}
-			values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, 1)
+			values, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), 1)
 			require.NoError(t, err)
 			require.Equal(t, []any{true}, values)
 		})

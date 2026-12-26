@@ -249,7 +249,7 @@ Typed, JSON and CSV writers own their schemas. The writer copies caller-supplied
 
 Supply the schema with `WithSchema` or call `SetSchemaFromJSON` on a typed writer before the first accepted row. Use `WithCreatedBy` for the application identifier. Readers can retrieve it with `pr.Footer().GetCreatedBy()`.
 
-Use `SetKeyValueMetadata(entries)` for the whole file and `SetColumnKeyValueMetadata(rowGroupIndex, columnIndex, entries)` for one column chunk. Both indexes are zero-based. The column index counts leaf columns in schema order. The row group must already be flushed, either automatically or by calling `Flush`. Set metadata before closing the writer.
+Use `SetKeyValueMetadata(entries)` for the whole file and `SetColumnKeyValueMetadata(rowGroupIndex, columnChunkIndex, entries)` for one column chunk. Both indexes are zero-based. The column chunk index counts leaf columns in schema order. The row group must already be flushed, either automatically or by calling `Flush`. Set metadata before closing the writer.
 
 Both setters replace the selected entries with a deep copy. Passing nil or an empty slice clears those entries. A nil entry or an out-of-range index returns `ErrInvalidOption` and leaves metadata unchanged.
 
@@ -361,9 +361,12 @@ Readers check footer tree completeness even when a struct, JSON schema, or schem
 - Avoid field names that differ only by first-letter case. Sibling fields must have distinct names: schema construction rejects two siblings sharing a Parquet name, or names that map to the same Go name, while the same name under different parent groups is allowed.
 - `PARGO_PREFIX_` is reserved and should not be used as a field prefix.
 - A column path is a `parquet.ColumnPath`: the Parquet field names below the schema root, one per component, such as `parquet.ColumnPath{"customer", "id"}`. A name may contain `.` or any other character and stays one component.
-- `ReadColumnByPath`, `SkipRowsByPath`, `BloomFilterCheck`, `BloomFilterSize`, `SetDistinctCount`, `WithColumnKey` and `WithColumnEncrypted` take a `ColumnPath`. They match Parquet names only, never Go field names, and the path leaves out the root.
-- A `SchemaHandler` also finds its elements by `ColumnPath`. `Columns()` lists each leaf column's path in schema order, the order `ReadColumnByIndex` counts.
-- `Lookup(path)` returns an element's index in `SchemaElements`, `Path(index)` its path, and `Children(index)` its children. `MaxDefinitionLevel(path)`, `MaxRepetitionLevel(path)` and `VariantSchema(path)` describe the column or group at a path.
+- `WithColumnKey` and `WithColumnEncrypted` take a `ColumnPath`. They match Parquet names only, never Go field names, and the path leaves out the root.
+- `ReadColumn`, `SkipColumnRows`, `BloomFilterCheck`, `BloomFilterSize` and `SetDistinctCount` take a leaf column's index in `SchemaElements`. An index past the schema, or one that names a group, is an error.
+- `SetSchemaFromJSON` can give an index to another column, so look indexes up again after replacing a schema.
+- `ReadColumnIndex`, `ReadOffsetIndex`, `GetAllPageHeaders`, `GetFirstDataPageHeader`, `ReadDictionaryPageValues` and `SetColumnKeyValueMetadata` take a chunk's position in its row group's `Columns` instead. A leaf's position in `Leaves()` is its chunk's position only when the schema is the file's, as on a writer, a `ColumnReader`, or a `Reader[any]` opened without a schema.
+- `Schema()` on a reader or writer returns its `SchemaHandler`. `Lookup(path)` turns a `ColumnPath` into an element's index, `Path(index)` turns it back, and `Children(index)` lists a group's children.
+- `Columns()` lists each leaf column's path and `Leaves()` its index, both in schema order. `MaxDefinitionLevel(index)`, `MaxRepetitionLevel(index)` and `VariantSchema(index)` describe the column or group at an index.
 - Column errors use external Parquet names joined by dots, quoting empty names and names containing whitespace, dots, double quotes, or backslashes. Non-printable characters and invalid UTF-8 bytes appear as Go string escapes inside quotes. For example, `customer.id` identifies the field `id` inside `customer`, while `"customer.id"` identifies a single field with a literal dot in its name.
 - `UNKNOWN` columns represent always-null columns per the Parquet spec. The Go field must be `*int32` with `repetitiontype=OPTIONAL`. The writer rejects any non-nil value with an error. For a well-formed file every read returns `nil`; a malformed file that stores a non-null INT32 value in an UNKNOWN column will have that value returned as-is.
 
@@ -962,8 +965,8 @@ If siblings have identical file names, an inferred reader keeps both fields:
 
 - If the repeated file name is also a Go field name, every occurrence gets a suffix. For example, two `Foo` columns become `Foo_1` and `Foo_2` when those names are available.
 - A column path is ambiguous only when several columns share all of it. Under two groups named `g`, `ColumnPath{"g", "a"}` and `ColumnPath{"g", "b"}` still name one column each.
-- An ambiguous path returns `ErrSchemaMismatch` for column reads and skips, Bloom filter lookups, column keys, and typed projections that select it. A projection can still read other columns.
-- Read the columns an ambiguous path names by their zero-based leaf positions with `ReadColumnByIndex` and `SkipRowsByIndex`. Each position has its own cursor.
+- `Lookup` returns `ErrSchemaMismatch` for an ambiguous path, and so do column keys and typed projections that select it. A projection can still read other columns.
+- Read the columns an ambiguous path names through their indexes from `Leaves()`. Each column has its own cursor.
 
 Inferred structs keep the file names as JSON tags, and `parquet.ConvertToJSONFriendly` uses them as object keys:
 
@@ -1000,7 +1003,7 @@ pw, err := parquet.NewWriter[MyStruct](ctx, fw,
 )
 ```
 
-**Distinct counts for caller-defined row groups.** `SetDistinctCount(column, count)` applies to the currently open row group. If `Write` automatically finishes a group partway through a batch, a count set beforehand can exceed that group's non-null value count and fail validation. A count set afterward applies only to the group then open. The writer clears the supplied counts after each group is written.
+**Distinct counts for caller-defined row groups.** `SetDistinctCount(index, count)` applies to the currently open row group. If `Write` automatically finishes a group partway through a batch, a count set beforehand can exceed that group's non-null value count and fail validation. A count set afterward applies only to the group then open. The writer clears the supplied counts after each group is written.
 
 To make each bounded batch one row group, use `WithRowGroupSize(math.MaxInt64)`, omit `WithFlushThreshold`, and call `Flush(ctx)` after every batch. This keeps size-based flushing from ending a practical batch early. Choose batches that fit in memory, since the writer buffers the group until you flush it. With encryption, keep each encrypted column below 32,768 data pages per batch. Reaching that limit forces a row-group boundary regardless of the byte settings.
 
@@ -1018,6 +1021,10 @@ func writeIDBatches(ctx context.Context, dst io.Writer, batches []idBatch) error
     if err != nil {
         return err
     }
+    idColumn, err := w.Schema().Lookup(parquet.ColumnPath{"id"})
+    if err != nil {
+        return err
+    }
     for _, batch := range batches {
         if len(batch.IDs) == 0 {
             continue
@@ -1027,7 +1034,7 @@ func writeIDBatches(ctx context.Context, dst io.Writer, batches []idBatch) error
                 return err
             }
         }
-        if err := w.SetDistinctCount(parquet.ColumnPath{"id"}, batch.DistinctCount); err != nil {
+        if err := w.SetDistinctCount(idColumn, batch.DistinctCount); err != nil {
             return err
         }
         if err := w.Flush(ctx); err != nil {
@@ -1049,7 +1056,7 @@ Use `errors.Is` to identify `parquet.ErrInvalidFile`, `ErrUnsupported`, `ErrSche
 If a read, skip, or reset fails, check `errors.Is(err, parquet.ErrResetRequired)` first. When it matches, the failing call also reports the underlying cause. Later calls that the failure blocks return `ErrResetRequired`:
 
 - On a `Reader`, a failed `Read`, `Rows`, `SkipRows`, or `Reset` blocks every read and skip.
-- On a `ColumnReader`, a failed `ReadColumnBy*` or `SkipRowsBy*` call blocks that column. Other columns keep their cursors and can still be read and skipped.
+- On a `ColumnReader`, a failed `ReadColumn` or `SkipColumnRows` call blocks that column. Other columns keep their cursors and can still be read and skipped.
 
 To recover, call `Reset`, or `SetSchemaFromJSON` on a `Reader`. Either clears every block once it succeeds and restarts every column at row zero.
 
@@ -1148,7 +1155,7 @@ CRC is computed for data pages, dictionary pages, and dictionary-encoded data pa
 
 Write a bloom filter for a column with the `bloomfilter=true` struct tag, optionally sized with `bloomfiltersize` (bytes, rounded up to a power of two). Every row group of that column gets a filter of the configured size. When a schema is built programmatically rather than from struct tags, `parquet.Tag.SetBloomFilter(enabled, numBytes)` configures the same thing and `parquet.Tag.BloomFilterConfig()` reports it back. The same pair sits on `Tag.Key` and `Tag.Value`, covering the key and value columns of a map or list the way the `keybloomfilter` and `valuebloomfilter` tags do.
 
-Reads are per row group. `BloomFilterCheck(ctx, columnPath, rowGroupIndex, value)`, on a `Reader` or `ColumnReader`, probes membership and returns true when the column has no filter, so it answers "might contain" rather than "has a filter". A byte-backed column takes the value as a `string` or a `[]byte`. A value whose width a `FIXED_LEN_BYTE_ARRAY` or `INT96` column cannot hold is an error, whether or not the column has a filter; the width is the file's, which a destination struct declaring another one does not change. `BloomFilterSize(ctx, columnPath, rowGroupIndex)` returns the bitset size in bytes for that row group's filter, or 0 when the column chunk has no filter; it reads the filter header only, never the bitset, which matters because a bitset may be up to 128MB.
+Reads are per row group. `BloomFilterCheck(ctx, rowGroupIndex, index, value)`, on a `Reader` or `ColumnReader`, probes membership and returns true when the column has no filter, so it answers "might contain" rather than "has a filter". A byte-backed column takes the value as a `string` or a `[]byte`. A value whose width a `FIXED_LEN_BYTE_ARRAY` or `INT96` column cannot hold is an error, whether or not the column has a filter; the width is the file's, which a destination struct declaring another one does not change. `BloomFilterSize(ctx, rowGroupIndex, index)` returns the bitset size in bytes for that row group's filter, or 0 when the column chunk has no filter; it reads the filter header only, never the bitset, which matters because a bitset may be up to 128MB.
 
 Both check the filter header before reading on. A bitset over 128MB, or an algorithm, hash or compression other than the split-block, XXHASH and uncompressed ones the format defines, is an error, as in Arrow and parquet-java. `BloomFilterCheck` also rejects a bitset that runs past the end of the file.
 

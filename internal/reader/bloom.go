@@ -2,28 +2,24 @@ package reader
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/parquet-tools/parquet/format"
 	"github.com/parquet-tools/parquet/internal/bloomfilter"
-	"github.com/parquet-tools/parquet/internal/columnpath"
-	"github.com/parquet-tools/parquet/internal/perr"
 	"github.com/parquet-tools/parquet/internal/pio"
-	"github.com/parquet-tools/parquet/internal/schema"
 )
 
-// BloomFilterCheck checks if a value might exist in the given column of the given row group using ctx.
-func (pr *ParquetReader) BloomFilterCheck(ctx context.Context, columnPath columnpath.Path, rowGroupIndex int, value any) (bool, error) {
+// BloomFilterCheck checks if a value might exist in the leaf column at index of the given row group using ctx.
+func (pr *ParquetReader) BloomFilterCheck(ctx context.Context, rowGroupIndex int, index int32, value any) (bool, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return false, err
 	}
-	rg, columnChunk, columnOrdinal, err := pr.locateColumnChunk(columnPath, rowGroupIndex)
+	rg, columnChunk, columnOrdinal, err := pr.locateColumnChunk(rowGroupIndex, index)
 	if err != nil {
 		return false, err
 	}
 	// checked before the filter is looked for, so the answer does not depend on whether one was written
-	if err := pr.checkFixedWidth(columnPath, columnOrdinal, columnChunk.MetaData.GetType(), value); err != nil {
+	if err := pr.checkFixedWidth(columnDisplayName(pr.SchemaHandler, index), columnOrdinal, columnChunk.MetaData.GetType(), value); err != nil {
 		return false, err
 	}
 	if !columnChunk.MetaData.IsSetBloomFilterOffset() {
@@ -45,12 +41,11 @@ func (pr *ParquetReader) BloomFilterCheck(ctx context.Context, columnPath column
 }
 
 // BloomFilterSize returns one row group's bloom filter bitset size in bytes, 0 when it has none.
-func (pr *ParquetReader) BloomFilterSize(ctx context.Context, columnPath columnpath.Path, rowGroupIndex int) (int32, error) {
-	// columnPath follows the same rules as BloomFilterCheck
+func (pr *ParquetReader) BloomFilterSize(ctx context.Context, rowGroupIndex int, index int32) (int32, error) {
 	if err := pr.setContext(ctx); err != nil {
 		return 0, err
 	}
-	rg, columnChunk, columnOrdinal, err := pr.locateColumnChunk(columnPath, rowGroupIndex)
+	rg, columnChunk, columnOrdinal, err := pr.locateColumnChunk(rowGroupIndex, index)
 	if err != nil {
 		return 0, err
 	}
@@ -66,19 +61,14 @@ func (pr *ParquetReader) BloomFilterSize(ctx context.Context, columnPath columnp
 	return size, nil
 }
 
-// locateColumnChunk resolves a column's file path to its chunk in one row group.
-func (pr *ParquetReader) locateColumnChunk(columnPath columnpath.Path, rowGroupIndex int) (*format.RowGroup, *format.ColumnChunk, int, error) {
+// locateColumnChunk resolves the leaf column at index in the reader schema to its chunk in one row group.
+func (pr *ParquetReader) locateColumnChunk(rowGroupIndex int, index int32) (*format.RowGroup, *format.ColumnChunk, int, error) {
 	if rowGroupIndex < 0 || rowGroupIndex >= len(pr.Footer.RowGroups) {
 		return nil, nil, 0, fmt.Errorf("row group index %d out of range [0, %d)", rowGroupIndex, len(pr.Footer.RowGroups))
 	}
 	rg := pr.Footer.RowGroups[rowGroupIndex]
-
-	index, err := schema.LookupLeaf(pr.SchemaHandler, columnPath)
-	if errors.Is(err, perr.ErrSchemaMismatch) {
+	if _, err := pr.columnLeaf(index); err != nil {
 		return nil, nil, 0, err
-	}
-	if err != nil {
-		return nil, nil, 0, fmt.Errorf("column %s not found in row group %d", columnPath, rowGroupIndex)
 	}
 	leaf := pr.columnSchema.leafOrdinal(pr.SchemaHandler, pr.fileSchemaHandler, index, pr.caseInsensitive)
 	i, err := locateChunk(rg.Columns, int64(rowGroupIndex), pr.fileSchemaHandler(), leaf, func(path []string) bool {
@@ -88,7 +78,7 @@ func (pr *ParquetReader) locateColumnChunk(columnPath columnpath.Path, rowGroupI
 		return nil, nil, 0, err
 	}
 	if i < 0 {
-		return nil, nil, 0, fmt.Errorf("column %s not found in row group %d", columnPath, rowGroupIndex)
+		return nil, nil, 0, fmt.Errorf("column %s not found in row group %d", columnDisplayName(pr.SchemaHandler, index), rowGroupIndex)
 	}
 	if hiddenChunk(rg.Columns[i]) {
 		return nil, nil, 0, pr.hiddenChunkError(rg.Columns[i])
@@ -97,7 +87,7 @@ func (pr *ParquetReader) locateColumnChunk(columnPath columnpath.Path, rowGroupI
 }
 
 // checkFixedWidth rejects a byte value that is not as wide as its FIXED_LEN_BYTE_ARRAY or INT96 column.
-func (pr *ParquetReader) checkFixedWidth(columnPath columnpath.Path, columnOrdinal int, pT format.Type, value any) error {
+func (pr *ParquetReader) checkFixedWidth(column string, columnOrdinal int, pT format.Type, value any) error {
 	var width int
 	switch pT {
 	case format.Type_INT96:
@@ -106,7 +96,7 @@ func (pr *ParquetReader) checkFixedWidth(columnPath columnpath.Path, columnOrdin
 		// The chunk ordinal identifies the leaf even when the reader reorders columns.
 		leaf := fileLeaf(pr.Footer, columnOrdinal)
 		if leaf == nil || leaf.GetType() != pT {
-			return fmt.Errorf("column [%s]: chunk %d has no FIXED_LEN_BYTE_ARRAY leaf in the file schema", columnPath, columnOrdinal)
+			return fmt.Errorf("column [%s]: chunk %d has no FIXED_LEN_BYTE_ARRAY leaf in the file schema", column, columnOrdinal)
 		}
 		width = int(leaf.GetTypeLength())
 	default:
@@ -123,7 +113,7 @@ func (pr *ParquetReader) checkFixedWidth(columnPath columnpath.Path, columnOrdin
 		return nil
 	}
 	if width > 0 && n != width {
-		return fmt.Errorf("column [%s]: %s value of length %d does not match column length %d", columnPath, pT, n, width)
+		return fmt.Errorf("column [%s]: %s value of length %d does not match column length %d", column, pT, n, width)
 	}
 	return nil
 }

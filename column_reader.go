@@ -40,36 +40,20 @@ func OpenColumnFile(ctx context.Context, path string, opts ...ReaderOption) (*Co
 	return &ColumnReader{baseReader: baseReader{pr: pr}}, nil
 }
 
-// ReadColumnByPath reads up to num values from the leaf column at path along with its repetition and definition levels.
-func (cr *ColumnReader) ReadColumnByPath(ctx context.Context, path ColumnPath, num int64) (values []any, rls, dls []int32, err error) {
+// ReadColumn reads up to num rows of the leaf column at index in Schema(), giving every value of those rows with its repetition and definition levels.
+func (cr *ColumnReader) ReadColumn(ctx context.Context, index int32, num int64) (values []any, rls, dls []int32, err error) {
 	if err := cr.checkOpen(ctx); err != nil {
 		return nil, nil, nil, err
 	}
-	return cr.pr.ReadColumnByPath(ctx, path, num)
+	return cr.pr.ReadColumn(ctx, index, num)
 }
 
-// ReadColumnByIndex reads up to num values from the leaf column at index along with its repetition and definition levels.
-func (cr *ColumnReader) ReadColumnByIndex(ctx context.Context, index, num int64) (values []any, rls, dls []int32, err error) {
-	if err := cr.checkOpen(ctx); err != nil {
-		return nil, nil, nil, err
-	}
-	return cr.pr.ReadColumnByIndex(ctx, index, num)
-}
-
-// SkipRowsByPath skips num rows in the leaf column at path.
-func (cr *ColumnReader) SkipRowsByPath(ctx context.Context, path ColumnPath, num int64) error {
+// SkipColumnRows skips num rows in the leaf column at index in Schema().
+func (cr *ColumnReader) SkipColumnRows(ctx context.Context, index int32, num int64) error {
 	if err := cr.checkOpen(ctx); err != nil {
 		return err
 	}
-	return cr.pr.SkipRowsByPath(ctx, path, num)
-}
-
-// SkipRowsByIndex skips num rows in the leaf column at index.
-func (cr *ColumnReader) SkipRowsByIndex(ctx context.Context, index, num int64) error {
-	if err := cr.checkOpen(ctx); err != nil {
-		return err
-	}
-	return cr.pr.SkipRowsByIndex(ctx, index, num)
+	return cr.pr.SkipColumnRows(ctx, index, num)
 }
 
 // Reset restarts all column cursors at row zero and clears ErrResetRequired.

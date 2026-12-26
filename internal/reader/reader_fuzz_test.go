@@ -73,8 +73,8 @@ func FuzzParquetReader(f *testing.F) {
 				_, _ = pr.ReadOffsetIndex(context.Background(), rg, 0)
 				_, _ = pr.ReadColumnIndex(context.Background(), rg, 0)
 				_, _ = pr.GetAllPageHeaders(context.Background(), rg, 0)
-				_, _ = pr.BloomFilterCheck(context.Background(), columnpath.Path{"id"}, rg, int64(1))
-				_, _ = pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, rg, "alice")
+				_, _ = pr.BloomFilterCheck(context.Background(), rg, leafIndex(t, pr.SchemaHandler, columnpath.Path{"id"}), int64(1))
+				_, _ = pr.BloomFilterCheck(context.Background(), rg, leafIndex(t, pr.SchemaHandler, columnpath.Path{"name"}), "alice")
 			}
 		}
 
@@ -150,7 +150,7 @@ func FuzzParquetReaderPrefetch(f *testing.F) {
 		fr = bytes.NewReader(data)
 		if pr, err := NewParquetColumnReader(ctx, fr, fr.Size(), opts...); err == nil {
 			for i := range int64(len(schema.Leaves(pr.SchemaHandler))) {
-				_, _, _, _ = pr.ReadColumnByIndex(ctx, i, 30)
+				_, _, _, _ = pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, i), 30)
 				checkUsed(pr)
 			}
 			_ = pr.SkipRows(ctx, 15)

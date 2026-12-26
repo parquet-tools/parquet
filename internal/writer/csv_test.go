@@ -460,7 +460,7 @@ func readBackColumn(raw []byte, num int) ([]any, error) {
 		return nil, fmt.Errorf("open reader: %w", err)
 	}
 	defer func() { _ = pr.ReadStop(ctx) }()
-	values, _, _, err := pr.ReadColumnByIndex(ctx, 0, int64(num))
+	values, _, _, err := pr.ReadColumn(ctx, schema.Leaves(pr.SchemaHandler)[0], int64(num))
 	if err != nil {
 		return nil, fmt.Errorf("read column: %w", err)
 	}

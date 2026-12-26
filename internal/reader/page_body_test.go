@@ -279,7 +279,7 @@ func TestCRCValidation_ValidFile(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = pr.ReadStop(context.Background()) }()
 
-			values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, pr.GetNumRows())
+			values, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), pr.GetNumRows())
 			require.NoError(t, err)
 			require.NotEmpty(t, values)
 		})
@@ -303,7 +303,7 @@ func TestCRCValidation_CorruptFile(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = pr.ReadStop(context.Background()) }()
 
-			_, _, _, err = pr.ReadColumnByIndex(context.Background(), 0, pr.GetNumRows())
+			_, _, _, err = pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), pr.GetNumRows())
 			if tc.errMsg == "" {
 				require.NoError(t, err)
 			} else {

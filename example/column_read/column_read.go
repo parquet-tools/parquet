@@ -61,21 +61,34 @@ func main() {
 	}
 	num = int64(pr.NumRows())
 
+	// Look a column up by its path once, then read and skip it by its index.
+	sh := pr.Schema()
+	column := func(path ...string) int32 {
+		index, err := sh.Lookup(path)
+		if err != nil {
+			log.Fatalln("Can't find column", err)
+		}
+		return index
+	}
+
 	// skip the first five rows
-	_ = pr.SkipRowsByPath(context.Background(), parquet.ColumnPath{"name"}, 5)
-	names, rls, dls, err = pr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"name"}, num)
+	name := column("name")
+	_ = pr.SkipColumnRows(context.Background(), name, 5)
+	names, rls, dls, err = pr.ReadColumn(context.Background(), name, num)
 	log.Println("name", names, rls, dls, err)
 
-	classes, rls, dls, err = pr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"class", "list", "element"}, num)
+	classes, rls, dls, err = pr.ReadColumn(context.Background(), column("class", "list", "element"), num)
 	log.Println("class", classes, rls, dls, err)
 
-	scores_key, _, _, err = pr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"score", "key_value", "key"}, num)
+	scores_key, _, _, err = pr.ReadColumn(context.Background(), column("score", "key_value", "key"), num)
 	log.Println("score key", scores_key, err)
-	scores_value, _, _, err = pr.ReadColumnByPath(context.Background(), parquet.ColumnPath{"score", "key_value", "value"}, num)
+	scores_value, _, _, err = pr.ReadColumn(context.Background(), column("score", "key_value", "value"), num)
 	log.Println("score value", scores_value, err)
 
-	_ = pr.SkipRowsByIndex(context.Background(), 2, 5) // skip the first five rows
-	ids, _, _, _ = pr.ReadColumnByIndex(context.Background(), 2, num)
+	// Leaves lists every leaf column's index in schema order; the third is id.
+	id := sh.Leaves()[2]
+	_ = pr.SkipColumnRows(context.Background(), id, 5) // skip the first five rows
+	ids, _, _, _ = pr.ReadColumn(context.Background(), id, num)
 	log.Println(ids)
 
 	_ = pr.CloseContext(context.Background())

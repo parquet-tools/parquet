@@ -84,6 +84,8 @@ func TestIndexLeaves_Unreached(t *testing.T) {
 	sh.indexNames()
 	require.Equal(t, []int32{1}, Leaves(sh))
 	require.Equal(t, -1, LeafOrdinal(sh, 3))
+	require.NoError(t, CheckLeaf(sh, 1))
+	require.EqualError(t, CheckLeaf(sh, 3), "schema element 3 is not a leaf column")
 	dl, rl := MaxLevels(sh, 3)
 	require.Equal(t, [2]int32{0, 0}, [2]int32{dl, rl})
 	for index, want := range [][2]int{{0, 1}, {0, 1}, {1, 1}, {1, 1}} {

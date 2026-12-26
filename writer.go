@@ -86,8 +86,8 @@ func (b *baseWriter) SetKeyValueMetadata(entries []*format.KeyValue) error {
 	return replaceKeyValueMetadata(&b.pw.Footer.KeyValueMetadata, entries)
 }
 
-// SetColumnKeyValueMetadata replaces metadata on one flushed chunk by zero-based row group and leaf column indexes.
-func (b *baseWriter) SetColumnKeyValueMetadata(rowGroupIndex, columnIndex int32, entries []*format.KeyValue) error {
+// SetColumnKeyValueMetadata replaces metadata on one flushed chunk by zero-based row group and column chunk indexes.
+func (b *baseWriter) SetColumnKeyValueMetadata(rowGroupIndex, columnChunkIndex int32, entries []*format.KeyValue) error {
 	if b.pw.Stopped() {
 		return perr.ErrWriterClosed
 	}
@@ -96,10 +96,10 @@ func (b *baseWriter) SetColumnKeyValueMetadata(rowGroupIndex, columnIndex int32,
 		return perr.Errorf(perr.ErrInvalidOption, "row group index %d out of range for %d flushed row groups", rowGroupIndex, len(groups))
 	}
 	columns := groups[rowGroupIndex].Columns
-	if columnIndex < 0 || int(columnIndex) >= len(columns) {
-		return perr.Errorf(perr.ErrInvalidOption, "column index %d out of range for %d columns", columnIndex, len(columns))
+	if columnChunkIndex < 0 || int(columnChunkIndex) >= len(columns) {
+		return perr.Errorf(perr.ErrInvalidOption, "column index %d out of range for %d columns", columnChunkIndex, len(columns))
 	}
-	return replaceKeyValueMetadata(&columns[columnIndex].MetaData.KeyValueMetadata, entries)
+	return replaceKeyValueMetadata(&columns[columnChunkIndex].MetaData.KeyValueMetadata, entries)
 }
 
 func replaceKeyValueMetadata(dst *[]*format.KeyValue, entries []*format.KeyValue) error {
@@ -120,9 +120,9 @@ func (b *baseWriter) Flush(ctx context.Context) error {
 	return b.pw.Flush(ctx, true)
 }
 
-// SetDistinctCount sets the distinct count of the leaf column at path for the open row group, until an automatic or explicit flush.
-func (b *baseWriter) SetDistinctCount(path ColumnPath, count int64) error {
-	return b.pw.SetDistinctCount(path, count)
+// SetDistinctCount sets the distinct count of the leaf column at index in Schema() for the open row group, until an automatic or explicit flush.
+func (b *baseWriter) SetDistinctCount(index int32, count int64) error {
+	return b.pw.SetDistinctCount(index, count)
 }
 
 // Close is CloseContext with context.Background().
@@ -199,7 +199,7 @@ func (w *Writer[T]) Write(ctx context.Context, row T) error {
 	return w.pw.Write(ctx, any(row))
 }
 
-// SetSchemaFromJSON sets or replaces the schema before any row is written; a rejected schema leaves the writer unchanged.
+// SetSchemaFromJSON sets or replaces the schema before any row is written; a rejected schema leaves the writer unchanged, and an accepted one needs indexes looked up again.
 func (w *Writer[T]) SetSchemaFromJSON(jsonSchema string) error {
 	return w.pw.SetSchemaHandlerFromJSON(jsonSchema)
 }

@@ -826,9 +826,9 @@ func TestTruncatedColumnChunk(t *testing.T) {
 				require.NoError(t, openErr)
 				t.Cleanup(func() { require.NoError(t, r.Close()) })
 				if operation == "ReadColumn" {
-					_, _, _, err = r.ReadColumnByIndex(ctx, 0, 5)
+					_, _, _, err = r.ReadColumn(ctx, leafAt(r.Schema(), 0), 5)
 				} else {
-					err = r.SkipRowsByIndex(ctx, 0, 5)
+					err = r.SkipColumnRows(ctx, leafAt(r.Schema(), 0), 5)
 				}
 			default:
 				r, openErr := parquet.OpenFile[any](ctx, path, parquet.WithNP(1))

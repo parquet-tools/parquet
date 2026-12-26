@@ -165,64 +165,6 @@ func TestParquetReader_SetSchemaHandlerFromJSON(t *testing.T) {
 	}
 }
 
-func TestParquetReader_SkipRowsByIndex_NilChecks(t *testing.T) {
-	tests := []struct {
-		name        string
-		setup       func() *ParquetReader
-		index       int64
-		expectError bool
-		errMsg      string
-	}{
-		{
-			name: "nil_schema_handler",
-			setup: func() *ParquetReader {
-				return &ParquetReader{
-					SchemaHandler: nil,
-				}
-			},
-			index:       0,
-			expectError: true,
-			errMsg:      "SchemaHandler is nil",
-		},
-		{
-			name: "nil_value_columns",
-			setup: func() *ParquetReader {
-				return &ParquetReader{
-					SchemaHandler: &schema.SchemaHandler{},
-				}
-			},
-			index:       0,
-			expectError: true,
-			errMsg:      "out of range",
-		},
-		{
-			name: "index_out_of_bounds",
-			setup: func() *ParquetReader {
-				return &ParquetReader{
-					SchemaHandler: namedLeaves("col1", "col2"),
-				}
-			},
-			index:       5,
-			expectError: true,
-			errMsg:      "out of range",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pr := tt.setup()
-
-			err := pr.SkipRowsByIndex(context.Background(), tt.index, 1)
-			if tt.expectError {
-				require.Error(t, err)
-				require.Contains(t, err.Error(), tt.errMsg)
-			} else {
-				require.NoError(t, err)
-			}
-		})
-	}
-}
-
 func TestColumnBufferType_ReadPage_NilChecks(t *testing.T) {
 	tests := map[string]struct {
 		sh    *schema.SchemaHandler
@@ -585,9 +527,9 @@ func TestReadEmptySchema(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = cr.ReadStop(context.Background()) }()
 			require.Empty(t, schema.Leaves(cr.SchemaHandler))
-			_, _, _, err = cr.ReadColumnByIndex(context.Background(), 0, 1)
-			require.ErrorContains(t, err, "out of range")
-			require.ErrorContains(t, cr.SkipRowsByIndex(context.Background(), 0, 1), "out of range")
+			_, _, _, err = cr.ReadColumn(context.Background(), 0, 1)
+			require.ErrorContains(t, err, "is not a leaf column")
+			require.ErrorContains(t, cr.SkipColumnRows(context.Background(), 0, 1), "is not a leaf column")
 		})
 	}
 }
@@ -734,7 +676,7 @@ func benchmarkReaderScanData[T any](b *testing.B, data []byte, count int, column
 		}
 		for consumed := 0; consumed < count; consumed += batch {
 			if column {
-				values, _, _, err := pr.ReadColumnByIndex(context.Background(), 0, batch)
+				values, _, _, err := pr.ReadColumn(context.Background(), leafAt(pr.SchemaHandler, 0), batch)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -945,7 +887,7 @@ func TestWideLocalReaderHandleLimit(t *testing.T) {
 		columns, err := OpenColumnFile(context.Background(), path)
 		require.NoError(t, err)
 		for _, index := range []int64{0, 199} {
-			values, _, _, err := columns.ReadColumnByIndex(context.Background(), index, 1)
+			values, _, _, err := columns.ReadColumn(context.Background(), leafAt(columns.SchemaHandler, index), 1)
 			require.NoError(t, err)
 			require.Equal(t, []any{index}, values)
 		}
@@ -1117,8 +1059,8 @@ func TestReaderInferredSiblingNames(t *testing.T) {
 func duplicateNameFile(t *testing.T) []byte {
 	t.Helper()
 	type record struct {
-		First  int32 `parquet:"name=first, type=INT32, bloomfilter=true"`
-		Second int32 `parquet:"name=second, type=INT32, bloomfilter=true"`
+		First  int32 `parquet:"name=first, type=INT32, bloomfilter=true, bloomfiltersize=64"`
+		Second int32 `parquet:"name=second, type=INT32, bloomfilter=true, bloomfiltersize=128"`
 		Bar    int32 `parquet:"name=Bar, type=INT32"`
 	}
 	ctx := t.Context()
@@ -1170,7 +1112,7 @@ func TestSchemaReplacementClearsResetRequirement(t *testing.T) {
 	require.Same(t, oldColumn, pr.ColumnBuffers[0])
 	requireResetForCursorOperations(t, pr)
 	require.NoError(t, pr.SetSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=a, type=INT32"}]}`))
-	values, _, _, err := pr.ReadColumnByIndex(ctx, 0, 2)
+	values, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 0), 2)
 	require.NoError(t, err)
 	require.Equal(t, []any{int32(0), int32(1)}, values)
 }
@@ -1191,7 +1133,7 @@ func TestSchemaReplacementAfterConstructorCancellation(t *testing.T) {
 	require.NoError(t, pr.Read(live, &rows))
 	require.NoError(t, pr.SetSchemaHandlerFromJSON(`{"Tag":"name=root","Fields":[{"Tag":"name=a, type=INT32"}]}`))
 	contexts = nil
-	values, _, _, err := pr.ReadColumnByIndex(live, 0, 1)
+	values, _, _, err := pr.ReadColumn(live, leafAt(pr.SchemaHandler, 0), 1)
 	require.NoError(t, err)
 	require.Equal(t, []any{int32(0)}, values)
 	require.NotEmpty(t, contexts)
@@ -1389,31 +1331,44 @@ func TestDuplicateLeafNames(t *testing.T) {
 		cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), size)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
-		require.NoError(t, cr.SkipRowsByIndex(ctx, 1, 1))
+		require.NoError(t, cr.SkipColumnRows(ctx, leafAt(cr.SchemaHandler, 1), 1))
 		for _, tt := range []struct {
 			index int64
 			want  int32
 		}{{0, 1}, {1, 5}, {0, 4}} {
-			values, _, _, err := cr.ReadColumnByIndex(ctx, tt.index, 1)
+			values, _, _, err := cr.ReadColumn(ctx, leafAt(cr.SchemaHandler, tt.index), 1)
 			require.NoError(t, err)
 			require.Equal(t, []any{tt.want}, values)
 		}
 		require.NoError(t, cr.Reset(ctx))
-		values, _, _, err := cr.ReadColumnByIndex(ctx, 1, 1)
+		values, _, _, err := cr.ReadColumn(ctx, leafAt(cr.SchemaHandler, 1), 1)
 		require.NoError(t, err)
 		require.Equal(t, []any{int32(2)}, values)
 	})
-	t.Run("paths", func(t *testing.T) {
+	t.Run("indexes", func(t *testing.T) {
 		cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), size)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
-		_, _, _, err = cr.ReadColumnByPath(ctx, path, 1)
+		// A path cannot tell the two columns apart, but each leaf's index reaches its own chunk.
+		_, err = cr.SchemaHandler.Lookup(path)
 		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
-		require.ErrorIs(t, cr.SkipRowsByPath(ctx, path, 1), perr.ErrSchemaMismatch)
-		_, err = cr.BloomFilterCheck(ctx, columnpath.Path{"Foo"}, 0, int32(2))
-		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
-		_, err = cr.BloomFilterSize(ctx, columnpath.Path{"Foo"}, 0)
-		require.ErrorIs(t, err, perr.ErrSchemaMismatch)
+		leaves := schema.Leaves(cr.SchemaHandler)
+		for i, tt := range []struct {
+			size     int32
+			own      int32
+			neighbor int32
+		}{{64, 1, 2}, {128, 2, 1}, {0, 3, 1}} {
+			size, err := cr.BloomFilterSize(ctx, 0, leaves[i])
+			require.NoError(t, err)
+			require.Equal(t, tt.size, size, "leaf %d", i)
+			found, err := cr.BloomFilterCheck(ctx, 0, leaves[i], tt.own)
+			require.NoError(t, err)
+			require.True(t, found, "leaf %d holds %d", i, tt.own)
+			found, err = cr.BloomFilterCheck(ctx, 0, leaves[i], tt.neighbor)
+			require.NoError(t, err)
+			// Bar has no filter, so it may hold anything.
+			require.Equal(t, tt.size == 0, found, "leaf %d probed with %d", i, tt.neighbor)
+		}
 	})
 	t.Run("keys", func(t *testing.T) {
 		for _, tc := range []struct {
@@ -1527,8 +1482,8 @@ func skipThenRead(t *testing.T, data []byte, column, skip int64) ([]any, []int32
 	cr, err := NewParquetColumnReader(t.Context(), bytes.NewReader(data), int64(len(data)))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, cr.ReadStop(context.Background())) })
-	require.NoError(t, cr.SkipRowsByIndex(t.Context(), column, skip))
-	values, rls, dls, err := cr.ReadColumnByIndex(t.Context(), column, 20)
+	require.NoError(t, cr.SkipColumnRows(t.Context(), leafAt(cr.SchemaHandler, column), skip))
+	values, rls, dls, err := cr.ReadColumn(t.Context(), leafAt(cr.SchemaHandler, column), 20)
 	require.NoError(t, err)
 	require.NotEmpty(t, values)
 	return values, rls, dls
@@ -1563,14 +1518,14 @@ func TestDuplicateGroupNames(t *testing.T) {
 	defer func() { require.NoError(t, cr.ReadStop(ctx)) }()
 	for i, name := range []string{"a", "b"} {
 		path := columnpath.Path{"g", name}
-		values, _, _, err := cr.ReadColumnByPath(ctx, path, 1)
+		values, _, _, err := cr.ReadColumn(ctx, leafIndex(t, cr.SchemaHandler, path), 1)
 		require.NoError(t, err, path)
 		require.Equal(t, []any{int32(i + 1)}, values, path)
-		found, err := cr.BloomFilterCheck(ctx, path, 0, int32(i+1))
+		found, err := cr.BloomFilterCheck(ctx, 0, leafIndex(t, cr.SchemaHandler, path), int32(i+1))
 		require.NoError(t, err, path)
 		require.True(t, found, path)
 	}
-	_, _, _, err = cr.ReadColumnByPath(ctx, columnpath.Path{"g"}, 1)
+	_, _, _, err = cr.ReadColumn(ctx, schema.Children(cr.SchemaHandler, 0)[0], 1)
 	require.EqualError(t, err, "column g is not a leaf column")
 }
 
@@ -1582,19 +1537,15 @@ func TestDuplicateRootSpelling(t *testing.T) {
 			cr, err := NewParquetColumnReader(ctx, bytes.NewReader(data), int64(len(data)))
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, cr.ReadStop(ctx)) })
-			_, _, _, err = cr.ReadColumnByPath(ctx, columnpath.Path{"Foo"}, 1)
-			require.ErrorIs(t, err, perr.ErrSchemaMismatch)
-			_, err = cr.BloomFilterSize(ctx, columnpath.Path{"Foo"}, 0)
+			_, err = cr.SchemaHandler.Lookup(columnpath.Path{"Foo"})
 			require.ErrorIs(t, err, perr.ErrSchemaMismatch)
 			for i, name := range []string{"Foo_1", "Foo_2"} {
 				t.Run(name, func(t *testing.T) {
 					// Paths take file names only, so the generated Go name reaches no column.
-					_, err := cr.BloomFilterSize(ctx, columnpath.Path{name}, 0)
-					require.EqualError(t, err, "column "+name+" not found in row group 0")
-					_, _, _, err = cr.ReadColumnByPath(ctx, columnpath.Path{name}, 1)
+					_, err := cr.SchemaHandler.Lookup(columnpath.Path{name})
 					require.EqualError(t, err, "column "+name+" not found")
-					require.NoError(t, cr.SkipRowsByIndex(ctx, int64(i), 1))
-					values, _, _, err := cr.ReadColumnByIndex(ctx, int64(i), 1)
+					require.NoError(t, cr.SkipColumnRows(ctx, leafAt(cr.SchemaHandler, int64(i)), 1))
+					values, _, _, err := cr.ReadColumn(ctx, leafAt(cr.SchemaHandler, int64(i)), 1)
 					require.NoError(t, err)
 					require.Equal(t, []any{int32(i + 4)}, values)
 				})

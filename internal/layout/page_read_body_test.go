@@ -170,8 +170,9 @@ func TestReadEmptyV2Page(t *testing.T) {
 			})
 			require.NoError(t, err)
 			path := leafPath(sh, "Col")
-			maxRL, _ := sh.MaxRepetitionLevel(path)
-			maxDL, _ := sh.MaxDefinitionLevel(path)
+			index, _ := schema.GoChild(sh, 0, "Col")
+			maxRL, _ := sh.MaxRepetitionLevel(index)
+			maxDL, _ := sh.MaxDefinitionLevel(index)
 			header := &format.PageHeader{
 				Type:             format.PageType_DATA_PAGE_V2,
 				DataPageHeaderV2: &format.DataPageHeaderV2{Encoding: format.Encoding_PLAIN},

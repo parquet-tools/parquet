@@ -683,8 +683,8 @@ func TestColumnChunksMatchByPosition(t *testing.T) {
 
 			t.Run("column", func(t *testing.T) {
 				pr := open(t, nil)
-				require.NoError(t, pr.SkipRowsByIndex(ctx, 1, 1))
-				values, _, _, err := pr.ReadColumnByIndex(ctx, 1, 2)
+				require.NoError(t, pr.SkipColumnRows(ctx, leafAt(pr.SchemaHandler, 1), 1))
+				values, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 1), 2)
 				require.NoError(t, err)
 				require.Equal(t, []any{"b", "c"}, values)
 			})
@@ -714,11 +714,11 @@ func TestColumnChunksMatchByPosition(t *testing.T) {
 
 			t.Run("bloom-filter", func(t *testing.T) {
 				pr := open(t, nil)
-				found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "b")
+				found, err := pr.BloomFilterCheck(ctx, 1, leafIndex(t, pr.SchemaHandler, columnpath.Path{"shoe_name"}), "b")
 				require.NoError(t, err)
 				require.True(t, found)
 				// A chunk without a filter reports every value as possibly present.
-				found, err = pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "a")
+				found, err = pr.BloomFilterCheck(ctx, 1, leafIndex(t, pr.SchemaHandler, columnpath.Path{"shoe_name"}), "a")
 				require.NoError(t, err)
 				require.False(t, found)
 			})
@@ -768,8 +768,8 @@ func TestEncryptedColumnChunksMatchByPosition(t *testing.T) {
 
 			t.Run("column", func(t *testing.T) {
 				pr := open(t, nil, WithFooterKey(footerKey))
-				require.NoError(t, pr.SkipRowsByIndex(ctx, 1, 1))
-				values, _, _, err := pr.ReadColumnByIndex(ctx, 1, 2)
+				require.NoError(t, pr.SkipColumnRows(ctx, leafAt(pr.SchemaHandler, 1), 1))
+				values, _, _, err := pr.ReadColumn(ctx, leafAt(pr.SchemaHandler, 1), 2)
 				require.NoError(t, err)
 				require.Equal(t, []any{"b", "c"}, values)
 			})
@@ -777,11 +777,11 @@ func TestEncryptedColumnChunksMatchByPosition(t *testing.T) {
 			t.Run("bloom-filter", func(t *testing.T) {
 				pr := open(t, nil, WithFooterKey(footerKey))
 				for rowGroup, value := range []string{"a", "b", "c"} {
-					found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, rowGroup, value)
+					found, err := pr.BloomFilterCheck(ctx, rowGroup, leafIndex(t, pr.SchemaHandler, columnpath.Path{"shoe_name"}), value)
 					require.NoError(t, err)
 					require.True(t, found)
 				}
-				found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "a")
+				found, err := pr.BloomFilterCheck(ctx, 1, leafIndex(t, pr.SchemaHandler, columnpath.Path{"shoe_name"}), "a")
 				require.NoError(t, err)
 				require.False(t, found)
 			})
@@ -845,7 +845,7 @@ func TestColumnChunksMatchByPositionErrors(t *testing.T) {
 					_, _, err = cb.ReadRows(3)
 				}
 				require.ErrorContains(t, err, errMsg)
-				_, err = pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, rowGroup, "a")
+				_, err = pr.BloomFilterCheck(ctx, rowGroup, leafIndex(t, pr.SchemaHandler, columnpath.Path{"shoe_name"}), "a")
 				require.ErrorContains(t, err, errMsg)
 			})
 		}
@@ -861,11 +861,11 @@ func TestColumnChunksMatchStoredPathsWithoutFileSchema(t *testing.T) {
 
 	// A manually assembled reader may lack a valid file schema, leaving only stored paths.
 	pr.fileSchema = nil
-	found, err := pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "b")
+	found, err := pr.BloomFilterCheck(ctx, 1, leafIndex(t, pr.SchemaHandler, columnpath.Path{"shoe_name"}), "b")
 	require.NoError(t, err)
 	require.True(t, found)
 	pr.Footer.RowGroups[1].Columns[1].MetaData.PathInSchema = []string{"shoeWname"}
-	_, err = pr.BloomFilterCheck(ctx, columnpath.Path{"shoe_name"}, 1, "b")
+	_, err = pr.BloomFilterCheck(ctx, 1, leafIndex(t, pr.SchemaHandler, columnpath.Path{"shoe_name"}), "b")
 	require.EqualError(t, err, `column shoe_name not found in row group 1`)
 }
 
@@ -928,7 +928,7 @@ func TestStandaloneDuplicateLeaves(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, pr.ReadStop(context.Background())) })
 	// A path names a column, so the two named Foo open only by position.
 	for i := range int64(2) {
-		values, _, _, err := pr.ReadColumnByIndex(t.Context(), i, 1)
+		values, _, _, err := pr.ReadColumn(t.Context(), leafAt(pr.SchemaHandler, i), 1)
 		require.NoError(t, err)
 		require.Equal(t, []any{int32(i + 1)}, values)
 	}

@@ -60,15 +60,18 @@ func main() {
 	// through the schema. BloomFilterLength is the stored size of header plus bitset; the size
 	// lookup below reads the filter header alone to report the bitset size.
 	fmt.Println("\nDetected Bloom Filters:")
+	// The reader keeps the file's schema, so its leaves follow the column chunks of each row group.
+	leaves := pr.Schema().Leaves()
 	for rowGroupIndex, rowGroup := range pr.Footer().GetRowGroups() {
-		for _, columnChunk := range rowGroup.GetColumns() {
+		for chunkIndex, columnChunk := range rowGroup.GetColumns() {
 			metaData := columnChunk.GetMetaData()
-			column := parquet.ColumnPath(metaData.GetPathInSchema())
+			index := leaves[chunkIndex]
+			column := pr.Schema().Path(index)
 			if !metaData.IsSetBloomFilterOffset() {
 				fmt.Printf("Row group %d | Column: %-10s | BloomFilter: Disabled\n", rowGroupIndex, column)
 				continue
 			}
-			size, err := pr.BloomFilterSize(context.Background(), column, int32(rowGroupIndex))
+			size, err := pr.BloomFilterSize(context.Background(), int32(rowGroupIndex), index)
 			if err != nil {
 				log.Fatalf("BloomFilterSize error for %s: %v", column, err)
 			}
@@ -79,9 +82,17 @@ func main() {
 
 	// 3. Use BloomFilterCheck to efficiently check for values.
 	fmt.Println("\nBloom Filter Query Results:")
+	idColumn, err := pr.Schema().Lookup(parquet.ColumnPath{"id"})
+	if err != nil {
+		log.Fatalf("Lookup error for id: %v", err)
+	}
+	nameColumn, err := pr.Schema().Lookup(parquet.ColumnPath{"name"})
+	if err != nil {
+		log.Fatalf("Lookup error for name: %v", err)
+	}
 	queryIDs := []int64{500, 1500}
 	for _, id := range queryIDs {
-		found, err := pr.BloomFilterCheck(context.Background(), parquet.ColumnPath{"id"}, 0, id)
+		found, err := pr.BloomFilterCheck(context.Background(), 0, idColumn, id)
 		if err != nil {
 			log.Fatalf("BloomFilterCheck error for ID %d: %v", id, err)
 		}
@@ -94,7 +105,7 @@ func main() {
 
 	queryNames := []string{"student-100", "unknown-student"}
 	for _, name := range queryNames {
-		found, err := pr.BloomFilterCheck(context.Background(), parquet.ColumnPath{"name"}, 0, name)
+		found, err := pr.BloomFilterCheck(context.Background(), 0, nameColumn, name)
 		if err != nil {
 			log.Fatalf("BloomFilterCheck error for Name %s: %v", name, err)
 		}

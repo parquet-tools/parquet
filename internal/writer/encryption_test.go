@@ -137,7 +137,7 @@ func TestEncryptedWriterRoundTrip(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, columnIndex)
 
-			found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "alpha")
+			found, err := pr.BloomFilterCheck(context.Background(), 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{"name"}), "alpha")
 			require.NoError(t, err)
 			require.True(t, found)
 		})
@@ -272,11 +272,11 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 		}
 	}
 
-	found, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "alpha")
+	found, err := pr.BloomFilterCheck(context.Background(), 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{"name"}), "alpha")
 	require.NoError(t, err)
 	require.True(t, found)
 
-	notFound, err := pr.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "nosuchvalue")
+	notFound, err := pr.BloomFilterCheck(context.Background(), 0, leafIndex(t, pr.SchemaHandler, columnpath.Path{"name"}), "nosuchvalue")
 	require.NoError(t, err)
 	require.False(t, notFound)
 
@@ -293,7 +293,7 @@ func TestEncryptedWriterColumnKeyProtectsBloomAndIndex(t *testing.T) {
 	_, err = prMissingNameKey.ReadColumnIndex(context.Background(), 0, 1)
 	require.ErrorContains(t, err, "decryption key required for column name")
 
-	_, err = prMissingNameKey.BloomFilterCheck(context.Background(), columnpath.Path{"name"}, 0, "alpha")
+	_, err = prMissingNameKey.BloomFilterCheck(context.Background(), 0, leafIndex(t, prMissingNameKey.SchemaHandler, columnpath.Path{"name"}), "alpha")
 	require.ErrorContains(t, err, "decryption key required for column name")
 }
 
